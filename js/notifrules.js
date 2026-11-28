@@ -444,7 +444,8 @@
   function ruleCardHTML(ru){
     var m=mod(ru.module), ch=channelsOf(ru);
     var chips=(ru.recipients||[]).map(function(x){ var lab=(x.cat==='ext')?(x.extval||'outside…'):x.label; return '<span class="nr-chipr '+x.cat+'"><span class="nr-cdot"></span>'+esc(lab)+'</span>'; }).join('');
-    var chIc=(ch.email?'✉️':'')+(ch.sms?' 💬':'')+(ch.bell?' 🔔':'');
+    function _chp(on,ic,lb){ return on?'<span class="nr-chpill"><span class="i">'+ic+'</span>'+lb+'</span>':''; }
+    var chIc=_chp(ch.email,'✉️','Email')+_chp(ch.sms,'💬','Text')+_chp(ch.bell,'🔔','In-app');
     return '<div class="nr-rule'+(ru.enabled?'':' off')+'" onclick="nrOpenBuilder(\''+ru.id+'\')" title="Click to edit this rule">'+
       '<button class="nr-edit" onclick="event.stopPropagation();nrOpenBuilder(\''+ru.id+'\')" title="Edit">✏️</button>'+
       '<button class="nr-switch sm '+(ru.enabled?'':'off')+'" onclick="event.stopPropagation();nrToggleRule(\''+ru.id+'\')" aria-label="Enable"></button>'+
@@ -642,7 +643,8 @@
       '.nr-rule .nr-switch.sm{position:absolute;top:15px;right:15px}',
       '.nr-rtop{display:flex;align-items:center;gap:11px}.nr-ric{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-size:16px;background:#f1f5f9}.nr-rname{font-weight:700;font-size:15px;color:var(--nrink)}',
       '.nr-rwhen{font-size:12.5px;color:var(--nrink2);margin:9px 0 0;padding-left:45px}.nr-rwhen b{color:var(--nrink)}',
-      '.nr-rmeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:11px 0 0;padding-left:45px}.nr-chipwrap{display:flex;gap:6px;flex-wrap:wrap}.nr-chic{margin-left:auto;font-size:12px}',
+      '.nr-rmeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:11px 0 0;padding-left:45px}.nr-chipwrap{display:flex;gap:6px;flex-wrap:wrap}.nr-chic{margin-left:auto;display:inline-flex;gap:5px;flex-wrap:wrap}',
+      '.nr-chpill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;background:#e8f0fe;color:var(--nra);border:1px solid #d3e2fb;border-radius:999px;padding:2px 8px 2px 6px}.nr-chpill .i{font-size:11px;line-height:1}',
       '.nr-chipr{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;border-radius:7px;padding:3px 8px}.nr-chipr .nr-cdot{width:7px;height:7px;border-radius:2px}',
       '.nr-chipr.team{color:#1565c0;background:#e8f0fe}.nr-chipr.team .nr-cdot{background:#1565c0}.nr-chipr.role{color:#7c3aed;background:#f0e9fe}.nr-chipr.role .nr-cdot{background:#7c3aed}',
       '.nr-chipr.ctx{color:#0e8aa6;background:#e2f4f8}.nr-chipr.ctx .nr-cdot{background:#0e8aa6}.nr-chipr.cust{color:#c2710c;background:#fbeedb}.nr-chipr.cust .nr-cdot{background:#c2710c}.nr-chipr.ext{color:#d6332b;background:#fde9e8}.nr-chipr.ext .nr-cdot{background:#d6332b}',
