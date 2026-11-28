@@ -94,7 +94,7 @@
 
   // recipient catalog — team + roles pulled LIVE from the app
   function catalog(){
-    var team = ((window.DB&&DB.team)||[])
+    var team = ((typeof DB!=='undefined'&&DB.team)||[])   // r290: DB is a lexical global, NOT window.DB — the old window.DB guard made this ALWAYS empty (no individuals in the picker)
       .filter(function(t){ return t.active!==false && t.is_active!==false && t.status!=='inactive' && t.status!=='terminated'; })
       .map(function(t){ return {id:String(t.id||t.name||''), label:t.name||t.full_name||''}; })
       .filter(function(x){ return x.label; });
