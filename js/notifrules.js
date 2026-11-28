@@ -602,7 +602,7 @@
     if(_cssInjected) return; _cssInjected=true;
     var s=document.createElement('style'); s.id='nr-css';
     s.textContent = [
-      '#page-notifrules{--nra:#1565c0;--nrline:#e4ebf2;--nrink:#15314e;--nrink2:#5a7085;--nrbg:#f5f8fc;--nrcard:#fff}',
+      '#page-notifrules,.nr-overlay,.nr-picker{--nra:#1565c0;--nrline:#e4ebf2;--nrink:#15314e;--nrink2:#5a7085;--nrbg:#f5f8fc;--nrcard:#fff}',
       '#nr-root{max-width:900px;margin:0 auto}',
       '.nr-health{background:#fff8e1;border:1px solid #ffe0a3;border-left:4px solid #f0a500;border-radius:10px;padding:12px 14px;margin:0 0 14px}',
       '.nr-health-h{font-weight:800;color:#8a5a00;font-size:14px;margin-bottom:3px}',
