@@ -192,7 +192,9 @@ function renderVoip(){
     if(r.period===thisP) cur[_voipNorm(r.customer)]={name:r.customer,r:r};
     if(prevP && r.period===prevP) prev[_voipNorm(r.customer)]={name:r.customer,r:r};
   });
-  var keys=Object.keys(cur); if(!keys.length) keys=Object.keys(prev);
+  // union of BOTH months so a customer who is MISSING this month (in prev, not cur) still shows,
+  // flagged — that's one of the main things the office is watching for.
+  var keys=Object.keys(Object.assign({}, prev, cur));
   keys.sort(function(a,b){ return (cur[a]||prev[a]).name.localeCompare((cur[b]||prev[b]).name); });
 
   var sumCur=0,sumPrev=0,flags=0;
