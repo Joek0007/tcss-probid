@@ -10,10 +10,12 @@ var CONTRACT_TYPES = {
   owner:         { label: 'Owner Service Agreement',  icon: '🏢', color: '#2e7d32' },
   tm:            { label: 'T&M Service Agreement',    icon: '⏱',  color: '#e65100' },
   msa:           { label: 'Master Service Agreement', icon: '📋', color: '#6a1b9a' },
+  nda:           { label: 'Mutual NDA',               icon: '🔒', color: '#00838f' },
   change_order:  { label: 'Change Order',             icon: '🔄', color: '#f57c00' },
 };
 
 var CONTRACT_STATUSES = {
+  template: { label: 'Template', color: '#6a1b9a', bg: '#f3e5f5' },
   draft:    { label: 'Draft',    color: '#90a4ae', bg: '#f5f7fa' },
   sent:     { label: 'Sent',     color: '#f57c00', bg: '#fff8e1' },
   executed: { label: 'Executed', color: '#2e7d32', bg: '#e8f5e9' },
@@ -21,9 +23,17 @@ var CONTRACT_STATUSES = {
   voided:   { label: 'Voided',   color: '#9e9e9e', bg: '#f5f5f5' },
 };
 
+// Renewal handling options (best-of-breed CLM field)
+var CONTRACT_RENEWAL_TYPES = {
+  '':          'Not specified',
+  none:        'No renewal',
+  auto_renew:  'Auto-renew',
+  manual:      'Manual renewal',
+};
+
 // ── Next contract number ───────────────────────────────────────────────────────
 function _nextContractNumber(type) {
-  var prefix = { subcontractor:'SA', owner:'OSA', tm:'TM', msa:'MSA', change_order:'CO' }[type] || 'C';
+  var prefix = { subcontractor:'SA', owner:'OSA', tm:'TM', msa:'MSA', nda:'NDA', change_order:'CO' }[type] || 'C';
   var existing = (DB.contracts||[]).filter(function(c){ return c.type===type; });
   var nums = existing.map(function(c){
     var m = (c.number||'').match(/\d+/);
@@ -31,6 +41,71 @@ function _nextContractNumber(type) {
   });
   var next = nums.length ? Math.max.apply(null, nums) + 1 : 1;
   return prefix + '-' + String(next).padStart(3,'0');
+}
+
+// ── Modal field helpers (best-of-breed field set) ──────────────────────────────
+function _cEl(id){ return document.getElementById(id); }
+function _cGet(id){ var e=_cEl(id); return e ? (e.value||'') : ''; }
+function _cSet(id,v){ var e=_cEl(id); if(e) e.value = (v==null?'':v); }
+function _cChk(id){ var e=_cEl(id); return !!(e && e.checked); }
+function _cSetChk(id,v){ var e=_cEl(id); if(e) e.checked = !!v; }
+// The list of extra (best-of-breed) modal inputs, so new/edit/save stay in one place.
+var _CONTRACT_EXTRA_FIELDS = [
+  ['contract-counterparty-name','counterpartyName'],
+  ['contract-counterparty-address','counterpartyAddress'],
+  ['contract-counterparty-email','counterpartyEmail'],
+  ['contract-effective-date','effectiveDate'],
+  ['contract-term-months','termMonths'],
+  ['contract-renewal-date','renewalDate'],
+  ['contract-renewal-type','renewalType'],
+  ['contract-renewal-notice-days','renewalNoticeDays'],
+  ['contract-payment-terms','paymentTerms'],
+  ['contract-payment-frequency','paymentFrequency'],
+  ['contract-currency','currency'],
+  ['contract-governing-law','governingLaw'],
+  ['contract-our-signatory','ourSignatory'],
+  ['contract-our-signatory-title','ourSignatoryTitle'],
+  ['contract-their-signatory','theirSignatory'],
+  ['contract-their-signatory-title','theirSignatoryTitle'],
+  ['contract-signed-date','signedDate'],
+  ['contract-document-body','documentBody'],
+];
+function _contractResetExtra(){
+  _CONTRACT_EXTRA_FIELDS.forEach(function(f){ _cSet(f[0], f[1]==='currency' ? 'USD' : ''); });
+  _cSetChk('contract-kt-confidentiality', false);
+  _cSetChk('contract-kt-indemnification', false);
+  _cSetChk('contract-kt-liability', false);
+  _cSet('contract-kt-insurance','');
+  _cSet('contract-kt-termination-days','');
+}
+function _contractHydrateExtra(c){
+  _CONTRACT_EXTRA_FIELDS.forEach(function(f){ _cSet(f[0], c[f[1]]); });
+  if(!c.currency) _cSet('contract-currency','USD');
+  var kt = c.keyTerms || {};
+  _cSetChk('contract-kt-confidentiality', kt.confidentiality);
+  _cSetChk('contract-kt-indemnification', kt.indemnification);
+  _cSetChk('contract-kt-liability', kt.limitationOfLiability);
+  _cSet('contract-kt-insurance', kt.insuranceRequired||'');
+  _cSet('contract-kt-termination-days', kt.terminationForConvenienceDays!=null?kt.terminationForConvenienceDays:'');
+}
+function _contractCollectExtra(data){
+  _CONTRACT_EXTRA_FIELDS.forEach(function(f){
+    var v = _cGet(f[0]).trim ? _cGet(f[0]).trim() : _cGet(f[0]);
+    data[f[1]] = v || null;
+  });
+  // numerics
+  data.termMonths        = data.termMonths!=null ? (parseInt(data.termMonths,10)||null) : null;
+  data.renewalNoticeDays = data.renewalNoticeDays!=null ? (parseInt(data.renewalNoticeDays,10)||null) : null;
+  data.currency          = data.currency || 'USD';
+  var td = _cGet('contract-kt-termination-days');
+  data.keyTerms = {
+    confidentiality:              _cChk('contract-kt-confidentiality'),
+    indemnification:              _cChk('contract-kt-indemnification'),
+    limitationOfLiability:        _cChk('contract-kt-liability'),
+    insuranceRequired:            _cGet('contract-kt-insurance').trim() || null,
+    terminationForConvenienceDays: td!=='' ? (parseInt(td,10)||null) : null,
+  };
+  return data;
 }
 
 // ── Render contract list ───────────────────────────────────────────────────────
@@ -109,6 +184,7 @@ function openNewContract() {
   document.getElementById('contract-scope').value = '';
   document.getElementById('contract-notes').value = '';
   document.getElementById('contract-wo').value = '';
+  _contractResetExtra();
   document.getElementById('contract-co-section').style.display = 'none';
   document.getElementById('contract-print-btn').style.display = 'none';
   _populateContractWOSelect();
@@ -133,6 +209,7 @@ function openContractModal(id) {
   document.getElementById('contract-date-expires').value = c.dateExpires||'';
   document.getElementById('contract-scope').value = c.scope||'';
   document.getElementById('contract-notes').value = c.notes||'';
+  _contractHydrateExtra(c);
   _populateContractWOSelect(c.woId);
   _populateContractParentSelect(c.parentContractId);
   document.getElementById('contract-co-section').style.display = c.type==='change_order'?'':'none';
@@ -208,6 +285,7 @@ function saveContract() {
     parentContractId: document.getElementById('contract-parent').value||null,
     createdAt:        isNew ? new Date().toISOString() : ((DB.contracts.find(function(c){return c.id===id;})||{}).createdAt||new Date().toISOString()),
   };
+  _contractCollectExtra(data);   // counterparty, dates/renewal, commercials, key terms, document body
 
   if (isNew) {
     DB.contracts.push(data);
@@ -274,15 +352,21 @@ function printContractTemplate() {
     +'</div>'
     +'<h2>Contract Details</h2>'
     +'<div class="info-row"><div class="info-label">Client:</div><div style="font-weight:600">'+esc(c.client||fld('Client Name'))+'</div></div>'
+    +(c.counterpartyName?'<div class="info-row"><div class="info-label">Counterparty:</div><div style="font-weight:600">'+esc(c.counterpartyName)+(c.counterpartyAddress?' — '+esc(c.counterpartyAddress):'')+'</div></div>':'')
     +'<div class="info-row"><div class="info-label">Project:</div><div>'+esc(c.project||fld('Project Name'))+'</div></div>'
-    +'<div class="info-row"><div class="info-label">Contract Value:</div><div style="font-weight:700">'+( c.value?'$'+parseFloat(c.value).toLocaleString():fld('$__________'))+'</div></div>'
-    +'<div class="info-row"><div class="info-label">Date:</div><div>'+esc(c.dateCreated||fld('Date'))+'</div></div>'
-    +'<div class="info-row"><div class="info-label">Executed:</div><div>'+esc(c.dateExecuted||'___________________________')+'</div></div>'
+    +'<div class="info-row"><div class="info-label">Contract Value:</div><div style="font-weight:700">'+( c.value?'$'+parseFloat(c.value).toLocaleString():fld('$__________'))+(c.currency&&c.currency!=='USD'?' '+esc(c.currency):'')+'</div></div>'
+    +(c.paymentTerms?'<div class="info-row"><div class="info-label">Payment Terms:</div><div>'+esc(c.paymentTerms)+(c.paymentFrequency?' · '+esc(c.paymentFrequency):'')+'</div></div>':'')
+    +'<div class="info-row"><div class="info-label">Date:</div><div>'+esc(c.effectiveDate||c.dateCreated||fld('Date'))+'</div></div>'
+    +(c.termMonths?'<div class="info-row"><div class="info-label">Term:</div><div>'+esc(c.termMonths)+' months'+(c.renewalType&&CONTRACT_RENEWAL_TYPES[c.renewalType]?' · '+esc(CONTRACT_RENEWAL_TYPES[c.renewalType]):'')+(c.renewalNoticeDays?' ('+esc(c.renewalNoticeDays)+'-day notice)':'')+'</div></div>':'')
+    +'<div class="info-row"><div class="info-label">Executed:</div><div>'+esc(c.dateExecuted||c.signedDate||'___________________________')+'</div></div>'
     +(c.dateExpires?'<div class="info-row"><div class="info-label">Expires:</div><div>'+esc(c.dateExpires)+'</div></div>':'')
-    +'<h2>Scope of Work</h2>'
-    +'<div style="background:#f9f9f9;border:1px solid #e0e7ef;border-radius:6px;padding:12px;min-height:80px;white-space:pre-wrap">'+(c.scope?(typeof rtfDisplayHTML==='function'?rtfDisplayHTML(c.scope):esc(c.scope)):fld('Describe scope of work here'))+'</div>'
-    +'<h2>Terms & Conditions</h2>'
-    +'<p style="font-size:11px;color:#546e7a;font-style:italic">This contract is governed by the terms of '+esc((typeof coFullName==='function'?coFullName():'')||'our company')+'\'s standard '+esc(ct.label)+'. A complete copy of the governing terms and conditions is attached or available upon request.</p>'
+    +(c.governingLaw?'<div class="info-row"><div class="info-label">Governing Law:</div><div>'+esc(c.governingLaw)+'</div></div>':'')
+    +(c.scope?'<h2>Scope of Work</h2><div style="background:#f9f9f9;border:1px solid #e0e7ef;border-radius:6px;padding:12px;min-height:60px;white-space:pre-wrap">'+(typeof rtfDisplayHTML==='function'?rtfDisplayHTML(c.scope):esc(c.scope))+'</div>':'')
+    +'<h2>Agreement</h2>'
+    +(c.documentBody
+        ? '<div style="white-space:pre-wrap;font-size:12px;line-height:1.55">'+esc(c.documentBody)+'</div>'
+        : '<div style="background:#f9f9f9;border:1px solid #e0e7ef;border-radius:6px;padding:12px;min-height:80px;white-space:pre-wrap">'+fld('Agreement body — fill in or select a template')+'</div>')
+    +(c.status==='template'?'<p style="font-size:10px;color:#c62828;font-style:italic;margin-top:10px">⚠ TEMPLATE — this is a reusable starting point, not legal advice. Have counsel review before signing or sending as binding.</p>':'')
     +'<div style="margin-top:40px;display:grid;grid-template-columns:1fr 1fr;gap:40px">'
       +'<div style="border-top:1px solid #000;padding-top:6px;font-size:11px;color:#546e7a">Client Signature &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Date</div>'
       +'<div style="border-top:1px solid #000;padding-top:6px;font-size:11px;color:#546e7a">'+esc((typeof coFullName==='function'?coFullName():'')||'Company')+' — Authorized Signature &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Date</div>'
@@ -311,7 +395,15 @@ async function _pushContractToSupabase(c) {
       scope: c.scope||null, notes: c.notes||null,
       date_created: c.dateCreated||null, date_executed: c.dateExecuted||null,
       date_expires: c.dateExpires||null, wo_id: c.woId||null,
-      parent_contract_id: c.parentContractId||null, created_at: c.createdAt
+      parent_contract_id: c.parentContractId||null, created_at: c.createdAt,
+      counterparty_name: c.counterpartyName||null, counterparty_address: c.counterpartyAddress||null,
+      counterparty_email: c.counterpartyEmail||null, effective_date: c.effectiveDate||null,
+      term_months: (c.termMonths!=null?c.termMonths:null), renewal_type: c.renewalType||null,
+      renewal_notice_days: (c.renewalNoticeDays!=null?c.renewalNoticeDays:null), renewal_date: c.renewalDate||null,
+      payment_terms: c.paymentTerms||null, payment_frequency: c.paymentFrequency||null, currency: c.currency||null,
+      governing_law: c.governingLaw||null, our_signatory: c.ourSignatory||null, our_signatory_title: c.ourSignatoryTitle||null,
+      their_signatory: c.theirSignatory||null, their_signatory_title: c.theirSignatoryTitle||null, signed_date: c.signedDate||null,
+      key_terms: c.keyTerms||null, document_body: c.documentBody||null, reminders: c.reminders||null
     }, {onConflict:'id'}).select('id');
     if (r && r.error) throw new Error(r.error.message);
     var rec = (DB.contracts||[]).find(function(x){return x.id===c.id;});

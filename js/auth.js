@@ -2130,7 +2130,15 @@ async function syncAllFromCloud(silent) {
             scope:r.scope||'', notes:r.notes||'',
             dateCreated:r.date_created||'', dateExecuted:r.date_executed||'',
             dateExpires:r.date_expires||'', woId:r.wo_id||null,
-            parentContractId:r.parent_contract_id||null, createdAt:r.created_at
+            parentContractId:r.parent_contract_id||null, createdAt:r.created_at,
+            counterpartyName:r.counterparty_name||'', counterpartyAddress:r.counterparty_address||'',
+            counterpartyEmail:r.counterparty_email||'', effectiveDate:r.effective_date||'',
+            termMonths:(r.term_months!=null?r.term_months:null), renewalType:r.renewal_type||'',
+            renewalNoticeDays:(r.renewal_notice_days!=null?r.renewal_notice_days:null), renewalDate:r.renewal_date||'',
+            paymentTerms:r.payment_terms||'', paymentFrequency:r.payment_frequency||'', currency:r.currency||'USD',
+            governingLaw:r.governing_law||'', ourSignatory:r.our_signatory||'', ourSignatoryTitle:r.our_signatory_title||'',
+            theirSignatory:r.their_signatory||'', theirSignatoryTitle:r.their_signatory_title||'', signedDate:r.signed_date||'',
+            keyTerms:r.key_terms||null, documentBody:r.document_body||'', reminders:r.reminders||null
           };
         });
         var ctrIds = ctrMapped.map(function(r){ return String(r.id); });
@@ -4099,7 +4107,15 @@ async function pushAllToCloud() {
           scope:ctr.scope||null, notes:ctr.notes||null,
           date_created:ctr.dateCreated||null, date_executed:ctr.dateExecuted||null,
           date_expires:ctr.dateExpires||null, wo_id:ctr.woId||null,
-          parent_contract_id:ctr.parentContractId||null, created_at:ctr.createdAt||new Date().toISOString()
+          parent_contract_id:ctr.parentContractId||null, created_at:ctr.createdAt||new Date().toISOString(),
+          counterparty_name:ctr.counterpartyName||null, counterparty_address:ctr.counterpartyAddress||null,
+          counterparty_email:ctr.counterpartyEmail||null, effective_date:ctr.effectiveDate||null,
+          term_months:(ctr.termMonths!=null?ctr.termMonths:null), renewal_type:ctr.renewalType||null,
+          renewal_notice_days:(ctr.renewalNoticeDays!=null?ctr.renewalNoticeDays:null), renewal_date:ctr.renewalDate||null,
+          payment_terms:ctr.paymentTerms||null, payment_frequency:ctr.paymentFrequency||null, currency:ctr.currency||null,
+          governing_law:ctr.governingLaw||null, our_signatory:ctr.ourSignatory||null, our_signatory_title:ctr.ourSignatoryTitle||null,
+          their_signatory:ctr.theirSignatory||null, their_signatory_title:ctr.theirSignatoryTitle||null, signed_date:ctr.signedDate||null,
+          key_terms:ctr.keyTerms||null, document_body:ctr.documentBody||null, reminders:ctr.reminders||null
         }, {onConflict:'id'}));
       } catch(ctrErr) { console.warn('[Push] contract:', ctrErr.message||ctrErr); }
     }

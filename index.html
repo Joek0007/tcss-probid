@@ -6559,6 +6559,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
             <option value="owner">Owner Service Agreement</option>
             <option value="tm">T&amp;M Service Agreement</option>
             <option value="msa">Master Service Agreement</option>
+            <option value="nda">Mutual NDA</option>
             <option value="change_order">Change Order</option>
           </select>
         </div>
@@ -6581,6 +6582,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div>
           <label class="form-label">Status</label>
           <select id="contract-status" class="form-control">
+            <option value="template">Template</option>
             <option value="draft">Draft</option>
             <option value="sent">Sent to Client</option>
             <option value="executed">Executed</option>
@@ -6607,9 +6609,127 @@ body.role-lead-tech .page-settings-btn{display:none!important}
           </select>
         </div>
       </div>
+      <!-- ── Counterparty & signatories ─────────────────────────────── -->
+      <div style="border-top:1px solid #eef2f6;margin:4px 0 12px;padding-top:12px">
+        <div style="font-size:11px;font-weight:800;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px">Counterparty &amp; Signatories</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:12px">
+          <div>
+            <label class="form-label">Counterparty (legal name)</label>
+            <input id="contract-counterparty-name" class="form-control" placeholder="Other party's full legal name">
+          </div>
+          <div>
+            <label class="form-label">Notices Email</label>
+            <input id="contract-counterparty-email" class="form-control" type="email" placeholder="notices@counterparty.com">
+          </div>
+          <div style="grid-column:1 / -1">
+            <label class="form-label">Counterparty Address</label>
+            <input id="contract-counterparty-address" class="form-control" placeholder="Registered / billing address">
+          </div>
+          <div>
+            <label class="form-label">Our Signatory</label>
+            <input id="contract-our-signatory" class="form-control" placeholder="Name">
+          </div>
+          <div>
+            <label class="form-label">Our Signatory Title</label>
+            <input id="contract-our-signatory-title" class="form-control" placeholder="Title">
+          </div>
+          <div>
+            <label class="form-label">Their Signatory</label>
+            <input id="contract-their-signatory" class="form-control" placeholder="Name">
+          </div>
+          <div>
+            <label class="form-label">Their Signatory Title</label>
+            <input id="contract-their-signatory-title" class="form-control" placeholder="Title">
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Dates & renewal ────────────────────────────────────────── -->
+      <div style="border-top:1px solid #eef2f6;margin:4px 0 12px;padding-top:12px">
+        <div style="font-size:11px;font-weight:800;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px">Dates &amp; Renewal</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px">
+          <div>
+            <label class="form-label">Effective Date</label>
+            <input id="contract-effective-date" class="form-control" type="date">
+          </div>
+          <div>
+            <label class="form-label">Initial Term (months)</label>
+            <input id="contract-term-months" class="form-control" type="number" min="0" step="1" placeholder="e.g. 12">
+          </div>
+          <div>
+            <label class="form-label">Renewal / Opt-Out Date</label>
+            <input id="contract-renewal-date" class="form-control" type="date">
+          </div>
+          <div>
+            <label class="form-label">Renewal</label>
+            <select id="contract-renewal-type" class="form-control">
+              <option value="">Not specified</option>
+              <option value="none">No renewal</option>
+              <option value="auto_renew">Auto-renew</option>
+              <option value="manual">Manual renewal</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Renewal Notice (days)</label>
+            <input id="contract-renewal-notice-days" class="form-control" type="number" min="0" step="1" placeholder="e.g. 60">
+          </div>
+          <div>
+            <label class="form-label">Signed Date</label>
+            <input id="contract-signed-date" class="form-control" type="date">
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Commercials ────────────────────────────────────────────── -->
+      <div style="border-top:1px solid #eef2f6;margin:4px 0 12px;padding-top:12px">
+        <div style="font-size:11px;font-weight:800;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px">Commercials</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px">
+          <div>
+            <label class="form-label">Payment Terms</label>
+            <input id="contract-payment-terms" class="form-control" placeholder="e.g. Net 30">
+          </div>
+          <div>
+            <label class="form-label">Billing Frequency</label>
+            <input id="contract-payment-frequency" class="form-control" placeholder="e.g. Monthly, Per SOW">
+          </div>
+          <div>
+            <label class="form-label">Currency</label>
+            <input id="contract-currency" class="form-control" value="USD" placeholder="USD">
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Key legal terms ────────────────────────────────────────── -->
+      <div style="border-top:1px solid #eef2f6;margin:4px 0 12px;padding-top:12px">
+        <div style="font-size:11px;font-weight:800;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px">Key Terms</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:10px">
+          <div>
+            <label class="form-label">Governing Law</label>
+            <input id="contract-governing-law" class="form-control" placeholder="e.g. North Carolina">
+          </div>
+          <div>
+            <label class="form-label">Termination for Convenience (days' notice)</label>
+            <input id="contract-kt-termination-days" class="form-control" type="number" min="0" step="1" placeholder="e.g. 30">
+          </div>
+          <div style="grid-column:1 / -1">
+            <label class="form-label">Insurance Required</label>
+            <input id="contract-kt-insurance" class="form-control" placeholder="e.g. $1M GL, $1M E&amp;O, cyber">
+          </div>
+        </div>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="contract-kt-confidentiality"> Confidentiality</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="contract-kt-indemnification"> Indemnification</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="contract-kt-liability"> Limitation of Liability</label>
+        </div>
+      </div>
+
       <div style="margin-bottom:14px">
         <label class="form-label">Scope Summary</label>
         <textarea id="contract-scope" class="form-control" rows="3" placeholder="Brief description of work covered by this contract..."></textarea>
+      </div>
+      <div style="margin-bottom:14px">
+        <label class="form-label">Agreement Body <span style="font-weight:400;color:#90a4ae">— the full contract text (shareable / printable)</span></label>
+        <textarea id="contract-document-body" class="form-control" rows="8" placeholder="Paste or write the full agreement text here. Templates come pre-filled — edit the bracketed placeholders for each deal."></textarea>
       </div>
       <div id="contract-co-section" style="display:none;margin-bottom:14px">
         <label class="form-label">Parent Contract</label>
@@ -7960,13 +8080,13 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/notifrules.js?v=r293"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=20260919ix"></script>
-<script src="js/contracts.js?v=20261025ctrsync"></script>
+<script src="js/contracts.js?v=r298ctrfields"></script>
   <script src="js/recurring.js?v=r294"></script>
   <script src="js/equipment.js?v=r293"></script>
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r296mousemove"></script>
-  <script src="js/auth.js?v=r295"></script>
+  <script src="js/auth.js?v=r298"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9453,7 +9573,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r297';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r298';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-11-29';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
