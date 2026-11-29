@@ -2071,6 +2071,7 @@ async function syncAllFromCloud(silent) {
             nextBillingDate:r.next_billing_date||'', lastBilledDate:r.last_billed_date||'',
             lineItems:r.line_items||[], notes:r.notes||'',
             doNotBill:!!r.do_not_bill, sortOrder:r.sort_order||0,
+            renewalMode:r.renewal_mode||'perpetual', deliveryMode:r.delivery_mode||'send',
             priceHistory:r.price_history||[], createdAt:r.created_at
           };
         });
@@ -4049,6 +4050,7 @@ async function pushAllToCloud() {
           next_billing_date:rc.nextBillingDate||null, last_billed_date:rc.lastBilledDate||null,
           line_items:rc.lineItems||[], notes:rc.notes||null,
           do_not_bill:!!rc.doNotBill, sort_order:rc.sortOrder||0,
+          renewal_mode:rc.renewalMode||'perpetual', delivery_mode:rc.deliveryMode||'send',
           price_history:rc.priceHistory||[], created_at:rc.createdAt||new Date().toISOString()
         }));
         if (!(_rcRes && _rcRes.error) && (typeof _writesBlocked!=='function' || !_writesBlocked())) { rc._synced = true; _officeMarkSynced('recurring_contracts', rc); }

@@ -851,7 +851,9 @@ function openNewRC() {
   document.getElementById('rc-cycle').value = 'monthly';
   document.getElementById('rc-billing-day').value = '1';
   document.getElementById('rc-status').value = 'active';
-  document.getElementById('rc-auto-renew').checked = true;
+  document.getElementById('rc-renewal-mode').value = 'perpetual';
+  document.getElementById('rc-delivery-mode').value = 'send';
+  _rcUpdateTermBadge();
   var dnbEl2 = document.getElementById('rc-do-not-bill'); if(dnbEl2) dnbEl2.checked = false;
   document.getElementById('rc-delivery').value = 'email';
   document.getElementById('rc-client-email').value = '';
@@ -882,7 +884,9 @@ function openRCModal(id) {
   document.getElementById('rc-cycle').value = c.billingCycle||'monthly';
   document.getElementById('rc-billing-day').value = c.billingDay||1;
   document.getElementById('rc-status').value = c.status||'active';
-  document.getElementById('rc-auto-renew').checked = !!c.autoRenew;
+  document.getElementById('rc-renewal-mode').value = c.renewalMode || 'perpetual';
+  document.getElementById('rc-delivery-mode').value = c.deliveryMode || 'send';
+  _rcUpdateTermBadge();
   var dnbEl = document.getElementById('rc-do-not-bill'); if(dnbEl) dnbEl.checked = !!c.doNotBill;
   document.getElementById('rc-delivery').value = c.deliveryMethod||'email';
   document.getElementById('rc-client-email').value = c.clientEmail||'';
@@ -982,6 +986,24 @@ function rcAddLine() {
 }
 
 // ── Save contract ──────────────────────────────────────────────────────────────
+function _rcUpdateTermBadge(){
+  var badge = document.getElementById('rc-term-badge'); if(!badge) return;
+  var mode = (document.getElementById('rc-renewal-mode')||{}).value||'perpetual';
+  var end  = (document.getElementById('rc-contract-end')||{}).value||'';
+  var today = (typeof getTodayISO==='function')?getTodayISO():new Date().toISOString().slice(0,10);
+  if((mode==='review'||mode==='fixed') && end && end < today){
+    badge.innerHTML = '<span style="color:#c62828;font-weight:700">&#9888; Term ended '+end+' &mdash; '+(mode==='review'?'needs renewal':'plan complete')+'</span>';
+  } else if(mode==='perpetual'){
+    badge.innerHTML = '<span style="color:#546e7a">Bills every cycle until cancelled (end date ignored).</span>';
+  } else if(mode==='auto_renew'){
+    badge.innerHTML = '<span style="color:#2e7d32">Renews automatically at the end date.</span>';
+  } else if(mode==='fixed'){
+    badge.innerHTML = '<span style="color:#546e7a">Stops at the end date (no renewal) &mdash; e.g. a payment plan.</span>';
+  } else {
+    badge.innerHTML = '<span style="color:#546e7a">Pauses at the end date for review before renewing.</span>';
+  }
+}
+
 function saveRC() {
   var client = document.getElementById('rc-client').value.trim();
   var type   = document.getElementById('rc-type').value;
@@ -999,7 +1021,9 @@ function saveRC() {
     billingCycle:   document.getElementById('rc-cycle').value,
     billingDay:     parseInt(document.getElementById('rc-billing-day').value)||1,
     status:         document.getElementById('rc-status').value,
-    autoRenew:      document.getElementById('rc-auto-renew').checked,
+    autoRenew:      (document.getElementById('rc-renewal-mode').value === 'auto_renew'),
+    renewalMode:    document.getElementById('rc-renewal-mode').value,
+    deliveryMode:   document.getElementById('rc-delivery-mode').value,
     deliveryMethod: document.getElementById('rc-delivery').value,
     clientEmail:    document.getElementById('rc-client-email').value.trim(),
     contractStart:  document.getElementById('rc-contract-start').value,
@@ -2126,6 +2150,7 @@ function _pushRCToSupabase(c) {
     next_billing_date:c.nextBillingDate||null, last_billed_date:c.lastBilledDate||null,
     line_items:c.lineItems||[], notes:c.notes||null,
     do_not_bill:!!c.doNotBill, sort_order:c.sortOrder||0,
+    renewal_mode:c.renewalMode||'perpetual', delivery_mode:c.deliveryMode||'send',
     price_history:c.priceHistory||[],
     created_at:c.createdAt
   }).then(function(r){
