@@ -404,7 +404,11 @@
 
   /* ---------- activity + lifecycle listeners ---------- */
   function _wire() {
-    ['mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach(function (ev) {
+    // r296: mousemove + wheel added — reading/reviewing a screen (moving the mouse, not clicking)
+    // now counts as activity, so the idle clock reflects real use. markActive() is throttled to one
+    // write / 15s, so a constant mousemove stream is cheap. Fixes "locks sooner than an hour" when a
+    // user reads for a while then tabs away and back (idle was counting their reading time).
+    ['mousedown', 'keydown', 'touchstart', 'scroll', 'click', 'mousemove', 'wheel'].forEach(function (ev) {
       document.addEventListener(ev, function () { if (!_locked) markActive(); }, { passive: true });
     });
     document.addEventListener('visibilitychange', function () {
