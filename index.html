@@ -6745,6 +6745,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="closeModal(&apos;modal-contract&apos;)">Cancel</button>
       <button class="btn btn-outline" onclick="printContractTemplate()" id="contract-print-btn" style="display:none">&#128424; Print Template</button>
+      <button class="btn btn-outline" onclick="duplicateContract()" id="contract-savenew-btn" style="display:none" title="Create a new contract from this one (use a template without overwriting it)">&#128196; Save as New</button>
       <button class="btn btn-primary" onclick="saveContract()">&#128190; Save Contract</button>
     </div>
   </div>
@@ -8080,7 +8081,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/notifrules.js?v=r293"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=20260919ix"></script>
-<script src="js/contracts.js?v=r298ctrfields"></script>
+<script src="js/contracts.js?v=r299savenew"></script>
   <script src="js/recurring.js?v=r294"></script>
   <script src="js/equipment.js?v=r293"></script>
   <script src="js/voip.js?v=r297"></script>
@@ -9573,7 +9574,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r298';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r299';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-11-29';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

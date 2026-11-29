@@ -4,6 +4,7 @@
 //   dateCreated, dateExecuted, dateExpires, woId, parentContractId, createdAt }
 
 var _contractCurrentId = null;
+var _contractOpenedStatus = null;   // status of the record as opened (guards template overwrite)
 
 var CONTRACT_TYPES = {
   subcontractor: { label: 'Subcontractor Agreement', icon: '🤝', color: '#1565c0' },
@@ -171,6 +172,7 @@ function renderContracts() {
 // ── Open new contract modal ────────────────────────────────────────────────────
 function openNewContract() {
   _contractCurrentId = null;
+  _contractOpenedStatus = null;
   document.getElementById('contract-modal-title').textContent = 'New Contract';
   document.getElementById('contract-type').value = '';
   document.getElementById('contract-number').value = '';
@@ -187,6 +189,7 @@ function openNewContract() {
   _contractResetExtra();
   document.getElementById('contract-co-section').style.display = 'none';
   document.getElementById('contract-print-btn').style.display = 'none';
+  var _snb0 = document.getElementById('contract-savenew-btn'); if (_snb0) _snb0.style.display = 'none';
   _populateContractWOSelect();
   _populateContractParentSelect();
   openModal('modal-contract');
@@ -197,6 +200,7 @@ function openContractModal(id) {
   var c = (DB.contracts||[]).find(function(x){return x.id===id;});
   if (!c) return;
   _contractCurrentId = id;
+  _contractOpenedStatus = c.status || '';
   document.getElementById('contract-modal-title').textContent = c.number || 'Contract';
   document.getElementById('contract-type').value = c.type||'';
   document.getElementById('contract-number').value = c.number||'';
@@ -214,6 +218,7 @@ function openContractModal(id) {
   _populateContractParentSelect(c.parentContractId);
   document.getElementById('contract-co-section').style.display = c.type==='change_order'?'':'none';
   document.getElementById('contract-print-btn').style.display = '';
+  var _snb = document.getElementById('contract-savenew-btn'); if (_snb) _snb.style.display = '';
   openModal('modal-contract');
   // Prev/next arrows — step through contracts by number
   if (typeof showDocNav === 'function') showDocNav('contract', id, openContractModal, null, 'modal-contract');
@@ -263,6 +268,16 @@ function saveContract() {
   var client = document.getElementById('contract-client').value.trim();
   if (!type || !client) { showToast('Type and Client are required','warning',2500); return; }
 
+  // Guard: opened a TEMPLATE? Saving in place OVERWRITES the reusable template. Steer the
+  // user to "Save as New" unless they really mean to edit the template itself.
+  if (_contractOpenedStatus === 'template') {
+    var keepTpl = document.getElementById('contract-status').value === 'template';
+    var msg = keepTpl
+      ? 'This is a TEMPLATE. Save changes to the template itself?\n\nTo build a contract FROM it instead, click Cancel, then "Save as New".'
+      : 'You opened a TEMPLATE and are saving it as a real contract — this will OVERWRITE (consume) the template.\n\nClick Cancel, then "Save as New" to keep the template intact.\n\nOverwrite the template anyway?';
+    if (!confirm(msg)) return;
+  }
+
   if (!DB.contracts) DB.contracts = [];
 
   var isNew = !_contractCurrentId;
@@ -299,6 +314,48 @@ function saveContract() {
   closeModal('modal-contract');
   renderContracts();
   showToast('Contract '+(data.number||'')+(isNew?' created':' updated')+' ✓','success',2500);
+}
+
+// ── Save as New (duplicate) ─────────────────────────────────────────────────────
+// Clone the CURRENT form (edits included) into a brand-new DRAFT contract with its own
+// id + number — the way you "use" a template without consuming it. A template cloned this
+// way becomes a draft; signed/executed dates are cleared (a fresh contract isn't signed yet).
+function duplicateContract() {
+  var type   = document.getElementById('contract-type').value;
+  var client = document.getElementById('contract-client').value.trim();
+  if (!type || !client) { showToast('Type and Client are required','warning',2500); return; }
+  if (!DB.contracts) DB.contracts = [];
+
+  var newId  = 'ctr-'+Date.now();
+  var curStatus = document.getElementById('contract-status').value||'draft';
+  var newStatus = curStatus==='template' ? 'draft' : curStatus;
+
+  var data = {
+    id:               newId,
+    number:           _nextContractNumber(type),
+    type:             type,
+    client:           client,
+    project:          document.getElementById('contract-project').value.trim(),
+    value:            parseFloat(document.getElementById('contract-value').value)||0,
+    status:           newStatus,
+    scope:            document.getElementById('contract-scope').value.trim(),
+    notes:            document.getElementById('contract-notes').value.trim(),
+    dateCreated:      getTodayISO(),
+    dateExecuted:     '',              // fresh contract — not executed yet
+    dateExpires:      document.getElementById('contract-date-expires').value,
+    woId:             document.getElementById('contract-wo').value||null,
+    parentContractId: document.getElementById('contract-parent').value||null,
+    createdAt:        new Date().toISOString(),
+  };
+  _contractCollectExtra(data);
+  data.signedDate = null;             // fresh contract — not signed yet
+
+  DB.contracts.push(data);
+  saveDB();
+  _pushContractToSupabase(data);
+  renderContracts();
+  showToast('New contract '+(data.number||'')+' created from '+(document.getElementById('contract-number').value||'template')+' ✓','success',3000);
+  openContractModal(newId);           // reopen on the new draft so the user keeps editing it
 }
 
 // ── Delete contract ───────────────────────────────────────────────────────────
