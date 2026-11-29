@@ -380,7 +380,7 @@ var _CHILD_HASH_KEYS = {
   // cloud-pulled contract and the same contract after a local save hash IDENTICALLY, so only a REAL
   // local edit flips the hash — an unedited contract is skipped by the sweep, leaving the server's
   // auto-billing date advancement intact.
-  recurring_contracts:['number','client','type','billingCycle','billingDay','status','autoRenew','deliveryMethod','clientEmail','contractStart','contractEnd','nextBillingDate','lastBilledDate','lineItems','notes','doNotBill','sortOrder','priceHistory']
+  recurring_contracts:['number','client','type','billingCycle','billingDay','status','autoRenew','deliveryMethod','clientEmail','contractStart','contractEnd','nextBillingDate','lastBilledDate','lineItems','notes','doNotBill','sortOrder','priceHistory','renewalMode','deliveryMode','paymentsTotal']
 };
 function _childHash(table, row){
   var keys = _CHILD_HASH_KEYS[table]; if (!keys || !row) return '';
@@ -2072,6 +2072,7 @@ async function syncAllFromCloud(silent) {
             lineItems:r.line_items||[], notes:r.notes||'',
             doNotBill:!!r.do_not_bill, sortOrder:r.sort_order||0,
             renewalMode:r.renewal_mode||'perpetual', deliveryMode:r.delivery_mode||'send',
+            paymentsTotal:(r.payments_total!=null?r.payments_total:null), paymentsMade:r.payments_made||0,
             priceHistory:r.price_history||[], createdAt:r.created_at
           };
         });
@@ -4066,6 +4067,7 @@ async function pushAllToCloud() {
           line_items:rc.lineItems||[], notes:rc.notes||null,
           do_not_bill:!!rc.doNotBill, sort_order:rc.sortOrder||0,
           renewal_mode:rc.renewalMode||'perpetual', delivery_mode:rc.deliveryMode||'send',
+          payments_total:(rc.paymentsTotal!=null?rc.paymentsTotal:null), payments_made:parseInt(rc.paymentsMade,10)||0,
           price_history:rc.priceHistory||[], created_at:rc.createdAt||new Date().toISOString()
         }));
         if (!(_rcRes && _rcRes.error) && (typeof _writesBlocked!=='function' || !_writesBlocked())) { rc._synced = true; _officeMarkSynced('recurring_contracts', rc); }

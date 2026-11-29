@@ -6,6 +6,7 @@
 //   nextBillingDate, lastBilledDate, notes, createdAt }
 
 var _rcCurrentId   = null;
+var _rcCurPaymentsMade = 0;   // Phase 8: installments already billed on the contract being edited
 var _rcLineItems   = [];
 var _rcRunLog      = [];   // in-memory log for current session
 
@@ -853,6 +854,8 @@ function openNewRC() {
   document.getElementById('rc-status').value = 'active';
   document.getElementById('rc-renewal-mode').value = 'perpetual';
   document.getElementById('rc-delivery-mode').value = 'send';
+  _rcCurPaymentsMade = 0;
+  var ptNew = document.getElementById('rc-payments-total'); if(ptNew) ptNew.value = '';
   _rcUpdateTermBadge();
   var dnbEl2 = document.getElementById('rc-do-not-bill'); if(dnbEl2) dnbEl2.checked = false;
   document.getElementById('rc-delivery').value = 'email';
@@ -886,6 +889,8 @@ function openRCModal(id) {
   document.getElementById('rc-status').value = c.status||'active';
   document.getElementById('rc-renewal-mode').value = c.renewalMode || 'perpetual';
   document.getElementById('rc-delivery-mode').value = c.deliveryMode || 'send';
+  _rcCurPaymentsMade = parseInt(c.paymentsMade,10)||0;
+  var ptEd = document.getElementById('rc-payments-total'); if(ptEd) ptEd.value = (c.paymentsTotal!=null?c.paymentsTotal:'');
   _rcUpdateTermBadge();
   var dnbEl = document.getElementById('rc-do-not-bill'); if(dnbEl) dnbEl.checked = !!c.doNotBill;
   document.getElementById('rc-delivery').value = c.deliveryMethod||'email';
@@ -1002,6 +1007,21 @@ function _rcUpdateTermBadge(){
   } else {
     badge.innerHTML = '<span style="color:#546e7a">Pauses at the end date for review before renewing.</span>';
   }
+  // Phase 8: installments control shows only for a fixed-term payment plan
+  var insWrap = document.getElementById('rc-installments-wrap');
+  if(insWrap){
+    insWrap.style.display = (mode==='fixed') ? '' : 'none';
+    var prog = document.getElementById('rc-payments-progress');
+    var totEl = document.getElementById('rc-payments-total');
+    var tot = totEl ? (parseInt(totEl.value,10)||0) : 0;
+    if(prog){
+      if(mode==='fixed' && tot>0){
+        var done = _rcCurPaymentsMade||0;
+        prog.textContent = done+' of '+tot+' paid'+(done>=tot?' — plan complete':'');
+        prog.style.color = (done>=tot)?'#2e7d32':'#546e7a';
+      } else { prog.textContent=''; }
+    }
+  }
 }
 
 function saveRC() {
@@ -1024,6 +1044,8 @@ function saveRC() {
     autoRenew:      (document.getElementById('rc-renewal-mode').value === 'auto_renew'),
     renewalMode:    document.getElementById('rc-renewal-mode').value,
     deliveryMode:   document.getElementById('rc-delivery-mode').value,
+    paymentsTotal:  (document.getElementById('rc-renewal-mode').value==='fixed' && (parseInt((document.getElementById('rc-payments-total')||{}).value,10)||0)>0) ? parseInt(document.getElementById('rc-payments-total').value,10) : null,
+    paymentsMade:   isNew ? 0 : (parseInt((DB.recurringContracts.find(function(c){return c.id===id;})||{}).paymentsMade,10)||0),
     deliveryMethod: document.getElementById('rc-delivery').value,
     clientEmail:    document.getElementById('rc-client-email').value.trim(),
     contractStart:  document.getElementById('rc-contract-start').value,
@@ -2151,6 +2173,7 @@ function _pushRCToSupabase(c) {
     line_items:c.lineItems||[], notes:c.notes||null,
     do_not_bill:!!c.doNotBill, sort_order:c.sortOrder||0,
     renewal_mode:c.renewalMode||'perpetual', delivery_mode:c.deliveryMode||'send',
+    payments_total:(c.paymentsTotal!=null?c.paymentsTotal:null), payments_made:parseInt(c.paymentsMade,10)||0,
     price_history:c.priceHistory||[],
     created_at:c.createdAt
   }).then(function(r){
