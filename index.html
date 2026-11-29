@@ -1687,6 +1687,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <a class="nav-item" data-page="invoices" href="#/invoices"><span class="nav-icon">🧾</span>Invoices</a>
     <a class="nav-item" data-page="contracts" href="#/contracts"><span class="nav-icon">📄</span>Contracts</a>
     <a class="nav-item" data-page="recurring" href="#/recurring"><span class="nav-icon">🔄</span>Managed Services</a>
+    <a class="nav-item" data-page="equipment" href="#/equipment"><span class="nav-icon">📞</span>Equipment Ledger</a>
     <a class="nav-item" data-page="purchaseorders" href="#/purchaseorders"><span class="nav-icon">📦</span>Purchase Orders</a>
     <a class="nav-item" data-page="rfq" href="#/rfq"><span class="nav-icon">📝</span>Request for Quote</a>
     <a class="nav-item" data-page="expenses" href="#/expenses"><span class="nav-icon">💰</span>Expenses</a>
@@ -6259,6 +6260,93 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 </div>
 
 <!-- RECURRING CONTRACT MODAL -->
+<!-- ── Equipment Ledger (Phase 7) ─────────────────────────────────────────────── -->
+<div class="page" id="page-equipment">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
+    <h2 id="eq-title" style="font-size:20px;font-weight:700;color:#0d1b2a">&#128222; Equipment on Site</h2>
+    <div style="display:flex;gap:8px;align-items:center">
+      <select id="eq-client" onchange="eqSelectClient(this.value)" style="padding:8px 12px;border:1px solid #e0e7ef;border-radius:8px;background:#f5f7fa;font-size:13px;min-width:200px">
+        <option value="">— pick a customer —</option>
+      </select>
+      <button class="btn btn-primary" onclick="openEqEntry()">+ Log a change</button>
+    </div>
+  </div>
+  <div style="color:#6b7280;font-size:12.5px;margin:-8px 0 14px">Non-billable inventory worksheet · <span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2f6;color:#475569">Internal only</span></div>
+
+  <div id="eq-stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px"></div>
+
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;margin-bottom:16px;overflow:hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid #e5e7eb">
+      <h3 style="font-size:15px;margin:0;color:#0d1b2a">Current inventory</h3>
+      <span style="color:#6b7280;font-size:12px">net of all adds &amp; removes</span>
+    </div>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr style="background:#fafbfc">
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.03em">Item</th>
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">ID / MAC</th>
+        <th style="text-align:right;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">On site</th>
+        <th style="text-align:right;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Unit cost</th>
+        <th style="text-align:right;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Ext.</th>
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Location</th>
+      </tr></thead>
+      <tbody id="eq-inventory"></tbody>
+    </table>
+    <div style="padding:11px 16px;background:#fafbfc;color:#6b7280;font-size:12px;border-top:1px solid #e5e7eb">Quantities are computed live from the log below — this table is never edited directly.</div>
+  </div>
+
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid #e5e7eb">
+      <h3 style="font-size:15px;margin:0;color:#0d1b2a">History (adds · removes · moves · changes)</h3>
+      <span style="color:#6b7280;font-size:12px">&#128274; append-only — permanent record</span>
+    </div>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr style="background:#fafbfc">
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Date</th>
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Action</th>
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Item</th>
+        <th style="text-align:right;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Qty</th>
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">Detail</th>
+        <th style="text-align:left;padding:10px 16px;font-size:11px;color:#6b7280;text-transform:uppercase">By</th>
+      </tr></thead>
+      <tbody id="eq-history"></tbody>
+    </table>
+    <div style="padding:11px 16px;background:#fafbfc;color:#6b7280;font-size:12px;border-top:1px solid #e5e7eb">A mistake is corrected with an offsetting entry (e.g. a Remove), never by editing history — so the full trail stays intact.</div>
+  </div>
+</div>
+
+<!-- ── Equipment Ledger: add-entry modal ──────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-eqled">
+  <div class="modal-box" style="max-width:560px;width:95%">
+    <div class="modal-header">
+      <span>Log a change — <span id="eq-entry-client" style="font-weight:600"></span></span>
+      <button class="modal-close" onclick="closeModal(&apos;modal-eqled&apos;)">&#10005;</button>
+    </div>
+    <div class="modal-body" style="padding:20px;max-height:78vh;overflow-y:auto">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+        <button id="eq-act-add"    type="button" onclick="eqSetAction('add')"    style="border:1px solid #2563eb;background:#2563eb;color:#fff;border-radius:8px;padding:7px 13px;font-size:12.5px;font-weight:600;cursor:pointer">＋ Add</button>
+        <button id="eq-act-remove" type="button" onclick="eqSetAction('remove')" style="border:1px solid #e0e7ef;background:#fff;color:#1f2a37;border-radius:8px;padding:7px 13px;font-size:12.5px;font-weight:600;cursor:pointer">－ Remove</button>
+        <button id="eq-act-move"   type="button" onclick="eqSetAction('move')"   style="border:1px solid #e0e7ef;background:#fff;color:#1f2a37;border-radius:8px;padding:7px 13px;font-size:12.5px;font-weight:600;cursor:pointer">⇄ Move</button>
+        <button id="eq-act-change" type="button" onclick="eqSetAction('change')" style="border:1px solid #e0e7ef;background:#fff;color:#1f2a37;border-radius:8px;padding:7px 13px;font-size:12.5px;font-weight:600;cursor:pointer">✎ Change</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+        <div style="grid-column:1/3"><label class="form-label">Item *</label><input id="eq-item" class="form-control" placeholder="e.g. Yealink T46U desk phone"></div>
+        <div><label class="form-label">Make / model</label><input id="eq-model" class="form-control"></div>
+        <div><label class="form-label">ID / MAC / serial</label><input id="eq-id" class="form-control" placeholder="MAC-…"></div>
+        <div><label class="form-label">Qty</label><input id="eq-qty" class="form-control" type="number" value="1" min="1"></div>
+        <div><label class="form-label">Unit cost</label><input id="eq-cost" class="form-control" type="number" step="0.01" placeholder="0.00"></div>
+        <div id="eq-from-wrap" style="display:none"><label class="form-label">Move from</label><input id="eq-from" class="form-control"></div>
+        <div><label class="form-label" id="eq-to-label">Location</label><input id="eq-to" class="form-control"></div>
+        <div><label class="form-label">Date</label><input id="eq-date" class="form-control" type="date"></div>
+        <div style="grid-column:1/3"><label class="form-label">Note</label><input id="eq-note" class="form-control" placeholder="e.g. added for patio expansion"></div>
+      </div>
+    </div>
+    <div class="modal-footer" style="padding:14px 20px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid #eef2f6">
+      <button class="btn btn-outline" onclick="closeModal(&apos;modal-eqled&apos;)">Cancel</button>
+      <button class="btn btn-primary" onclick="saveEqEntry()">Save entry</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-rc">
   <div class="modal-box" style="max-width:740px;width:95%">
     <div class="modal-header">
@@ -7807,7 +7895,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r274notifengine"></script>
+<script src="js/core.js?v=r293"></script>
 <script src="js/quotes.js?v=r273changereq"></script>
 <script src="js/qq-selftest.js?v=20260919jg"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -7833,14 +7921,15 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/reports.js?v=r273changereq"></script>
 <script src="js/expenses.js?v=r276notiflinks"></script>
 <script src="js/perdiem.js?v=20260919kd"></script>
-<script src="js/notifrules.js?v=r291"></script>
+<script src="js/notifrules.js?v=r293"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=20260919ix"></script>
 <script src="js/contracts.js?v=20261025ctrsync"></script>
   <script src="js/recurring.js?v=r292"></script>
+  <script src="js/equipment.js?v=r293"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=20261121r205sticky"></script>
-  <script src="js/auth.js?v=r292"></script>
+  <script src="js/auth.js?v=r293"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9327,8 +9416,8 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r292';          // <-- the number to bump every deploy
-  window.APP_BUILD_DATE = '2026-11-28';  // <-- date of this build (human context)
+  window.APP_BUILD = 'v9 · r293';          // <-- the number to bump every deploy
+  window.APP_BUILD_DATE = '2026-11-29';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
     var withDate = full + ' · ' + window.APP_BUILD_DATE;

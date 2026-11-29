@@ -241,7 +241,7 @@
       subject:'⏰ RFQ {number} need-by', body:'RFQ {number} is due by {due_date}.',
       recipients:[ _R('owner','Owner'), _R('back_office','Back Office') ] },
     { name:'Contract expiring → office', module:'ct', event:'date', status:'',
-      subject:'⏰ Contract {number} expiring', body:'Managed-services contract {number} ({customer}) expires {due_date}.',
+      subject:'⏰ Contract {number} — {status}', body:'Managed-services contract {number} ({customer}) — {status} (end date {due_date}).',
       recipients:[ _RE('owner','Owner'), _RE('back_office','Back Office') ] },
     { name:'Tool overdue → office', module:'tool', event:'date', status:'',
       subject:'⏰ Tool overdue', body:'A tool is overdue ({customer}) — was due {due_date}.',

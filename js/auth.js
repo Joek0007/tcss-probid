@@ -2088,6 +2088,21 @@ async function syncAllFromCloud(silent) {
       }
     } catch(e) { errors.push('recurring_contracts: '+e.message); }
 
+    // 20b. Equipment ledger (Phase 7) — read-only; append-only table, writes go through the
+    // equipment_ledger_add RPC, so this is a straight pull (no merge/tombstone/push).
+    try {
+      var { data: eqRows, error: eqe } = await _sbSelectAll(function(){ return _sb.from('equipment_ledger').select('*').order('entry_date',{ascending:false}); });
+      if (eqe) { errors.push('equipment_ledger: '+eqe.message); }
+      else if (eqRows) {
+        DB.equipmentLedger = eqRows.map(function(r){
+          return { id:r.id, customerId:r.customer_id||'', client:r.client||'', contractId:r.contract_id||'',
+            action:r.action||'add', itemDesc:r.item_desc||'', makeModel:r.make_model||'', identifier:r.identifier||'',
+            qty:r.qty, unitCost:r.unit_cost, locationFrom:r.location_from||'', locationTo:r.location_to||'',
+            condition:r.condition||'', note:r.note||'', entryDate:r.entry_date||'', actorName:r.actor_name||'', createdAt:r.created_at };
+        });
+      }
+    } catch(e) { errors.push('equipment_ledger: '+e.message); }
+
     // 21. Contracts
     try {
       var { data: ctrRows, error: ctre } = await _sbSelectAll(function(){ return _sb.from('contracts').select('*').order('created_at',{ascending:false}); });
