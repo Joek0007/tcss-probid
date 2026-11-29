@@ -208,6 +208,7 @@ function _notifModuleMap(){
     quote:    { page:'quotes',         opener:F('viewQuote') },
     inv:      { page:'invoices',       opener:F('reprintInvoice') },  // r280 — opens the invoice editor (reprintInvoice has a fetch-by-id fallback for not-in-memory ids)
     ct:       { page:'recurring',       opener:F('openRCDetail') },    // r279 — 'Contract' = Managed Services (recurring_contracts); opens the contract detail
+    contract: { page:'contracts',       opener:F('openContractModal') }, // r300 — legal Contracts register renewal/expiry reminder → opens the contract
     contact:  { page:'customers',      opener:null },                 // ref_id may be a contact → land on Customers
     customer: { page:'customers',      opener:F('openCustomerProfile') },
     tool:     { page:'tools',          opener:null },                 // rec_id is the loan row — land on page

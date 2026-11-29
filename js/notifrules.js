@@ -243,6 +243,11 @@
     { name:'Contract expiring → office', module:'ct', event:'date', status:'',
       subject:'⏰ Contract {number} — {status}', body:'Managed-services contract {number} ({customer}) — {status} (end date {due_date}).',
       recipients:[ _RE('owner','Owner'), _RE('back_office','Back Office') ] },
+    // r300 — legal Contracts register (MSA/Sub/Owner/T&M/NDA/CO): renewal approaching + expiring.
+    // Fired by fn_notif_date_sweep's `contract` block; module 'contract' (NOT 'ct' = Managed Services).
+    { name:'Contract renewal / expiry → office', module:'contract', event:'date', status:'',
+      subject:'⏰ Agreement {number} — {status}', body:'Agreement {number} ({customer}) — {status} ({due_date}).',
+      recipients:[ _RE('owner','Owner'), _RE('back_office','Back Office') ] },
     { name:'Tool overdue → office', module:'tool', event:'date', status:'',
       subject:'⏰ Tool overdue', body:'A tool is overdue ({customer}) — was due {due_date}.',
       recipients:[ _R('owner','Owner'), _R('back_office','Back Office') ] },
@@ -270,12 +275,13 @@
   // r284: bumped 3→4 so seeded tenants pick up the new "WO assigned → tech" rule (engine fold-in).
   // r286: bumped 4→5 so seeded tenants pick up the 5 date/overdue reminder rules.
   // r287: bumped 5→6 so seeded tenants pick up WO rescheduled ('updated') + WO comment rules.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=6); }catch(e){ return false; } }
+  // r300: bumped 6→7 so seeded tenants pick up the Contract renewal/expiry reminder rule.
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=7); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 6;
+      DB.settings.notifDefaultsSeededV = 7;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();
