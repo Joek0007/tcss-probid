@@ -74,7 +74,7 @@
   function modStatuses(k){
     if(k==='wo'){
       try{
-        var list=(window.DB&&DB.woSettings&&DB.woSettings.statuses&&DB.woSettings.statuses.length)
+        var list=(typeof DB!=='undefined'&&DB.woSettings&&DB.woSettings.statuses&&DB.woSettings.statuses.length)   // r291: DB is lexical, not window.DB — honor custom woSettings statuses (fallback to WO_STATUSES unchanged)
           ? DB.woSettings.statuses
           : (typeof WO_STATUSES!=='undefined'?WO_STATUSES:[]);
         var out=[];
