@@ -2104,6 +2104,19 @@ async function syncAllFromCloud(silent) {
       }
     } catch(e) { errors.push('equipment_ledger: '+e.message); }
 
+    // 20c. VOIP invoices (imported DataGate invoices) — read-only pull; writes go through the import upsert.
+    try {
+      var { data: viRows, error: vie } = await _sbSelectAll(function(){ return _sb.from('voip_invoices').select('*').order('period',{ascending:false}); });
+      if (vie) { errors.push('voip_invoices: '+vie.message); }
+      else if (viRows) {
+        DB.voipInvoices = viRows.map(function(r){
+          return { id:r.id, period:r.period||'', invoiceNo:r.invoice_no, invoiceDate:r.invoice_date||'', customer:r.customer||'',
+            contractId:r.contract_id||'', service:r.service, taxes:r.taxes, amountDue:r.amount_due, sourceFile:r.source_file||'',
+            importedAt:r.imported_at, importedBy:r.imported_by||'' };
+        });
+      }
+    } catch(e) { errors.push('voip_invoices: '+e.message); }
+
     // 21. Contracts
     try {
       var { data: ctrRows, error: ctre } = await _sbSelectAll(function(){ return _sb.from('contracts').select('*').order('created_at',{ascending:false}); });

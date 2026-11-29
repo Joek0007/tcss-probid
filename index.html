@@ -1688,6 +1688,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <a class="nav-item" data-page="contracts" href="#/contracts"><span class="nav-icon">📄</span>Contracts</a>
     <a class="nav-item" data-page="recurring" href="#/recurring"><span class="nav-icon">🔄</span>Managed Services</a>
     <a class="nav-item" data-page="equipment" href="#/equipment"><span class="nav-icon">📞</span>Equipment Ledger</a>
+    <a class="nav-item" data-page="voip" href="#/voip"><span class="nav-icon">☎️</span>VOIP Invoices</a>
     <a class="nav-item" data-page="purchaseorders" href="#/purchaseorders"><span class="nav-icon">📦</span>Purchase Orders</a>
     <a class="nav-item" data-page="rfq" href="#/rfq"><span class="nav-icon">📝</span>Request for Quote</a>
     <a class="nav-item" data-page="expenses" href="#/expenses"><span class="nav-icon">💰</span>Expenses</a>
@@ -6260,6 +6261,34 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 </div>
 
 <!-- RECURRING CONTRACT MODAL -->
+<!-- ── VOIP Invoices (import + month-over-month compare) ──────────────────────── -->
+<div class="page" id="page-voip">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:8px">
+    <h2 style="font-size:20px;font-weight:700;color:#0d1b2a">&#9742; VOIP Invoices</h2>
+    <div style="display:flex;gap:8px;align-items:center">
+      <span style="font-size:12px;color:#6b7280">Compare month:</span>
+      <select id="voip-period" onchange="voipSelectPeriod()" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:7px;background:#f5f7fa;font-size:12px"></select>
+    </div>
+  </div>
+  <div style="color:#6b7280;font-size:12.5px;margin-bottom:14px">Bring in the DataGate invoices (no retyping) and compare this month to last — $0 invoices and missing dates are flagged. <span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2f6;color:#475569">Taxes computed by DataGate — QuickBooks bills</span></div>
+
+  <div style="background:#eff4ff;border:1px dashed #9cc0ff;border-radius:12px;padding:16px;margin-bottom:8px;text-align:center">
+    <input id="voip-file" type="file" accept="application/pdf,.pdf" multiple style="display:none" onchange="voipHandleFiles(this.files)">
+    <button class="btn btn-primary" onclick="document.getElementById('voip-file').click()">&#128228; Import DataGate PDF(s)</button>
+    <div style="font-size:12px;color:#546e7a;margin-top:8px">Drop one combined PDF or several individual invoice PDFs — ProBid reads them in your browser.</div>
+    <div id="voip-import-status" style="font-size:12px;color:#1565c0;margin-top:8px"></div>
+  </div>
+  <div id="voip-staged"></div>
+
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;margin-top:16px">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #e5e7eb">
+      <h3 style="font-size:15px;margin:0;color:#0d1b2a">Month-over-month</h3>
+      <span id="voip-flagcount" style="font-size:12px;color:#c0392b;font-weight:600"></span>
+    </div>
+    <div id="voip-compare"></div>
+  </div>
+</div>
+
 <!-- ── Equipment Ledger (Phase 7) ─────────────────────────────────────────────── -->
 <div class="page" id="page-equipment">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
@@ -7902,7 +7931,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r293"></script>
+<script src="js/core.js?v=r295"></script>
 <script src="js/quotes.js?v=r273changereq"></script>
 <script src="js/qq-selftest.js?v=20260919jg"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -7934,9 +7963,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/contracts.js?v=20261025ctrsync"></script>
   <script src="js/recurring.js?v=r294"></script>
   <script src="js/equipment.js?v=r293"></script>
+  <script src="js/voip.js?v=r295"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=20261121r205sticky"></script>
-  <script src="js/auth.js?v=r294"></script>
+  <script src="js/auth.js?v=r295"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9423,7 +9453,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r294';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r295';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-11-29';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
