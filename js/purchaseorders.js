@@ -7,6 +7,16 @@ var _poCurrentId = null;
 
 // ---- VENDORS ----
 
+function _venSortVal(v, f){
+  switch(f){
+    case 'name':    return v.name||'';
+    case 'contact': return v.contact||'';
+    case 'phone':   return v.phone||'';
+    case 'terms':   return v.terms||'';
+    case 'acct':    return v.acctNum||'';
+  }
+  return '';
+}
 function renderVendors() {
   if (!DB.vendors) DB.vendors = [];
   var search = ((document.getElementById('vendor-search')||{}).value||'').toLowerCase();
@@ -26,8 +36,9 @@ function renderVendors() {
   }
 
   var header = '<div style="display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr 1fr auto;gap:8px;padding:10px 16px;background:#f8f9fa;border-bottom:1px solid #e0e7ef;font-size:11px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px">'+
-    '<div>Vendor</div><div>Contact</div><div>Phone</div><div>Terms</div><div>Account #</div><div>Actions</div></div>';
+    '<div>'+lsHdr('vendors','name','Vendor')+'</div><div>'+lsHdr('vendors','contact','Contact')+'</div><div>'+lsHdr('vendors','phone','Phone')+'</div><div>'+lsHdr('vendors','terms','Terms')+'</div><div>'+lsHdr('vendors','acct','Account #')+'</div><div>Actions</div></div>';
 
+  list = lsApply('vendors', list, _venSortVal);
   var rows = list.map(function(v){
     return '<div style="display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr 1fr auto;gap:8px;padding:12px 16px;border-bottom:1px solid #f5f7fa;align-items:center" onmouseover="this.style.background=\'#f8f9fa\'" onmouseout="this.style.background=\'\'">'+
       '<div>'+
@@ -161,6 +172,17 @@ function _canReceivePO(){
   return !!(_currentUser && (_currentUser.role==='owner'||_currentUser.role==='manager'||_currentUser.role==='back_office'));
 }
 
+function _poSortVal(p, f){
+  switch(f){
+    case 'po':     return p.poNumber||'';
+    case 'vendor': return p.vendorName||'';
+    case 'job':    return p.jobName||'';
+    case 'date':   return p.createdAt||'';
+    case 'total':  return parseFloat(p.total)||0;
+    case 'status': return p.status||'';
+  }
+  return '';
+}
 function renderPOList() {
   if(!DB.purchaseOrders) DB.purchaseOrders=[];
   var search=((document.getElementById('po-search')||{}).value||'').toLowerCase();
@@ -212,8 +234,9 @@ function renderPOList() {
   // Date/Total/Status are fixed so whitespace doesn't pool in the middle. Status centered.
   var GRID='90px 2fr 1.1fr 108px 120px 116px 250px';
   var header='<div style="display:grid;grid-template-columns:'+GRID+';gap:8px;padding:10px 16px;background:#f8f9fa;border-bottom:1px solid #e0e7ef;font-size:11px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px">'+
-    '<div>PO #</div><div>Vendor</div><div>Job / WO</div><div>Date</div><div style="text-align:right">Total</div><div style="text-align:center">Status</div><div style="text-align:right">Actions</div></div>';
+    '<div>'+lsHdr('purchaseorders','po','PO #')+'</div><div>'+lsHdr('purchaseorders','vendor','Vendor')+'</div><div>'+lsHdr('purchaseorders','job','Job / WO')+'</div><div>'+lsHdr('purchaseorders','date','Date')+'</div><div style="text-align:right">'+lsHdr('purchaseorders','total','Total')+'</div><div style="text-align:center">'+lsHdr('purchaseorders','status','Status')+'</div><div style="text-align:right">Actions</div></div>';
 
+  list = lsApply('purchaseorders', list, _poSortVal);
   var rows=list.map(function(po){
     var sc=statusColors[po.status]||{bg:'#f5f5f5',color:'#546e7a'};
     return '<div style="display:grid;grid-template-columns:'+GRID+';gap:8px;padding:12px 16px;border-bottom:1px solid #f5f7fa;align-items:center" onmouseover="this.style.background=\'#f8f9fa\'" onmouseout="this.style.background=\'\'">'+

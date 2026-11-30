@@ -110,6 +110,18 @@ function _contractCollectExtra(data){
 }
 
 // ── Render contract list ───────────────────────────────────────────────────────
+function _ctSortVal(c, f){
+  switch(f){
+    case 'number':  return c.number||'';
+    case 'type':    return c.type||'';
+    case 'client':  return c.client||'';
+    case 'project': return c.project||'';
+    case 'value':   return parseFloat(c.value)||0;
+    case 'status':  return c.status||'';
+    case 'dates':   return c.dateExpires||c.dateExecuted||'';
+  }
+  return '';
+}
 function renderContracts() {
   var list = document.getElementById('contract-list');
   if (!list) return;
@@ -139,10 +151,11 @@ function renderContracts() {
 
   var cols = '104px 186px minmax(140px,1.2fr) minmax(120px,1fr) 110px 96px 104px 54px 34px';
   var header = '<div style="display:grid;grid-template-columns:'+cols+';padding:9px 16px;background:#f5f7fa;border-bottom:2px solid #e0e7ef;font-size:11px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px;border-radius:10px 10px 0 0">'
-    +'<span>Number</span><span>Type</span><span>Client</span><span>Project</span>'
-    +'<span>Value</span><span>Status</span><span>Dates</span><span>WO</span><span></span>'
+    +lsHdr('contracts','number','Number')+lsHdr('contracts','type','Type')+lsHdr('contracts','client','Client')+lsHdr('contracts','project','Project')
+    +lsHdr('contracts','value','Value')+lsHdr('contracts','status','Status')+lsHdr('contracts','dates','Dates')+'<span>WO</span><span></span>'
     +'</div>';
 
+  contracts = lsApply('contracts', contracts, _ctSortVal);
   var rows = contracts.map(function(c) {
     var ct = CONTRACT_TYPES[c.type] || { label:c.type, icon:'📄', color:'#546e7a' };
     var cs = CONTRACT_STATUSES[c.status] || { label:c.status, color:'#90a4ae', bg:'#f5f7fa' };
