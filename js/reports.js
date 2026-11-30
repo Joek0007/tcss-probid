@@ -293,7 +293,11 @@ function getQData(id) {
     notes: (function(){var _n=document.getElementById('qq-notes'); if(!_n) return ''; var _v=_n.value; if(_v!=null&&_v!=='') return _v; if(_n.isContentEditable||_n.getAttribute('contenteditable')!=null){ if(!(_n.textContent||'').trim()) return ''; return _n.innerHTML||''; } return '';})(),
     intNotes: (document.getElementById('qq-int')||{}).value || '',
     status: (document.getElementById('qq-status')||{}).value || 'draft',
-    brand: ((document.getElementById('qq-brand')||{}).value === 'DCC') ? 'DCC' : ((existing && existing.brand==='DCC') ? 'DCC' : 'TCSS'),   // r186 DCC brand
+    // r311: the Issue-under picker is the source of truth in BOTH directions. _applyBrandPickerGate always
+    // sets #qq-brand to the quote's brand on open (even when locked/hidden), so its value is authoritative.
+    // The old form fell back to existing.brand whenever the picker read TCSS, so a DCC quote could never be
+    // switched back to TCSS (Q-2073). Only fall back to the saved brand if the picker element is absent.
+    brand: (function(){ var _bs=document.getElementById('qq-brand'); if(_bs && (_bs.value==='DCC'||_bs.value==='TCSS')) return _bs.value; return (existing && existing.brand==='DCC') ? 'DCC' : 'TCSS'; })(),   // r186 DCC brand
     followupDate: (document.getElementById('qq-followup')||{}).value || calcFollowupDate((document.getElementById('qq-dt')||{}).value || ''),
     createdDate: createdVal,
     laborRate: getLaborRate(),
