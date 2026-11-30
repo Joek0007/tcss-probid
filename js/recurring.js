@@ -689,6 +689,21 @@ function renderReadyToSend() {
   return html;
 }
 
+// Column-sort value accessor for the Managed Services list (used by the reusable lsApply/lsHdr).
+function _rcSortVal(c, f){
+  switch(f){
+    case 'number':  return c.number||'';
+    case 'client':  return c.client||'';
+    case 'type':    return c.type||'';
+    case 'cycle':   return c.billingCycle||'';
+    case 'next':    return c.nextBillingDate||'';
+    case 'last':    return c.lastBilledDate||'';
+    case 'yearly':  return (typeof _rcYearlyPrice==='function'?_rcYearlyPrice(c):0)||0;
+    case 'expires': return c.contractEnd||'';
+    case 'status':  return c.status||'';
+  }
+  return '';
+}
 function renderRecurring() {
   try {
     _rcCheckExpirations();
@@ -756,8 +771,16 @@ function renderRecurring() {
     // Header
     var hdr = document.createElement('div');
     hdr.style.cssText = 'display:grid;grid-template-columns:24px 80px 1fr 120px 90px 110px 110px 110px 90px 80px 24px;padding:9px 16px;background:#f5f7fa;border-bottom:2px solid #e0e7ef;font-size:10px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px;border-radius:10px 10px 0 0;white-space:nowrap';
-    hdr.innerHTML = '<span></span><span>Number</span><span>Client</span><span>Type</span><span>Cycle</span><span>Next Billing</span><span>Last Invoiced</span><span>Yearly Value</span><span>Expires</span><span>Status</span><span></span>';
+    hdr.innerHTML = '<span></span>'
+      + lsHdr('recurring','number','Number') + lsHdr('recurring','client','Client')
+      + lsHdr('recurring','type','Type') + lsHdr('recurring','cycle','Cycle')
+      + lsHdr('recurring','next','Next Billing') + lsHdr('recurring','last','Last Invoiced')
+      + lsHdr('recurring','yearly','Yearly Value') + lsHdr('recurring','expires','Expires')
+      + lsHdr('recurring','status','Status') + '<span></span>';
     wrap.appendChild(hdr);
+
+    // Apply the active column sort (no-op until a header is clicked; manual drag order otherwise)
+    contracts = lsApply('recurring', contracts, _rcSortVal);
 
     contracts.forEach(function(c) {
       var row = document.createElement('div');

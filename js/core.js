@@ -1459,6 +1459,57 @@ var LIST_SEARCH_CFG = {
   catalog:        { input:'cat-search',      filter:'cat-filter',           sort:null,        defFilter:'', defSort:'',         extras:['cat-vfilter'],    render:'renderCatalog' },
   inventory:      { input:'inv-search',      filter:'inv-cat-filter',       sort:null,        defFilter:'', defSort:'',         extras:['inv-loc-filter'], render:'renderInventory' }
 };
+
+// ── Reusable click-to-sort column headers for list views ───────────────────────
+// Generalizes the Work Orders sort-header pattern so every list can have clickable,
+// stateful column headers (⇅ idle, ▲/▼ active; click again flips direction).
+//   lsHdr(listId, field, label) -> a sortable header cell
+//   lsApply(listId, rows, getVal) -> rows sorted by the active column (no-op when none)
+// Click is delegated. State is per-list, held for the session. (Folding the active
+// sort into a saved Favorite is a follow-up.)
+var _LS_SORT = {};
+var _lsCssDone = false;
+function _lsInjectCss(){
+  if (_lsCssDone || document.getElementById('ls-sort-css')) { _lsCssDone = true; return; }
+  _lsCssDone = true;
+  var st = document.createElement('style'); st.id = 'ls-sort-css';
+  st.textContent = '.ls-hdr{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}'
+    + '.ls-hdr:hover{color:#1565c0}.ls-hdr.active{color:#1565c0}'
+    + '.ls-hdr .ls-ind{font-size:9px;opacity:.55}.ls-hdr.active .ls-ind{opacity:1}';
+  (document.head||document.documentElement).appendChild(st);
+}
+function lsHdr(listId, field, label){
+  _lsInjectCss();
+  var s = _LS_SORT[listId]; var active = !!(s && s.field===field);
+  var ind = active ? (s.asc?'▲':'▼') : '⇅';
+  var lbl = (typeof escHtml==='function') ? escHtml(label) : String(label);
+  return '<span class="ls-hdr'+(active?' active':'')+'" data-ls="'+listId+'" data-field="'+field+'" title="Sort by '+lbl+'">'+lbl+'<span class="ls-ind">'+ind+'</span></span>';
+}
+function lsSort(listId, field){
+  var s = _LS_SORT[listId];
+  if (s && s.field===field){ s.asc = !s.asc; } else { _LS_SORT[listId] = {field:field, asc:true}; }
+  var cfg = (typeof LIST_SEARCH_CFG!=='undefined') && LIST_SEARCH_CFG[listId];
+  if (cfg && cfg.render && typeof window[cfg.render]==='function'){ try{ window[cfg.render](); }catch(e){} }
+}
+function lsApply(listId, rows, getVal){
+  var s = _LS_SORT[listId];
+  if (!s || !s.field || !Array.isArray(rows)) return rows;
+  var f = s.field, dir = s.asc ? 1 : -1;
+  return rows.slice().sort(function(a,b){
+    var av = getVal(a,f), bv = getVal(b,f);
+    var an = (av==null||av===''), bn = (bv==null||bv==='');
+    if (an && bn) return 0; if (an) return 1; if (bn) return -1;   // blanks sort last
+    if (typeof av==='number' && typeof bv==='number') return (av-bv)*dir;
+    return String(av).localeCompare(String(bv), undefined, {numeric:true, sensitivity:'base'}) * dir;
+  });
+}
+if (typeof document!=='undefined' && typeof window!=='undefined' && !window._lsClickHooked){
+  window._lsClickHooked = true;
+  document.addEventListener('click', function(e){
+    var h = (e.target && e.target.closest) ? e.target.closest('.ls-hdr') : null;
+    if (h && h.getAttribute('data-ls')){ e.preventDefault(); e.stopPropagation(); lsSort(h.getAttribute('data-ls'), h.getAttribute('data-field')); }
+  });
+}
 var _favEditing = {};          // listId -> suggested name while the save box is open
 var _favConfirmDel = {};       // listId -> index of the row awaiting a delete Yes/No
 var _favCssInjected = false;
