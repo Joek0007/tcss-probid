@@ -2370,31 +2370,63 @@ function openRCDetail(id) {
       +'</div>'
     :'')
 
-    // Invoices for this contract (past + ahead-generated). The # hot-links to open the invoice.
-    +(pastInvoices.length?
-      '<div style="font-size:12px;font-weight:700;color:#0d1b2a;margin-bottom:8px">Invoices</div>'
-      +'<div style="border:1px solid #e0e7ef;border-radius:8px;overflow:hidden;max-height:220px;overflow-y:auto">'
-      +pastInvoices.map(function(inv){
-        var si = _rcInvStatus(inv, today);
-        return '<div style="display:grid;grid-template-columns:106px 76px 1fr 72px 44px;gap:8px;padding:7px 12px;border-bottom:1px solid #f5f5f5;align-items:center">'
-          +'<span onclick="printRCInvoice(\''+escHtml(inv.id)+'\')" title="Open invoice" style="font-size:11px;font-weight:700;color:#1565c0;cursor:pointer;text-decoration:underline">'+escHtml(inv.num||'')+'</span>'
-          +'<span style="font-size:11px;color:#546e7a">'+escHtml(inv.invoiceDate||inv.runDate||'')+'</span>'
-          +'<span><span style="font-size:10px;font-weight:700;color:'+si.color+';background:'+si.bg+';padding:2px 8px;border-radius:9px;white-space:nowrap">'+si.label+'</span></span>'
-          +'<span style="font-size:11px;font-weight:700;text-align:right">$'+_rcInvTotal(inv).toFixed(2)+'</span>'
-          +'<span onclick="printRCInvoice(\''+escHtml(inv.id)+'\')" style="font-size:11px;color:#1565c0;cursor:pointer;text-decoration:underline;text-align:right">Open</span>'
-        +'</div>';
-      }).join('')
-      +'</div>'
-    :'<div style="font-size:12px;color:#90a4ae;font-style:italic">No invoices run yet.</div>')
+    // Invoices for this contract — render the in-memory window first, then hydrate the FULL history
+    // on-demand from app_invoices (older PAID invoices live outside the memory window, e.g. the r302
+    // 3-yr historical back-fill). Container id lets _rcHydrateInvoices re-render just this block.
+    +'<div id="rc-detail-invoices">'+_rcInvoicesListHtml(pastInvoices, today)+'</div>'
 
     +'</div>'
   +'</div>';
 
   var modal = document.getElementById('modal-rc-detail');
   if (!modal) return;
+  _rcDetailCurrentId = id;
   document.getElementById('rc-detail-title').textContent = (c.number||'') + ' — ' + (c.client||'');
   document.getElementById('rc-detail-body').innerHTML = html;
   openModal('modal-rc-detail');
+  _rcHydrateInvoices(id, today);   // pull this contract's full invoice history (not just the window)
+}
+
+// Invoices list block for the contract detail (reused by the on-demand hydrate re-render).
+function _rcInvoicesListHtml(list, today){
+  if (!list || !list.length)
+    return '<div style="font-size:12px;color:#90a4ae;font-style:italic">No invoices run yet.</div>';
+  return '<div style="font-size:12px;font-weight:700;color:#0d1b2a;margin-bottom:8px">Invoices <span style="font-weight:400;color:#90a4ae">('+list.length+')</span></div>'
+    +'<div style="border:1px solid #e0e7ef;border-radius:8px;overflow:hidden;max-height:220px;overflow-y:auto">'
+    +list.map(function(inv){
+      var si = _rcInvStatus(inv, today);
+      var hist = (inv.historical || inv.source==='history');
+      return '<div style="display:grid;grid-template-columns:106px 76px 1fr 72px 44px;gap:8px;padding:7px 12px;border-bottom:1px solid #f5f5f5;align-items:center">'
+        +'<span onclick="printRCInvoice(\''+escHtml(inv.id)+'\')" title="Open invoice" style="font-size:11px;font-weight:700;color:#1565c0;cursor:pointer;text-decoration:underline">'+escHtml(inv.num||'')+(hist?' <span style="color:#90a4ae;font-weight:400" title="Imported from CRM history">·h</span>':'')+'</span>'
+        +'<span style="font-size:11px;color:#546e7a">'+escHtml(inv.invoiceDate||inv.runDate||'')+'</span>'
+        +'<span><span style="font-size:10px;font-weight:700;color:'+si.color+';background:'+si.bg+';padding:2px 8px;border-radius:9px;white-space:nowrap">'+si.label+'</span></span>'
+        +'<span style="font-size:11px;font-weight:700;text-align:right">$'+_rcInvTotal(inv).toFixed(2)+'</span>'
+        +'<span onclick="printRCInvoice(\''+escHtml(inv.id)+'\')" style="font-size:11px;color:#1565c0;cursor:pointer;text-decoration:underline;text-align:right">Open</span>'
+      +'</div>';
+    }).join('')
+    +'</div>';
+}
+
+// On-demand: load the contract's FULL invoice history from app_invoices (by data.rcId), merge into
+// DB.invoices (cache), and re-render the invoices block — so older paid invoices outside the memory
+// window (the historical back-fill) actually show. Best-effort; guarded to the still-open contract.
+var _rcDetailCurrentId = null;
+async function _rcHydrateInvoices(id, today){
+  try {
+    if (typeof _sb==='undefined' || !_sb) return;
+    var r = await _sb.from('app_invoices').select('*').filter('data->>rcId','eq',id);
+    if (!r || r.error || !r.data) return;
+    var fetched = r.data.map(function(x){ var d=x.data||{}; d.id=d.id||x.id; d._synced=true; return d; });
+    if (!fetched.length) return;
+    if (!DB.invoices) DB.invoices = [];
+    var have = {}; DB.invoices.forEach(function(i){ if(i&&i.id) have[i.id]=1; });
+    fetched.forEach(function(d){ if(d.id && !have[d.id]){ DB.invoices.push(d); have[d.id]=1; } });
+    if (_rcDetailCurrentId !== id) return;            // user moved on — don't clobber another contract
+    var full = (DB.invoices||[]).filter(function(i){ return i.rcId===id; })
+      .sort(function(a,b){ return (b.invoiceDate||b.runDate||'').localeCompare(a.invoiceDate||a.runDate||''); });
+    var cont = document.getElementById('rc-detail-invoices');
+    if (cont) cont.innerHTML = _rcInvoicesListHtml(full, today);
+  } catch(e){ /* best-effort; the windowed list already rendered */ }
 }
 
 // Taxed total a generated invoice will carry — mirrors the server's tax math
