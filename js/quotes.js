@@ -3651,7 +3651,7 @@ function renderInvoicesPage() {
   }
 
   var _invCols = [['invoice','Invoice'],['jobcust','Job / Customer'],['date','Date'],['due','Due'],['amount','Amount'],[null,'Actions']];
-  var header = '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr auto;gap:12px;padding:8px 14px;border-bottom:2px solid #e8e8e8;background:#f8f9fa;border-radius:8px 8px 0 0">'+
+  var header = '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr 300px;gap:12px;padding:8px 14px;border-bottom:2px solid #e8e8e8;background:#f8f9fa;border-radius:8px 8px 0 0">'+
     _invCols.map(function(c){
       var inner = c[0] ? lsHdr('invoices', c[0], c[1]) : escHtml(c[1]);
       return '<span style="font-size:10px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.5px">'+inner+'</span>';
@@ -3680,7 +3680,7 @@ function renderInvoicesPage() {
     var statusCol = isVoid?'#78909c':isPaid?'#2e7d32':isPartial?'#1565c0':isOverdue?'#c62828':'#e65100';
     var statusLbl = isVoid?'⊘ Void':isPaid?'✓ Paid':isPartial?('⬛ Partial ($'+balance.toLocaleString('en-US',{minimumFractionDigits:2})+' due)'):isOverdue?'⚠ Overdue':'Unpaid';
 
-    return '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr auto;gap:12px;padding:12px 14px;border-bottom:1px solid #f0f0f0;align-items:center;cursor:pointer" onclick="reprintInvoice(\''+inv.id+'\')" onmouseover="this.style.background=\'#f0f4ff\'" onmouseout="this.style.background=\'\'">'+
+    return '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr 300px;gap:12px;padding:12px 14px;border-bottom:1px solid #f0f0f0;align-items:center;cursor:pointer" onclick="reprintInvoice(\''+inv.id+'\')" onmouseover="this.style.background=\'#f0f4ff\'" onmouseout="this.style.background=\'\'">'+
       '<div>'+
         '<div style="font-weight:700;font-size:13px;color:#1565c0">'+escHtml(inv.num||'')+'</div>'+
         (inv.po?'<div style="font-size:11px;color:#90a4ae">PO: '+escHtml(inv.po)+'</div>':'')+
@@ -4639,6 +4639,9 @@ function renderCustomers() {
     if (sort==='name-asc')    return (a.name||'').localeCompare(b.name||'');
     if (sort==='name-desc')   return (b.name||'').localeCompare(a.name||'');
     if (sort==='won-desc')    return b._wonRev - a._wonRev;
+    if (sort==='won-asc')     return a._wonRev - b._wonRev;
+    if (sort==='phone-asc')   return ((a.phone||a.email)||'~~~').localeCompare((b.phone||b.email)||'~~~', undefined, {numeric:true});
+    if (sort==='phone-desc')  return ((b.phone||b.email)||'~~~').localeCompare((a.phone||a.email)||'~~~', undefined, {numeric:true});
     if (sort==='quotes-desc') return b._qct - a._qct;
     if (sort==='recent')      return (b.createdAt||'').localeCompare(a.createdAt||'');
     if (sort==='acct-asc')    return String(a.accountNumber||'~~~').localeCompare(String(b.accountNumber||'~~~'), undefined, {numeric:true});
@@ -4663,11 +4666,12 @@ function renderCustomers() {
     return;
   }
 
+  function _custInd(aKey,dKey){ return sort===aKey?' ▲':sort===dKey?' ▼':' ⇅'; }
   var header = '<div class="cust-col-header">'+
-    '<span onclick="setCustSort(\'name-asc\')">Customer '+(sort==='name-asc'?'▲':sort==='name-desc'?'▼':'')+'</span>'+
-    '<span>Contact Info</span>'+
+    '<span style="cursor:pointer" onclick="setCustSort(\''+(sort==='name-asc'?'name-desc':'name-asc')+'\')">Customer'+_custInd('name-asc','name-desc')+'</span>'+
+    '<span style="cursor:pointer" onclick="setCustSort(\''+(sort==='phone-asc'?'phone-desc':'phone-asc')+'\')">Contact Info'+_custInd('phone-asc','phone-desc')+'</span>'+
     '<span>Activity <span style="font-weight:400;opacity:.6;font-size:9px">(open / total)</span></span>'+
-    '<span onclick="setCustSort(\'won-desc\')">Won Rev '+(sort==='won-desc'?'▼':'')+'</span>'+
+    '<span style="cursor:pointer" onclick="setCustSort(\''+(sort==='won-desc'?'won-asc':'won-desc')+'\')">Won Rev'+_custInd('won-asc','won-desc')+'</span>'+
     '<span>Actions</span>'+
   '</div>';
 
@@ -5389,7 +5393,14 @@ function renderContacts() {
   function _contCmp(a,b){
     if (sort==='name-asc')  return (a.name||'').localeCompare(b.name||'');
     if (sort==='name-desc') return (b.name||'').localeCompare(a.name||'');
-    if (sort==='company')   return (a.company||'').localeCompare(b.company||'');
+    if (sort==='company')      return (a.company||'~~~').localeCompare(b.company||'~~~');
+    if (sort==='company-desc') return (b.company||'~~~').localeCompare(a.company||'~~~');
+    if (sort==='phone-asc')    return (a.phone||'~~~').localeCompare(b.phone||'~~~', undefined, {numeric:true});
+    if (sort==='phone-desc')   return (b.phone||'~~~').localeCompare(a.phone||'~~~', undefined, {numeric:true});
+    if (sort==='email-asc')    return (a.email||'~~~').localeCompare(b.email||'~~~');
+    if (sort==='email-desc')   return (b.email||'~~~').localeCompare(a.email||'~~~');
+    if (sort==='type-asc')     return (normType(a.contactType)||'~~~').localeCompare(normType(b.contactType)||'~~~');
+    if (sort==='type-desc')    return (normType(b.contactType)||'~~~').localeCompare(normType(a.contactType)||'~~~');
     if (sort==='recent')    return (b.createdAt||'').localeCompare(a.createdAt||'');
     return (a.name||'').localeCompare(b.name||'');
   }
@@ -5411,12 +5422,13 @@ function renderContacts() {
   var typeLabels = {decision:'⭐ Decision Maker',billing:'💳 Billing',site:'📍 Site',technical:'🔧 Technical'};
   var prefIcons  = {phone:'📞',text:'💬',email:'✉️'};
 
+  function _contInd(aKey,dKey){ return sort===aKey?' ▲':sort===dKey?' ▼':' ⇅'; }
   var header = '<div class="cont-col-header">'+
-    '<span onclick="setContSort(\'name-asc\')">Contact</span>'+
-    '<span onclick="setContSort(\'company\')">Company</span>'+
-    '<span>Phone</span>'+
-    '<span>Email</span>'+
-    '<span>Type / Role</span>'+
+    '<span style="cursor:pointer" onclick="setContSort(\''+(sort==='name-asc'?'name-desc':'name-asc')+'\')">Contact'+_contInd('name-asc','name-desc')+'</span>'+
+    '<span style="cursor:pointer" onclick="setContSort(\''+(sort==='company'?'company-desc':'company')+'\')">Company'+_contInd('company','company-desc')+'</span>'+
+    '<span style="cursor:pointer" onclick="setContSort(\''+(sort==='phone-asc'?'phone-desc':'phone-asc')+'\')">Phone'+_contInd('phone-asc','phone-desc')+'</span>'+
+    '<span style="cursor:pointer" onclick="setContSort(\''+(sort==='email-asc'?'email-desc':'email-asc')+'\')">Email'+_contInd('email-asc','email-desc')+'</span>'+
+    '<span style="cursor:pointer" onclick="setContSort(\''+(sort==='type-asc'?'type-desc':'type-asc')+'\')">Type / Role'+_contInd('type-asc','type-desc')+'</span>'+
     '<span>Actions</span>'+
   '</div>';
 
