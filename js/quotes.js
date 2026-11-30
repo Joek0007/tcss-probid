@@ -4517,6 +4517,15 @@ function _listPager(page, pages, total, start, shown, goFn){
   '</div>';
 }
 
+// Blank-last comparator for list column sorts: empty/blank values always sort to the
+// bottom regardless of direction (matches lsApply's behavior on the grid lists).
+function _sblCmp(av, bv, asc, numeric){
+  av = (av==null?'':String(av)); bv = (bv==null?'':String(bv));
+  var an = !av.trim(), bn = !bv.trim();
+  if (an && bn) return 0; if (an) return 1; if (bn) return -1;
+  var c = av.localeCompare(bv, undefined, numeric ? {numeric:true, sensitivity:'base'} : {sensitivity:'base'});
+  return asc ? c : -c;
+}
 function renderCustomers() {
   var search  = ((document.getElementById('cust-search')||{}).value||'').trim();
   var sort    = (document.getElementById('cust-sort')||{}).value||'name-asc';
@@ -4640,8 +4649,8 @@ function renderCustomers() {
     if (sort==='name-desc')   return (b.name||'').localeCompare(a.name||'');
     if (sort==='won-desc')    return b._wonRev - a._wonRev;
     if (sort==='won-asc')     return a._wonRev - b._wonRev;
-    if (sort==='phone-asc')   return ((a.phone||a.email)||'~~~').localeCompare((b.phone||b.email)||'~~~', undefined, {numeric:true});
-    if (sort==='phone-desc')  return ((b.phone||b.email)||'~~~').localeCompare((a.phone||a.email)||'~~~', undefined, {numeric:true});
+    if (sort==='phone-asc')   return _sblCmp(a.phone||a.email, b.phone||b.email, true, true);
+    if (sort==='phone-desc')  return _sblCmp(a.phone||a.email, b.phone||b.email, false, true);
     if (sort==='quotes-desc') return b._qct - a._qct;
     if (sort==='recent')      return (b.createdAt||'').localeCompare(a.createdAt||'');
     if (sort==='acct-asc')    return String(a.accountNumber||'~~~').localeCompare(String(b.accountNumber||'~~~'), undefined, {numeric:true});
@@ -5393,14 +5402,14 @@ function renderContacts() {
   function _contCmp(a,b){
     if (sort==='name-asc')  return (a.name||'').localeCompare(b.name||'');
     if (sort==='name-desc') return (b.name||'').localeCompare(a.name||'');
-    if (sort==='company')      return (a.company||'~~~').localeCompare(b.company||'~~~');
-    if (sort==='company-desc') return (b.company||'~~~').localeCompare(a.company||'~~~');
-    if (sort==='phone-asc')    return (a.phone||'~~~').localeCompare(b.phone||'~~~', undefined, {numeric:true});
-    if (sort==='phone-desc')   return (b.phone||'~~~').localeCompare(a.phone||'~~~', undefined, {numeric:true});
-    if (sort==='email-asc')    return (a.email||'~~~').localeCompare(b.email||'~~~');
-    if (sort==='email-desc')   return (b.email||'~~~').localeCompare(a.email||'~~~');
-    if (sort==='type-asc')     return (normType(a.contactType)||'~~~').localeCompare(normType(b.contactType)||'~~~');
-    if (sort==='type-desc')    return (normType(b.contactType)||'~~~').localeCompare(normType(a.contactType)||'~~~');
+    if (sort==='company')      return _sblCmp(a.company, b.company, true, false);
+    if (sort==='company-desc') return _sblCmp(a.company, b.company, false, false);
+    if (sort==='phone-asc')    return _sblCmp(a.phone, b.phone, true, true);
+    if (sort==='phone-desc')   return _sblCmp(a.phone, b.phone, false, true);
+    if (sort==='email-asc')    return _sblCmp(a.email, b.email, true, false);
+    if (sort==='email-desc')   return _sblCmp(a.email, b.email, false, false);
+    if (sort==='type-asc')     return _sblCmp(normType(a.contactType), normType(b.contactType), true, false);
+    if (sort==='type-desc')    return _sblCmp(normType(a.contactType), normType(b.contactType), false, false);
     if (sort==='recent')    return (b.createdAt||'').localeCompare(a.createdAt||'');
     return (a.name||'').localeCompare(b.name||'');
   }
