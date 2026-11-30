@@ -1445,17 +1445,19 @@ function saveUiPrefs() {
 // ============================================================
 var LIST_SEARCH_CFG = {
   customers:      { input:'cust-search',     filter:'cust-filter',          sort:'cust-sort', defFilter:'', defSort:'name-asc', render:'renderCustomers' },
-  quotes:         { input:'q-search',        filter:'q-filter',             sort:null,        defFilter:'', defSort:'',         render:'renderQuotes' },
-  workorders:     { input:'wo-search',       filter:'wo-filter-status',     sort:null,        defFilter:'', defSort:'',         extras:['wo-filter-priority','wo-filter-type','wo-filter-tech'], onReset:'woClearChipState', isActive:'woHasChipState', render:'renderWorkOrders' },
-  jobs:           { input:'job-search',      filter:'job-filter-status',    sort:null,        defFilter:'', defSort:'',         render:'renderJobs' },
+  quotes:         { input:'q-search',        filter:'q-filter',             sort:'q-sort',    defFilter:'', defSort:'',         render:'renderQuotes' },
+  workorders:     { input:'wo-search',       filter:'wo-filter-status',     sort:null,        defFilter:'', defSort:'',         extras:['wo-filter-priority','wo-filter-type','wo-filter-brand'], onReset:'woClearChipState', isActive:'woHasChipState', render:'renderWorkOrders' },
+  jobs:           { input:'job-search',      filter:'job-filter-status',    sort:'job-sort',  defFilter:'', defSort:'',         render:'renderJobs' },
   invoices:       { input:'invp-search',     filter:'invp-filter',          sort:null,        defFilter:'', defSort:'',         render:'renderInvoicesPage' },
   contacts:       { input:'cont-search',     filter:'cont-filter',          sort:'cont-sort', defFilter:'', defSort:'name-asc', render:'renderContacts' },
   purchaseorders: { input:'po-search',       filter:'po-filter-status',     sort:null,        defFilter:'', defSort:'',         render:'renderPOList' },
   vendors:        { input:'vendor-search',   filter:null,                   sort:null,        defFilter:'', defSort:'',         render:'renderVendors' },
   tools:          { input:'tool-search',     filter:'tool-cat-filter',      sort:null,        defFilter:'', defSort:'',         render:'renderTools' },
-  contracts:      { input:'contract-search', filter:'contract-filter-type', sort:null,        defFilter:'', defSort:'',         render:'renderContracts' },
+  contracts:      { input:'contract-search', filter:'contract-filter-type', sort:null,        defFilter:'', defSort:'',         extras:['contract-filter-status'], render:'renderContracts' },
   recurring:      { input:'rc-search',       filter:'rc-filter-type',       sort:null,        defFilter:'', defSort:'',         extras:['rc-filter-status'], render:'renderRecurring' },
-  vehicles:       { input:'veh-search',      filter:'veh-filter',           sort:null,        defFilter:'', defSort:'',         render:'renderVehicles' }
+  vehicles:       { input:'veh-search',      filter:'veh-filter',           sort:'veh-sort',  defFilter:'', defSort:'',         render:'renderVehicles' },
+  catalog:        { input:'cat-search',      filter:'cat-filter',           sort:null,        defFilter:'', defSort:'',         extras:['cat-vfilter'],    render:'renderCatalog' },
+  inventory:      { input:'inv-search',      filter:'inv-cat-filter',       sort:null,        defFilter:'', defSort:'',         extras:['inv-loc-filter'], render:'renderInventory' }
 };
 var _favEditing = {};          // listId -> suggested name while the save box is open
 var _favConfirmDel = {};       // listId -> index of the row awaiting a delete Yes/No
