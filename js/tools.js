@@ -135,6 +135,19 @@ async function _toolsLiveTick(){
   } catch(e) { /* silent */ }
 }
 
+// Column-sort value accessor for the Equipment Ledger headers (see lsHdr/lsApply).
+// status/assigned read the transient keys set in _renderToolsInner before the sort.
+function _toolSortVal(t, f){
+  switch(f){
+    case 'tag':      return t.tag||'';
+    case 'name':     return t.name||'';
+    case 'cat':      return t.cat||'';
+    case 'location': return t.location||'';
+    case 'status':   return t._ssort||'';
+    case 'assigned': return t._asort||'';
+    default: return '';
+  }
+}
 function renderTools() {
   try { _renderToolsInner(); } catch(e) {
     console.error('[renderTools] Error:', e);
@@ -182,6 +195,28 @@ function _renderToolsInner() {
   if (cf) {
     var prev = cf.value;
     cf.innerHTML = '<option value="">All Categories</option>' + cats.sort().map(function(c){ return '<option value="'+escHtml(c)+'"'+(c===prev?' selected':'')+'>'+escHtml(c)+'</option>'; }).join('');
+  }
+
+  // Sortable column headers (lsHdr/lsApply). Status & Assigned are derived from the
+  // active checkout, so decorate each tool with a sortable key before applying the sort.
+  var _coByTool = {}; checkouts.forEach(function(c){ if(!c.returnedAt && !c.isGroupSplit && c.status!=='verified') _coByTool[c.toolId]=c; });
+  tools.forEach(function(t){
+    var co=_coByTool[t.id];
+    t._ssort = co ? (co.status==='pending_verify'?'2 pending':(co.pendingTransfer?'3 transfer':'1 out')) : '0 available';
+    t._asort = co ? (co.toName||'') : (t.assignedTech || (t.ownerType==='personal'?(t.ownerId||''):'') || '');
+  });
+  if (typeof lsApply==='function') tools = lsApply('tools', tools, _toolSortVal);
+  var _thr = document.getElementById('tool-thead-row');
+  if (_thr && typeof lsHdr==='function'){
+    _thr.innerHTML =
+      '<th>'+lsHdr('tools','tag','Asset Tag')+'</th>'+
+      '<th>'+lsHdr('tools','name','Tool / Equipment')+'</th>'+
+      '<th>'+lsHdr('tools','cat','Category')+'</th>'+
+      '<th>'+lsHdr('tools','location','Location')+'</th>'+
+      '<th>Linked Groups</th>'+
+      '<th>'+lsHdr('tools','status','Status')+'</th>'+
+      '<th>'+lsHdr('tools','assigned','Assigned To')+'</th>'+
+      '<th>Actions</th>';
   }
 
   // Table

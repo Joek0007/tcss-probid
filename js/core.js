@@ -1468,6 +1468,10 @@ var LIST_SEARCH_CFG = {
 // Click is delegated. State is per-list, held for the session. (Folding the active
 // sort into a saved Favorite is a follow-up.)
 var _LS_SORT = {};
+// Tag each list config with its own key so favorites helpers can read/write the
+// per-list column-sort state (_LS_SORT[listId]) without threading listId through.
+try{ Object.keys(LIST_SEARCH_CFG).forEach(function(k){ LIST_SEARCH_CFG[k]._id = k; }); }catch(e){}
+function _lsEq(x,y){ x=(x&&x.field)?x:null; y=(y&&y.field)?y:null; if(!x&&!y)return true; if(!x||!y)return false; return x.field===y.field && (!!x.asc)===(!!y.asc); }
 var _lsCssDone = false;
 function _lsInjectCss(){
   if (_lsCssDone || document.getElementById('ls-sort-css')) { _lsCssDone = true; return; }
@@ -1597,6 +1601,7 @@ function _favReadView(cfg){
   var fi=document.getElementById(cfg.filter); if (fi) v.filter=fi.value||'';
   var si=document.getElementById(cfg.sort);   if (si) v.sort=si.value||'';
   if (cfg.extras && cfg.extras.length){ v.extras={}; cfg.extras.forEach(function(id){ var e=document.getElementById(id); v.extras[id]=e?(e.value||''):''; }); }
+  var _ls=cfg._id && _LS_SORT[cfg._id]; if (_ls && _ls.field) v.lsSort={field:_ls.field, asc:!!_ls.asc};
   return v;
 }
 function _favSetInputs(cfg, v){   // sets values only; caller triggers the render
@@ -1604,6 +1609,7 @@ function _favSetInputs(cfg, v){   // sets values only; caller triggers the rende
   var fi=document.getElementById(cfg.filter); if (fi) fi.value=(v&&v.filter!=null)?v.filter:cfg.defFilter;
   var si=document.getElementById(cfg.sort);   if (si) si.value=(v&&v.sort)?v.sort:cfg.defSort;
   if (cfg.extras && cfg.extras.length){ cfg.extras.forEach(function(id){ var e=document.getElementById(id); if (e) e.value=(v&&v.extras&&v.extras[id]!=null)?v.extras[id]:''; }); }
+  if (cfg._id){ if (v && v.lsSort && v.lsSort.field) _LS_SORT[cfg._id]={field:v.lsSort.field, asc:!!v.lsSort.asc}; else delete _LS_SORT[cfg._id]; }
 }
 function _favRender(cfg){
   var qi=document.getElementById(cfg.input);
@@ -1615,10 +1621,10 @@ function _favRender(cfg){
 }
 function _favExtrasMatch(cfg, ae, ve){ if(!cfg.extras||!cfg.extras.length) return true; ae=ae||{}; ve=ve||{}; for(var i=0;i<cfg.extras.length;i++){ var id=cfg.extras[i]; if((ae[id]||'')!==(ve[id]||'')) return false; } return true; }
 function _favOnReset(cfg){ if (cfg.onReset && typeof window[cfg.onReset]==='function'){ try{ window[cfg.onReset](); }catch(e){} } }
-function _favIsBaseline(cfg){ var v=_favReadView(cfg); if (v.q || v.filter!==cfg.defFilter || v.sort!==cfg.defSort) return false; if (cfg.extras){ for (var i=0;i<cfg.extras.length;i++){ var e=document.getElementById(cfg.extras[i]); if (e && (e.value||'')!=='') return false; } } if (cfg.isActive && typeof window[cfg.isActive]==='function'){ try{ if (window[cfg.isActive]()) return false; }catch(e){} } return true; }
+function _favIsBaseline(cfg){ var v=_favReadView(cfg); if (v.q || v.filter!==cfg.defFilter || v.sort!==cfg.defSort) return false; if (v.lsSort && v.lsSort.field) return false; if (cfg.extras){ for (var i=0;i<cfg.extras.length;i++){ var e=document.getElementById(cfg.extras[i]); if (e && (e.value||'')!=='') return false; } } if (cfg.isActive && typeof window[cfg.isActive]==='function'){ try{ if (window[cfg.isActive]()) return false; }catch(e){} } return true; }
 function _favCurrentMatch(listId, cfg){
   var v=_favReadView(cfg), a=_favGetAll(listId);
-  for (var i=0;i<a.length;i++){ if (a[i] && a[i].q===v.q && a[i].filter===v.filter && a[i].sort===v.sort && _favExtrasMatch(cfg, a[i].extras, v.extras)) return i; }
+  for (var i=0;i<a.length;i++){ if (a[i] && a[i].q===v.q && a[i].filter===v.filter && a[i].sort===v.sort && _favExtrasMatch(cfg, a[i].extras, v.extras) && _lsEq(a[i].lsSort, v.lsSort)) return i; }
   return -1;
 }
 function _favSuggestName(cfg, v){
@@ -1822,11 +1828,11 @@ function _favConfirmSave(listId){
   var name=(inp&&inp.value?inp.value:'').trim().slice(0,40) || _favSuggestName(cfg,v);
   _ensurePersonal();
   var arr=_favGetAll(listId).slice();
-  if (arr.some(function(f){ return f && f.q===v.q && f.filter===v.filter && f.sort===v.sort && _favExtrasMatch(cfg, f.extras, v.extras); })){
+  if (arr.some(function(f){ return f && f.q===v.q && f.filter===v.filter && f.sort===v.sort && _favExtrasMatch(cfg, f.extras, v.extras) && _lsEq(f.lsSort, v.lsSort); })){
     if (typeof showToast==='function') showToast('That exact view is already a favorite','info',2200);
     _favEditing[listId]=null; _favRenderMenu(listId); return;
   }
-  var _nv={ name:name, q:v.q, filter:v.filter, sort:v.sort }; if (v.extras) _nv.extras=v.extras; arr.push(_nv);
+  var _nv={ name:name, q:v.q, filter:v.filter, sort:v.sort }; if (v.extras) _nv.extras=v.extras; if (v.lsSort) _nv.lsSort=v.lsSort; arr.push(_nv);
   if (arr.length>20) arr=arr.slice(arr.length-20);
   _favSetAll(listId,arr);
   _favEditing[listId]=null;

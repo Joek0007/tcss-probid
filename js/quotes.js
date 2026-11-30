@@ -3589,6 +3589,17 @@ function _invSearch(){
   }, 200);
 }
 function _invGoPage(n){ _invPage = n; renderInvoicesPage(); var t=document.getElementById('invp-list'); if(t&&t.scrollIntoView) t.scrollIntoView({block:'start'}); }
+// Column-sort value accessor for the Invoices list headers (see lsHdr/lsApply).
+function _invSortVal(inv, f){
+  switch(f){
+    case 'invoice': return inv.num||'';
+    case 'jobcust': return (((inv.job&&inv.job.name)||'')+' '+((inv.job&&inv.job.customer)||'')).trim();
+    case 'date':    return inv.date||'';
+    case 'due':     return inv.due||'';
+    case 'amount':  return inv.total||0;
+    default: return '';
+  }
+}
 function renderInvoicesPage() {
   var search = ((document.getElementById('invp-search')||{}).value||'').toLowerCase();
   var filter = (document.getElementById('invp-filter')||{}).value||'';
@@ -3639,13 +3650,17 @@ function renderInvoicesPage() {
     return;
   }
 
+  var _invCols = [['invoice','Invoice'],['jobcust','Job / Customer'],['date','Date'],['due','Due'],['amount','Amount'],[null,'Actions']];
   var header = '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr auto;gap:12px;padding:8px 14px;border-bottom:2px solid #e8e8e8;background:#f8f9fa;border-radius:8px 8px 0 0">'+
-    ['Invoice','Job / Customer','Date','Due','Amount','Actions'].map(function(h){
-      return '<span style="font-size:10px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.5px">'+h+'</span>';
+    _invCols.map(function(c){
+      var inner = c[0] ? lsHdr('invoices', c[0], c[1]) : escHtml(c[1]);
+      return '<span style="font-size:10px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.5px">'+inner+'</span>';
     }).join('')+
   '</div>';
 
+  // Default order is newest-first; a clicked column header (lsApply) overrides it.
   invs.sort(function(a,b){ return (b.date||'').localeCompare(a.date||''); });
+  invs = lsApply('invoices', invs, _invSortVal);
   // Pagination (100/page) — bounds the DOM even when a broad search returns many.
   var _invTotal = invs.length;
   var _invPages = Math.max(1, Math.ceil(_invTotal/100));
