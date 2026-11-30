@@ -1454,7 +1454,7 @@ var LIST_SEARCH_CFG = {
   vendors:        { input:'vendor-search',   filter:null,                   sort:null,        defFilter:'', defSort:'',         render:'renderVendors' },
   tools:          { input:'tool-search',     filter:'tool-cat-filter',      sort:null,        defFilter:'', defSort:'',         render:'renderTools' },
   contracts:      { input:'contract-search', filter:'contract-filter-type', sort:null,        defFilter:'', defSort:'',         render:'renderContracts' },
-  recurring:      { input:'rc-search',       filter:'rc-filter-type',       sort:null,        defFilter:'', defSort:'',         render:'renderRecurring' },
+  recurring:      { input:'rc-search',       filter:'rc-filter-type',       sort:null,        defFilter:'', defSort:'',         extras:['rc-filter-status'], render:'renderRecurring' },
   vehicles:       { input:'veh-search',      filter:'veh-filter',           sort:null,        defFilter:'', defSort:'',         render:'renderVehicles' }
 };
 var _favEditing = {};          // listId -> suggested name while the save box is open
