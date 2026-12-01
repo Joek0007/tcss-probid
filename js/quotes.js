@@ -3094,9 +3094,13 @@ function emailQuote() {
   // Get quote data from the current QQ form (same as what's in preview)
   const q = getQData();
   q.num = (document.getElementById('qq-num')||{}).value || '';
-  // If viewing a saved quote, use that instead
-  if (_printMode === 'saved' && _viewingQuoteId) {
-    const saved = DB.quotes.find(function(x){ return x.id == _viewingQuoteId; });
+  // r313: email the quote the preview is SHOWING. A preview opened from the Quotes list / View
+  // (previewFromView) holds the SAVED record (it has an id); the old check here keyed on
+  // `_printMode==='saved'`, which nothing ever sets — so it always fell through to the editor form,
+  // emailing a blank quote (no number/customer/recipient) or whatever quote the editor last held.
+  // A preview opened from the editor (previewQQ) is form-built with no id → keep the form path.
+  if (_previewQuoteData && _previewQuoteData.id) {
+    const saved = DB.quotes.find(function(x){ return x.id == _previewQuoteData.id; });
     if (saved) { fireEmailQuote(saved); return; }
   }
   fireEmailQuote(q);

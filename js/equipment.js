@@ -132,15 +132,15 @@ function eqSetAction(a){
     if(b){ var on=(k===a); b.style.background=on?'#2563eb':'#fff'; b.style.color=on?'#fff':'#1f2a37'; b.style.borderColor=on?'#2563eb':'#e0e7ef'; }
   });
   // move shows from→to; others show a single location
-  var fromWrap=document.getElementById('eq-from-wrap');
+  var fromWrap=document.getElementById('eql-from-wrap');
   if(fromWrap) fromWrap.style.display = (a==='move') ? '' : 'none';
-  var locLbl=document.getElementById('eq-to-label');
+  var locLbl=document.getElementById('eql-to-label');
   if(locLbl) locLbl.textContent = (a==='move') ? 'Move to' : 'Location';
 }
 
 function openEqEntry(){
   if(!_eqClient){ if(typeof showToast==='function') showToast('Pick a customer first','warning',2500); return; }
-  ['eq-item','eq-model','eq-id','eq-from','eq-to','eq-note'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
+  ['eq-item','eq-model','eq-id','eql-from','eql-to','eq-note'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
   var q=document.getElementById('eq-qty'); if(q) q.value='1';
   var c=document.getElementById('eq-cost'); if(c) c.value='';
   var d=document.getElementById('eq-date'); if(d) d.value = (typeof getTodayISO==='function')?getTodayISO():new Date().toISOString().slice(0,10);
@@ -167,8 +167,8 @@ async function saveEqEntry(){
     identifier: (document.getElementById('eq-id')||{}).value||'',
     qty: parseInt((document.getElementById('eq-qty')||{}).value,10)||1,
     unit_cost: parseFloat((document.getElementById('eq-cost')||{}).value)||0,
-    location_from: (_eqAction==='move') ? ((document.getElementById('eq-from')||{}).value||'') : '',
-    location_to: (document.getElementById('eq-to')||{}).value||'',
+    location_from: (_eqAction==='move') ? ((document.getElementById('eql-from')||{}).value||'') : '',
+    location_to: (document.getElementById('eql-to')||{}).value||'',
     note: (document.getElementById('eq-note')||{}).value||'',
     entry_date: (document.getElementById('eq-date')||{}).value || undefined
   };
