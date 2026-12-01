@@ -35,7 +35,7 @@ ok('WO invoice tax + total snap to the cent', /var taxAmt=_r2w\(subtotal\*\(taxR
 ok('WO invoice carries customer bill-to address + customerId', /billAddr:_bt\.addr\|\|''/.test(wo) && /customerId:wo\.customerId\|\|null/.test(wo));
 ok('WO invoice notes show billed hours only (no clocked/manual breakdown)', wo.indexOf("' manual + '")<0);
 ok('invoice-editor WO fill uses the same helper when rounding is on', /_billableLaborHours\(_actual, _lrc\)/.test(qs));
-ok('emailed PDF Bill To uses the invoice billing email, not the prompt address', /var _billEmailShown = toEmail;/.test(qs) && qs.indexOf("'+esc(toEmail)+'</div>")<0);
+ok('emailed PDF Bill To uses the invoice billing email, not the prompt address', /var _billEmailShown = \(document\.getElementById\('inv-bill-email'\)\|\|\{\}\)\.value\|\|'';/.test(qs) && qs.indexOf("'+esc(toEmail)+'</div>")<0);   // r318: built in _invEmailBuild from the billing field; the review's To box never prints
 ok('emailed PDF Bill To prints the address', /g\('inv-bill-addr'\)/.test(qs));
 ok('WO dirty guard ignores an instant-saved status pick on an existing WO', /t\.id === 'wo-status' && typeof _woCurrentId !== 'undefined' && _woCurrentId\) return;/.test(wo));
 console.log((fail===0?'✅':'❌')+' r314: '+pass+' passed, '+fail+' failed');

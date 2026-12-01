@@ -80,17 +80,18 @@ function _currentInvBrand(){
 window._currentInvBrand=_currentInvBrand;
 
 // ── Email Invoice via Mailgun ─────────────────────────────────────────────────
-async function emailInvoiceDirect() {
-  var toEmail = (document.getElementById('inv-bill-email')||{}).value||'';
-  // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never an address
-  // typed into the prompt below, which is only where to SEND it (e.g. an office copy).
-  var _billEmailShown = toEmail;
-  if (!toEmail) {
-    toEmail = prompt('Enter recipient invoicing email:');
-    if (!toEmail) return;
-  }
+// r318 — NO BLIND INVOICE EMAIL. "📧 Email Invoice" now opens a Review & Send screen (same pattern as the
+// proposal's modal-email-quote): From, To, CC, Subject, the attached PDF's name, and a live preview of the
+// exact invoice that goes out. Nothing is sent until the user presses Send Invoice.
+//   _invEmailBuild()        builds the invoice HTML/brand/number from the editor form (layout unchanged)
+//   emailInvoiceDirect()    opens the review (builds ONCE and stores it in _invEmailParts)
+//   sendInvoiceConfirmed()  renders the PDF from THAT stored HTML and sends to To + CC with the edited subject
+var _invEmailParts = null;
+function _invEmailBuild() {
+  // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never the address typed
+  // into the review's To box, which is only where to SEND it (e.g. an office copy).
+  var _billEmailShown = (document.getElementById('inv-bill-email')||{}).value||'';
   var s = DB.settings||{};
-  if (!s.mgKey) { showToast('Mailgun API key not set — go to Settings','error',4000); return; }
 
   // (r187) DCC brand: a DCC-flagged invoice emails as DCC (name/address/phone/remit email/sender).
   var co = _brandFor({ brand: _currentInvBrand() });
@@ -178,6 +179,66 @@ async function emailInvoiceDirect() {
    +'<div style="background:#f8fafc;border-top:1px solid #eef1f4;padding:16px 44px;text-align:center;font-size:11px;color:#9aa4b2">'+esc(co.cname||'')+' &nbsp;&middot;&nbsp; '+esc(co.cphone||'')+' &nbsp;&middot;&nbsp; '+esc(_remitEmail)+' &nbsp;&middot;&nbsp; Thank you for your business.</div>'
   +'</div>';
 
+  var _coInvS0 = (typeof coLabel==='function' ? coLabel() : '');
+  var _brandShort = co._isDCC ? (co.cabbr || co.cname || 'DCC') : (_coInvS0 || 'Invoice');
+  return { invoiceHTML: invoiceHTML, co: co, invNum: invNum, billName: billName, billEmail: _billEmailShown,
+           remitEmail: _remitEmail, grandTotal: grandTotal, pdfName: (_brandShort||'Invoice')+'-'+invNum+'.pdf' };
+}
+
+// Who the invoice goes to by default: the invoice's billing email → the customer's invoicing email → the
+// customer's main email. Blank when none is on file (the user types it in the review — no more prompt()).
+function _invEmailDefaultTo(billName, billEmail){
+  if (billEmail && String(billEmail).trim()) return String(billEmail).trim();
+  var _exId = ((document.getElementById('inv-existing-id')||{}).value||'').trim();
+  var _exInv = _exId && (DB.invoices||[]).find(function(i){ return i.id===_exId; });
+  var cid = _exInv && _exInv.customerId;
+  var c = (cid && (DB.customers||[]).find(function(x){ return x.id===cid; }))
+       || (DB.customers||[]).find(function(x){ return (x.name||'').toLowerCase()===(billName||'').toLowerCase(); });
+  return c ? String(c.invoicingEmail || c.email || '').trim() : '';
+}
+
+function emailInvoiceDirect() {
+  var s = DB.settings||{};
+  if (!s.mgKey) { showToast('Mailgun API key not set — go to Settings','error',4000); return; }
+  var modal = document.getElementById('modal-email-invoice');
+  if (!modal) { showToast('Email dialog missing','error'); return; }
+  var parts;
+  try { parts = _invEmailBuild(); } catch(e) { showToast('Could not build the invoice: '+e.message,'error',5000); return; }
+  _invEmailParts = parts;
+  var co = parts.co;
+  var _mgFromRaw = s.mgFrom || 'TCSS Invoicing <invoicing@tcss.com>';
+  var _mgAddr = ((_mgFromRaw.match(/<([^>]+)>/)||[])[1]) || 'invoicing@tcss.com';
+  var fromShown = co._isDCC ? ((co.cname||'DCC')+' <'+_mgAddr+'>' + (parts.remitEmail ? '  ·  Reply-To: '+parts.remitEmail : '')) : _mgFromRaw;
+  function sv(id,v){ var el=document.getElementById(id); if(el) el.value=v; }
+  var fromEl=document.getElementById('ei-from'); if(fromEl) fromEl.textContent = fromShown;
+  sv('ei-to', _invEmailDefaultTo(parts.billName, parts.billEmail));
+  sv('ei-cc', '');
+  sv('ei-subject', 'Invoice '+parts.invNum+' from '+(co.cname||(typeof coFullName==='function'?coFullName():'')||'us'));
+  var an=document.getElementById('ei-attach-name'); if(an) an.textContent = parts.pdfName;
+  var frame=document.getElementById('ei-preview');
+  if (frame) { try { frame.srcdoc = '<html><body style="margin:0;padding:14px;background:#eef1f5">'+parts.invoiceHTML+'</body></html>'; } catch(e){} }
+  var btn=document.getElementById('ei-send-btn'); if(btn){ btn.disabled=false; btn.textContent='Send Invoice'; }
+  modal.style.display = 'flex';
+  setTimeout(function(){ var t=document.getElementById('ei-to'); if(t && !t.value) t.focus(); }, 50);
+}
+function closeEmailInvoiceModal(){ var m=document.getElementById('modal-email-invoice'); if(m) m.style.display='none'; }
+
+async function sendInvoiceConfirmed() {
+  var parts = _invEmailParts;
+  if (!parts) { showToast('Open the invoice email again','error'); return; }
+  var s = DB.settings||{};
+  if (!s.mgKey) { showToast('Mailgun API key not set — go to Settings','error',4000); return; }
+  var toList = _parseEmails((document.getElementById('ei-to')||{}).value);
+  var ccList = _parseEmails((document.getElementById('ei-cc')||{}).value);
+  var subject = ((document.getElementById('ei-subject')||{}).value||'').trim();
+  if (!toList.length) { showToast('Add at least one recipient','error'); return; }
+  var bad = toList.concat(ccList).filter(function(e){ return !_validEmail(e); });
+  if (bad.length) { showToast('Invalid email: '+bad[0],'error',4000); return; }
+  if (!subject) { showToast('Add a subject','error'); return; }
+  var invoiceHTML = parts.invoiceHTML, co = parts.co, invNum = parts.invNum, _remitEmail = parts.remitEmail;
+  var toEmail = toList.join(',');
+  var sendBtn = document.getElementById('ei-send-btn');
+  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Sending...'; }
   showToast('Generating PDF and sending...','info',4000);
 
   try {
@@ -221,9 +282,7 @@ async function emailInvoiceDirect() {
     }
 
     var pdfBlob = pdf.output('blob');
-    var _coInv = (typeof coFullName==='function' ? coFullName() : '');
-    var _coInvS = (typeof coLabel==='function' ? coLabel() : '');
-    var pdfName = (_coInvS||'Invoice')+'-'+invNum+'.pdf';
+    var pdfName = parts.pdfName;   // r318: the same name the review screen showed
 
     // Send via Mailgun with PDF attachment.
     // NOTE: the FROM address below is tied to the tcss.com Mailgun domain. Making this
@@ -241,7 +300,8 @@ async function emailInvoiceDirect() {
       fd.append('from', _mgFromRaw);
     }
     fd.append('to', toEmail);
-    fd.append('subject', 'Invoice '+invNum+' from '+(co.cname||_coInv||'us'));
+    if (ccList.length) fd.append('cc', ccList.join(','));
+    fd.append('subject', subject);   // r318: the subject as reviewed/edited
     // (r190/r191) Brand logo in the EMAIL body: a raw data: URL is blocked by Gmail/Outlook, so swap it
     // to a CID attachment (the PDF above keeps the data-URL version, which html2canvas renders fine).
     // Applies to ANY brand whose logo is a data URL (TCSS or DCC). Content-type is sniffed from the bytes
@@ -272,9 +332,12 @@ async function emailInvoiceDirect() {
     });
     var data = await res.json();
     if (res.ok) {
-      showToast('✅ Invoice emailed to '+toEmail+' with PDF attachment','success',5000);
+      var _allTo = toList.concat(ccList).join(', ');
+      showToast('✅ Invoice emailed to '+_allTo+' with PDF attachment','success',5000);
       var inv2 = (DB.invoices||[]).find(function(i){ return i.num===invNum; });
-      if (inv2) { inv2.emailedTo=toEmail; inv2.emailedAt=new Date().toISOString(); saveDB(); }
+      if (inv2) { inv2.emailedTo=_allTo; inv2.emailedAt=new Date().toISOString(); saveDB(); }
+      closeEmailInvoiceModal();
+      setTimeout(function(){ if(typeof loadEmailEvents==='function') loadEmailEvents(true); }, 4000);
     } else {
       showToast('Mailgun error: '+(data.message||'Unknown'),'error',6000);
       console.error('[Mailgun]',data);
@@ -282,6 +345,8 @@ async function emailInvoiceDirect() {
   } catch(e) {
     showToast('Failed: '+e.message,'error',5000);
     console.error('[Email Invoice]',e);
+  } finally {
+    if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send Invoice'; }
   }
 }
 
