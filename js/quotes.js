@@ -125,8 +125,10 @@ async function emailInvoiceDirect() {
   }).join('');
 
   // (r191) Brand-aware header: the brand's logo if one is set (TCSS or DCC), else the company name.
+  // r314: logo size MATCHES the print/Save-PDF view (buildInvoiceHTML: max 54px tall × 240px wide) — the emailed
+  // PDF used a fixed 52px height with no width cap, so a wide wordmark printed ~40% larger than the print view.
   var _coHead = co.logoDataUrl
-    ? '<img src="'+co.logoDataUrl+'" alt="'+esc(co.cname||'')+'" style="height:42px;width:auto;max-width:330px;object-fit:contain;display:block;margin-bottom:14px">'
+    ? '<img src="'+co.logoDataUrl+'" alt="'+esc(co.cname||'')+'" style="max-height:54px;max-width:240px;width:auto;height:auto;object-fit:contain;display:block;margin-bottom:14px">'
     : '<div style="font-size:19px;font-weight:800;color:#111827;margin-bottom:12px">'+esc(co.cname||'Total Communications Systems & Solutions, Inc.')+'</div>';
   var _acctLine = (function(){ var _c=(DB.customers||[]).find(function(x){return (x.name||'').toLowerCase()===(billName||'').toLowerCase();}); return (_c&&_c.accountNumber)?('<div style="font-size:11.5px;color:#9aa4b2;margin-top:2px">Account #'+esc(_c.accountNumber)+'</div>'):''; })();
 
