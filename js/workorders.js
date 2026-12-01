@@ -271,6 +271,19 @@ function _woStatusIsFinished(status){
 function _woHideTechDoneOn(){ return !(DB.woSettings && DB.woSettings.hideTechDone === false); }  // default ON
 // r234: current WO's brand from the Issue-under picker (set even when locked), fallback TCSS.
 function _woBrand(){ var el=document.getElementById('wo-brand'); return (el && el.value==='DCC') ? 'DCC' : 'TCSS'; }
+// r319: switching a work order TCSS↔DCC moves its labor rate to the new brand's Standard rate when the
+// current rate is a standard one (or blank) — a custom rate is kept. Saves with the WO's normal Save.
+function onWOBrandChange(){
+  var el = document.getElementById('wo-labor-rate');
+  if (!el || typeof companyLaborRate!=='function') return;
+  var nr = companyLaborRate(_woBrand(),'Standard');
+  var cur = el.value;
+  if (cur==='' || (_isStdLaborRate(cur) && Math.abs(parseFloat(cur)-nr)>=0.005)) {
+    el.value = nr;
+    if (typeof showToast==='function') showToast('Labor rate set to $'+_fmtRate(nr)+'/hr ('+_woBrand()+' standard)','info',3000);
+  }
+}
+window.onWOBrandChange=onWOBrandChange;
 function _woStatusIsHandoff(statusId){ var d = _getWOStatusDef(statusId); return !!(d && d.techDone); }
 function _woHiddenFromFieldByHandoff(statusId){ return _woHideTechDoneOn() && _woStatusIsHandoff(statusId); }
 // Is THIS user a field-scoped viewer who should lose handed-off WOs? Helper + lead techs (Joe's call,

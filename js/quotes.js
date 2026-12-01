@@ -79,6 +79,32 @@ function _currentInvBrand(){
 }
 window._currentInvBrand=_currentInvBrand;
 
+// r319: switching an invoice TCSS↔DCC re-prices its labor lines the same way a quote does — a Labor line at a
+// STANDARD rate moves to the new brand's Standard rate (description "@ $x/hr" and the notes follow); a custom
+// rate (overtime, negotiated, hand-typed) is left alone. Totals refresh immediately; nothing saves until Save.
+function onInvBrandChange(){
+  if (typeof companyLaborRate!=='function') return;
+  var brand = _currentInvBrand();
+  var nr = companyLaborRate(brand,'Standard');
+  var n = 0;
+  (_invItems||[]).forEach(function(li){
+    if (!li || li.isComment || String(li.cat||'').toLowerCase()!=='labor') return;
+    var cur = parseFloat(li.unitPrice!=null && li.unitPrice!=='' ? li.unitPrice : li.mc);
+    if (!_isStdLaborRate(cur) || Math.abs(cur-nr)<0.005) return;
+    li.unitPrice = nr; li.mc = nr;
+    li.desc = _repriceRateText(li.desc, nr);
+    n++;
+  });
+  if (n) {
+    var notes = document.getElementById('inv-notes');
+    if (notes) notes.value = _repriceRateText(notes.value, nr);
+  }
+  if (typeof renderInvItemsEditor==='function') renderInvItemsEditor();
+  if (typeof refreshInvTotals==='function') refreshInvTotals();
+  if (n && typeof showToast==='function') showToast('Labor re-priced to $'+_fmtRate(nr)+'/hr ('+brand+' standard) on '+n+' line'+(n!==1?'s':''),'info',3500);
+}
+window.onInvBrandChange=onInvBrandChange;
+
 // ── Email Invoice via Mailgun ─────────────────────────────────────────────────
 // r318 — NO BLIND INVOICE EMAIL. "📧 Email Invoice" now opens a Review & Send screen (same pattern as the
 // proposal's modal-email-quote): From, To, CC, Subject, the attached PDF's name, and a live preview of the

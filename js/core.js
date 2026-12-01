@@ -60,6 +60,27 @@ function companyLaborRate(brand, laborClass){
   var cs = (typeof DB!=='undefined' && DB.settings) ? _numOrNull(DB.settings.laborRate) : null;
   return (cs!=null) ? cs : 100;
 }
+// r319: "is this a STANDARD labor rate?" — the one rule every brand picker uses when TCSS↔DCC is switched
+// (quote, invoice, work order). A rate equal to any brand's Standard rate (or the company default) is a
+// standard rate and follows the brand; anything else (overtime, a negotiated or hand-typed rate) is custom
+// and is never touched.
+function _stdLaborRates(){
+  var k = [companyLaborRate('TCSS','Standard'), companyLaborRate('DCC','Standard')];
+  try { var c = _numOrNull(DB.settings && DB.settings.laborRate); if (c!=null) k.push(c); } catch(e){}
+  return k;
+}
+function _isStdLaborRate(r){
+  var v = parseFloat(r); if (isNaN(v)) return false;
+  return _stdLaborRates().some(function(k){ return Math.abs(k - v) < 0.005; });
+}
+function _fmtRate(r){ var v=Math.round((Number(r)||0)*100)/100; return (v%1===0) ? String(v) : v.toFixed(2); }
+// Re-price text like "@ $95/hr" when the number is a standard rate (labor line descriptions / invoice notes).
+function _repriceRateText(txt, newRate){
+  return String(txt==null?'':txt).replace(/@\s*\$\s*(\d+(?:\.\d+)?)\s*\/\s*hr/gi, function(m, n){
+    return _isStdLaborRate(n) ? ('@ $'+_fmtRate(newRate)+'/hr') : m;
+  });
+}
+window._isStdLaborRate=_isStdLaborRate; window._repriceRateText=_repriceRateText;
 
 // ---- CONSTANTS ----
 // WS-2 (r74) — ENVIRONMENT ISOLATION. staging and prod are served from the same URL, so they also

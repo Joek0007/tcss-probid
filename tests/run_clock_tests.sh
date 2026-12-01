@@ -61,6 +61,7 @@ echo "── r314 billable labor rounding + WO invoice bill-to/cents + status-pi
 echo "── r316 every bell / email deep link opens the ITEM (all engine modules + slip/tool/expense/contact) ──"; node tests/bell_deeplinks_all_modules_r316.test.js
 echo "── r317 outside-window WOs: no resurrection of server-deleted WOs, no stale clobber (cloud check by id) ──"; node tests/wo_outside_window_no_resurrect_r317.test.js
 echo "── r318 invoice email opens Review & Send (From/To/CC/Subject + live preview); send uses the previewed HTML — no blind invoice email ──"; node tests/invoice_review_send_r318.test.js
+echo "── r319 TCSS↔DCC switch on an invoice or work order re-prices STANDARD labor (custom rates kept), like quotes ──"; node tests/brand_switch_labor_reprice_r319.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js
