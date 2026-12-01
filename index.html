@@ -5389,6 +5389,17 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div style="font-size:11px;color:#78909c;margin-top:3px">Applied to parts when creating an invoice from a work order (cost + markup). A customer can override this on their profile; anyone with “Change Parts Markup at Invoice” can adjust it per invoice. Quotes use the quote’s own target margin instead.</div>
       </div></div>
       <div class="form-row"><div>
+        <label>Billable Labor Rounding — invoices</label>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:600;margin:4px 0 8px"><input id="s-lr-on" type="checkbox" style="width:auto;min-height:0"> Round billed labor time on invoices</label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <div><div style="font-size:11px;color:#78909c">Minimum per work order</div><select id="s-lr-min" style="width:auto"><option value="0">None</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
+          <div><div style="font-size:11px;color:#78909c">Then bill in</div><select id="s-lr-inc" style="width:auto"><option value="15">Quarter hours (15 min)</option><option value="30">Half hours (30 min)</option><option value="60">Full hours</option></select></div>
+          <div><div style="font-size:11px;color:#78909c">Rounding</div><select id="s-lr-dir" style="width:auto"><option value="up">Round up (any part of a step bills in full)</option><option value="nearest">Round to nearest</option></select></div>
+        </div>
+        <div id="s-lr-example" style="font-size:11px;color:#546e7a;margin-top:6px"></div>
+        <div style="font-size:11px;color:#78909c;margin-top:3px">Applies to the work order's total labor when an invoice is created. Timesheets and payroll are never rounded — only what the customer is billed. The invoice shows billed hours; you can still edit hours on a draft invoice. Existing invoices are not changed.</div>
+      </div></div>
+      <div class="form-row"><div>
         <label>Purchase Order Approval Threshold ($)</label>
         <input id="s-po-approval-threshold" type="number" value="0" min="0" step="1" style="max-width:140px">
         <div style="font-size:11px;color:#78909c;margin-top:3px">Purchase orders at or over this dollar total require approval (by someone with the “Approve Purchase Orders” permission) before they can be emailed to the vendor. Set to <strong>0</strong> to turn PO approval off.</div>
@@ -8066,8 +8077,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r308"></script>
-<script src="js/quotes.js?v=r313"></script>
+<script src="js/core.js?v=r314"></script>
+<script src="js/quotes.js?v=r314"></script>
 <script src="js/qq-selftest.js?v=20260919jg"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
 <script src="js/tools_db.js?v=20261111r125toolidstable"></script>
@@ -8080,9 +8091,9 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/vehicles.js?v=20261022docroll"></script>
 <script src="js/dispatch.js?v=r284cutover"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r312"></script>
+<script src="js/worktracking.js?v=r314"></script>
 <script src="js/calendar.js?v=20261105r73ws1status"></script>
-<script src="js/workorders.js?v=r284cutover"></script>
+<script src="js/workorders.js?v=r314"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r307"></script>
@@ -9588,7 +9599,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r313';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r314';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-11-30';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

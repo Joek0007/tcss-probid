@@ -82,6 +82,9 @@ window._currentInvBrand=_currentInvBrand;
 // ── Email Invoice via Mailgun ─────────────────────────────────────────────────
 async function emailInvoiceDirect() {
   var toEmail = (document.getElementById('inv-bill-email')||{}).value||'';
+  // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never an address
+  // typed into the prompt below, which is only where to SEND it (e.g. an office copy).
+  var _billEmailShown = toEmail;
   if (!toEmail) {
     toEmail = prompt('Enter recipient invoicing email:');
     if (!toEmail) return;
@@ -123,7 +126,7 @@ async function emailInvoiceDirect() {
 
   // (r191) Brand-aware header: the brand's logo if one is set (TCSS or DCC), else the company name.
   var _coHead = co.logoDataUrl
-    ? '<img src="'+co.logoDataUrl+'" alt="'+esc(co.cname||'')+'" style="height:52px;width:auto;display:block;margin-bottom:14px">'
+    ? '<img src="'+co.logoDataUrl+'" alt="'+esc(co.cname||'')+'" style="height:42px;width:auto;max-width:330px;object-fit:contain;display:block;margin-bottom:14px">'
     : '<div style="font-size:19px;font-weight:800;color:#111827;margin-bottom:12px">'+esc(co.cname||'Total Communications Systems & Solutions, Inc.')+'</div>';
   var _acctLine = (function(){ var _c=(DB.customers||[]).find(function(x){return (x.name||'').toLowerCase()===(billName||'').toLowerCase();}); return (_c&&_c.accountNumber)?('<div style="font-size:11.5px;color:#9aa4b2;margin-top:2px">Account #'+esc(_c.accountNumber)+'</div>'):''; })();
 
@@ -150,7 +153,10 @@ async function emailInvoiceDirect() {
        +'<div style="font-size:10.5px;font-weight:700;letter-spacing:1px;color:#9aa4b2;text-transform:uppercase;margin-bottom:7px">Bill To</div>'
        +'<div style="font-size:15px;font-weight:700;color:#111827">'+esc(billName)+'</div>'
        +_acctLine
-       +'<div style="font-size:12.5px;color:#6b7280;margin-top:3px">'+esc(toEmail)+'</div>'
+       +(function(){ function g(id){ return ((document.getElementById(id)||{}).value||'').trim(); }
+           var a=g('inv-bill-addr'), cl=[g('inv-bill-city'), g('inv-bill-state')].filter(Boolean).join(', '); var z=g('inv-bill-zip'); if(z) cl=(cl?cl+' ':'')+z;
+           return (a?'<div style="font-size:12.5px;color:#374151;margin-top:3px">'+esc(a)+'</div>':'')+(cl?'<div style="font-size:12.5px;color:#374151">'+esc(cl)+'</div>':''); })()
+       +(_billEmailShown?'<div style="font-size:12.5px;color:#6b7280;margin-top:3px">'+esc(_billEmailShown)+'</div>':'')
      +'</div>'
      +'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:30px">'
        +'<thead><tr>'
@@ -3815,9 +3821,16 @@ function reprintInvoice(invId) {
     if (invJob2 && invJob2.customerId) invCust = (DB.customers||[]).find(function(c){ return c.id===invJob2.customerId; });
     if (!invCust && invJob2 && invJob2.customer) invCust = { name:invJob2.customer, address:invJob2.address||'' };
   }
+  // r314: Jobs are retired — WO invoices resolve their customer via the invoice's customerId or its work order.
+  if (!invCust || !invCust.id) {
+    var _cid = inv.customerId || (function(){ var w=inv.woId&&(DB.workOrders||[]).find(function(x){return x.id===inv.woId;}); return w&&w.customerId; })();
+    var _c2 = _cid && (DB.customers||[]).find(function(c){ return c.id===_cid; });
+    if (_c2) invCust = _c2;
+  }
+  var _ib = (typeof _custBillTo==='function' && invCust && invCust.id) ? _custBillTo(invCust) : null;
   sv('inv-bill-name',  inv.billName||invJob.customer||(invCust&&invCust.name)||'');
   sv('inv-bill-email', inv.billEmail||(invCust&&(invCust.invoicingEmail||invCust.email))||'');
-  sv('inv-bill-addr',  inv.billAddr||invJob.address||(invCust&&(invCust.street||invCust.address))||'');
+  sv('inv-bill-addr',  inv.billAddr||invJob.address||(_ib?_ib.addr:(invCust&&(invCust.street||invCust.address)))||'');
   sv('inv-bill-city',  inv.billCity||(invCust&&invCust.city)||'');
   sv('inv-bill-state', inv.billState||(invCust&&invCust.state)||'');
   sv('inv-bill-zip',   inv.billZip||(invCust&&invCust.zip)||'');
@@ -4201,7 +4214,14 @@ function openInvoiceModal(job) {
       var key = l.techName||'Labor';
       laborByTech[key] = (laborByTech[key]||0) + parseFloat(l.hours||0);
     });
-    Object.keys(laborByTech).forEach(function(tech){
+    // r314: with billable rounding ON, labor bills as ONE line of rounded total hours (the same rule as the
+    // WO "Invoice" button — rounding is applied to the work order's total, not per tech). OFF = per-tech lines.
+    var _lrc = (typeof _laborRoundingCfg==='function') ? _laborRoundingCfg() : { on:false };
+    if (_lrc.on) {
+      var _actual = Object.keys(laborByTech).reduce(function(s,k){ return s + laborByTech[k]; }, 0);
+      var _billed = _billableLaborHours(_actual, _lrc);
+      if (_billed > 0) items.push({ desc:'Labor ('+_billed.toFixed(2)+' hrs)', cat:'Labor', qty:_billed, unitPrice:laborRate, mc:laborRate });
+    } else Object.keys(laborByTech).forEach(function(tech){
       var hrs = laborByTech[tech];
       if (hrs > 0) items.push({ desc:tech+' — Labor ('+hrs.toFixed(2)+' hrs)', cat:'Labor', qty:hrs, unitPrice:laborRate, mc:laborRate });
     });

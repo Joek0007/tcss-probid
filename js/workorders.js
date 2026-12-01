@@ -1112,8 +1112,17 @@ var _woNavTarget = null;
 function _wireWODirty(){
   var m = document.getElementById('modal-work-order');
   if (!m || m._dirtyWired) return;
-  m.addEventListener('input',  function(){ _woDirty = true; });
-  m.addEventListener('change', function(){ _woDirty = true; });
+  // r314: on an EXISTING work order a status pick is saved instantly by onWOStatusChange (setWOStatus →
+  // cloud), so it must NOT count as an unsaved edit — before this, any status change followed by × asked
+  // "Unsaved changes — Discard & Close?" even though everything was already saved (Dawn, WO-904522).
+  // A brand-new WO's status still counts (it only persists on the first Save).
+  function _markWODirty(e){
+    var t = e && e.target;
+    if (t && t.id === 'wo-status' && typeof _woCurrentId !== 'undefined' && _woCurrentId) return;
+    _woDirty = true;
+  }
+  m.addEventListener('input',  _markWODirty);
+  m.addEventListener('change', _markWODirty);
   m._dirtyWired = true;
 }
 // Close the work-order modal via the × button — but if the user has typed/changed
@@ -3405,18 +3414,21 @@ async function createWOInvoice() {
   var clockedHrs=clocked.reduce(function(s,t){return s+_woClockedHrs(t);},0);
   var rate=parseFloat(wo.laborRate)||125;
   var manualHrs=labor.reduce(function(s,l){return s+parseFloat(l.hours||0);},0);
-  var totalHrs=manualHrs+clockedHrs;
-  var laborAmt=totalHrs*rate;
+  var actualHrs=manualHrs+clockedHrs;
+  // r314: bill the ROUNDED hours per Settings → Pricing Defaults → Billable labor rounding (off = exact).
+  var totalHrs=(typeof _billableLaborHours==='function') ? _billableLaborHours(actualHrs) : actualHrs;
+  var _r2w=function(n){ return Math.round((Number(n)||0)*100)/100; };
+  var laborAmt=_r2w(totalHrs*rate);
 
-  var expAmt=expenses.reduce(function(s,e){return s+parseFloat(e.amount||0);},0);
+  var expAmt=_r2w(expenses.reduce(function(s,e){return s+parseFloat(e.amount||0);},0));
   // Wave 1c: parts now bill. Issued/received parts (not still 'requested'/'ordered') bill at
   // cost + markup; markup = customer override else global default else 0.
   var _mkPct = _partsMarkupFor(wo.customerId);
   // Wave 2c: reserved parts are committed but not yet consumed — don't bill them until Used.
   var billableParts = parts.filter(function(p){ var s=(p.status||''); return s!=='requested' && s!=='ordered' && s!=='reserved'; });
   var partsCost = billableParts.reduce(function(s,p){ return s + (parseFloat(p.qty||0)*parseFloat(p.unitCost||0)); },0);
-  var partsAmt  = billableParts.reduce(function(s,p){ return s + (parseFloat(p.qty||0)*_sellUnit(p.unitCost,_mkPct)); },0);
-  var subtotal=laborAmt+expAmt+partsAmt;
+  var partsAmt  = _r2w(billableParts.reduce(function(s,p){ return s + (parseFloat(p.qty||0)*_sellUnit(p.unitCost,_mkPct)); },0));
+  var subtotal=_r2w(laborAmt+expAmt+partsAmt);
   if (subtotal <= 0) {
     var partsNote = parts.length ? ' There are '+parts.length+' part(s) listed (requested/ordered parts do not bill until received/used).' : '';
     var _ok0 = (typeof showConfirm === 'function')
@@ -3425,8 +3437,11 @@ async function createWOInvoice() {
     if (!_ok0) return;
   }
   var taxRate=parseFloat(wo.taxRate)||0;
-  var taxAmt=subtotal*(taxRate/100);
-  var total=subtotal+taxAmt;
+  var taxAmt=_r2w(subtotal*(taxRate/100));   // r314: snap to the cent (was storing e.g. 222.98799999999997)
+  var total=_r2w(subtotal+taxAmt);
+  // r314: bill-to comes from the CUSTOMER record (address + billing email) — previously only the name was set,
+  // so WO invoices had no address and the emailed PDF fell back to the typed send-to address.
+  var _bt=(typeof _custBillTo==='function') ? _custBillTo((DB.customers||[]).find(function(c){return c.id===wo.customerId;})) : {};
   // Find or link job
   var job=(DB.jobs||[]).find(function(j){return j.customerId===wo.customerId;});
   if(!DB.invoices) DB.invoices=[];
@@ -3442,6 +3457,11 @@ async function createWOInvoice() {
     woId:woId,
     job:{ name:(typeof _invClean==='function'?_invClean(wo.description||''):(wo.description||'')), customer:wo.customerName||'' },
     billEmail:(function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return c?(c.invoicingEmail||c.email||''):''; })(),
+    billName:wo.customerName||_bt.name||'',
+    billAddr:_bt.addr||'', billCity:_bt.city||'', billState:_bt.state||'', billZip:_bt.zip||'',
+    customerId:wo.customerId||null,
+    laborActualHrs:Math.round(actualHrs*100)/100,   // r314: internal only — the customer sees billed hours
+    laborBilledHrs:totalHrs,
     total:total,
     subtotal:subtotal,
     laborAmt:laborAmt,
@@ -3451,7 +3471,8 @@ async function createWOInvoice() {
     partsMarkupPct:_mkPct,
     taxAmt:taxAmt,
     taxRate:taxRate,
-    notes:'Labor: '+totalHrs.toFixed(2)+' hrs @ $'+rate+'/hr'+(clockedHrs>0?' ('+manualHrs.toFixed(2)+' manual + '+clockedHrs.toFixed(2)+' clocked)':'')+'\n'+
+    // r314: notes print on the invoice → show BILLED hours only (actual time is kept in laborActualHrs).
+    notes:'Labor: '+totalHrs.toFixed(2)+' hrs @ $'+rate+'/hr'+'\n'+
           (expAmt>0?'Expenses: $'+expAmt.toFixed(2)+'\n':'')+
           (parts.length?'Parts: '+parts.map(function(p){return p.name;}).join(', ')+'\n':'')+
           (wo.workPerformed||''),

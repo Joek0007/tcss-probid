@@ -8455,6 +8455,11 @@ function loadSettings() {
   sv('s-followup-days', s.followupDays||7);
   sv('s-perdiem-markup', s.perDiemMarkup!==undefined ? s.perDiemMarkup : 15);
   sv('s-parts-markup', s.partsMarkupPct!==undefined ? s.partsMarkupPct : 0); // Wave 1c: WO-invoice parts markup default
+  // r314: billable labor rounding
+  (function(){ var lr=(typeof _laborRoundingCfg==='function')?_laborRoundingCfg():{on:false,inc:30,dir:'up',min:0};
+    var on=document.getElementById('s-lr-on'); if(on) on.checked=!!lr.on;
+    sv('s-lr-min', String(lr.min)); sv('s-lr-inc', String(lr.inc)); sv('s-lr-dir', lr.dir);
+    if (typeof _lrSettingsExample==='function') _lrSettingsExample(); })();
   sv('s-fiscal-month', s.fiscalYearStartMonth||1);
   sv('s-uname',s.uname);sv('s-utitle',s.utitle);sv('s-uphone',s.uphone);sv('s-uemail',s.uemail);
   // Geofence settings
@@ -8518,6 +8523,17 @@ function _pushSettingsToSupabase() {
   }
 }
 
+// r314: live example under Settings → Billable Labor Rounding, so the owner sees what a setting does.
+function _lrSettingsExample(){
+  var el=document.getElementById('s-lr-example'); if(!el || typeof _billableLaborHours!=='function') return;
+  function v(id){ var e=document.getElementById(id); return e?e.value:''; }
+  var cfg={ on: !!(document.getElementById('s-lr-on')||{}).checked, min:parseInt(v('s-lr-min'),10)||0, inc:parseInt(v('s-lr-inc'),10)||30, dir:(v('s-lr-dir')==='nearest'?'nearest':'up') };
+  if(!cfg.on){ el.textContent='Off — invoices bill the exact time worked (e.g. 43 min → 0.72 hr).'; return; }
+  el.textContent='Examples: '+[20,43,61,75,95].map(function(m){ return m+' min → '+_billableLaborHours(m/60,cfg).toFixed(2)+' hr'; }).join(' · ');
+}
+window._lrSettingsExample=_lrSettingsExample;
+document.addEventListener('change', function(e){ var id=e&&e.target&&e.target.id; if(id==='s-lr-on'||id==='s-lr-min'||id==='s-lr-inc'||id==='s-lr-dir') _lrSettingsExample(); });
+
 function saveSettings() {
   function gv(id){const el=document.getElementById(id);return el?el.value:'';}
   // Capture before-state of the billing-critical flags so a change is audited (money feature).
@@ -8531,6 +8547,8 @@ function saveSettings() {
     followupDays:parseInt(gv('s-followup-days'))||7,
     perDiemMarkup:parseFloat(gv('s-perdiem-markup'))||0,
     partsMarkupPct:parseFloat(gv('s-parts-markup'))||0, // Wave 1c: WO-invoice parts markup default
+    laborRounding:{ on: !!(document.getElementById('s-lr-on')||{}).checked, min: parseInt(gv('s-lr-min'),10)||0,
+                    inc: parseInt(gv('s-lr-inc'),10)||30, dir: (gv('s-lr-dir')==='nearest'?'nearest':'up') },   // r314
     poApprovalThreshold:parseFloat(gv('s-po-approval-threshold'))||0, // (r138) PO approval threshold ($); 0 = off
     fiscalYearStartMonth:parseInt(gv('s-fiscal-month'))||1,
     uname:gv('s-uname'),utitle:gv('s-utitle'),uphone:gv('s-uphone'),uemail:gv('s-uemail'),

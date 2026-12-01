@@ -3414,6 +3414,48 @@ function coFullName() {
   return String(s.cname || s.cabbr || s.csFrom || '').trim();
 }
 
+// (r314) BILLABLE LABOR ROUNDING — the ONE place that turns actual worked hours into billed hours, for
+// every invoice path (WO "Invoice" button + the invoice editor's WO fill). Tenant config in
+// Settings → Pricing Defaults (DB.settings.laborRounding = {on, inc, dir, min}); OFF by default.
+//   inc = increment in minutes (15 | 30 | 60) · dir = 'up' (any started increment bills in full) | 'nearest'
+//   min = minimum billable minutes per work order (0 | 30 | 60)
+// Actual time is never changed (timesheets/payroll stay exact) — this only computes what is BILLED.
+// Example (min 60, up 30): 43 min → 1.00 hr · 61 min → 1.50 hr · 75 min → 1.50 hr · 91 min → 2.00 hr.
+function _laborRoundingCfg(){
+  var s = (typeof DB !== 'undefined' && DB.settings) ? DB.settings : {};
+  var r = s.laborRounding || {};
+  var inc = parseInt(r.inc, 10); if ([15,30,60].indexOf(inc) < 0) inc = 30;
+  var min = parseInt(r.min, 10); if ([0,30,60].indexOf(min) < 0) min = 0;
+  return { on: !!r.on, inc: inc, dir: (r.dir === 'nearest' ? 'nearest' : 'up'), min: min };
+}
+function _billableLaborHours(actualHrs, cfg){
+  var hrs = Number(actualHrs) || 0;
+  if (hrs <= 0) return 0;
+  var c = cfg || _laborRoundingCfg();
+  if (!c.on) return Math.round(hrs * 100) / 100;
+  var mins = hrs * 60;
+  var units = mins / c.inc;
+  // tolerance so float noise (e.g. 30.0000001 min) never bumps a whole increment
+  var billedMins = (c.dir === 'nearest' ? Math.round(units) : Math.ceil(units - 1e-6)) * c.inc;
+  if (billedMins < c.min) billedMins = c.min;
+  if (billedMins < c.inc && c.dir === 'nearest' && mins > 0) billedMins = c.inc;   // never round real work to 0
+  return Math.round((billedMins / 60) * 100) / 100;
+}
+// (r314) A customer's bill-to block from the customer record. `address` often holds the FULL line
+// ("908 Albemarle Rd., Asheboro, NC, 27203") alongside separate city/state/zip — return the street only
+// so the city line is never printed twice.
+function _custBillTo(c){
+  if (!c) return { name:'', email:'', addr:'', city:'', state:'', zip:'' };
+  var street = c.street || c.address || '';
+  if (!c.street && c.city) {
+    var i = street.toLowerCase().indexOf(', ' + String(c.city).toLowerCase());
+    if (i > 0) street = street.slice(0, i);
+  }
+  return { name: c.name || '', email: c.invoicingEmail || c.email || '', addr: String(street).trim(),
+           city: c.city || '', state: c.state || '', zip: c.zip || '' };
+}
+window._laborRoundingCfg = _laborRoundingCfg; window._billableLaborHours = _billableLaborHours; window._custBillTo = _custBillTo;
+
 // In-app confirmation modal (styled, matches the app) — a Promise-based replacement
 // for the native browser confirm(). Resolves true on the primary button, false on
 // Cancel / X / Esc / backdrop. Usage: if (!(await showConfirm('Message', {title, okLabel}))) return;
