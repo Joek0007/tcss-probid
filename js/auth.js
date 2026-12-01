@@ -808,7 +808,7 @@ async function fetchWorkOrdersCloud(opts){
     var r = await q;
     if (r.error) return { data: [], error: r.error };
     var del = (DB.deletedIds && DB.deletedIds.workOrders) || [];
-    var rows = (r.data||[]).filter(function(x){ return del.indexOf(x.id)===-1; }).map(function(x){ var w=_mapWORow(x); w._synced=true; return w; });
+    var rows = (r.data||[]).filter(function(x){ return del.indexOf(x.id)===-1; }).map(function(x){ var w=_mapWORow(x); w._synced=true; try { _officeMarkSynced('work_orders', w); } catch(e){} return w; });  // r317: seed baseline so the sweep never re-pushes an untouched on-demand WO
     return { data: rows, error: null };
   } catch(e){ return { data: [], error: e.message||e }; }
 }
@@ -819,10 +819,49 @@ async function fetchWorkOrderById(id){
   try {
     var r = await _sb.from('work_orders').select('*').eq('id', id).limit(1);
     if (r.error || !r.data || !r.data.length) return null;
-    var w = _mapWORow(r.data[0]); w._synced=true;
+    var w = _mapWORow(r.data[0]); w._synced=true; try { _officeMarkSynced('work_orders', w); } catch(e){}  // r317
     if (w.id && !(DB.workOrders||[]).some(function(x){return x.id===w.id;})) { (DB.workOrders=DB.workOrders||[]).push(w); }
     return w;
   } catch(e){ return null; }
+}
+
+// r317 — NO RESURRECTION / NO STALE CLOBBER for work orders outside the cloud working window.
+// The boot pull loads only the newest 500 + open WOs. A SYNCED local WO outside that set used to be
+// treated as an "offline edit" because the changed-only snapshot is empty on every fresh load and
+// _officeDirty() says "unknown → push". Result: every device re-upserted its stale copies — re-INSERTING
+// rows deleted on the server (staging "Test Customer" WOs came back 3×, firing "created" bells) and
+// overwriting newer edits made elsewhere. Now a synced outside-window WO is checked against the cloud:
+//   no cloud row          → 'gone'  (deleted elsewhere) → drop locally, never push
+//   local updatedAt newer → 'push'  (a genuine offline edit; saveWorkOrder stamps updatedAt)
+//   otherwise             → 'drop'  (untouched copy) → drop from memory, fetched on demand later
+function _woOutsideDecision(local, cloudUpdatedAt){
+  if (cloudUpdatedAt === undefined) return 'gone';
+  return (_tsMs(local && local.updatedAt) > _tsMs(cloudUpdatedAt)) ? 'push' : 'drop';
+}
+// Returns { push:[...], keep:[...] }. keep = the cloud check could not run (offline / error): hold them
+// locally but baseline the snapshot so the sweep never blind-pushes them (a real later edit still pushes).
+async function _woReconcileOutsideWindow(list){
+  var out = { push: [], keep: [], gone: 0 };
+  if (!list || !list.length) return out;
+  function _holdAll(){ list.forEach(function(w){ try { _officeMarkSynced('work_orders', w); } catch(e){} out.keep.push(w); }); return out; }
+  if (typeof _sb === 'undefined' || !_sb) return _holdAll();
+  var ids = list.map(function(w){ return String(w.id); });
+  var cloud = {};
+  try {
+    for (var i = 0; i < ids.length; i += 150) {
+      var r = await _sb.from('work_orders').select('id,updated_at').in('id', ids.slice(i, i + 150));
+      if (r.error) throw r.error;
+      (r.data || []).forEach(function(x){ cloud[String(x.id)] = x.updated_at || ''; });
+    }
+  } catch(e) { console.warn('[WO sync] outside-window check failed; holding without push', e && (e.message || e)); return _holdAll(); }
+  list.forEach(function(w){
+    var k = String(w.id);
+    var d = _woOutsideDecision(w, Object.prototype.hasOwnProperty.call(cloud, k) ? cloud[k] : undefined);
+    if (d === 'push') out.push.push(w);
+    else if (d === 'gone') out.gone++;
+  });
+  if (out.gone) console.info('[WO sync] dropped', out.gone, 'local work order(s) that no longer exist in the cloud (not re-created)');
+  return out;
 }
 
 // Map a time_entries DB row -> in-memory shape. Shared by the sync pull and on-demand
@@ -1897,10 +1936,13 @@ async function syncAllFromCloud(silent) {
         // synced-but-locally-edited (dirty) WOs that fell outside the cloud working window — so an
         // offline edit is never dropped. A synced, UNTOUCHED WO outside the window is still dropped
         // from memory (fetched on demand), preserving the bounded working set.
-        var localOnlyWOs = (DB.workOrders||[]).filter(function(w){
-          return w.id && !cloudWOIds.has(String(w.id)) && delWO.indexOf(String(w.id)) < 0
-              && (w._synced !== true || _officeDirty('work_orders', w));
+        // r317: never-synced WOs (new offline) push as before; SYNCED ones outside the window are checked
+        // against the cloud first (_woReconcileOutsideWindow) — no resurrection, no stale clobber.
+        var _woOutside = (DB.workOrders||[]).filter(function(w){
+          return w && w.id && !cloudWOIds.has(String(w.id)) && delWO.indexOf(String(w.id)) < 0;
         });
+        var _woRec = await _woReconcileOutsideWindow(_woOutside.filter(function(w){ return w._synced === true; }));
+        var localOnlyWOs = _woOutside.filter(function(w){ return w._synced !== true; }).concat(_woRec.push);
         // Push any local-only WO not yet confirmed in the cloud (new, or an offline edit) so it lands.
         if (localOnlyWOs.length > 0 && typeof _pushWOToCloud === 'function') {
           localOnlyWOs.forEach(function(w){ try { _pushWOToCloud(w); } catch(e){} });
@@ -1908,7 +1950,7 @@ async function syncAllFromCloud(silent) {
         // r37 WO1: LAST-WRITER-WINS instead of cloud-wins — a WO edited locally but newer than its
         // cloud copy (an offline edit not yet pushed) now survives this pull instead of being
         // silently overwritten, exactly as quotes/customers/contacts already do (r26).
-        DB.workOrders = _lwwMerge(cloudWOs, DB.workOrders, localOnlyWOs);
+        DB.workOrders = _lwwMerge(cloudWOs, DB.workOrders, localOnlyWOs.concat(_woRec.keep));
       }
     } catch(e) { errors.push('work_orders: '+e.message); }
 
@@ -2229,10 +2271,12 @@ async function syncAllFromCloud(silent) {
             .map(function(w){ var o=_mapWORow(w); o._synced=true; _officeMarkSynced('work_orders', o); return o; });
           var _cloudWOtIds = {}; _cloudWOt.forEach(function(w){ _cloudWOtIds[String(w.id)] = 1; });
           // keep genuinely-local WOs (never-synced, or an unsynced local edit) not in this result set
-          var _localOnlyWOt = (DB.workOrders||[]).filter(function(w){
-            return w.id && !_cloudWOtIds[String(w.id)] && _delWOt.indexOf(String(w.id)) < 0
-                && (w._synced !== true || _officeDirty('work_orders', w));
+          // r317: same outside-window rule as the office pull (no resurrection / stale clobber).
+          var _woOutT = (DB.workOrders||[]).filter(function(w){
+            return w && w.id && !_cloudWOtIds[String(w.id)] && _delWOt.indexOf(String(w.id)) < 0;
           });
+          var _woRecT = await _woReconcileOutsideWindow(_woOutT.filter(function(w){ return w._synced === true; }));
+          var _localOnlyWOt = _woOutT.filter(function(w){ return w._synced !== true; }).concat(_woRecT.push, _woRecT.keep);
           // LWW so a tech's own unsynced edit isn't clobbered (same rule as the office WO pull).
           DB.workOrders = _lwwMerge(_cloudWOt, DB.workOrders, _localOnlyWOt);
         }
