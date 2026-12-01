@@ -1525,13 +1525,28 @@ function _brandFor(q){
       cweb:  (d.cweb!=null&&d.cweb!=='')?d.cweb:'',
       ctag:  (d.ctag!=null&&d.ctag!=='')?d.ctag:(s.ctag||''),
       logoDataUrl: d.logoDataUrl || null,
+      cabbr: (d.cabbr!=null&&d.cabbr!=='')?d.cabbr:'',   // r312: short name for file names (Settings → DCC Brand)
       _isDCC: true
     };
   }
   return { cname:s.cname||'TCSS', cphone:s.cphone||'', cemail:s.cemail||'', caddr:s.caddr||'',
-    clic:s.clic||'', cweb:s.cweb||'', ctag:s.ctag||'', logoDataUrl:s.logoDataUrl||null, _isDCC:false };
+    clic:s.clic||'', cweb:s.cweb||'', ctag:s.ctag||'', logoDataUrl:s.logoDataUrl||null, cabbr:s.cabbr||'', _isDCC:false };
 }
 window._brandFor=_brandFor;
+
+// (r312) ONE place that names a proposal PDF, for BOTH Print/Save-as-PDF and the emailed attachment:
+//   "<brand short name> Proposal-<quote #>-<customer>"   e.g. "TCSS Proposal-Q-2088-Test-Company"
+// The prefix follows the quote's "Issue under" brand via _brandFor — the company's Short Name /
+// Abbreviation (Settings → Company `cabbr`, or Settings → DCC Brand `cabbr`), falling back to the full
+// company name, then to no prefix. Config-driven (multi-tenant): nothing here names TCSS or DCC.
+function _proposalFileBase(q){
+  q = q || {};
+  var b = _brandFor(q);
+  var tag = String(b.cabbr || b.cname || '').replace(/[\\\/:*?"<>|]+/g,'').replace(/\s+/g,' ').trim();
+  var base = 'Proposal-' + (q.num||'') + '-' + (q.cn||'').replace(/[^a-zA-Z0-9]/g,'-');
+  return tag ? (tag + ' ' + base) : base;
+}
+window._proposalFileBase=_proposalFileBase;
 
 // (r189) Return the correct image MIME for a data: URL by sniffing its magic bytes. The stored label
 // can be wrong — e.g. a PNG that the user's OS tagged .jpg becomes "data:image/jpeg;base64,<PNG bytes>".
@@ -2425,9 +2440,9 @@ async function printQuote() {
   }
   var html = buildPrintHTML(q, 'client');
   // Set document title so browser uses it as the suggested PDF filename
-  var filename = 'Proposal-' + (q.num||'') + '-' + (q.cn||'').replace(/[^a-zA-Z0-9]/g,'-');
+  var filename = _proposalFileBase(q);   // r312: brand-prefixed ("TCSS Proposal-…" / "DCC Proposal-…")
   var fullHtml = '<!DOCTYPE html><html><head><meta charset="UTF-8">' +
-    '<title>' + filename + '</title>' +
+    '<title>' + escHtml(filename) + '</title>' +
     `<style>@media print{body{margin:0}}
 
 
@@ -2951,8 +2966,7 @@ async function sendQuoteConfirmed(){
     var y = 0;
     while (y < imgH) { if (y>0) pdf.addPage(); pdf.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',0,-y,pageW,imgH); y += pageH; }
     var pdfBlob = pdf.output('blob');
-    var _coS = _qb._isDCC ? (_qb.cname||'Proposal') : (typeof coLabel==='function' ? coLabel() : 'Proposal');
-    var pdfName = (_coS||'Proposal')+'-'+(q.num||'')+'.pdf';
+    var pdfName = _proposalFileBase(q) + '.pdf';   // r312: same name as Print/Save (was "<co>-Q-####.pdf")
 
     // From = logged-in user's @tcss.com (falls back to mgFrom). (r188) For a DCC quote we keep the
     // VERIFIED Mailgun sending address (DCC has no verified domain — swapping the from-domain would fail

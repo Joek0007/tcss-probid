@@ -8486,7 +8486,7 @@ function loadSettings() {
   const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'TCSS').substring(0,12);
   // (r186) DCC brand profile (pass-through)
   var _d = s.dccBrand || {};
-  sv('s-dcc-cname',_d.cname);sv('s-dcc-cphone',_d.cphone);sv('s-dcc-cemail',_d.cemail);sv('s-dcc-cweb',_d.cweb);sv('s-dcc-caddr',_d.caddr);sv('s-dcc-clic',_d.clic);sv('s-dcc-ctag',_d.ctag);
+  sv('s-dcc-cname',_d.cname);sv('s-dcc-cabbr',_d.cabbr);sv('s-dcc-cphone',_d.cphone);sv('s-dcc-cemail',_d.cemail);sv('s-dcc-cweb',_d.cweb);sv('s-dcc-caddr',_d.caddr);sv('s-dcc-clic',_d.clic);sv('s-dcc-ctag',_d.ctag);
   sv('s-dcc-default-emails',(_d.defaultForEmails||[]).join(', '));
   var _dp=document.getElementById('s-dcc-logo-preview');
   if(_dp){ if(_d.logoDataUrl){ _dp.src=_d.logoDataUrl; _dp.style.display=''; } else { _dp.src=''; _dp.style.display='none'; } }
@@ -8611,7 +8611,7 @@ function saveDCCBrand(){
   var logo=(dp && dp.src && /^data:/.test(dp.src)) ? dp.src : existingLogo;
   DB.settings=DB.settings||{};
   DB.settings.dccBrand=Object.assign({}, DB.settings.dccBrand, {
-    cname:gv('s-dcc-cname'), cphone:gv('s-dcc-cphone'), cemail:gv('s-dcc-cemail'), cweb:gv('s-dcc-cweb'),
+    cname:gv('s-dcc-cname'), cabbr:gv('s-dcc-cabbr'), cphone:gv('s-dcc-cphone'), cemail:gv('s-dcc-cemail'), cweb:gv('s-dcc-cweb'),
     caddr:gv('s-dcc-caddr'), clic:gv('s-dcc-clic'), ctag:gv('s-dcc-ctag'),
     logoDataUrl:logo, defaultForEmails:emails
   });

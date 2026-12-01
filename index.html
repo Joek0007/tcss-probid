@@ -5354,6 +5354,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div><label>Phone</label><input id="s-dcc-cphone" placeholder="(336) 555-0100"></div>
       </div>
       <div class="form-row cols2">
+        <div><label>DCC Short Name / Abbreviation</label><input id="s-dcc-cabbr" placeholder="e.g. DCC"></div>
+        <div style="font-size:12px;color:#90a4ae;align-self:end;padding-bottom:10px">Used in file names, e.g. <b>DCC Proposal-Q-1234-Customer</b>. Blank → the full company name is used.</div>
+      </div>
+      <div class="form-row cols2">
         <div><label>Email (remit-to)</label><input id="s-dcc-cemail" placeholder="billing@dcc.com"></div>
         <div><label>Website</label><input id="s-dcc-cweb" placeholder="www.dcc.com"></div>
       </div>
@@ -8063,7 +8067,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r308"></script>
-<script src="js/quotes.js?v=r310"></script>
+<script src="js/quotes.js?v=r312"></script>
 <script src="js/qq-selftest.js?v=20260919jg"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
 <script src="js/tools_db.js?v=20261111r125toolidstable"></script>
@@ -8076,7 +8080,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/vehicles.js?v=20261022docroll"></script>
 <script src="js/dispatch.js?v=r284cutover"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r300ctrnotif"></script>
+<script src="js/worktracking.js?v=r312"></script>
 <script src="js/calendar.js?v=20261105r73ws1status"></script>
 <script src="js/workorders.js?v=r284cutover"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
@@ -9584,7 +9588,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r311';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r312';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-11-30';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
