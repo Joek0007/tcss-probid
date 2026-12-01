@@ -36,7 +36,9 @@ ok('placeholder = green outline (not dark fill)', /\.po-recv-ph\{[^}]*color:#2e7
 
 // buttons right-aligned, header right-aligned (back in line)
 ok('action group right-aligned (flex-end)', /justify-content:flex-end;align-items:center">'\+\s*'<button class="btn btn-outline btn-sm" onclick="openPO/.test(po));
-ok('Actions header right-aligned', /Status<\/div><div style="text-align:right">Actions<\/div>/.test(po));
+// r307 wrapped the Status header in lsHdr(...) (click-to-sort), so "Status</div>" is no longer a literal
+// neighbor. Assert the INTENT: the PO list's Actions header cell is right-aligned.
+ok('Actions header right-aligned', /lsHdr\('purchaseorders','status','Status'\)\+'<\/div><div style="text-align:right">Actions<\/div>/.test(po));
 
 // handlers intact
 ok('Open / Receive / Print / Delete handlers intact', /onclick="openPO/.test(po) && /onclick="openReceiving/.test(po) && /onclick="printPOById/.test(po) && /onclick="deletePO/.test(po));

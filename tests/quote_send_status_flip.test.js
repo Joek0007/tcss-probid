@@ -19,7 +19,8 @@ ok('computes a canonical id (uuid when saved, else number)',
 ok('email tags the delivery with the canonical id (not q.id||q.num inline)',
    /fd\.append\('v:probid_id', String\(_canonId\)\)/.test(src) && src.indexOf("String(q.id||q.num||'')")<0);
 ok('status flip uses the resolved saved record', /var saved = _savedQuote;/.test(src));
-ok('draft check is case-insensitive', /String\(saved\.status\)\.toLowerCase\(\)==='draft'/.test(src));
+// r272 moved the flip into _applySendStatus(obj); it lowercases the status before comparing.
+ok('draft check is case-insensitive', /var s = String\(obj\.status\|\|''\)\.toLowerCase\(\);[\s\S]{0,260}s==='draft'/.test(src));
 
 // teeth: run the REAL resolver + flip logic sliced from source
 // teeth on the resolver LOGIC (the static checks above prove the SOURCE matches this exactly)
@@ -39,9 +40,29 @@ ok('draft check is case-insensitive', /String\(saved\.status\)\.toLowerCase\(\)=
   ok('id-present send still resolves to the same quote', r2.canonId==='uuid-2072');
 })();
 
-// flip behavior covered statically (slicing the async send body is brittle):
+// r272: the flip lives in _applySendStatus(saved); the caller then stamps emailedTo and persists.
 ok('flip stamps sentDate + emailedTo on the saved record and persists',
-   /saved\.sentDate = getTodayISO\(\)[\s\S]{0,80}saved\.emailedTo = allTo[\s\S]{0,220}saveDB\(\)/.test(src));
+   /obj\.sentDate = getTodayISO\(\)/.test(src) &&
+   /_applySendStatus\(saved\);\s*saved\.emailedTo = allTo;[\s\S]{0,160}saveDB\(\)/.test(src));
+
+// teeth: run the REAL _applySendStatus sliced from quotes.js (brace-matched)
+(function(){
+  var i = src.indexOf('function _applySendStatus(obj){');
+  if (i < 0) { ok('_applySendStatus found in quotes.js', false); return; }
+  var d = 0, j = src.indexOf('{', i);
+  for (; j < src.length; j++){ if (src[j]==='{') d++; else if (src[j]==='}' && --d===0) break; }
+  var getTodayISO = function(){ return '2026-11-30'; };
+  var calcFollowupDate = function(dt){ return 'fu:'+dt; };
+  var _applySendStatus; eval('_applySendStatus = ' + src.slice(i, j+1).replace(/^function _applySendStatus/, 'function'));
+  var a = { status:'Draft' }; _applySendStatus(a);
+  ok('real flip: "Draft" (mixed case) → sent + sentDate stamped', a.status==='sent' && a.sentDate==='2026-11-30');
+  var b = { status:'sent', sentDate:'2026-11-01' }; _applySendStatus(b);
+  ok('real flip: plain resend of a sent quote keeps the original sentDate', b.status==='sent' && b.sentDate==='2026-11-01');
+  var c = { status:'review', sentDate:'2026-11-01', approval:{status:'changes_requested'} }; _applySendStatus(c);
+  ok('real flip: revised resend → sent, clock restarts, change request cleared', c.status==='sent' && c.sentDate==='2026-11-30' && c.approval===null);
+  var w = { status:'won', sentDate:'2026-10-01' }; _applySendStatus(w);
+  ok('real flip: closed (won) quote is never resurrected', w.status==='won');
+})();
 
 console.log((fail===0?'✅':'❌')+' quote send status flip: '+pass+' passed, '+fail+' failed');
 process.exit(fail===0?0:1);
