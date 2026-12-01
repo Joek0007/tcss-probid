@@ -1241,10 +1241,24 @@ function _routeRevert() {
   _syncHash(_currentPageId());
 }
 
+// (r316) Record deep link: "#/open/<module>/<id>" (used by notification emails) → the same router the bell
+// uses (wtOpenNotifTarget), so an email link lands on the exact record. Returns true when it handled the hash.
+function _handleOpenDeepLink(){
+  var raw = String(location.hash || '').replace(/^#\/?/, '');
+  var m = raw.match(/^open\/([a-z_]+)\/(.*)$/i);
+  if (!m) return false;
+  var mod = m[1], id = '';
+  try { id = decodeURIComponent(m[2] || ''); } catch(e) { id = m[2] || ''; }
+  if (typeof wtOpenNotifTarget === 'function') wtOpenNotifTarget(mod, id);   // goPage() rewrites the hash to the page
+  return true;
+}
+window._handleOpenDeepLink = _handleOpenDeepLink;
+
 // Drive goPage from the URL when the user hits Back/Forward or edits the hash.
 window.addEventListener('hashchange', function () {
   if (_suppressHashNav) { _suppressHashNav = false; return; } // our own write
   if (typeof _currentUser === 'undefined' || !_currentUser) return; // not signed in
+  if (_handleOpenDeepLink()) return;                                  // r316: #/open/<module>/<id>
   var id = _hashPageId();
   if (!id || !PAGE_TITLES[id]) return;      // unknown/empty hash — ignore
   if (id === _currentPageId()) return;      // already on that page
@@ -1258,6 +1272,8 @@ var _bootRouteApplied = false;
 function _applyBootRoute() {
   if (_bootRouteApplied) return;
   _bootRouteApplied = true;
+  // r316: an email deep link (#/open/<module>/<id>) — open the record once the app has settled.
+  if (/^#\/?open\//i.test(String(location.hash||''))) { setTimeout(function(){ try{ _handleOpenDeepLink(); }catch(e){} }, 700); return; }
   var id = _hashPageId();
   if (id && PAGE_TITLES[id]) {
     // Deep link / refresh: land on the page named in the hash.

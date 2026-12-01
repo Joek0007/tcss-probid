@@ -201,7 +201,7 @@ function wtReadNotif(id, source, rawId, projectId, refMod, refId) {
 function _notifModuleMap(){
   var F = function(n){ return (typeof window[n]==='function') ? window[n] : null; };
   return {
-    po:       { page:'purchaseorders', opener:F('openPO') },
+    po:       { page:'purchaseorders', opener:_openPOTarget, openEmpty:true },   // r316: 'slip:<id>' / no PO → Packing Slip Inbox
     wo:       { page:'workorders',     opener:F('openWorkOrder') },
     job:      { page:'workorders',     opener:F('openWorkOrder') },   // jobs → work orders (jobs table frozen)
     rfq:      { page:'rfq',            opener:F('openRFQ') },
@@ -209,12 +209,41 @@ function _notifModuleMap(){
     inv:      { page:'invoices',       opener:F('reprintInvoice') },  // r280 — opens the invoice editor (reprintInvoice has a fetch-by-id fallback for not-in-memory ids)
     ct:       { page:'recurring',       opener:F('openRCDetail') },    // r279 — 'Contract' = Managed Services (recurring_contracts); opens the contract detail
     contract: { page:'contracts',       opener:F('openContractModal') }, // r300 — legal Contracts register renewal/expiry reminder → opens the contract
-    contact:  { page:'customers',      opener:null },                 // ref_id may be a contact → land on Customers
+    contact:  { page:'customers',      opener:_openContactTarget },   // r316: contact → its customer profile (else the contact editor)
     customer: { page:'customers',      opener:F('openCustomerProfile') },
-    tool:     { page:'tools',          opener:null },                 // rec_id is the loan row — land on page
-    expense:  { page:'expenses',       opener:null }
+    tool:     { page:'tools',          opener:_openToolTarget },      // r316: checkout / 'accept:<checkout>' / tool id → that tool or the Accept screen
+    expense:  { page:'expenses',       opener:F('_expFocus') }        // r316: scroll to + highlight that expense row
   };
 }
+// (r316) Record openers for bell / email deep-link targets that need resolving first. Each falls back to
+// something sensible on its module page — a tap NEVER dead-ends and never throws.
+function _openPOTarget(id){
+  id = String(id||'');
+  // A packing slip with no PO yet (tech used no-lookup mode) carries 'slip:<attachment id>'; legacy slip bells
+  // carried an EMPTY id. Either way the action is in the Packing Slip Inbox, where the office assigns the PO.
+  if (!id || id.indexOf('slip:') === 0) { if (typeof openPackingSlipInbox==='function') openPackingSlipInbox(); return; }
+  if (typeof openPO==='function') openPO(id);
+}
+function _openToolTarget(id){
+  id = String(id||''); if (!id) return;
+  var cos = (typeof DB!=='undefined' && DB.toolCheckouts) || [];
+  if (id.indexOf('accept:') === 0) {
+    var coA = cos.find(function(c){ return c.id===id.slice(7); });
+    if (coA && coA.pendingTransfer && typeof openAcceptTransfer==='function') { openAcceptTransfer(coA.id); return; }
+    if (coA && coA.toolId && typeof editTool==='function') { editTool(coA.toolId); return; }   // already accepted → show the tool
+    return;
+  }
+  var co = cos.find(function(c){ return c.id===id; });
+  var toolId = co ? co.toolId : id;
+  if (toolId && ((DB.tools||[]).some(function(t){ return t.id===toolId; })) && typeof editTool==='function') editTool(toolId);
+}
+function _openContactTarget(id){
+  var c = ((typeof DB!=='undefined' && DB.contacts) || []).find(function(x){ return x.id===id; });
+  if (c && c.customerId && typeof openCustomerProfile==='function') { openCustomerProfile(c.customerId); return; }
+  if (typeof editContact==='function') editContact(id);
+}
+window._openPOTarget=_openPOTarget; window._openToolTarget=_openToolTarget; window._openContactTarget=_openContactTarget;
+
 function wtOpenNotifTarget(mod, id){
   try {
     var panel = document.getElementById('notif-panel'); if(panel) panel.classList.remove('open');
@@ -223,7 +252,7 @@ function wtOpenNotifTarget(mod, id){
     if (!m) return;                                   // unknown module → no-op (future module = one map entry)
     if (!canPage(m.page)) return;
     goPage(m.page);
-    if (id && typeof m.opener==='function') setTimeout(function(){ try{ m.opener(id); }catch(e){} }, 300);
+    if ((id || m.openEmpty) && typeof m.opener==='function') setTimeout(function(){ try{ m.opener(id||''); }catch(e){} }, 300);
   } catch(e){ /* never let a tap throw */ }
 }
 window.wtOpenNotifTarget = wtOpenNotifTarget;
@@ -8445,6 +8474,7 @@ function saveCloseout() {
 function loadSettings() {
   const s = DB.settings || {};
   function sv(id,v){const el=document.getElementById(id);if(el)el.value=v||'';}
+  sv('s-appurl', s.appUrl||'');   // r316
   sv('s-cname',s.cname);sv('s-cabbr',s.cabbr);sv('s-cphone',s.cphone);sv('s-cemail',s.cemail);sv('s-billing-email',s.billingEmail);sv('s-dispatch-email',s.dispatchEmail);sv('s-caddr',s.caddr);sv('s-clic',s.clic);sv('s-cweb',s.cweb);sv('s-ctag',s.ctag);
   sv('s-lr',s.laborRate||100);sv('s-mk',s.targetMargin||35);sv('s-tx',s.taxRate||0);sv('s-vd',s.validDays||30);sv('s-pt',s.payTerms);sv('s-tc',s.tc);
   var sNoM=document.getElementById('s-nomargin'); if(sNoM) sNoM.checked = !!s.defaultNoMargin; // No Margin (price at cost) company default
@@ -8541,6 +8571,7 @@ function saveSettings() {
   var _wasMsSandbox  = !(DB.settings && DB.settings.msSendSandbox === false);
   // Preserve fields not in the settings form (logo, favorites, usage tracking, etc.)
   DB.settings = Object.assign({}, DB.settings, {
+    appUrl:(function(){ var u=String(gv('s-appurl')||'').trim(); if(!u){ try{ u=location.origin+location.pathname; }catch(e){ u=''; } } if(u && !/\/$/.test(u) && !/\.html?$/i.test(u)) u+='/'; return u; })(),   // r316: base for email deep links
     cname:gv('s-cname'),cabbr:gv('s-cabbr'),cphone:gv('s-cphone'),cemail:gv('s-cemail'),billingEmail:gv('s-billing-email'),dispatchEmail:gv('s-dispatch-email'),caddr:gv('s-caddr'),clic:gv('s-clic'),cweb:gv('s-cweb'),ctag:gv('s-ctag'),
     laborRate:parseFloat(gv('s-lr'))||100,targetMargin:parseFloat(gv('s-mk'))||35,taxRate:parseFloat(gv('s-tx'))||0,validDays:parseInt(gv('s-vd'))||30,payTerms:gv('s-pt'), /* r95: base T&C editor (s-tc) removed — omit tc so Object.assign preserves the stored DB.settings.tc for legacy quotes */
     defaultNoMargin: !!(document.getElementById('s-nomargin')||{}).checked, // No Margin (price at cost) company default

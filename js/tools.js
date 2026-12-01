@@ -1077,7 +1077,7 @@ function openTransferModal(toolId) {
 
 // Ping a team member's notification bell about a tool hand-off (mirrors the
 // work-order assignment notifications — inserts into wt_notifications for their user).
-function _notifyToolHandoff(toName, title, message) {
+function _notifyToolHandoff(toName, title, message, refId) {
   try {
     if (typeof _sb === 'undefined' || !_sb || !toName) return;
     var member = (DB.team||[]).find(function(m){ return m.name===toName; });
@@ -1085,7 +1085,8 @@ function _notifyToolHandoff(toName, title, message) {
     _sb.from('wt_notifications').insert({
       user_id: member.userId, user_name: toName,
       type: 'tool_handoff', title: title, message: message, project_id: null,
-      ref_module: 'tool'   // r276 — deep-link the bell to the Tools page
+      ref_module: 'tool',   // r276 — deep-link the bell to the Tools page
+      ref_id: refId || null // r316 — 'accept:<checkout>' opens Accept Transfer; a tool id opens that tool
     }).then(function(){}).catch(function(e){ console.warn('[tool handoff notif]', e&&e.message); });
   } catch(e) { console.warn('[tool handoff notif]', e&&e.message); }
 }
@@ -1114,7 +1115,7 @@ function sendTransferRequest(modalId, acceptNow) {
   var _tname = (_tool && ((_tool.tag?_tool.tag+' \u00b7 ':'')+(_tool.name||'Tool'))) || 'A tool';
   var _from = (co.toName)||((_currentUser&&_currentUser.full_name)||'');
   _notifyToolHandoff(toName, 'A tool is being handed to you',
-    _tname+' from '+_from+' \u2014 open Tools to accept or dispute.');
+    _tname+' from '+_from+' \u2014 open Tools to accept or dispute.', 'accept:'+co.id);
   var m = document.getElementById(modalId); if(m) m.remove();
   if (acceptNow) { openAcceptTransfer(co.id); }
   else { showToast('Hand-off request sent to '+toName+' \u2014 they\'ve been notified to accept it','info',4500); if(typeof renderTools==='function') renderTools(); }
@@ -1201,7 +1202,7 @@ function confirmAcceptTransfer(coId, modalId) {
   var m = document.getElementById(modalId); if(m) m.remove();
   if(typeof renderTools==='function') renderTools();
   _notifyToolHandoff(pt.by, (tool&&tool.tag||'Tool')+' hand-off accepted',
-    pt.to+' accepted the tool you handed off. Responsibility has moved to them.');
+    pt.to+' accepted the tool you handed off. Responsibility has moved to them.', (tool&&tool.id)||null);
   showToast((tool&&tool.tag||'Tool')+' accepted by '+pt.to+' \u2014 responsibility transferred'+(n?'. '+n+' item(s) stayed behind':''),'success',4000);
 }
 
@@ -1216,7 +1217,7 @@ function disputeTransfer(coId, modalId) {
   var m = document.getElementById(modalId); if(m) m.remove();
   if(typeof renderTools==='function') renderTools();
   _notifyToolHandoff(pt.by, (_dtool&&_dtool.tag||'Tool')+' hand-off declined',
-    pt.to+' declined the hand-off'+(reason?': '+reason:'')+'. The tool stays with you.');
+    pt.to+' declined the hand-off'+(reason?': '+reason:'')+'. The tool stays with you.', (_dtool&&_dtool.id)||null);
   showToast('Hand-off disputed \u2014 tool stays with '+co.toName+', office flagged','warning',5000);
 }
 
@@ -1241,7 +1242,7 @@ function brokerTransfer(modalId) {
   var m = document.getElementById(modalId); if(m) m.remove();
   if(typeof renderTools==='function') renderTools();
   _notifyToolHandoff(toName, 'A tool was assigned to you',
-    (tool&&((tool.tag?tool.tag+' \u00b7 ':'')+(tool.name||'Tool'))||'A tool')+' was handed to you by '+((_currentUser&&_currentUser.full_name)||'office')+' (office override). You are now responsible for it.');
+    (tool&&((tool.tag?tool.tag+' \u00b7 ':'')+(tool.name||'Tool'))||'A tool')+' was handed to you by '+((_currentUser&&_currentUser.full_name)||'office')+' (office override). You are now responsible for it.', (tool&&tool.id)||null);
   showToast((tool&&tool.tag||'Tool')+' reassigned to '+toName+' by office (brokered)'+(n?'. '+n+' item(s) stayed behind':''),'info',4000);
 }
 

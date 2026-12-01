@@ -58,6 +58,7 @@ echo "── r102 quote send reliable Sent-flip (canonical id for email tag + st
 echo "── r312 proposal PDF filename follows the quote brand (TCSS/DCC short name) ──"; node tests/proposal_filename_brand.test.js
 echo "── r313 unique DOM ids (eq-to collision) + preview Email targets the shown quote ──"; node tests/unique_dom_ids_and_email_target.test.js
 echo "── r314 billable labor rounding + WO invoice bill-to/cents + status-pick not dirty ──"; node tests/labor_rounding_billto_wodirty.test.js
+echo "── r316 every bell / email deep link opens the ITEM (all engine modules + slip/tool/expense/contact) ──"; node tests/bell_deeplinks_all_modules_r316.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

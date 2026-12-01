@@ -353,7 +353,7 @@
       var noteLine = (st==='flagged' && e.reviewNote) ? '<div style="font-size:11px;color:#c62828;margin-top:3px;max-width:260px;white-space:normal">🚩 '+_esc(e.reviewNote)+'</div>' : '';
       var revLine  = e.reviewedBy ? '<div style="font-size:10px;color:#b0bec5;margin-top:2px">'+_esc(e.reviewedBy)+'</div>' : '';
 
-      html+='<tr style="border-top:1px solid #f0f4f8'+(_expSel[e.id]?';background:#f3f8ff':'')+'">'+
+      html+='<tr data-exp-id="'+_attr(e.id)+'" style="border-top:1px solid #f0f4f8'+(_expSel[e.id]?';background:#f3f8ff':'')+'">'+
         '<td style="padding:9px 10px"><input type="checkbox" '+(_expSel[e.id]?'checked':'')+' onclick="_expSelToggle(\''+e.id+'\',this.checked)"></td>'+
         '<td style="padding:9px 10px;white-space:nowrap">'+_esc((e.date||'').slice(0,10))+'</td>'+
         '<td style="padding:9px 10px;white-space:nowrap">'+_esc(e.loggedBy||'—')+'</td>'+
@@ -467,6 +467,24 @@
     _drawChips(); _drawResults();
   };
   window._expDatePreset=function(w){ _datePreset(w); };
+  // (r316) Bell / email deep link → this exact expense: wait for the page's load, clear filters so the row is
+  // in view, then scroll to it and highlight it briefly.
+  window._expFocus=function(id){
+    var tries=0;
+    (function go(){
+      if(!_findExp(id)){ if(++tries<25) return setTimeout(go,300); if(typeof showToast==='function') showToast('That expense is no longer in the list','info'); return; }
+      _expFilter={ from:'',to:'',people:[],payType:'',category:'',status:'',needsReimb:false,flaggedOnly:false,missingReceipt:false,q:'' };
+      _expSel={}; _drawShell();
+      var t2=0;
+      (function hi(){
+        var tr=document.querySelector('#page-expenses tr[data-exp-id="'+String(id).replace(/"/g,'')+'"]');
+        if(!tr){ if(++t2<15) return setTimeout(hi,200); return; }
+        try{ tr.scrollIntoView({block:'center'}); }catch(e){}
+        tr.style.transition='background-color .8s'; tr.style.backgroundColor='#fff3c4';
+        setTimeout(function(){ tr.style.backgroundColor=''; },2600);
+      })();
+    })();
+  };
   window._expSortBy=function(col){ if(_expSort.col===col){ _expSort.dir=_expSort.dir==='asc'?'desc':'asc'; } else { _expSort.col=col; _expSort.dir=(col==='amount'?'desc':(col==='date'?'desc':'asc')); } _drawResults(); };
   window._expTogglePeople=function(){ _expPeoplePanel=!_expPeoplePanel; var p=document.getElementById('exp-people-panel'); if(p){ p.style.display=_expPeoplePanel?'block':'none'; if(_expPeoplePanel) _drawPeoplePanel(); } };
   window._expTogglePerson=function(n){ var i=_expFilter.people.indexOf(n); if(i>=0) _expFilter.people.splice(i,1); else _expFilter.people.push(n); _drawPeoplePanel(); _drawPeopleChips(); _drawResults(); };
