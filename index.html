@@ -9217,6 +9217,10 @@ function woRtfToolbarHTML(id){
     + plain("woRtfHeader('"+id+"')",'H','font-weight:700','Section header (Ctrl+Alt+1)')
     + '<select class="rtf-size" data-role="size" onmousedown="event.stopPropagation()" onchange="woRtfSize(\''+id+'\',this.value);this.selectedIndex=0;rtfSizeLabel(\''+id+'\')" title="Text size in points — shows the size at your cursor; highlight text, then pick a size"><option value="">Size &#9662;</option>'+rtfSizeOptionsHTML()+'</select>'
     + plain("woRtfNormal('"+id+"')",'Normal','','Reset the current line to normal text (Ctrl+Alt+0)')
+    + '<span class="rtf-sep"></span>'
+    + '<select class="rtf-size" onmousedown="event.stopPropagation()" onchange="woRtfHilite(\''+id+'\',this.value);this.selectedIndex=0" title="Highlight the selected text"><option value="">&#128397; Highlight</option><option value="#fff59d">Yellow</option><option value="#c8e6c9">Green</option><option value="#f8bbd0">Pink</option><option value="#b3e5fc">Blue</option><option value="none">Remove highlight</option></select>'
+    + '<button type="button" id="'+id+'-brush" class="rtf-btn" onmousedown="event.preventDefault()" onclick="woRtfBrush(\''+id+'\')" ondblclick="woRtfBrushLock(\''+id+'\')" title="Format painter — put your cursor in text whose look you want, click the brush, then highlight the text to paint. Double-click to keep painting several spots; click again or press Esc to stop.">&#128396; Brush</button>'
+    + plain("woRtfDivider('"+id+"')",'&mdash; Line','','Insert a thin divider line between sections')
     + '</div>';
 }
 
@@ -9636,10 +9640,103 @@ function qqNotesPaste(e) {
     // width:auto overrides the global input,select,textarea{width:100%} that was stretching the dropdown full-width and breaking the toolbar onto extra rows
     '.rtf-size{flex:0 0 auto;width:auto!important;max-width:104px;padding:4px 6px;font-size:12px;border:1px solid #d0d7e2;border-radius:5px;background:#fff;color:#1f3b57;cursor:pointer;font-family:inherit;margin:0}' +
     '.rtf-size:hover{border-color:#9db8d6}' +
-    '#qq-notes.rtf-painting{cursor:copy}' +
+    '#qq-notes.rtf-painting,.rtf-editable.rtf-painting{cursor:copy}' +
     '.rtf-toolbar.rtf-floating{box-shadow:0 6px 14px rgba(13,43,78,.14);border:1px solid #cfd8e3;border-top:none;border-radius:0 0 8px 8px}';
   document.head.appendChild(style);
 })();
+// ============================================================
+// r321 — Highlight, divider line and Word-style format painter for EVERY shared-engine editor
+// (WO boxes, invoice/PO/contract notes, T&C, proposal Edit Section, Settings assumptions/exclusions, …).
+// Same behavior as the quote scope's tools: B/I/U paint as tags (they print), color/highlight/size as the
+// whitelisted inline styles the proposal cleaner and the other renderers keep.
+// ============================================================
+function woRtfHilite(id, color){
+  if (!color) return;
+  _woRtfRestore(id);
+  var ed = _woRtfEd(id); if (!ed) return;
+  var sel = window.getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) { if (typeof showToast==='function') showToast('Highlight the text first, then pick a highlight color','info',2800); return; }
+  var c = (color==='none') ? 'transparent' : color;
+  try { document.execCommand('styleWithCSS', false, true); } catch(e){}
+  try { document.execCommand('hiliteColor', false, c); } catch(e){ try { document.execCommand('backColor', false, c); } catch(e2){} }
+  _woRtfSaveRange(id); _woRtfDirty(id);
+}
+function woRtfDivider(id){
+  _woRtfRestore(id);
+  var ed = _woRtfEd(id); if (!ed) return;
+  try { document.execCommand('insertHTML', false, '<hr style="border:none;height:1px;background:#cbd5de;margin:12px 0"><div><br></div>'); } catch(e){}
+  _woRtfSaveRange(id); _woRtfDirty(id);
+}
+var _rtfBrush = null;   // { id, f, lock } — the one armed brush across the shared-engine editors
+function _rtfExplicitFontSize(node, ed){
+  var el = (node && node.nodeType===3) ? node.parentElement : node;
+  while (el && el !== ed) { if (el.style && el.style.fontSize) return el.style.fontSize; el = el.parentElement; }
+  return '';   // normal-size text: don't resize the target
+}
+function _rtfCaptureFmt(id){
+  var ed = _woRtfEd(id); var sel = window.getSelection(); if (!ed || !sel || !sel.rangeCount) return null;
+  var node = sel.getRangeAt(0).startContainer; var el = (node.nodeType===3) ? node.parentElement : node;
+  if (!el || !ed.contains(el)) return null;
+  var cs = window.getComputedStyle(el); var td = (cs.textDecorationLine || cs.textDecoration || '');
+  return { bold: parseInt(cs.fontWeight,10) >= 600, italic: cs.fontStyle==='italic', underline: td.indexOf('underline')>=0,
+           fontSize: _rtfExplicitFontSize(node, ed), color: cs.color || '', hilite: cs.backgroundColor || '' };
+}
+function _rtfBrushSet(id, on){
+  var b = document.getElementById(id+'-brush'); if (b) b.classList.toggle('rtf-active', !!on);
+  var ed = _woRtfEd(id); if (ed) ed.classList.toggle('rtf-painting', !!on);
+}
+function _rtfBrushOff(){ if (_rtfBrush) _rtfBrushSet(_rtfBrush.id, false); _rtfBrush = null; }
+function _rtfSelIn(id){
+  var ed = _woRtfEd(id); var sel = window.getSelection();
+  return !!(ed && sel && sel.rangeCount && !sel.isCollapsed && ed.contains(sel.getRangeAt(0).commonAncestorContainer));
+}
+function _rtfBrushArm(id, lock){
+  _woRtfRestore(id);
+  var f = _rtfCaptureFmt(id);
+  if (!f) { if (typeof showToast==='function') showToast('Put your cursor in the text whose look you want to copy, then click the brush','info',3200); return false; }
+  if (_rtfBrush && _rtfBrush.id !== id) _rtfBrushOff();
+  _rtfBrush = { id: id, f: f, lock: !!lock }; _rtfBrushSet(id, true);
+  return true;
+}
+function woRtfBrush(id){
+  if (_rtfBrush && _rtfBrush.id === id) {
+    _woRtfRestore(id);
+    if (_rtfSelIn(id)) { _rtfBrushPaint(id); if (!_rtfBrush.lock) _rtfBrushOff(); return; }
+    _rtfBrushOff(); return;   // armed + nothing highlighted → off
+  }
+  if (_rtfBrushArm(id, false) && typeof showToast==='function') showToast('Format copied — now highlight the text to paint (double-click the brush to keep it on)','info',3400);
+}
+function woRtfBrushLock(id){
+  if (!(_rtfBrush && _rtfBrush.id === id) && !_rtfBrushArm(id, true)) return;
+  _rtfBrush.lock = true; _rtfBrushSet(id, true);
+  if (typeof showToast==='function') showToast('Brush locked on — highlight each spot to paint. Click the brush or press Esc to stop.','info',3800);
+}
+function _rtfBrushPaint(id){
+  if (!_rtfBrush || _rtfBrush.id !== id) return;
+  var ed = _woRtfEd(id); var sel = window.getSelection();
+  if (!ed || !sel || !sel.rangeCount || sel.isCollapsed) return;
+  var f = _rtfBrush.f;
+  try { document.execCommand('styleWithCSS', false, false); } catch(e){}
+  if (document.queryCommandState('bold')      !== f.bold)      document.execCommand('bold');
+  if (document.queryCommandState('italic')    !== f.italic)    document.execCommand('italic');
+  if (document.queryCommandState('underline') !== f.underline) document.execCommand('underline');
+  try { document.execCommand('styleWithCSS', false, true); } catch(e){}
+  if (f.color) { try { document.execCommand('foreColor', false, f.color); } catch(e){} }
+  if (f.hilite && f.hilite !== 'rgba(0, 0, 0, 0)' && f.hilite !== 'transparent') {
+    try { document.execCommand('hiliteColor', false, f.hilite); } catch(e){ try { document.execCommand('backColor', false, f.hilite); } catch(e2){} }
+  }
+  if (f.fontSize) {
+    try { document.execCommand('styleWithCSS', false, false); } catch(e){}
+    document.execCommand('fontSize', false, '7');
+    ed.querySelectorAll('font[size="7"]').forEach(function(ft){ var sp=document.createElement('span'); sp.style.fontSize=f.fontSize; while(ft.firstChild) sp.appendChild(ft.firstChild); ft.parentNode.replaceChild(sp, ft); });
+  }
+  _woRtfSaveRange(id); _woRtfDirty(id);
+}
+function _rtfBrushAuto(){ if (_rtfBrush && _rtfSelIn(_rtfBrush.id)) { var id=_rtfBrush.id; _rtfBrushPaint(id); if (_rtfBrush && !_rtfBrush.lock) _rtfBrushOff(); } }
+document.addEventListener('mouseup', function(e){ if (!_rtfBrush) return; var ed = e.target && e.target.closest && e.target.closest('.rtf-editable'); if (ed && ed.id === _rtfBrush.id) setTimeout(_rtfBrushAuto, 0); });
+document.addEventListener('keyup', function(e){ if (_rtfBrush && e.key==='Shift' && e.target && e.target.id === _rtfBrush.id) setTimeout(_rtfBrushAuto, 0); });
+document.addEventListener('keydown', function(e){ if (_rtfBrush && e.key==='Escape') _rtfBrushOff(); });
+
 // ============================================================
 // r320 — RICH-TEXT HELPERS shared by EVERY rich editor (quote scope + the woRtf engine)
 //   • point-size menu + "size at cursor" label
@@ -9780,7 +9877,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r320';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r321';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-11-30';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
