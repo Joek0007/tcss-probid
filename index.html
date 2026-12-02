@@ -2096,24 +2096,21 @@ body.role-lead-tech .page-settings-btn{display:none!important}
           <label>Scope / Notes (used in proposal)</label>
           <div id="qq-notes-wrap" style="border:1px solid #e0e7ef;border-radius:6px;overflow:hidden;transition:border-color .15s">
             <div id="qq-notes-toolbar" class="rtf-toolbar" style="display:none;padding:6px 8px;background:#f8fafc;border-bottom:1px solid #e0e7ef;gap:3px;flex-wrap:wrap;align-items:center">
-              <button type="button" class="rtf-btn" data-cmd="bold" onmousedown="event.preventDefault()" onclick="qqNotesFmt('bold')" title="Bold" style="font-weight:700">B</button>
-              <button type="button" class="rtf-btn" data-cmd="italic" onmousedown="event.preventDefault()" onclick="qqNotesFmt('italic')" title="Italic" style="font-style:italic">I</button>
-              <button type="button" class="rtf-btn" data-cmd="underline" onmousedown="event.preventDefault()" onclick="qqNotesFmt('underline')" title="Underline" style="text-decoration:underline">U</button>
+              <button type="button" class="rtf-btn" data-cmd="bold" onmousedown="event.preventDefault()" onclick="qqNotesFmt('bold')" title="Bold (Ctrl+B)" style="font-weight:700">B</button>
+              <button type="button" class="rtf-btn" data-cmd="italic" onmousedown="event.preventDefault()" onclick="qqNotesFmt('italic')" title="Italic (Ctrl+I)" style="font-style:italic">I</button>
+              <button type="button" class="rtf-btn" data-cmd="underline" onmousedown="event.preventDefault()" onclick="qqNotesFmt('underline')" title="Underline (Ctrl+U)" style="text-decoration:underline">U</button>
               <span class="rtf-sep"></span>
-              <button type="button" class="rtf-btn" data-cmd="insertUnorderedList" onmousedown="event.preventDefault()" onclick="qqNotesFmt('insertUnorderedList')" title="Bullet list">•&nbsp;List</button>
-              <button type="button" class="rtf-btn" data-cmd="insertOrderedList" onmousedown="event.preventDefault()" onclick="qqNotesFmt('insertOrderedList')" title="Numbered list">1.&nbsp;List</button>
+              <button type="button" class="rtf-btn" data-cmd="insertUnorderedList" onmousedown="event.preventDefault()" onclick="qqNotesFmt('insertUnorderedList')" title="Bullet list (Ctrl+Shift+8)">•&nbsp;List</button>
+              <button type="button" class="rtf-btn" data-cmd="insertOrderedList" onmousedown="event.preventDefault()" onclick="qqNotesFmt('insertOrderedList')" title="Numbered list (Ctrl+Shift+7)">1.&nbsp;List</button>
               <button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesFmt('outdent')" title="Decrease indent">⇤</button>
               <button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesFmt('indent')" title="Increase indent">⇥</button>
               <span class="rtf-sep"></span>
-              <button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesHeader()" title="Section header (bold heading)" style="font-weight:700">H</button>
-              <select class="rtf-size" onmousedown="event.stopPropagation()" onchange="qqNotesSize(this.value);this.selectedIndex=0" title="Text size — highlight text first, then pick a size">
-                <option value="">A▾ Size</option>
-                <option value="13px">Normal</option>
-                <option value="16px">Large</option>
-                <option value="20px">X-Large</option>
-                <option value="26px">Huge</option>
+              <button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesHeader()" title="Section header (Ctrl+Alt+1)" style="font-weight:700">H</button>
+              <select class="rtf-size" data-role="size" onmousedown="event.stopPropagation()" onchange="qqNotesSize(this.value);this.selectedIndex=0;rtfSizeLabel('qq-notes')" title="Text size in points — shows the size at your cursor; highlight text, then pick a size">
+                <option value="">Size ▾</option>
+                <option value="11px">8 pt</option><option value="12px">9 pt</option><option value="13px">10 pt</option><option value="15px">11 pt</option><option value="16px">12 pt</option><option value="19px">14 pt</option><option value="21px">16 pt</option><option value="24px">18 pt</option><option value="27px">20 pt</option><option value="32px">24 pt</option>
               </select>
-              <button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesNormal()" title="Reset the current line to normal text">Normal</button>
+              <button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesNormal()" title="Reset the current line to normal text (Ctrl+Alt+0)">Normal</button>
               <span class="rtf-sep"></span>
               <select class="rtf-size" onmousedown="event.stopPropagation()" onchange="qqNotesHilite(this.value);this.selectedIndex=0" title="Highlight the selected text">
                 <option value="">🖍 Highlight</option>
@@ -2123,7 +2120,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
                 <option value="#b3e5fc">Blue</option>
                 <option value="none">Remove highlight</option>
               </select>
-              <button type="button" id="qq-brush-btn" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesBrush()" title="Format painter — click with your cursor in text whose look you want to copy, then select the text to paint and click the brush again">🖌 Brush</button>
+              <button type="button" id="qq-brush-btn" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesBrush()" ondblclick="qqNotesBrushLock()" title="Format painter — put your cursor in text whose look you want, click the brush, then highlight the text to paint. Double-click to keep painting several spots; click again or press Esc to stop.">🖌 Brush</button>
               <button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="qqNotesDivider()" title="Insert a thin divider line between sections">— Line</button>
             </div>
             <div id="qq-notes" class="rtf-editable"
@@ -9201,25 +9198,25 @@ function _woRtfStripSize(id){ var ed=_woRtfEd(id); if(!ed)return; var s=window.g
 function woRtfSize(id,px){ if(!px)return; _woRtfRestore(id); var ed=_woRtfEd(id); if(!ed)return; var s=window.getSelection(); if(!s.rangeCount||s.isCollapsed){ if(typeof showToast==='function') showToast('Highlight the text you want to resize first, then pick a size','info',2600); return; } try{ document.execCommand('styleWithCSS',false,false); }catch(e){} document.execCommand('fontSize',false,'7'); ed.querySelectorAll('font[size="7"]').forEach(function(f){ var sp=document.createElement('span'); sp.style.fontSize=px; while(f.firstChild) sp.appendChild(f.firstChild); f.parentNode.replaceChild(sp,f); }); _woRtfSaveRange(id); _woRtfDirty(id); }
 function woRtfHeader(id){ _woRtfRestore(id); _woRtfExpand(id); try{ document.execCommand('removeFormat'); }catch(e){} document.execCommand('formatBlock',false,'h3'); _woRtfStripSize(id); _woRtfSaveRange(id); woRtfSync(id); _woRtfDirty(id); }
 function woRtfNormal(id){ _woRtfRestore(id); _woRtfExpand(id); try{ document.execCommand('removeFormat'); }catch(e){} document.execCommand('formatBlock',false,'p'); _woRtfStripSize(id); _woRtfSaveRange(id); woRtfSync(id); _woRtfDirty(id); }
-function woRtfSync(id){ var tb=document.getElementById(id+'-toolbar'); if(!tb)return; ['bold','italic','underline','insertUnorderedList','insertOrderedList'].forEach(function(cmd){ var b=tb.querySelector('[data-cmd="'+cmd+'"]'); if(!b)return; var on=false; try{ on=document.queryCommandState(cmd); }catch(e){} b.classList.toggle('rtf-active',!!on); }); }
+function woRtfSync(id){ var tb=document.getElementById(id+'-toolbar'); if(!tb)return; ['bold','italic','underline','insertUnorderedList','insertOrderedList'].forEach(function(cmd){ var b=tb.querySelector('[data-cmd="'+cmd+'"]'); if(!b)return; var on=false; try{ on=document.queryCommandState(cmd); }catch(e){} b.classList.toggle('rtf-active',!!on); }); rtfSizeLabel(id); }
 
 // Build the standard toolbar HTML for a field id.
 function woRtfToolbarHTML(id){
   function b(cmd,label,extra,title){ return '<button type="button" class="rtf-btn"'+(cmd?' data-cmd="'+cmd+'"':'')+' onmousedown="event.preventDefault()" onclick="woRtfFmt(\''+id+'\',\''+cmd+'\')" title="'+title+'"'+(extra?' style="'+extra+'"':'')+'>'+label+'</button>'; }
   function plain(onclick,label,extra,title){ return '<button type="button" class="rtf-btn" onmousedown="event.preventDefault()" onclick="'+onclick+'" title="'+title+'"'+(extra?' style="'+extra+'"':'')+'>'+label+'</button>'; }
   return '<div id="'+id+'-toolbar" class="rtf-toolbar" style="display:none;padding:6px 8px;background:#f8fafc;border-bottom:1px solid #e0e7ef;gap:3px;flex-wrap:wrap;align-items:center">'
-    + b('bold','B','font-weight:700','Bold')
-    + b('italic','I','font-style:italic','Italic')
-    + b('underline','U','text-decoration:underline','Underline')
+    + b('bold','B','font-weight:700','Bold (Ctrl+B)')
+    + b('italic','I','font-style:italic','Italic (Ctrl+I)')
+    + b('underline','U','text-decoration:underline','Underline (Ctrl+U)')
     + '<span class="rtf-sep"></span>'
-    + b('insertUnorderedList','&bull;&nbsp;List','','Bullet list')
-    + b('insertOrderedList','1.&nbsp;List','','Numbered list')
+    + b('insertUnorderedList','&bull;&nbsp;List','','Bullet list (Ctrl+Shift+8)')
+    + b('insertOrderedList','1.&nbsp;List','','Numbered list (Ctrl+Shift+7)')
     + plain("woRtfFmt('"+id+"','outdent')",'&#8676;','','Decrease indent')
     + plain("woRtfFmt('"+id+"','indent')",'&#8677;','','Increase indent')
     + '<span class="rtf-sep"></span>'
-    + plain("woRtfHeader('"+id+"')",'H','font-weight:700','Section header')
-    + '<select class="rtf-size" onmousedown="event.stopPropagation()" onchange="woRtfSize(\''+id+'\',this.value);this.selectedIndex=0" title="Text size — highlight text first, then pick a size"><option value="">A&#9662; Size</option><option value="13px">Normal</option><option value="16px">Large</option><option value="20px">X-Large</option><option value="26px">Huge</option></select>'
-    + plain("woRtfNormal('"+id+"')",'Normal','','Reset the current line to normal text')
+    + plain("woRtfHeader('"+id+"')",'H','font-weight:700','Section header (Ctrl+Alt+1)')
+    + '<select class="rtf-size" data-role="size" onmousedown="event.stopPropagation()" onchange="woRtfSize(\''+id+'\',this.value);this.selectedIndex=0;rtfSizeLabel(\''+id+'\')" title="Text size in points — shows the size at your cursor; highlight text, then pick a size"><option value="">Size &#9662;</option>'+rtfSizeOptionsHTML()+'</select>'
+    + plain("woRtfNormal('"+id+"')",'Normal','','Reset the current line to normal text (Ctrl+Alt+0)')
     + '</div>';
 }
 
@@ -9495,24 +9492,49 @@ function _qqCaptureFmt() {
     hilite:    cs.backgroundColor || ''
   };
 }
+// r320 — WORD-STYLE FORMAT PAINTER. Click the brush = copy the look at the cursor and arm it; then just
+// HIGHLIGHT the text to paint (mouse or Shift+arrows) and it paints right away. Double-click the brush = locked
+// on for several spots. Click the brush again (with nothing highlighted) or press Esc = off. Highlighting first
+// and then clicking the armed brush still paints (the old two-step keeps working).
+var _qqBrushLock = false;
+function _qqBrushSet(on) {
+  var btn = document.getElementById('qq-brush-btn'); if (btn) btn.classList.toggle('rtf-active', !!on);
+  var ed = document.getElementById('qq-notes'); if (ed) ed.classList.toggle('rtf-painting', !!on);
+}
+function _qqBrushOff() { _qqBrush = null; _qqBrushLock = false; _qqBrushSet(false); }
+function _qqBrushSelInEditor() {
+  var ed = document.getElementById('qq-notes'); var sel = window.getSelection();
+  return !!(ed && sel && sel.rangeCount && !sel.isCollapsed && ed.contains(sel.getRangeAt(0).commonAncestorContainer));
+}
+function _qqBrushArm() {
+  _qqNotesRestoreRange();
+  var s0 = window.getSelection();
+  if (!s0 || !s0.rangeCount) { if (typeof showToast === 'function') showToast('Put your cursor in the text whose look you want to copy, then click the brush', 'info', 3200); return false; }
+  _qqBrush = _qqCaptureFmt();
+  if (!_qqBrush) return false;
+  _qqBrushSet(true);
+  return true;
+}
 function qqNotesBrush() {
-  var btn = document.getElementById('qq-brush-btn');
-  if (!_qqBrush) {
-    // Step 1: capture the formatting where the cursor currently is.
+  if (_qqBrush) {
     _qqNotesRestoreRange();
-    var s0 = window.getSelection();
-    if (!s0 || !s0.rangeCount) { if (typeof showToast === 'function') showToast('Put your cursor in the text whose look you want to copy, then click the brush', 'info', 3200); return; }
-    _qqBrush = _qqCaptureFmt();
-    if (!_qqBrush) return;
-    if (btn) btn.classList.add('rtf-active');
-    if (typeof showToast === 'function') showToast('Format copied — select the text to paint, then click the brush again', 'info', 3400);
+    if (_qqBrushSelInEditor()) { _qqBrushPaint(); if (!_qqBrushLock) _qqBrushOff(); return; }
+    _qqBrushOff();   // armed + nothing highlighted → turn it off
     return;
   }
-  // Step 2: paint it onto the current selection.
-  _qqNotesRestoreRange();
-  var ed = document.getElementById('qq-notes');
+  _qqBrushLock = false;
+  if (_qqBrushArm() && typeof showToast === 'function') showToast('Format copied — now highlight the text to paint (double-click the brush to keep it on)', 'info', 3400);
+}
+function qqNotesBrushLock() {
+  if (!_qqBrush && !_qqBrushArm()) return;
+  _qqBrushLock = true; _qqBrushSet(true);
+  if (typeof showToast === 'function') showToast('Brush locked on — highlight each spot to paint. Click the brush or press Esc to stop.', 'info', 3800);
+}
+function _qqBrushPaint() {
+  if (!_qqBrush) return;
+  var ed = document.getElementById('qq-notes'); if (!ed) return;
   var sel = window.getSelection();
-  if (!sel || !sel.rangeCount || sel.isCollapsed) { if (typeof showToast === 'function') showToast('Select the text you want to paint first', 'info', 2800); return; }
+  if (!sel || !sel.rangeCount || sel.isCollapsed) return;
   var f = _qqBrush;
   // Bold/italic/underline/color: CSS-styling OFF so these emit the SAME tag markup as the
   // B/I/U buttons (<b>, <i>, <u>, <font color>). A style-span version ("font-weight:bold")
@@ -9541,11 +9563,13 @@ function qqNotesBrush() {
       ft.parentNode.replaceChild(sp, ft);
     });
   }
-  _qqBrush = null;
-  if (btn) btn.classList.remove('rtf-active');
   _qqNotesSaveRange();
   if (typeof setQQDirty === 'function') setQQDirty(true, 'notes brush');
 }
+function _qqBrushAuto() { if (_qqBrush && _qqBrushSelInEditor()) { _qqBrushPaint(); if (!_qqBrushLock) _qqBrushOff(); } }
+document.addEventListener('mouseup', function (e) { if (_qqBrush && e.target && e.target.closest && e.target.closest('#qq-notes')) setTimeout(_qqBrushAuto, 0); });
+document.addEventListener('keyup', function (e) { if (_qqBrush && e.key === 'Shift' && e.target && e.target.id === 'qq-notes') setTimeout(_qqBrushAuto, 0); });
+document.addEventListener('keydown', function (e) { if (_qqBrush && e.key === 'Escape') _qqBrushOff(); });
 // Highlight the toolbar buttons that are active at the caret (bold, lists, etc.)
 function qqNotesSyncToolbar() {
   var tb = document.getElementById('qq-notes-toolbar'); if (!tb) return;
@@ -9554,6 +9578,7 @@ function qqNotesSyncToolbar() {
     var on = false; try { on = document.queryCommandState(cmd); } catch (e) {}
     btn.classList.toggle('rtf-active', !!on);
   });
+  rtfSizeLabel('qq-notes');
 }
 // Keep the saved range + button states current as the caret moves.
 document.addEventListener('selectionchange', function(){
@@ -9610,9 +9635,127 @@ function qqNotesPaste(e) {
     '.rtf-sep{flex:0 0 auto;width:1px;background:#d0d7e2;align-self:stretch;margin:0 3px;display:inline-block}' +
     // width:auto overrides the global input,select,textarea{width:100%} that was stretching the dropdown full-width and breaking the toolbar onto extra rows
     '.rtf-size{flex:0 0 auto;width:auto!important;max-width:104px;padding:4px 6px;font-size:12px;border:1px solid #d0d7e2;border-radius:5px;background:#fff;color:#1f3b57;cursor:pointer;font-family:inherit;margin:0}' +
-    '.rtf-size:hover{border-color:#9db8d6}';
+    '.rtf-size:hover{border-color:#9db8d6}' +
+    '#qq-notes.rtf-painting{cursor:copy}' +
+    '.rtf-toolbar.rtf-floating{box-shadow:0 6px 14px rgba(13,43,78,.14);border:1px solid #cfd8e3;border-top:none;border-radius:0 0 8px 8px}';
   document.head.appendChild(style);
 })();
+// ============================================================
+// r320 — RICH-TEXT HELPERS shared by EVERY rich editor (quote scope + the woRtf engine)
+//   • point-size menu + "size at cursor" label
+//   • follow-along toolbar (stays reachable on long text)
+//   • keyboard shortcuts for lists / header / normal
+// ============================================================
+// Point sizes → whole px (Normal 13px = 10 pt and Large 16px = 12 pt, so existing text keeps its exact look).
+var RTF_PT_SIZES = [[8,11],[9,12],[10,13],[11,15],[12,16],[14,19],[16,21],[18,24],[20,27],[24,32]];
+function rtfSizeOptionsHTML(){ return RTF_PT_SIZES.map(function(p){ return '<option value="'+p[1]+'px">'+p[0]+' pt</option>'; }).join(''); }
+function _rtfPxToPt(px){ var v = parseFloat(px); if (!v) return null; for (var i=0;i<RTF_PT_SIZES.length;i++){ if (Math.abs(RTF_PT_SIZES[i][1]-v) < 0.3) return RTF_PT_SIZES[i][0]; } return Math.round(v*0.75*2)/2; }   // menu sizes show their own label; anything else → nearest ½ pt
+// Show the size of the text at the cursor in the toolbar's size box ("10 pt ▾").
+function rtfSizeLabel(id){
+  var tb = document.getElementById(id+'-toolbar'); if (!tb) return;
+  var sel = tb.querySelector('select[data-role="size"]'); if (!sel || !sel.options.length) return;
+  var ed = document.getElementById(id), s = window.getSelection(), pt = null;
+  if (ed && s && s.rangeCount) {
+    var n = s.getRangeAt(0).startContainer, el = (n && n.nodeType===3) ? n.parentElement : n;
+    if (el && ed.contains(el)) { try { pt = _rtfPxToPt(window.getComputedStyle(el).fontSize); } catch(e){} }
+  }
+  sel.options[0].text = pt ? (pt+' pt ▾') : 'Size ▾';
+}
+
+// Follow-along toolbar. CSS sticky can't work here (the editor wrap has overflow:hidden and #content has
+// overflow:auto without being the scroller), so while an editor is focused and the top of its box has scrolled
+// out of view, its toolbar is pinned (position:fixed) just under the app's top bar / the top of the scrolling
+// modal, same left/width as the box, with a spacer so the text doesn't jump. It goes home when the box top is
+// visible again, the box bottom passes the top, or focus leaves the editor.
+var _rtfFloat = null;   // { id, tb, wrap, spacer }
+function _rtfTopbarBottom(x){
+  var t = document.getElementById('topbar'); if (!t) return 0;
+  var cs = window.getComputedStyle(t); if (cs.position !== 'fixed' || cs.display === 'none') return 0;
+  var r = t.getBoundingClientRect(); if (r.height < 1) return 0;
+  try { var hit = document.elementFromPoint(Math.max(1,x), Math.max(0, r.bottom-2)); if (hit && !t.contains(hit)) return 0; } catch(e){}   // a modal covers the top bar here
+  return r.bottom;
+}
+function _rtfScrollerTop(el){
+  var p = el.parentElement;
+  while (p && p !== document.body && p !== document.documentElement) {
+    var cs = window.getComputedStyle(p);
+    if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1) return p.getBoundingClientRect().top;
+    p = p.parentElement;
+  }
+  return null;
+}
+function _rtfUnfloat(){
+  var f = _rtfFloat; if (!f) return;
+  if (f.spacer && f.spacer.parentNode) f.spacer.parentNode.removeChild(f.spacer);
+  f.spacer = null;
+  ['position','top','left','width','zIndex'].forEach(function(k){ f.tb.style[k] = ''; });
+  f.tb.classList.remove('rtf-floating');
+}
+function rtfFloatUpdate(){
+  var f = _rtfFloat; if (!f) return;
+  if (!document.body.contains(f.wrap) || f.tb.style.display === 'none') { _rtfUnfloat(); return; }
+  var r = f.wrap.getBoundingClientRect();
+  var st = _rtfScrollerTop(f.wrap);
+  var vt = Math.max(st == null ? 0 : st, _rtfTopbarBottom(r.left + 8));
+  var h = f.tb.offsetHeight || 36;
+  if (r.top < vt && r.bottom > vt + h + 24) {
+    if (!f.spacer) { f.spacer = document.createElement('div'); f.spacer.style.height = h+'px'; f.tb.parentNode.insertBefore(f.spacer, f.tb); }
+    f.tb.classList.add('rtf-floating');
+    f.tb.style.position = 'fixed'; f.tb.style.zIndex = '95';
+    f.tb.style.top = vt+'px'; f.tb.style.left = r.left+'px'; f.tb.style.width = r.width+'px';
+    // a transformed ancestor re-bases position:fixed — measure and correct so it lands exactly where intended
+    var tr = f.tb.getBoundingClientRect();
+    if (Math.abs(tr.top - vt) > 1) f.tb.style.top = (vt - (tr.top - vt))+'px';
+    if (Math.abs(tr.left - r.left) > 1) f.tb.style.left = (r.left - (tr.left - r.left))+'px';
+  } else {
+    _rtfUnfloat();
+  }
+}
+function _rtfEditorOf(t){ return (t && t.closest) ? t.closest('.rtf-editable') : null; }
+document.addEventListener('focusin', function(e){
+  var ed = _rtfEditorOf(e.target);
+  if (!ed || !ed.id) return;
+  var tb = document.getElementById(ed.id+'-toolbar');
+  var wrap = document.getElementById(ed.id+'-wrap') || (tb && tb.parentElement);
+  if (!tb || !wrap) return;
+  if (_rtfFloat && _rtfFloat.id !== ed.id) _rtfUnfloat();
+  if (!_rtfFloat || _rtfFloat.id !== ed.id) _rtfFloat = { id: ed.id, tb: tb, wrap: wrap, spacer: null };
+  setTimeout(rtfFloatUpdate, 0);
+});
+document.addEventListener('focusout', function(){ setTimeout(rtfFloatUpdate, 60); });
+document.addEventListener('scroll', function(){ if (_rtfFloat) rtfFloatUpdate(); }, true);
+window.addEventListener('resize', function(){ if (_rtfFloat) rtfFloatUpdate(); });
+document.addEventListener('input', function(e){ if (_rtfFloat && _rtfEditorOf(e.target)) rtfFloatUpdate(); });
+
+// Shortcuts in any rich editor: Ctrl/⌘+Shift+8 bullets · Ctrl/⌘+Shift+7 numbered · Ctrl/⌘+Alt+1 header · Ctrl/⌘+Alt+0 normal.
+function rtfShortcutAction(e){
+  if (!(e.ctrlKey || e.metaKey)) return null;
+  if (e.shiftKey && !e.altKey && e.code === 'Digit8') return 'ul';
+  if (e.shiftKey && !e.altKey && e.code === 'Digit7') return 'ol';
+  if (e.altKey && !e.shiftKey && e.code === 'Digit1') return 'h';
+  if (e.altKey && !e.shiftKey && e.code === 'Digit0') return 'p';
+  return null;
+}
+function rtfRunShortcut(id, act){
+  if (id === 'qq-notes') {
+    if (act === 'ul') qqNotesFmt('insertUnorderedList');
+    else if (act === 'ol') qqNotesFmt('insertOrderedList');
+    else if (act === 'h') qqNotesHeader();
+    else qqNotesNormal();
+  } else {
+    _woRtfSaveRange(id);
+    if (act === 'ul') woRtfFmt(id, 'insertUnorderedList');
+    else if (act === 'ol') woRtfFmt(id, 'insertOrderedList');
+    else if (act === 'h') woRtfHeader(id);
+    else woRtfNormal(id);
+  }
+}
+document.addEventListener('keydown', function(e){
+  var act = rtfShortcutAction(e); if (!act) return;
+  var ed = _rtfEditorOf(e.target); if (!ed || !ed.id || !document.getElementById(ed.id+'-toolbar')) return;
+  e.preventDefault(); e.stopPropagation();
+  rtfRunShortcut(ed.id, act);
+}, true);
 // ── getQData patch: read innerHTML from the rich editor ──────────────────────
 var _origGetQData = typeof getQData === 'function' ? getQData : null;
 window.getQData = function() {
@@ -9637,7 +9780,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r319';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r320';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-11-30';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
