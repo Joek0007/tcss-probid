@@ -987,7 +987,6 @@ async function signIn(email, password) {
       syncAllFromCloud();
     }
     startClockInReminder();
-    checkYearEndForfeiture();
     setTimeout(flushOfflineQueue, 2000);
     // Check for unfinished quote draft after login
     setTimeout(_checkQQDraftOnLogin, 2500);
@@ -1056,6 +1055,12 @@ function updateUserBadge(profile) {
 }
 
 async function loadCurrentUserProfile() {
+  // r330b: the December year-end notice only ran on a password sign-in (signIn), never on a restored session or a
+  // magic-link arrival — so most days it never showed. Every start-up path comes through here; once per page.
+  if (!window._yearEndNoticeScheduled && typeof checkYearEndForfeiture==='function'){
+    window._yearEndNoticeScheduled = true;
+    setTimeout(function(){ try { checkYearEndForfeiture(); } catch(e){} }, 12000);
+  }
   if (!_sb) { console.warn('[Profile] No Supabase client'); return; }
   var session = await _sb.auth.getSession();
   if (!session.data.session) { console.warn('[Profile] No session'); return; }

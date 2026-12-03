@@ -50,6 +50,7 @@ global.confirm=function(){ confirms++; return true; }; global.prompt=function(){
 function getTodayISO(){ return '2026-12-03'; } function saveDB(){} function renderTimeOffTab(){} function showToast(){} function hasPermission(){ return true; }
 function _pushWorkDayToCloud(){}
 global.DB=DB; Object.assign(global, P);
+eval(slice(wt,'_torPlanLines')); global._torPlanLines=_torPlanLines;   // r331: approval dialog text
 eval('async '+slice(wt,'resolveTimeOff'));
 await resolveTimeOff('tor-9','approved');
 var mine=DB.workDays.filter(d=>d.id.indexOf('wd-toff-tor-9-')===0);

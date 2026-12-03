@@ -6620,6 +6620,18 @@ function _torHoursLabel(r){
   var hrs  = (r.hours!=null && r.hours!=='') ? parseFloat(r.hours) : (plan ? plan.paidMins/60 : 8);
   return (Math.round(hrs*100)/100)+' hrs'+(days>1 ? ' · '+days+' workdays' : '');
 }
+// r331: the approval dialog says how many HOURS go unpaid (a partly-covered day read "1 day(s) unpaid")
+function _torPlanLines(r, plan){
+  var cfg = (typeof payrollCfg==='function') ? payrollCfg() : {dayHours:8};
+  var full = Math.round((cfg.dayHours||8)*60);
+  if (plan.days.length===1 && r.hours!=null && r.hours!=='') full = Math.round(parseFloat(r.hours)*60) || full;
+  var h = function(m){ return (Math.round(m/60*100)/100)+' h'; }, unpaid = 0;
+  var lines = plan.days.map(function(x){
+    var u = Math.max(0, full - (x.mins||0)); unpaid += u;
+    return x.date+': '+(!x.mins ? 'UNPAID ('+h(full)+')' : (u ? h(x.mins)+' paid, '+h(u)+' unpaid' : h(x.mins)+' paid'));
+  });
+  return lines.join('\n')+'\n\nApprove with '+h(unpaid)+' unpaid?';
+}
 function renderTimeOffRow(r, showActions) {
   var typeLabels = {vacation:'🏖 Vacation',pto:'🏥 PTO',unpaid:'Unpaid'};
   var statusBadge = r.status==='pending'  ? '<span style="background:#fff3e0;color:#e65100;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">⏳ Pending</span>'
@@ -6673,7 +6685,7 @@ async function resolveTimeOff(id, status) {
     var _plan=(typeof planTimeOff==='function') ? planTimeOff(r, _bal.balance) : {days:[{date:r.startDate,mins:Math.round((parseFloat(r.hours)||0)*60),paid:true}],paidMins:0,unpaidDays:0};
     if (r.type!=='unpaid' && _plan.unpaidDays>0) {
       var _msg=r.techName+' has '+(_bal.balance||0)+' h of '+r.type+' available'+(_bal.hireMissing?' (no hire date or starting balance on file — set them in Settings → Time & Payroll)':'')+'.\n\n'+
-        _plan.days.map(function(x){ return x.date+': '+(x.mins? (x.mins/60)+' h paid' : 'UNPAID'); }).join('\n')+'\n\nApprove with '+_plan.unpaidDays+' day(s) unpaid?';
+        _torPlanLines(r, _plan);
       var _ok = (typeof showConfirm==='function') ? await showConfirm(_msg,{title:'Some days are unpaid',okLabel:'Approve'}) : confirm(_msg);
       if (!_ok) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
     }
