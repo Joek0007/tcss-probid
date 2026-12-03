@@ -1496,24 +1496,32 @@ async function loadTimesheets() {
       var balances = getLeaveBalanceDisplay(myName);
       var vacAccrued = balances.vacAccrued;
       var ptoAccrued = balances.ptoAccrued;
+      // r332: earned so far vs this year's bank (everything accrues; management may advance up to the bank)
+      var _lm = techProfile || {name:myName}, _td = (typeof getTodayISO==='function') ? getTodayISO() : dateStr(now2);
+      var _bv = (typeof leaveBalance==='function') ? leaveBalance(DB.workDays||[], _lm, 'vacation', _td) : null;
+      var _bp = (typeof leaveBalance==='function') ? leaveBalance(DB.workDays||[], _lm, 'pto', _td) : null;
+      if (_bv) { vacAccrued = _bv.raw; vacTier = Math.round(_bv.bank/((_lc.dayHours)||8)*10)/10; }
+      if (_bp) ptoAccrued = _bp.raw;
+      var _bankTxt = function(b){ return b ? 'of '+b.bank+' h this year'+(b.raw<0?' · '+(-b.raw)+' h advanced':'') : 'available after used'; };
 
       var html = '';
       if (isAdminView || showVac) {
         html += '<div class="leave-bal-row">'+
-          '<div><strong>🏖 Vacation</strong><div style="font-size:11px;color:#90a4ae">Tier '+vacTier+' days/yr · '+Math.round(yearsWorked*10)/10+' years seniority</div></div>'+
-          '<div style="text-align:right"><div class="leave-val vac">'+vacAccrued+' hrs</div><div style="font-size:10px;color:#90a4ae">available after used</div></div>'+
+          '<div><strong>🏖 Vacation</strong><div style="font-size:11px;color:#90a4ae">'+vacTier+' days this year · '+Math.round(yearsWorked*10)/10+' years seniority</div></div>'+
+          '<div style="text-align:right"><div class="leave-val vac">'+vacAccrued+' hrs earned</div><div style="font-size:10px;color:#90a4ae">'+_bankTxt(_bv)+'</div></div>'+
         '</div>';
       }
       if (isAdminView || showPto) {
         html += '<div class="leave-bal-row">'+
           '<div><strong>🏥 PTO</strong><div style="font-size:11px;color:#90a4ae">'+(ptoEligible?'Eligible (90+ days)':'Waiting period — eligible day 90')+'</div></div>'+
-          '<div style="text-align:right"><div class="leave-val pto">'+ptoAccrued+' hrs</div><div style="font-size:10px;color:#90a4ae">available after used</div></div>'+
+          '<div style="text-align:right"><div class="leave-val pto">'+ptoAccrued+' hrs earned</div><div style="font-size:10px;color:#90a4ae">'+_bankTxt(_bp)+'</div></div>'+
         '</div>';
       }
       if (!isAdminView && !showVac) html += '<div style="font-size:12px;color:#90a4ae;padding:6px 0">Vacation balance — contact back office.</div>';
       if (!isAdminView && !showPto) html += '<div style="font-size:12px;color:#90a4ae;padding:6px 0">PTO balance — contact back office.</div>';
-      if (!hireDate) html += '<div style="font-size:12px;color:#c62828;padding:8px 0">No hire date on file — balances can\'t be calculated. The office sets it in Team (or a starting balance in Settings → Time & Payroll).</div>';
-      else if (vacTier===0) html += '<div style="font-size:12px;color:#90a4ae;padding:8px 0">Vacation accrual begins after your first service anniversary.</div>';
+      if (_bv && _bv.partTime) html += '<div style="font-size:12px;color:#90a4ae;padding:8px 0">Part-time — vacation and PTO are for full-time employees.</div>';
+      else if (!hireDate) html += '<div style="font-size:12px;color:#c62828;padding:8px 0">No hire date on file — balances can\'t be calculated. The office sets it in Team (or a starting balance in Settings → Time & Payroll).</div>';
+      else if (!vacTier) html += '<div style="font-size:12px;color:#90a4ae;padding:8px 0">Vacation accrual begins after your first service anniversary.</div>';
       balEl.innerHTML = html || '<div style="color:#90a4ae;font-size:13px;padding:12px 0">No leave data configured yet.</div>';
     }
   }

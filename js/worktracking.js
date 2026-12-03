@@ -6539,6 +6539,9 @@ function openTimeOffModal() {
   var e=document.getElementById('toff-end');   if(e) e.value=today;
   var myName = _currentUser ? _currentUser.full_name : '';
   var nm=document.getElementById('toff-name'); if(nm&&myName) nm.value=myName;
+  var _c=(typeof payrollCfg==='function')?payrollCfg():{minLeaveHours:2,dayHours:8};   // r332: from settings, not hard-coded
+  var hh=document.getElementById('toff-hours'); if(hh){ hh.min=_c.minLeaveHours; hh.placeholder='Leave blank for full days ('+_c.dayHours+' h each)'; }
+  var hint=document.getElementById('toff-hours-hint'); if(hint) hint.textContent='Minimum '+_c.minLeaveHours+' hours. Vacation and PTO come from what you\'ve earned; anything more needs a manager to advance it.';
   openModal('modal-time-off');
 }
 
@@ -6559,7 +6562,8 @@ function submitTimeOffRequest() {
   if (_tm) name = _tm.name;
   if (!start) { showToast('Please select a start date','error'); return; }
   if (end && end < start) { showToast('The end date is before the start date','error'); return; }
-  if (hours!==null && (isNaN(hours) || hours < 4)) { showToast('Minimum 4 hours per request (or leave Hours blank for full days)','error'); return; }
+  var _minH = (typeof payrollCfg==='function') ? payrollCfg().minLeaveHours : 2;   // r332: setting (TCSS 2 h), was hard-coded 4
+  if (hours!==null && (isNaN(hours) || hours < _minH)) { showToast('Minimum '+_minH+' hours per request (or leave Hours blank for full days)','error'); return; }
   if (!DB.timeOffRequests) DB.timeOffRequests=[];
   var _newTor = {
     id:          'tor-'+Date.now(),
@@ -6608,8 +6612,14 @@ function renderTimeOffTab() {
   if (adminCard) adminCard.style.display = isAdmin ? 'block' : 'none';
   if (adminEl && isAdmin) {
     var pending = requests.filter(function(r){ return r.status==='pending'; });
-    adminEl.innerHTML = pending.length ? pending.map(function(r){ return renderTimeOffRow(r, true); }).join('')
-      : '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No pending requests.</div>';
+    adminEl.innerHTML = (pending.length ? pending.map(function(r){ return renderTimeOffRow(r, true); }).join('')
+      : '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No pending requests.</div>');
+    // r332: upcoming approved time off — can be cancelled (paid days come back off payroll, audited)
+    var _today = (typeof getTodayISO==='function') ? getTodayISO() : '';
+    var upcoming = requests.filter(function(r){ return r.status==='approved' && (r.endDate||r.startDate) >= _today; })
+      .slice().sort(function(a,b){ return String(a.startDate).localeCompare(String(b.startDate)); });
+    if (upcoming.length) adminEl.innerHTML += '<div style="font-size:12px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.4px;margin:14px 0 6px">Upcoming approved</div>'+
+      upcoming.map(function(r){ return renderTimeOffRow(r, true); }).join('');
   }
 }
 
@@ -6636,12 +6646,15 @@ function renderTimeOffRow(r, showActions) {
   var typeLabels = {vacation:'🏖 Vacation',pto:'🏥 PTO',unpaid:'Unpaid'};
   var statusBadge = r.status==='pending'  ? '<span style="background:#fff3e0;color:#e65100;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">⏳ Pending</span>'
                   : r.status==='approved' ? '<span style="background:#e8f5e9;color:#2e7d32;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">✓ Approved</span>'
+                  : r.status==='cancelled' ? '<span style="background:#eceff1;color:#546e7a;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">Cancelled</span>'
                   : '<span style="background:#ffebee;color:#c62828;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">✗ Denied</span>';
   var actions = showActions && r.status==='pending'
     ? '<div style="display:flex;gap:6px;margin-top:8px">'+
         '<button class="btn btn-success btn-sm" onclick="resolveTimeOff(\''+r.id+'\',\'approved\')">✓ Approve</button>'+
         '<button class="btn btn-danger btn-sm" onclick="resolveTimeOff(\''+r.id+'\',\'denied\')">✗ Deny</button>'+
-      '</div>' : '';
+      '</div>'
+    : (showActions && r.status==='approved'
+      ? '<div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-outline btn-sm" onclick="resolveTimeOff(\''+r.id+'\',\'cancelled\')">Cancel time off</button></div>' : '');
   return '<div style="background:#f8f9fa;border-radius:8px;padding:12px;margin-bottom:8px">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">'+
       '<div style="font-weight:700;font-size:13px">'+escHtml(typeLabels[r.type]||r.type)+'</div>'+
@@ -6653,7 +6666,8 @@ function renderTimeOffRow(r, showActions) {
       ' · <strong>'+_torHoursLabel(r)+'</strong>'+
     '</div>'+
     (r.note?'<div style="font-size:11px;color:#90a4ae;margin-top:3px">'+escHtml(r.note)+'</div>':'')+
-    (r.denyReason?'<div style="font-size:11px;color:#c62828;margin-top:3px">Denied: '+escHtml(r.denyReason)+'</div>':'')+
+    (r.advancedHrs?'<div style="font-size:11px;color:#e65100;margin-top:3px">'+r.advancedHrs+' h advanced before earned — approved by '+escHtml(r.advancedBy||'')+'</div>':'')+
+    (r.denyReason?'<div style="font-size:11px;color:#c62828;margin-top:3px">'+(/^Cancelled: /.test(r.denyReason)?'':'Denied: ')+escHtml(r.denyReason)+'</div>':'')+
     actions+
   '</div>';
 }
@@ -6665,6 +6679,13 @@ async function resolveTimeOff(id, status) {
     var reason = (typeof _pyAskText==='function') ? await _pyAskText('Deny time off','Reason for denial (optional):','Reason') : (prompt('Reason for denial (optional):','')||'');
     if (reason===null) return;                 // cancelled
     r.denyReason = reason||'';
+  }
+  if (status==='cancelled') {                  // r332: an approved request is called off — its paid days come back off payroll
+    if (r.status!=='approved') return;
+    var _cr = await _pyAskText('Cancel approved time off', r.techName+' · '+r.startDate+(r.endDate&&r.endDate!==r.startDate?' — '+r.endDate:'')+'\nThe paid days are taken back off payroll (kept in the audit trail). Why is it cancelled?','Reason (required)');
+    if (_cr===null) return;
+    _cr = String(_cr||'').trim(); if (!_cr) { showToast('A reason is required to cancel approved time off','error'); return; }
+    r.denyReason = 'Cancelled: '+_cr;
   }
   r.status = status;
   r.resolvedAt = getTodayISO();
@@ -6683,11 +6704,27 @@ async function resolveTimeOff(id, status) {
     var _member=(DB.team||[]).find(function(m){ return m.name===r.techName; })||{name:r.techName};
     var _bal=(r.type==='unpaid'||typeof leaveBalance!=='function') ? {balance:0} : leaveBalance(DB.workDays, _member, r.type, r.startDate, null, {excludeIds:_ex});
     var _plan=(typeof planTimeOff==='function') ? planTimeOff(r, _bal.balance) : {days:[{date:r.startDate,mins:Math.round((parseFloat(r.hours)||0)*60),paid:true}],paidMins:0,unpaidDays:0};
+    var _advHrs = 0;
     if (r.type!=='unpaid' && _plan.unpaidDays>0) {
-      var _msg=r.techName+' has '+(_bal.balance||0)+' h of '+r.type+' available'+(_bal.hireMissing?' (no hire date or starting balance on file — set them in Settings → Time & Payroll)':'')+'.\n\n'+
-        _torPlanLines(r, _plan);
-      var _ok = (typeof showConfirm==='function') ? await showConfirm(_msg,{title:'Some days are unpaid',okLabel:'Approve'}) : confirm(_msg);
-      if (!_ok) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
+      var _earned = _bal.balance||0, _bankLeft = (_bal.bankLeft!=null) ? _bal.bankLeft : _earned;
+      var _head = r.techName+' has '+_earned+' h of '+r.type+' earned by '+r.startDate+(_bal.bank!=null?' (this year\'s bank: '+_bal.bank+' h, '+_bankLeft+' h not yet used)':'')+
+        (_bal.hireMissing?' — no hire date or starting balance on file (Settings → Time & Payroll)':'')+'.';
+      if (_bankLeft > _earned && typeof _pyChoice==='function') {
+        // r332: everything accrues, but management may advance days up to the year's bank — warn, then let them decide
+        var _advPlan = planTimeOff(r, _bankLeft);
+        _advHrs = Math.round((_advPlan.paidMins - _plan.paidMins)/60*100)/100;
+        var _pick = await _pyChoice('Not earned yet',
+          _head+'\n\nIf approved as earned:\n'+_torPlanLines(r,_plan).replace(/\n\nApprove with .*$/,'')+
+          '\n\nAdvancing '+_advHrs+' h from this year\'s bank:\n'+_torPlanLines(r,_advPlan).replace(/\n\nApprove with .*$/,'')+
+          '\n\nAre you sure you want to advance time that hasn\'t been earned yet? It is recorded with your name.',
+          [{key:'unpaid',label:'Approve — unearned unpaid'},{key:'advance',label:'Advance '+_advHrs+' h & approve',cls:'btn-primary'}]);
+        if (!_pick) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
+        if (_pick==='advance') _plan = _advPlan; else _advHrs = 0;
+      } else {
+        var _msg=_head+'\n\n'+_torPlanLines(r, _plan);
+        var _ok = (typeof showConfirm==='function') ? await showConfirm(_msg,{title:'Some days are unpaid',okLabel:'Approve'}) : confirm(_msg);
+        if (!_ok) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
+      }
     }
     var _keep={};
     _plan.days.forEach(function(x){
@@ -6700,8 +6737,10 @@ async function resolveTimeOff(id, status) {
     });
     _mine.forEach(function(d){ if(!_keep[d.id]) _zero(d,'Replaced by the per-day time-off records (r323)'); });
     r.paidHours=Math.round(_plan.paidMins/60*100)/100; r.unpaidDays=_plan.unpaidDays;
-  } else if (status==='denied') {
-    _mine.forEach(function(d){ _zero(d,'Time-off request denied'); });
+    if (_advHrs>0){ r.advancedHrs=_advHrs; r.advancedBy=_who; r.advancedAt=new Date().toISOString();
+      if (typeof auditLog==='function') auditLog('leave_advanced','time_off',r.id,{tech:r.techName,type:r.type,hours:_advHrs,by:_who}); }
+  } else if (status==='denied' || status==='cancelled') {
+    _mine.forEach(function(d){ _zero(d, status==='cancelled' ? 'Approved time off cancelled: '+String(r.denyReason||'').replace(/^Cancelled: /,'') : 'Time-off request denied'); });
   }  saveDB();
   // per-row cloud sync (upsert the resolved request immediately)
   if (typeof _sb!=='undefined' && _sb && typeof _timeOffToRow==='function') {

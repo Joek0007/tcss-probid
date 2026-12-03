@@ -47,9 +47,9 @@ ok('a misspelled name is refused (payroll could never match it)', DB.timeOffRequ
 form({'toff-name':'Lisa Lammonds','toff-type':'pto','toff-start':'2026-12-28','toff-end':'2026-12-27','toff-hours':''});
 submitTimeOffRequest();
 ok('end before start is refused', DB.timeOffRequests.length===2 && /before the start/.test(toasts.slice(-1)[0]));
-form({'toff-name':'Lisa Lammonds','toff-type':'pto','toff-start':'2026-12-28','toff-end':'2026-12-28','toff-hours':'2'});
+form({'toff-name':'Lisa Lammonds','toff-type':'pto','toff-start':'2026-12-28','toff-end':'2026-12-28','toff-hours':'1'});
 submitTimeOffRequest();
-ok('under 4 hours is refused', DB.timeOffRequests.length===2 && /Minimum 4 hours/.test(toasts.slice(-1)[0]));
+ok('under the minimum (setting, 2 h since r332) is refused', DB.timeOffRequests.length===2 && /Minimum 2 hours/.test(toasts.slice(-1)[0]));
 ok('form hint says blank = full days', /Leave blank for full days/.test(html));
 
 // ---- manual-entry record pushed right away ----

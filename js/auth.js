@@ -2981,6 +2981,9 @@ function _timeOffToRow(r){
     resolved_at: r.resolvedAt || null,
     resolved_by: r.resolvedBy || null,
     deny_reason: r.denyReason || null,
+    advanced_hrs: (r.advancedHrs != null ? r.advancedHrs : null),   // r332: hours advanced before they were earned
+    advanced_by: r.advancedBy || null,
+    advanced_at: r.advancedAt || null,
     deleted: !!r.deleted,
     updated_at: new Date().toISOString()
   };
@@ -2999,7 +3002,10 @@ function _timeOffRowToObj(t){
     submittedAt: t.submitted_at || '',
     resolvedAt: t.resolved_at || '',
     resolvedBy: t.resolved_by || '',
-    denyReason: t.deny_reason || ''
+    denyReason: t.deny_reason || '',
+    advancedHrs: (t.advanced_hrs != null ? Number(t.advanced_hrs) : null),
+    advancedBy: t.advanced_by || null,
+    advancedAt: t.advanced_at || null
   };
 }
 

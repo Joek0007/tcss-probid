@@ -4649,8 +4649,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div><label>End Date *</label><input id="toff-end" type="date"></div>
       </div>
       <div><label>Hours Requested</label>
-        <input id="toff-hours" type="number" min="4" step="4" placeholder="Leave blank for full days (8 h each)">
-        <div style="font-size:11px;color:#90a4ae;margin-top:4px">Minimum 4 hours. Vacation and PTO are deducted from your accrued balance.</div>
+        <input id="toff-hours" type="number" min="0.25" step="0.25" placeholder="Leave blank for full days (8 h each)">
+        <div id="toff-hours-hint" style="font-size:11px;color:#90a4ae;margin-top:4px">Vacation and PTO are deducted from your accrued balance.</div>
       </div>
       <div style="margin-top:10px"><label>Notes (optional)</label>
         <input id="toff-note" placeholder="Reason or details...">
@@ -8151,13 +8151,13 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/collections_db.js?v=20260919ix"></script>
 <script src="js/tools.js?v=r316"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
-<script src="js/field.js?v=r329"></script>
+<script src="js/field.js?v=r332"></script>
 <script src="js/crm.js?v=20261122r222cprefresh"></script>
 <script src="js/vehicles.js?v=20261022docroll"></script>
 <script src="js/dispatch.js?v=r284cutover"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r331"></script>
-<script src="js/payroll.js?v=r330"></script>
+<script src="js/worktracking.js?v=r332"></script>
+<script src="js/payroll.js?v=r332"></script>
 <script src="js/calendar.js?v=20261105r73ws1status"></script>
 <script src="js/workorders.js?v=r319"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
@@ -8178,7 +8178,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r296mousemove"></script>
-  <script src="js/auth.js?v=r331"></script>
+  <script src="js/auth.js?v=r332"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9908,7 +9908,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r331';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r332';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-03';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

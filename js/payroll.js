@@ -49,6 +49,8 @@ var PAYROLL_DEFAULTS = {
   ptoWaitDays: 90,                        // PTO starts after this many days employed
   rolloverVac: false,                     // r330: unused vacation carries into the next year (off = forfeited Dec 31 — TCSS)
   rolloverPto: false,                     // r330: unused PTO carries into the next year (off = forfeited Dec 31 — TCSS)
+  minLeaveHours: 2,                       // r332: smallest vacation/PTO block a person can request (TCSS: 2 h)
+  partTime: [],                           // r332: names of part-time people — they earn no vacation/PTO (TCSS: full-time only)
   leaveStart: {}                          // { "<name>": { asOf:'YYYY-MM-DD', vacation:<hrs>, pto:<hrs> } } — balances copied from ADP / the spreadsheet
 };
 
@@ -75,6 +77,8 @@ function payrollCfg(){
   c.ptoHoursYear = parseFloat(c.ptoHoursYear) || 0;
   c.ptoWaitDays = parseInt(c.ptoWaitDays,10) || 0;
   c.rolloverVac = c.rolloverVac===true; c.rolloverPto = c.rolloverPto===true;
+  c.minLeaveHours = parseFloat(c.minLeaveHours); if (isNaN(c.minLeaveHours) || c.minLeaveHours<0) c.minLeaveHours = 2;
+  if (!Array.isArray(c.partTime)) c.partTime = [];
   return c;
 }
 
@@ -282,27 +286,37 @@ function computeTechPayroll(allDays, techName, period, cfg, today){
 }
 
 // ── Leave balances + spreading a time-off request over its days (r323) ──────────
-// Accrual: earned every completed two weeks since Jan 1 (resets each Jan 1, no carryover) —
-//   vacation = tier days × dayHours / 26 per two weeks; PTO = ptoHoursYear / 26 once past the waiting period.
+// Accrual (r332 — Joe 2026-12-03, "everything is accrual"): earned every completed two-week block since Jan 1.
+//   vacation rate for a block = the service tier on JAN 1 of that year (an anniversary changes the rate from the
+//   next Jan 1 — jump years 2 and 10 keep the old rate for the rest of that year); if that tier is 0 (not yet 1 year)
+//   the tier on the block date, so accrual starts at the first anniversary (Nov 1 → about 2 months' worth).
+//   PTO = ptoHoursYear / 26 per block once past the waiting period. Part-time people earn nothing.
 // A starting balance copied from ADP / the spreadsheet ("as of" a date) replaces everything before that date.
+function _leaveTierDays(hire, dateStr, cfg){
+  var yrs = (_pdParse(dateStr) - hire)/86400000/365.25, perYear = 0;
+  (cfg.vacTiers||[]).slice().sort(function(a,b){ return a.years-b.years; }).forEach(function(t){ if (yrs >= t.years) perYear = t.days; });
+  return perYear;
+}
 function _leaveAccrualRate(member, type, dateStr, cfg){
   var hire = member && member.hireDate ? _pdParse(String(member.hireDate).slice(0,10)) : null;
   if (!hire) return 0;
-  var days = (_pdParse(dateStr) - hire)/86400000;
+  if ((cfg.partTime||[]).indexOf(member.name) >= 0) return 0;
   if (type==='vacation'){
-    var yrs = days/365.25, perYear = 0;
-    (cfg.vacTiers||[]).slice().sort(function(a,b){ return a.years-b.years; }).forEach(function(t){ if (yrs >= t.years) perYear = t.days; });
+    var perYear = _leaveTierDays(hire, dateStr.slice(0,4)+'-01-01', cfg);
+    if (!perYear) perYear = _leaveTierDays(hire, dateStr, cfg);
     return perYear * cfg.dayHours / 26;
   }
-  if (type==='pto') return days >= cfg.ptoWaitDays ? cfg.ptoHoursYear / 26 : 0;
+  if (type==='pto') return ((_pdParse(dateStr) - hire)/86400000) >= cfg.ptoWaitDays ? cfg.ptoHoursYear / 26 : 0;
   return 0;
 }
 function _leaveAccruedBetween(member, type, fromStr, toStr, cfg){
-  // count completed 14-day blocks since Jan 1 of the year, between two dates of the same year
+  // completed 14-day blocks since Jan 1 of toStr's year, between the two dates — each at ITS OWN rate (r332: it used
+  // the end date's rate for every block, so passing an anniversary credited the new rate back to Jan 1)
   var y0 = _pdParse(toStr.slice(0,4)+'-01-01');
   function blocks(ds){ return Math.floor((_pdParse(ds) - y0)/(86400000*14)); }
-  var n = Math.max(0, blocks(toStr) - blocks(fromStr));
-  return Math.round(n * _leaveAccrualRate(member, type, toStr, cfg) * 10) / 10;
+  var b0 = Math.max(0, blocks(fromStr)), b1 = blocks(toStr), sum = 0;
+  for (var k = b0+1; k <= b1; k++) sum += _leaveAccrualRate(member, type, _pd(new Date(y0.getTime() + k*14*86400000 - 86400000)), cfg);
+  return Math.round(sum * 10) / 10;
 }
 function leaveUsedHours(allDays, techName, type, fromStr, toStr){
   var r = payrollDays(allDays, techName, fromStr, toStr), m = 0;
@@ -332,7 +346,13 @@ function leaveBalance(allDays, member, type, dateStr, cfg, opts){
   var usedTo = opts.usedThrough || (dateStr.slice(0,4)+'-12-31');
   var used = leaveUsedHours((allDays||[]).filter(function(d){ return !opts.excludeIds || !opts.excludeIds[d.id]; }), name, type, from, usedTo);
   var bal = Math.round((start + accrued - used)*100)/100;
-  return { balance: Math.max(0, bal), raw: bal, accrued: accrued, used: used, start: start, carried: carried, asOf: (from===yearStart?null:from), from: from, hireMissing: !(member && member.hireDate) && !(st && st.asOf) };
+  // r332: the year's bank = what they'll have earned by Dec 31 (management may advance up to it)
+  var yEnd = dateStr.slice(0,4)+'-12-31';
+  var bank = Math.round((start + _leaveAccruedBetween(member, type, from, yEnd, cfg))*100)/100;
+  var partTime = !!(member && (cfg.partTime||[]).indexOf(member.name) >= 0);
+  return { balance: Math.max(0, bal), raw: bal, accrued: accrued, used: used, start: start, carried: carried, bank: bank,
+           bankLeft: Math.max(0, Math.round((bank - used)*100)/100), partTime: partTime,
+           asOf: (from===yearStart?null:from), from: from, hireMissing: !partTime && !(member && member.hireDate) && !(st && st.asOf) };
 }
 // Spread a request over its scheduled workdays (company holidays skipped — they are holidays, not leave).
 // Paid hours = min(requested hours, balance); each day gets up to dayHours; anything beyond is UNPAID.
@@ -373,11 +393,11 @@ if (typeof window!=='undefined'){
   window.payrollCfg=payrollCfg; window.companyHolidays=companyHolidays; window.companyHolidaysInRange=companyHolidaysInRange;
   window.isCompanyHoliday=isCompanyHoliday; window.payPeriodByOffset=payPeriodByOffset; window.workweekStartOf=workweekStartOf;
   window.payrollDays=payrollDays; window.holidayEligibility=holidayEligibility; window.computeTechPayroll=computeTechPayroll;
-  window.weeklyOvertimeMins=weeklyOvertimeMins; window.PAYROLL_DEFAULTS=PAYROLL_DEFAULTS; window._pd=_pd; window._pyAskText=_pyAskText;
+  window.weeklyOvertimeMins=weeklyOvertimeMins; window.PAYROLL_DEFAULTS=PAYROLL_DEFAULTS; window._pd=_pd; window._pyAskText=_pyAskText; window._pyChoice=_pyChoice;
   window.leaveBalance=leaveBalance; window.planTimeOff=planTimeOff; window.leaveUsedHours=leaveUsedHours; window._wdWorked=_wdWorked; window._wdLeave=_wdLeave;
 }
 if (typeof module!=='undefined' && module.exports){
-  module.exports={ _pyProcessedDrift:_pyProcessedDrift, PAYROLL_DEFAULTS:PAYROLL_DEFAULTS, payrollCfg:payrollCfg, holidayActualDate:holidayActualDate, companyHolidays:companyHolidays,
+  module.exports={ _pyProcessedDrift:_pyProcessedDrift, _leaveAccrualRate:_leaveAccrualRate, _leaveAccruedBetween:_leaveAccruedBetween, PAYROLL_DEFAULTS:PAYROLL_DEFAULTS, payrollCfg:payrollCfg, holidayActualDate:holidayActualDate, companyHolidays:companyHolidays,
     companyHolidaysInRange:companyHolidaysInRange, payPeriodByOffset:payPeriodByOffset, workweekStartOf:workweekStartOf,
     payrollDays:payrollDays, holidayEligibility:holidayEligibility, computeTechPayroll:computeTechPayroll, weeklyOvertimeMins:weeklyOvertimeMins,
     _pd:_pd, _pdAdd:_pdAdd, _wdShiftStart:_wdShiftStart, _wdKeys:_wdKeys, leaveBalance:leaveBalance, planTimeOff:planTimeOff, leaveUsedHours:leaveUsedHours, _wdWorked:_wdWorked, _wdLeave:_wdLeave };
@@ -412,6 +432,23 @@ function _pyAskText(title, message, placeholder){
     el.addEventListener('click',function(e){ var b=e.target.closest?e.target.closest('[data-ac]'):null; if(b) fin(b.getAttribute('data-ac')==='ok'); });
     document.addEventListener('keydown',onKey,true);
     setTimeout(function(){ if(inp) inp.focus(); },40);
+  });
+}
+// r332: in-app choice dialog — buttons [{key,label,cls}], resolves the chosen key or null (Esc / ✕ / Cancel)
+function _pyChoice(title, message, buttons){
+  return new Promise(function(resolve){
+    var id='py-choice-modal', prev=document.getElementById(id); if(prev) prev.remove();
+    var btns=(buttons||[]).map(function(b){ return '<button class="btn '+(b.cls||'btn-outline')+'" data-ck="'+_pyEsc(b.key)+'">'+_pyEsc(b.label)+'</button>'; }).join('');
+    var html='<div class="modal-overlay open" id="'+id+'" style="z-index:100000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:520px">'+
+      '<div class="modal-head"><h3>'+_pyEsc(title)+'</h3><button class="btn-icon" data-ck="" aria-label="Close">&#x2715;</button></div>'+
+      '<div class="modal-body"><div style="font-size:14px;color:#334155;line-height:1.5;margin-bottom:6px">'+_pyEsc(message).replace(/\n/g,'<br>')+'</div>'+
+      '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px"><button class="btn btn-outline" data-ck="">Cancel</button>'+btns+'</div></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend',html);
+    var el=document.getElementById(id), done=false;
+    function fin(k){ if(done) return; done=true; document.removeEventListener('keydown',onKey,true); el.remove(); resolve(k||null); }
+    function onKey(e){ if(e.key==='Escape'){ e.stopPropagation(); fin(null); } }
+    el.addEventListener('click',function(e){ var b=e.target.closest?e.target.closest('[data-ck]'):null; if(b) fin(b.getAttribute('data-ck')); });
+    document.addEventListener('keydown',onKey,true);
   });
 }
 function _pyConfirm(msg, opts){ return (typeof showConfirm==='function') ? showConfirm(msg, opts||{}) : Promise.resolve(window.confirm(msg)); }
@@ -487,19 +524,21 @@ function renderMsTimeSettings(){
     row('Year end','<label style="display:block"><input type="checkbox" id="mts-rollvac"'+(c.rolloverVac?' checked':'')+dis+'> Roll over unused <strong>vacation</strong> into the next year</label>'+
         '<label style="display:block"><input type="checkbox" id="mts-rollpto"'+(c.rolloverPto?' checked':'')+dis+'> Roll over unused <strong>PTO</strong> into the next year</label>',
         'Unticked = unused hours are forfeited on Dec 31 and everyone starts the new year at 0 plus what they earn. Ticked = the Dec 31 balance carries over, counted from each person\'s starting balance below (earlier years are in ADP, so ProBid can\'t carry them).')+
+    row('Smallest time-off block','<input type="number" id="mts-minleave" min="0.25" max="24" step="0.25" value="'+c.minLeaveHours+'" style="'+inp+';width:80px"'+dis+'> hours','The least vacation or PTO a person can request at once. A request with Hours left blank is the full workdays in its range.')+
     row('PTO','<input type="number" id="mts-ptoyr" min="0" step="1" value="'+c.ptoHoursYear+'" style="'+inp+';width:80px"'+dis+'> hours per year, after <input type="number" id="mts-ptowait" min="0" step="1" value="'+c.ptoWaitDays+'" style="'+inp+';width:70px"'+dis+'> days employed')+
     row('Starting balances','<div style="font-size:12px;color:#607d8b;margin-bottom:6px">Copy each person\'s current balance from ADP / the spreadsheet with the date it was true. ProBid adds what they earn after that date and subtracts paid leave recorded after it. Leave blank to calculate from the hire date and Jan 1.</div>'+
         '<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px"><thead><tr style="background:#f0f4f8;color:#546e7a;text-transform:uppercase;font-size:10px">'+
-        '<th style="padding:5px 8px;text-align:left">Person</th><th style="padding:5px 8px;text-align:left">Hire date</th><th style="padding:5px 8px">Vacation hrs</th><th style="padding:5px 8px">PTO hrs</th><th style="padding:5px 8px">As of</th><th style="padding:5px 8px;text-align:right">Balance today (vac / PTO)</th></tr></thead><tbody>'+
+        '<th style="padding:5px 8px;text-align:left">Person</th><th style="padding:5px 8px;text-align:left">Hire date</th><th style="padding:5px 8px" title="Part-time people earn no vacation or PTO">Part-time</th><th style="padding:5px 8px">Vacation hrs</th><th style="padding:5px 8px">PTO hrs</th><th style="padding:5px 8px">As of</th><th style="padding:5px 8px;text-align:right">Earned today of this year\'s bank (vac / PTO)</th></tr></thead><tbody>'+
         team.slice().sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); }).map(function(m){
           var st=c.leaveStart[m.name]||{}, today=(typeof getTodayISO==='function')?getTodayISO():_pd(new Date());
           var bv=leaveBalance(DB.workDays||[],m,'vacation',today,c), bp=leaveBalance(DB.workDays||[],m,'pto',today,c);
           return '<tr class="mts-ls" data-name="'+_pyEsc(m.name)+'" style="border-bottom:1px solid #f0f4f8"><td style="padding:4px 8px;white-space:nowrap">'+_pyEsc(m.name)+'</td>'+
             '<td style="padding:4px 8px;white-space:nowrap">'+(m.hireDate?_pyFmtDate(String(m.hireDate).slice(0,10)):'<span style="color:#c62828">missing</span>')+'</td>'+
+            '<td style="padding:4px 8px;text-align:center"><input type="checkbox" class="mts-ls-pt"'+((c.partTime||[]).indexOf(m.name)>=0?' checked':'')+dis+'></td>'+
             '<td style="padding:4px 8px"><input type="number" step="0.25" class="mts-ls-v" value="'+(st.vacation!=null?st.vacation:'')+'" style="'+inp+';width:70px"'+dis+'></td>'+
             '<td style="padding:4px 8px"><input type="number" step="0.25" class="mts-ls-p" value="'+(st.pto!=null?st.pto:'')+'" style="'+inp+';width:70px"'+dis+'></td>'+
             '<td style="padding:4px 8px"><input type="date" class="mts-ls-d" value="'+_pyEsc(st.asOf||'')+'" style="'+inp+'"'+dis+'></td>'+
-            '<td style="padding:4px 8px;text-align:right;white-space:nowrap">'+bv.balance+' / '+bp.balance+(bv.hireMissing?' <span style="color:#c62828" title="No hire date and no starting balance">⚠</span>':'')+'</td></tr>';
+            '<td style="padding:4px 8px;text-align:right;white-space:nowrap">'+(bv.partTime?'<span style="color:#90a4ae">part-time</span>':bv.raw+' of '+bv.bank+' / '+bp.raw+' of '+bp.bank)+(bv.hireMissing?' <span style="color:#c62828" title="No hire date and no starting balance">⚠</span>':'')+'</td></tr>';
         }).join('')+'</tbody></table></div>','Hire dates are edited in Team.')+
     '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Time clock</div>'+
     row('End-of-day reminder','<input type="time" id="mts-eod" value="'+_pyEsc(c.eodReminder)+'" style="'+inp+'"'+dis+'>','Clocked-in users get a "don\'t forget to clock out" reminder at this time.')+
@@ -529,6 +568,8 @@ function _mtsCollect(silent){
     ptoHoursYear: Math.max(0, parseFloat(v('mts-ptoyr',c.ptoHoursYear))||0),
     ptoWaitDays: Math.max(0, parseInt(v('mts-ptowait',c.ptoWaitDays),10)||0),
     rolloverVac: ck('mts-rollvac',c.rolloverVac), rolloverPto: ck('mts-rollpto',c.rolloverPto),
+    minLeaveHours: (function(){ var x=parseFloat(v('mts-minleave',c.minLeaveHours)); return isNaN(x)||x<0 ? c.minLeaveHours : x; })(),
+    partTime: c.partTime,
     vacTiers: c.vacTiers, leaveStart: c.leaveStart
   };
   if (typeof document!=='undefined' && document.getElementById && document.getElementById('mts-tiers')){
@@ -540,6 +581,8 @@ function _mtsCollect(silent){
       if (dt && (vv!=='' || pp!=='')) ls[n]={ asOf:dt, vacation:vv===''?0:parseFloat(vv), pto:pp===''?0:parseFloat(pp) };
     });
     out.leaveStart=ls;
+    var pt=[]; Array.prototype.slice.call(document.querySelectorAll('.mts-ls')).forEach(function(tr){ var x=tr.querySelector('.mts-ls-pt'); if (x && x.checked) pt.push(tr.getAttribute('data-name')); });
+    out.partTime=pt;   // r332
   }
   return out;
 }
