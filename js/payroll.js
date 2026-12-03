@@ -364,7 +364,7 @@ if (typeof window!=='undefined'){
   window.leaveBalance=leaveBalance; window.planTimeOff=planTimeOff; window.leaveUsedHours=leaveUsedHours; window._wdWorked=_wdWorked; window._wdLeave=_wdLeave;
 }
 if (typeof module!=='undefined' && module.exports){
-  module.exports={ PAYROLL_DEFAULTS:PAYROLL_DEFAULTS, payrollCfg:payrollCfg, holidayActualDate:holidayActualDate, companyHolidays:companyHolidays,
+  module.exports={ _pyProcessedDrift:_pyProcessedDrift, PAYROLL_DEFAULTS:PAYROLL_DEFAULTS, payrollCfg:payrollCfg, holidayActualDate:holidayActualDate, companyHolidays:companyHolidays,
     companyHolidaysInRange:companyHolidaysInRange, payPeriodByOffset:payPeriodByOffset, workweekStartOf:workweekStartOf,
     payrollDays:payrollDays, holidayEligibility:holidayEligibility, computeTechPayroll:computeTechPayroll, weeklyOvertimeMins:weeklyOvertimeMins,
     _pd:_pd, _pdAdd:_pdAdd, _wdShiftStart:_wdShiftStart, _wdKeys:_wdKeys, leaveBalance:leaveBalance, planTimeOff:planTimeOff, leaveUsedHours:leaveUsedHours, _wdWorked:_wdWorked, _wdLeave:_wdLeave };
@@ -567,6 +567,14 @@ function _pyPeriod(){
   var off=sel ? ({current:0,prev1:1,prev2:2}[sel.value]||0) : 0;
   return payPeriodByOffset(off);
 }
+// r327: what changed since a person was marked processed (the log keeps the totals that were entered).
+// Older log rows without totals can't be compared → [].
+function _pyProcessedDrift(log, T){
+  if (!log || log.regMins===undefined || !T) return [];
+  var out=[], lab={regMins:'Regular',otMins:'Overtime',holMins:'Holiday',ptoMins:'PTO',vacMins:'Vacation'};
+  Object.keys(lab).forEach(function(k){ var was=log[k]||0, now=T[k]||0; if (Math.abs(was-now)>=1) out.push(lab[k]+' '+_pyHrs(was)+' → '+_pyHrs(now)+' h'); });
+  return out;
+}
 function _pyProcessed(techName, p){
   return (DB.payrollLog||[]).filter(function(x){ return x && x.tech===techName && x.ppStart===p.startStr && x.ppEnd===p.endStr; }).slice(-1)[0] || null;
 }
@@ -605,7 +613,12 @@ function renderPayrollTab(){
   var canProcess=(typeof hasPermission!=='function' || hasPermission('payroll.process'));
   var canCorrect=(typeof hasPermission!=='function' || hasPermission('time.correct'));
   var cfg=payrollCfg(), p=_pyPeriod(), list=buildPayroll(p,cfg);
-  if (lockEl) lockEl.style.display = list.some(function(r){ return r.lunchFlags.length; }) ? 'block' : 'none';
+  // r327: blocking is per person — name who is held up instead of saying payroll as a whole can't be processed
+  if (lockEl){
+    var _fl = list.filter(function(r){ return r.lunchFlags.length && !r.processed; }).map(function(r){ return r.name; });
+    lockEl.style.display = _fl.length ? 'block' : 'none';
+    if (_fl.length) lockEl.innerHTML = '🔒 '+_pyEsc(_fl.join(', '))+' can’t be processed until '+(_fl.length>1?'their':'the')+' lunch flag'+(_fl.length>1?'s are':' is')+' resolved in the Flags tab. Everyone else can be processed.';
+  }
   var head='<div style="font-size:12px;color:#546e7a;margin-bottom:6px"><strong>'+_pyFmtDate(p.startStr)+' — '+_pyFmtDate(p.endStr)+'</strong> · workweek starts '+_MTS_DOW[cfg.workweekStart]+
     ' · overtime after '+(cfg.otWeeklyMins/60)+' h worked per workweek'+(cfg.otCountsLeave?' (paid leave counts)':'')+
     ' · <a href="#" onclick="location.hash=\'#/settings\';setTimeout(function(){if(typeof switchMsTab===\'function\')switchMsTab(\'time\');},400);return false;">Time & Payroll settings</a></div>'+
@@ -636,7 +649,11 @@ function renderPayrollTab(){
     });
     if (r.unlocked.length) issues.push('<div class="py-issue py-block">⛔ '+r.unlocked.length+' day'+(r.unlocked.length>1?'s':'')+' not yet approved & locked.'+(canCorrect?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollLockAllFor(\''+q(r.name)+'\')">Approve & lock all '+r.unlocked.length+'</button>':'')+' Review them in All Timesheets first.</div>');
     var action='';
-    if (r.processed) action='<div style="margin-top:10px;font-size:12px;color:#2e7d32;font-weight:700">✓ Processed by '+_pyEsc(r.processed.processedBy||'')+' on '+_pyFmtDate(String(r.processed.processedAt||'').slice(0,10))+'</div>';
+    if (r.processed){
+      action='<div style="margin-top:10px;font-size:12px;color:#2e7d32;font-weight:700">✓ Processed by '+_pyEsc(r.processed.processedBy||'')+' on '+_pyFmtDate(String(r.processed.processedAt||'').slice(0,10))+'</div>';
+      var _chg=_pyProcessedDrift(r.processed, T);
+      if (_chg.length) action+='<div class="py-issue py-block">⚠ Hours changed after this was processed — '+_chg.join(', ')+'. Correct it in the payroll system too.</div>';
+    }
     else if (canProcess) action = r.blocked
       ? '<button class="btn btn-sm" style="margin-top:10px;opacity:.5;cursor:not-allowed" disabled title="Clear the ⛔ items first">✓ Mark Processed</button>'
       : '<button class="btn btn-success btn-sm" style="margin-top:10px" onclick="markPayrollProcessed(\''+q(r.name)+'\',\''+p.startStr+'\',\''+p.endStr+'\')">✓ Mark Processed</button>';

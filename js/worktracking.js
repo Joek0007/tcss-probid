@@ -6860,6 +6860,7 @@ function _applyDayLock(wd, action, actor, processed){
   if (action === 'lock'){
     if (!actor.canCorrect) return { ok:false, reason:'no_perm' };
     wd.dayLocked = true;
+    if (processed) wd.payrollUnlocked = false;   // r327: locking a reopened processed day seals it again
   } else if (action === 'unlock'){
     if (processed && !wd.payrollUnlocked){
       if (!actor.canUnlockProcessed) return { ok:false, reason:'need_payroll_unlock' };

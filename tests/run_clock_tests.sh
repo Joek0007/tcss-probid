@@ -67,6 +67,7 @@ echo "── r321 shared toolbar: Highlight, Line, Word-style Brush on every ric
 echo "── r322 payroll: weekly OT, duplicate shifts vs real multi-shift days, settings holidays + before/after rule, local dates ──"; node tests/payroll_engine_r322.test.js
 echo "── r323 time off spread over workdays, paid up to the balance, rest unpaid; leave policy + starting balances in settings ──"; node tests/leave_spread_r323.test.js
 echo "── r324 live-test fixes: clock Today counts every shift, in-app dialogs, approved leave needs no lock ──"; node tests/payroll_live_fixes_r324.test.js
+echo "── r327 live-test fixes: every shift on a day shows and locks, reopen needs a reason, changed-after-processing warning, banner names who is blocked ──"; node tests/payroll_live_fixes_r327.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

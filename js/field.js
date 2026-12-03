@@ -1400,7 +1400,7 @@ async function loadTimesheets() {
       if (todayDays.length) {
         var _tdTot = todayDays.reduce(function(s,d){ return s+(d.totalPaidMins||0); },0);
         todayEl.innerHTML = (todayDays.length>1 ? '<div style="font-size:12px;font-weight:700;color:#1565c0;margin-bottom:8px">'+todayDays.length+' shifts today · '+fmtMins(_tdTot)+' total paid</div>' : '')+
-          todayDays.map(function(d){ return renderDaySummaryCard(d); }).join('<div style="height:8px"></div>');
+          todayDays.map(function(d,i){ return (todayDays.length>1 ? '<div style="font-size:11px;font-weight:700;color:#546e7a;margin:4px 0 4px">Shift '+(i+1)+(typeof _tsShiftSpan==='function'&&_tsShiftSpan(d)?' · '+_tsShiftSpan(d):'')+'</div>' : '')+renderDaySummaryCard(d); }).join('<div style="height:8px"></div>');
       } else {
         todayEl.innerHTML = '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No hours recorded today yet.</div>';
       }
@@ -2208,20 +2208,27 @@ function _isDayProcessed(techName, date){
 }
 // Resolve the lock state for a tech/day: the workDay (if any), whether its period is processed, and
 // whether it is currently LOCKED (frozen) per _dayIsLocked.
+// r327: a person can have several records on one date (two shifts, a shift + time off). Every lock path
+// works on ALL of them; the day reads as locked if any record is locked.
+function _dayRecords(techName, date){
+  return (DB.workDays||[]).filter(function(d){ return d && d.techName===techName && d.date===date; });
+}
 function _dayLockState(techName, date){
-  var wd = (DB.workDays||[]).find(function(d){ return d.techName===techName && d.date===date; });
+  var recs = _dayRecords(techName, date), wd = recs[0];
   var processed = _isDayProcessed(techName, date);
-  var locked = (typeof _dayIsLocked==='function') ? _dayIsLocked(wd, processed)
-             : !!(wd && (wd.dayLocked || wd.noteLocked) || (processed && !(wd&&wd.payrollUnlocked)));
-  return { wd:wd, processed:processed, locked:locked };
+  var one = function(r){ return (typeof _dayIsLocked==='function') ? _dayIsLocked(r, processed)
+             : !!(r && (r.dayLocked || r.noteLocked) || (processed && !(r&&r.payrollUnlocked))); };
+  var locked = recs.length ? recs.some(one) : one(null);
+  var sealed = processed && (!recs.length || recs.some(function(r){ return !r.payrollUnlocked; }));
+  return { wd:wd, recs:recs, processed:processed, locked:locked, sealed:sealed };
 }
 // The single edit gate every timesheet-edit path calls. Returns a user-facing message if the day may NOT
 // be edited, else null. Keeps "data stays secure" in one place.
 function _dayEditBlockMsg(techName, date){
   var st = _dayLockState(techName, date);
-  if (st.processed && !(st.wd && st.wd.payrollUnlocked))
+  if (st.sealed)
     return 'That day is in a processed payroll period and is sealed. Someone with "Unlock Processed Payroll" must reopen it before it can be changed.';
-  if (st.wd && st.wd.dayLocked)
+  if (st.recs.some(function(r){ return r.dayLocked; }))
     return 'That day is locked. Unlock it on the All Timesheets screen before making changes.';
   return null;
 }
@@ -2247,32 +2254,49 @@ function _lockActor(){
 }
 function _afterLockChange(wd){
   if (typeof saveDB==='function') saveDB();
-  _pushWorkDayToCloud(wd);
+  (Array.isArray(wd)?wd:[wd]).forEach(function(r){ _pushWorkDayToCloud(r); });
   if (typeof loadTimesheets==='function') { try { loadTimesheets(); } catch(e){} }
   if (typeof renderAllTimesheetsTab==='function') { try { renderAllTimesheetsTab(); } catch(e){} }
 }
 function lockDay(techName, date){
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
-  var wd = _findOrCreateWorkDay(techName, date);
-  var res = _applyDayLock(wd, 'lock', _lockActor(), _isDayProcessed(techName, date));
+  var recs = _dayRecords(techName, date); if (!recs.length) recs = [_findOrCreateWorkDay(techName, date)];
+  var actor = _lockActor(), processed = _isDayProcessed(techName, date), res = {ok:true};
+  recs.forEach(function(wd){ var r = _applyDayLock(wd, 'lock', actor, processed); if (!r.ok) res = r; });
   if (!res.ok){ showToast(res.reason==='no_perm'?'You do not have permission to lock timesheets':'Could not lock day','error'); return; }
-  _afterLockChange(wd);
-  showToast('Day locked for '+(techName||'')+' · '+formatDate(date),'success');
+  _afterLockChange(recs);
+  showToast((processed?'Day sealed again for ':'Day locked for ')+(techName||'')+' · '+formatDate(date),'success');
 }
-function unlockDay(techName, date){
+async function unlockDay(techName, date){
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
-  var wd = (DB.workDays||[]).find(function(d){ return d.techName===techName && d.date===date; });
-  if (!wd){ showToast('Day not found','error'); return; }
-  var processed = _isDayProcessed(techName, date);
-  var res = _applyDayLock(wd, 'unlock', _lockActor(), processed);
+  var recs = _dayRecords(techName, date);
+  if (!recs.length){ showToast('Day not found','error'); return; }
+  var processed = _isDayProcessed(techName, date), actor = _lockActor();
+  var sealed = processed && recs.some(function(r){ return !r.payrollUnlocked; });
+  // r327: reopening a day that was already processed (entered in payroll) needs a reason, kept in the audit
+  var reason = '';
+  if (sealed){
+    if (!actor.canUnlockProcessed){ showToast('This day is in a processed payroll period. Only someone with "Unlock Processed Payroll" can reopen it.','error'); return; }
+    reason = (typeof _pyAskText==='function') ? await _pyAskText('Reopen a processed day',
+      techName+' · '+formatDate(date)+' was already processed for payroll. Any change after reopening must also be corrected in the payroll system. Why is it being reopened?','Reason (required)') : 'reopened';
+    if (reason===null) return;
+    reason = String(reason||'').trim();
+    if (!reason){ showToast('A reason is required to reopen a processed day','error'); return; }
+  }
+  var res = {ok:true};
+  recs.forEach(function(wd){
+    var r = _applyDayLock(wd, 'unlock', actor, processed); if (!r.ok) { res = r; return; }
+    if (reason && Array.isArray(wd.lockAudit) && wd.lockAudit.length) wd.lockAudit[wd.lockAudit.length-1].reason = reason;
+  });
+  if (reason && typeof auditLog==='function') auditLog('payroll_day_reopened','workday',techName+'|'+date,{tech:techName,date:date,reason:reason});
   if (!res.ok){
     var msg = res.reason==='need_payroll_unlock'
       ? 'This day is in a processed payroll period. Only someone with "Unlock Processed Payroll" can reopen it.'
       : (res.reason==='no_perm' ? 'You do not have permission to unlock timesheets' : 'Could not unlock day');
     showToast(msg,'error'); return;
   }
-  _afterLockChange(wd);
-  showToast((processed?'Processed day reopened for ':'Day unlocked for ')+(techName||'')+' · '+formatDate(date),'success');
+  _afterLockChange(recs);
+  showToast((sealed?'Processed day reopened for ':processed?'Day unlocked for ':'Day unlocked for ')+(techName||'')+' · '+formatDate(date),'success');
 }
 // One-click "Lock all shown" — locks every tech/day currently in the All Timesheets filter range.
 async function lockAllShown(){
@@ -2293,9 +2317,10 @@ async function lockAllShown(){
   var actor = _lockActor(), n=0, last=null;
   keys.forEach(function(k){
     var i=k.indexOf('|'), t=k.slice(0,i), dt=k.slice(i+1);
-    var wd=_findOrCreateWorkDay(t,dt);
-    var r=_applyDayLock(wd,'lock',actor,_isDayProcessed(t,dt));
-    if(r.ok){ n++; last=wd; }
+    var recs=_dayRecords(t,dt); if(!recs.length) recs=[_findOrCreateWorkDay(t,dt)];   // r327: every shift that day
+    var pr=_isDayProcessed(t,dt), okAll=true;
+    recs.forEach(function(wd){ var r=_applyDayLock(wd,'lock',actor,pr); if(r.ok) last=wd; else okAll=false; });
+    if(okAll) n++;
   });
   if (typeof saveDB==='function') saveDB();
   if (typeof pushAllToCloud==='function') setTimeout(pushAllToCloud,300);
@@ -2309,13 +2334,13 @@ function _dayLockControlHTML(techName, date){
   var a  = _lockActor();
   var tj = escHtml(techName);
   if (st.locked){
-    var badge = st.processed
+    var badge = st.sealed
       ? '<span style="background:#fdeaea;color:#b71c1c;border-radius:4px;padding:2px 7px;font-size:10px;font-weight:700">🔒 Payroll sealed</span>'
       : '<span style="background:#eceff1;color:#455a64;border-radius:4px;padding:2px 7px;font-size:10px;font-weight:700">🔒 Locked</span>';
-    var canUnlock = st.processed ? a.canUnlockProcessed : a.canCorrect;
+    var canUnlock = st.sealed ? a.canUnlockProcessed : a.canCorrect;
     var btn = canUnlock
       ? '<button class="btn btn-outline btn-sm" onclick="unlockDay(\''+tj+'\',\''+date+'\')">🔓 Unlock</button>'
-      : (st.processed ? '<span style="font-size:10px;color:#90a4ae">needs Unlock-Payroll perm</span>' : '');
+      : (st.sealed ? '<span style="font-size:10px;color:#90a4ae">needs Unlock-Payroll perm</span>' : '');
     return '<div style="display:flex;gap:6px;align-items:center">'+badge+btn+'</div>';
   }
   return a.canCorrect
@@ -2745,6 +2770,20 @@ function filterTsToTech(techName) {
 }
 
 // ---- DETAIL VIEW — entries grouped by date then tech ----
+// r327: the records one person has on one date, the same shift saved twice shown once, in start order.
+function _tsDayShifts(workDays, techName, date){
+  var recs = (workDays||[]).filter(function(d){ return d && d.techName===techName && d.date===date; });
+  if (recs.length>1 && typeof payrollDays==='function') recs = payrollDays(recs, techName, date, date).counted;
+  if (recs.length>1) recs = recs.filter(function(d){ return (d.totalPaidMins||0)>0 || (d.events||[]).length; });
+  var t = function(d){ var e=(d.events||[])[0]; return e&&e.time ? String(e.time) : ''; };
+  return recs.slice().sort(function(a,b){ return t(a).localeCompare(t(b)); });
+}
+function _tsShiftSpan(d){
+  var ev = (d && d.events) || []; if (!ev.length) return '';
+  var f = function(x){ var dt=new Date(x); return isNaN(dt) ? '' : dt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}); };
+  var a = f(ev[0].time), b = ev.length>1 ? f(ev[ev.length-1].time) : '';
+  return a + (b ? ' — '+b : '');
+}
 
 function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) {
   var typeColors = { work:'#e3f2fd', travel:'#fff3e0', office:'#f3e5f5', lunch:'#f5f5f5', pto:'#e8f5e9', vacation:'#e8f5e9', holiday:'#e8f5e9' };
@@ -2777,16 +2816,19 @@ function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) 
 
     var techBlocks = techsOnDay.map(function(techName) {
       var techEntries = byDate[date][techName];
-      var workDay = workDays.find(function(d){ return d.techName===techName && d.date===date; });
+      // r327: every record this person has on this date (two shifts = two records); the same shift saved twice counts once
+      var _recs = _tsDayShifts(workDays, techName, date);
+      var workDay = _recs[0];
       var totalMins = techEntries.reduce(function(s,e){ return s+(e.entryType!=='lunch'?(e.totalMins||Math.round((e.totalHours||0)*60)):0); },0);
-      if (!totalMins && workDay) totalMins = workDay.totalPaidMins||0;
+      if (!totalMins && _recs.length) totalMins = _recs.reduce(function(s,d){ return s+(d.totalPaidMins||0); },0);
       // r48: lock state drives what's editable in this block.
       var _lk = (typeof _dayLockState==='function') ? _dayLockState(techName, date) : {locked:false, processed:false};
       var _lockCtl = (typeof _dayLockControlHTML==='function') ? _dayLockControlHTML(techName, date) : '';
       // r49: flag an auto-stopped (24h cap) or unusually long day for the office to eyeball.
-      var _isFlagged = !!(workDay && (workDay.autoStopped || (workDay.totalPaidMins||0) > 16*60));
+      var _autoStop = _recs.some(function(d){ return d.autoStopped; });
+      var _isFlagged = _autoStop || _recs.some(function(d){ return (d.totalPaidMins||0) > 16*60; });
       var _flag = '';
-      if (workDay && workDay.autoStopped) _flag = '<span style="background:#fdecea;color:#b71c1c;border-radius:4px;padding:1px 6px;font-size:9px;font-weight:700" title="Clock ran past 24h and was auto-stopped — review">⚠ Auto-stopped 24h</span>';
+      if (_autoStop) _flag = '<span style="background:#fdecea;color:#b71c1c;border-radius:4px;padding:1px 6px;font-size:9px;font-weight:700" title="Clock ran past 24h and was auto-stopped — review">⚠ Auto-stopped 24h</span>';
       else if (_isFlagged) _flag = '<span style="background:#fff3e0;color:#e65100;border-radius:4px;padding:1px 6px;font-size:9px;font-weight:700" title="Unusually long day — review">⚠ Long day</span>';
       // r51: a thin status-colored accent stripe down the left edge — structures the list AND encodes the
       // day's state at a glance: red = payroll-sealed, gray = locked, amber = flagged/long, blue = normal.
@@ -2806,13 +2848,22 @@ function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) 
               (_lk.locked ? '' : '<button onclick="openEditTimeEntry(\''+e.id+'\')" style="background:none;border:1px solid #e0e7ef;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer;color:#546e7a">✏</button>')+
             '</div>';
           }).join('') :
-          (workDay ?
+          (_recs.length>1 ?
+            _recs.map(function(d,i){ var sp=_tsShiftSpan(d);
+              return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:#e3f2fd;border-radius:6px;margin-bottom:3px;font-size:12px">'+
+                '<span style="font-weight:700;min-width:60px">Shift '+(i+1)+'</span>'+
+                '<span style="min-width:110px;color:#546e7a;font-variant-numeric:tabular-nums">'+sp+'</span>'+
+                '<span style="flex:1;color:#546e7a">'+escHtml(d.dayType && d.dayType!=='work' ? d.dayType : (d.jobName||''))+'</span>'+
+                '<span style="font-weight:700;min-width:48px;text-align:right;font-variant-numeric:tabular-nums">'+fmtMins(d.totalPaidMins||0)+'</span>'+
+              '</div>'+(typeof _punchDetailsHTML==='function' ? _punchDetailsHTML(d) : '');
+            }).join('') :
+          workDay ?
             '<div style="font-size:12px;color:#90a4ae;padding:4px 0">Legacy clock-in record — '+fmtMins(workDay.totalPaidMins||0)+' total.'+(_lk.locked?'':' <span style="color:#1565c0;cursor:pointer" onclick="openAddTimeEntry(\''+escHtml(techName)+'\',\''+date+'\')">Add detail entries</span>')+'</div>' :
             '<div style="font-size:12px;color:#90a4ae;padding:4px 0">No entries</div>'
           )
         );
       // r51: punches + work note become a footer, set off from the hours by a hairline rule.
-      var _footer = (typeof _punchDetailsHTML==='function' ? _punchDetailsHTML(workDay) : '')
+      var _footer = (typeof _punchDetailsHTML==='function' && !(_recs.length>1 && !techEntries.length) ? _punchDetailsHTML(workDay) : '')
                   + (typeof _workNoteHTML==='function' ? _workNoteHTML(workDay) : '');
       if (_footer) _footer = '<div style="border-top:1px solid #eef2f7;margin-top:7px;padding-top:6px">'+_footer+'</div>';
 
@@ -2836,7 +2887,7 @@ function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) 
     var dayTotal = techsOnDay.reduce(function(s, tn){
       var te = byDate[date][tn] || [];
       var tm = te.reduce(function(a,e){ return a+(e.entryType!=='lunch'?(e.totalMins||Math.round((e.totalHours||0)*60)):0); },0);
-      if (!tm){ var wdx=workDays.find(function(d){ return d.techName===tn && d.date===date; }); if(wdx) tm=wdx.totalPaidMins||0; }
+      if (!tm) tm = _tsDayShifts(workDays, tn, date).reduce(function(a,d){ return a+(d.totalPaidMins||0); },0);   // r327: all shifts
       return s+tm;
     }, 0);
 
