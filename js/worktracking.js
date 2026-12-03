@@ -6625,12 +6625,13 @@ function renderTimeOffRow(r, showActions) {
   '</div>';
 }
 
-function resolveTimeOff(id, status) {
+async function resolveTimeOff(id, status) {
   if (typeof hasPermission==='function' && !hasPermission('leave.approve')) { showToast('You do not have permission to approve or deny time off','error'); return; }
   var r = (DB.timeOffRequests||[]).find(function(x){ return x.id===id; }); if(!r) return;
   if (status==='denied') {
-    var reason = prompt('Reason for denial (optional):','')||'';
-    r.denyReason = reason;
+    var reason = (typeof _pyAskText==='function') ? await _pyAskText('Deny time off','Reason for denial (optional):','Reason') : (prompt('Reason for denial (optional):','')||'');
+    if (reason===null) return;                 // cancelled
+    r.denyReason = reason||'';
   }
   r.status = status;
   r.resolvedAt = getTodayISO();
@@ -6649,10 +6650,11 @@ function resolveTimeOff(id, status) {
     var _member=(DB.team||[]).find(function(m){ return m.name===r.techName; })||{name:r.techName};
     var _bal=(r.type==='unpaid'||typeof leaveBalance!=='function') ? {balance:0} : leaveBalance(DB.workDays, _member, r.type, r.startDate, null, {excludeIds:_ex});
     var _plan=(typeof planTimeOff==='function') ? planTimeOff(r, _bal.balance) : {days:[{date:r.startDate,mins:Math.round((parseFloat(r.hours)||0)*60),paid:true}],paidMins:0,unpaidDays:0};
-    if (r.type!=='unpaid' && _plan.unpaidDays>0 && typeof confirm==='function') {
+    if (r.type!=='unpaid' && _plan.unpaidDays>0) {
       var _msg=r.techName+' has '+(_bal.balance||0)+' h of '+r.type+' available'+(_bal.hireMissing?' (no hire date or starting balance on file — set them in Settings → Time & Payroll)':'')+'.\n\n'+
         _plan.days.map(function(x){ return x.date+': '+(x.mins? (x.mins/60)+' h paid' : 'UNPAID'); }).join('\n')+'\n\nApprove with '+_plan.unpaidDays+' day(s) unpaid?';
-      if (!confirm(_msg)) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
+      var _ok = (typeof showConfirm==='function') ? await showConfirm(_msg,{title:'Some days are unpaid',okLabel:'Approve'}) : confirm(_msg);
+      if (!_ok) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
     }
     var _keep={};
     _plan.days.forEach(function(x){

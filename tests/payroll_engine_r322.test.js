@@ -6,6 +6,7 @@ const fs = require('fs');
 const P = require(__dirname + '/../js/payroll.js');
 const field = fs.readFileSync(__dirname + '/../js/field.js', 'utf8');
 const wt = fs.readFileSync(__dirname + '/../js/worktracking.js', 'utf8');
+(async function(){
 let pass=0, fail=0;
 function ok(n,c){ if(c){pass++;console.log('  ✓ '+n);} else {fail++;console.log('  ✗ '+n);} }
 function slice(src,name){ var i=src.indexOf('function '+name+'('); if(i<0) return null; var d=0,j=src.indexOf('{',i);
@@ -117,11 +118,11 @@ var _currentUser={full_name:'Joe'}, _sb=null, pushed=0;
 function getTodayISO(){ return '2026-10-29'; } function saveDB(){} function renderTimeOffTab(){} function showToast(){} function hasPermission(){ return true; }
 function _pushWorkDayToCloud(){ pushed++; }
 global.DB=DB; Object.assign(global, P);   // r323: approval spreads per day + checks the balance (js/payroll.js)
-eval(slice(wt,'resolveTimeOff'));
-resolveTimeOff('tor-77','approved'); resolveTimeOff('tor-77','approved');
+eval('async '+slice(wt,'resolveTimeOff'));
+await resolveTimeOff('tor-77','approved'); await resolveTimeOff('tor-77','approved');
 ok('approve twice → one 8 h record', DB.workDays.length===1 && DB.workDays[0].totalPaidMins===480 && DB.workDays[0].id==='wd-toff-tor-77-2026-10-23');
 global.prompt=function(){ return ''; };
-resolveTimeOff('tor-77','denied');
+await resolveTimeOff('tor-77','denied');
 ok('deny afterwards → 0 h with audit', DB.workDays[0].totalPaidMins===0 && DB.workDays[0].corrections.length===1);
 
 // ── Clock end-of-day: one record per session, guarded against a double tap ──
@@ -133,3 +134,4 @@ ok('no 80-hour (4800 min) overtime rule left in My Hours / summaries', !/Math\.m
 
 console.log('\n'+pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);
+})();

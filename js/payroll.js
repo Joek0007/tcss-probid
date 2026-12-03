@@ -360,7 +360,7 @@ if (typeof window!=='undefined'){
   window.payrollCfg=payrollCfg; window.companyHolidays=companyHolidays; window.companyHolidaysInRange=companyHolidaysInRange;
   window.isCompanyHoliday=isCompanyHoliday; window.payPeriodByOffset=payPeriodByOffset; window.workweekStartOf=workweekStartOf;
   window.payrollDays=payrollDays; window.holidayEligibility=holidayEligibility; window.computeTechPayroll=computeTechPayroll;
-  window.weeklyOvertimeMins=weeklyOvertimeMins; window.PAYROLL_DEFAULTS=PAYROLL_DEFAULTS; window._pd=_pd;
+  window.weeklyOvertimeMins=weeklyOvertimeMins; window.PAYROLL_DEFAULTS=PAYROLL_DEFAULTS; window._pd=_pd; window._pyAskText=_pyAskText;
   window.leaveBalance=leaveBalance; window.planTimeOff=planTimeOff; window.leaveUsedHours=leaveUsedHours;
 }
 if (typeof module!=='undefined' && module.exports){
@@ -383,6 +383,25 @@ function _pyCanEdit(){
   if (typeof _currentUser!=='undefined' && _currentUser && _currentUser.role==='owner') return true;
   return (typeof _canViewPay==='function') ? _canViewPay() : false;
 }
+// In-app prompt (styled like showConfirm) — never the native prompt(), which freezes the page.
+function _pyAskText(title, message, placeholder){
+  return new Promise(function(resolve){
+    var id='py-ask-modal', prev=document.getElementById(id); if(prev) prev.remove();
+    var html='<div class="modal-overlay open" id="'+id+'" style="z-index:100000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:460px">'+
+      '<div class="modal-head"><h3>'+_pyEsc(title)+'</h3><button class="btn-icon" data-ac="cancel" aria-label="Close">&#x2715;</button></div>'+
+      '<div class="modal-body"><div style="font-size:14px;color:#334155;line-height:1.5;margin-bottom:10px">'+_pyEsc(message).replace(/\n/g,'<br>')+'</div>'+
+      '<input id="py-ask-input" type="text" placeholder="'+_pyEsc(placeholder||'')+'" style="width:100%;padding:8px 10px;border:1px solid #cfd8dc;border-radius:8px;font-size:14px">'+
+      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn btn-outline" data-ac="cancel">Cancel</button><button class="btn btn-primary" data-ac="ok">OK</button></div></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend',html);
+    var el=document.getElementById(id), inp=document.getElementById('py-ask-input'), done=false;
+    function fin(ok){ if(done) return; done=true; var v=inp?inp.value:''; document.removeEventListener('keydown',onKey,true); el.remove(); resolve(ok? v : null); }
+    function onKey(e){ if(e.key==='Escape'){ e.stopPropagation(); fin(false); } else if(e.key==='Enter'){ e.stopPropagation(); fin(true); } }
+    el.addEventListener('click',function(e){ var b=e.target.closest?e.target.closest('[data-ac]'):null; if(b) fin(b.getAttribute('data-ac')==='ok'); });
+    document.addEventListener('keydown',onKey,true);
+    setTimeout(function(){ if(inp) inp.focus(); },40);
+  });
+}
+function _pyConfirm(msg, opts){ return (typeof showConfirm==='function') ? showConfirm(msg, opts||{}) : Promise.resolve(window.confirm(msg)); }
 function _mtsRuleText(r){
   if (r.type==='fixed') return _MTS_MON[(r.month||1)-1]+' '+(r.day||1);
   if (r.type==='easter') return (r.offset===-2?'Friday before Easter':((r.offset||0)+' days from Easter'));
@@ -522,7 +541,7 @@ function mtsAddTier(){ var box=document.getElementById('mts-tiers'); if(!box) re
   box.appendChild(d); }
 function mtsAddHoliday(){ _mtsHolidays.push({ id:'h-'+Date.now(), name:'New holiday', type:'fixed', month:1, day:1, paid:true, observed:true });
   var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join(''); }
-function mtsRemoveHoliday(i){ if(!confirm('Remove "'+(_mtsHolidays[i]&&_mtsHolidays[i].name)+'" from the holiday list?')) return; _mtsHolidays.splice(i,1);
+async function mtsRemoveHoliday(i){ if(!(await _pyConfirm('Remove "'+(_mtsHolidays[i]&&_mtsHolidays[i].name)+'" from the holiday list? (Takes effect when you save.)',{title:'Remove holiday',okLabel:'Remove',danger:true}))) return; _mtsHolidays.splice(i,1);
   var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join(''); }
 function saveMsTimeSettings(){
   if (!_pyCanEdit()){ showToast('Only the owner or someone allowed to see pay can change payroll settings','error'); return; }
@@ -565,7 +584,8 @@ function buildPayroll(p, cfg, today){
     var r=computeTechPayroll(DB.workDays||[], m.name, p, cfg, today);
     r.rate=parseFloat(m.rate)||0; r.member=m;
     r.lunchFlags=flags.filter(function(f){ return f.techName===m.name; });
-    r.unlocked=r.days.filter(function(d){ return (d.totalPaidMins||0)>0 && !d.dayLocked; });
+    // approved time off / granted holidays are already approvals — only worked days need the office's approve & lock
+    r.unlocked=r.days.filter(function(d){ return (d.totalPaidMins||0)>0 && !d.dayLocked && !(d.approved && (d.dayType==='vacation'||d.dayType==='pto'||d.dayType==='holiday')); });
     r.blockingDups=r.dupGroups.filter(function(g){ return g.kind==='shift'; });
     r.processed=_pyProcessed(m.name,p);
     // someone with no hours at all in the period (an unused / test account) is left off the list
@@ -651,7 +671,7 @@ function markPayrollProcessed(techName, ppStart, ppEnd){
   showToast(techName+' payroll marked as processed — those days are now sealed','success');
 }
 // Keep one record of a duplicate group; every other paid record in the group is corrected to 0 h (audited).
-function payrollKeepRecord(techName, keepId, groupKey){
+async function payrollKeepRecord(techName, keepId, groupKey){
   if (typeof hasPermission==='function' && !hasPermission('time.correct')){ showToast('You do not have permission to correct time','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
   var all=(DB.workDays||[]).filter(function(d){ return d.techName===techName; });
@@ -659,7 +679,7 @@ function payrollKeepRecord(techName, keepId, groupKey){
   var keep=grp.find(function(d){ return d.id===keepId; }); if(!keep){ showToast('Record not found — refresh and try again','error'); return; }
   if (typeof _dayEditBlockMsg==='function'){ var b=_dayEditBlockMsg(techName, keep.date); if(b){ showToast(b,'error'); return; } }
   var others=grp.filter(function(d){ return d.id!==keepId; });
-  if (!confirm('Keep the '+_pyHrs(keep.totalPaidMins)+' h record and set '+others.length+' duplicate'+(others.length>1?'s':'')+' to 0 h? The original numbers stay in the audit trail.')) return;
+  if (!(await _pyConfirm('Keep the '+_pyHrs(keep.totalPaidMins)+' h record and set '+others.length+' duplicate'+(others.length>1?'s':'')+' to 0 h? The original numbers stay in the audit trail.',{title:'Resolve duplicate shift',okLabel:'Keep this one'}))) return;
   var who=(typeof _currentUser!=='undefined'&&_currentUser)?_currentUser.full_name:'Admin';
   others.forEach(function(d){
     if (!Array.isArray(d.corrections)) d.corrections=[];
@@ -672,10 +692,10 @@ function payrollKeepRecord(techName, keepId, groupKey){
   renderPayrollTab();
   showToast('Duplicate resolved — '+others.length+' record'+(others.length>1?'s':'')+' set to 0 h','success');
 }
-function payrollGrantHoliday(techName, date, name, mins){
+async function payrollGrantHoliday(techName, date, name, mins){
   if (typeof hasPermission==='function' && !hasPermission('payroll.process')){ showToast('Only someone allowed to process payroll can grant holiday pay','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
-  var reason=prompt('Grant '+_pyHrs(mins)+' h holiday pay to '+techName+' for '+name+'?\nReason (recorded):','');
+  var reason=await _pyAskText('Grant holiday pay', 'Grant '+_pyHrs(mins)+' h holiday pay to '+techName+' for '+name+'?\nThe reason is recorded with your name.', 'Reason (required)');
   if (reason===null) return; reason=String(reason).trim(); if(!reason){ showToast('A reason is required','error'); return; }
   var who=(typeof _currentUser!=='undefined'&&_currentUser)?_currentUser.full_name:'Admin';
   var id='wd-hol-'+String(techName).replace(/[^A-Za-z0-9]/g,'')+'-'+date;
@@ -691,11 +711,11 @@ function payrollGrantHoliday(techName, date, name, mins){
   renderPayrollTab();
   showToast('Holiday pay granted to '+techName,'success');
 }
-function payrollLockAllFor(techName){
+async function payrollLockAllFor(techName){
   if (typeof hasPermission==='function' && !hasPermission('time.correct')){ showToast('You do not have permission to lock timesheets','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
   var p=_pyPeriod(), r=buildPayroll(p).find(function(x){ return x.name===techName; }); if(!r) return;
-  if (!confirm('Approve & lock '+r.unlocked.length+' day record(s) for '+techName+' ('+_pyFmtDate(p.startStr)+' – '+_pyFmtDate(p.endStr)+')? Locked days can no longer be edited until unlocked.')) return;
+  if (!(await _pyConfirm('Approve & lock '+r.unlocked.length+' day record(s) for '+techName+' ('+_pyFmtDate(p.startStr)+' – '+_pyFmtDate(p.endStr)+')? Locked days can no longer be edited until unlocked.',{title:'Approve & lock',okLabel:'Approve & lock'}))) return;
   var actor=(typeof _lockActor==='function')?_lockActor():{name:'',canCorrect:true};
   var n=0;
   r.unlocked.forEach(function(d){ var res=(typeof _applyDayLock==='function')?_applyDayLock(d,'lock',actor,false):{ok:false}; if(res.ok){ n++; if(typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d); } });

@@ -1152,16 +1152,16 @@ function _clockHoursSummary(){
   var wkStart = dateStr(wk.start), wkEnd = dateStr(wk.end);
   var days = (DB.workDays||[]).filter(function(d){ return d.techName===myName; });
   // Week recorded, EXCLUDING today — today is added live/recorded below so there is no double count.
+  // r324: count EVERY saved shift (a day can have several), the same shift saved twice only once,
+  // plus the shift running now. Before, Today showed only one record / only the live shift.
+  if (typeof payrollDays==='function') { var _ids={}; payrollDays(days, myName, wkStart, wkEnd).counted.forEach(function(d){ _ids[d.id]=1; }); days = days.filter(function(d){ return _ids[d.id] || d.date<wkStart || d.date>wkEnd; }); }
   var weekRec = days.filter(function(d){ return d.date>=wkStart && d.date<=wkEnd && d.date!==todayS; })
                     .reduce(function(s,d){ return s+(d.totalPaidMins||0); }, 0);
-  var todayMins;
+  var todayMins = days.filter(function(d){ return d.date===todayS; }).reduce(function(s,d){ return s+(d.totalPaidMins||0); }, 0);
   if (_clockState.status !== 'out') {
     var now = new Date();
     var t0 = _clockState.homebaseStart || _clockState.dayStart || now;
-    todayMins = Math.max(0, Math.round((now - t0)/60000) - (_clockState.lunchMins||0));
-  } else {
-    var td = days.find(function(d){ return d.date===todayS; });
-    todayMins = td ? (td.totalPaidMins||0) : 0;
+    todayMins += Math.max(0, Math.round((now - t0)/60000) - (_clockState.lunchMins||0));
   }
   return { todayMins: todayMins, weekMins: weekRec + todayMins };
 }
@@ -1178,9 +1178,10 @@ function _renderClockHours(){
     // Overtime awareness: techs care because it's money. Over 40h → flag it; within 2h → heads-up.
     var otEl = document.getElementById('clk-ot-note');
     if (otEl) {
-      var ot = Math.max(0, s.weekMins - 2400);   // 2400 min = 40h
-      if (ot > 0) { otEl.style.display='block'; otEl.style.color='#e65100'; otEl.textContent='⚠️ '+fmtMins(ot)+' overtime this week (over 40h)'; }
-      else if (s.weekMins >= 2280 && s.weekMins < 2400) { otEl.style.display='block'; otEl.style.color='#90a4ae'; otEl.textContent=fmtMins(2400 - s.weekMins)+' until overtime'; }
+      var _otT = (typeof payrollCfg==='function') ? payrollCfg().otWeeklyMins : 2400;   // r324: threshold from settings
+      var ot = Math.max(0, s.weekMins - _otT);
+      if (ot > 0) { otEl.style.display='block'; otEl.style.color='#e65100'; otEl.textContent='⚠️ '+fmtMins(ot)+' overtime this week (over '+(_otT/60)+'h)'; }
+      else if (s.weekMins >= _otT-120 && s.weekMins < _otT) { otEl.style.display='block'; otEl.style.color='#90a4ae'; otEl.textContent=fmtMins(_otT - s.weekMins)+' until overtime'; }
       else { otEl.style.display='none'; otEl.textContent=''; }
     }
   } catch(e){}

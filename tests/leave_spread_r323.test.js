@@ -4,6 +4,7 @@ process.env.TZ = 'America/New_York';
 const fs = require('fs');
 const P = require(__dirname + '/../js/payroll.js');
 const wt = fs.readFileSync(__dirname + '/../js/worktracking.js', 'utf8');
+(async function(){
 let pass=0, fail=0;
 function ok(n,c){ if(c){pass++;console.log('  ✓ '+n);} else {fail++;console.log('  ✗ '+n);} }
 function slice(src,name){ var i=src.indexOf('function '+name+'('); var d=0,j=src.indexOf('{',i);
@@ -49,20 +50,21 @@ global.confirm=function(){ confirms++; return true; }; global.prompt=function(){
 function getTodayISO(){ return '2026-12-03'; } function saveDB(){} function renderTimeOffTab(){} function showToast(){} function hasPermission(){ return true; }
 function _pushWorkDayToCloud(){}
 global.DB=DB; Object.assign(global, P);
-eval(slice(wt,'resolveTimeOff'));
-resolveTimeOff('tor-9','approved');
+eval('async '+slice(wt,'resolveTimeOff'));
+await resolveTimeOff('tor-9','approved');
 var mine=DB.workDays.filter(d=>d.id.indexOf('wd-toff-tor-9-')===0);
 ok('approve: 4 day records, 3 × 8 h vacation + 1 unpaid', mine.length===4 && mine.filter(d=>d.dayType==='vacation'&&d.totalPaidMins===480).length===3 && mine.filter(d=>d.dayType==='unpaid'&&d.totalPaidMins===0).length===1);
 ok('approver was shown the unpaid day first', confirms===1);
-resolveTimeOff('tor-9','approved');
+await resolveTimeOff('tor-9','approved');
 ok('approve again: still 4 records, still 24 h paid', DB.workDays.filter(d=>d.id.indexOf('wd-toff-tor-9-')===0).length===4 && DB.workDays.reduce((s,d)=>s+(d.totalPaidMins||0),0)===1440);
-resolveTimeOff('tor-9','denied');
+await resolveTimeOff('tor-9','denied');
 ok('deny: all paid days back to 0 with audit', DB.workDays.reduce((s,d)=>s+(d.totalPaidMins||0),0)===0 && DB.workDays.filter(d=>d.corrections&&d.corrections.length).length===3);
 DB.workDays=[{id:'wd-toff-tor-9',techName:'Dawn',date:'2026-12-07',totalPaidMins:1920,dayType:'vacation'}];
 DB.timeOffRequests[0].status='pending'; confirms=0;
-resolveTimeOff('tor-9','approved');
+await resolveTimeOff('tor-9','approved');
 ok('an older single r322 record is zeroed and replaced by per-day records', DB.workDays.find(d=>d.id==='wd-toff-tor-9').totalPaidMins===0 && DB.workDays.filter(d=>d.id.indexOf('wd-toff-tor-9-')===0).length===4);
 ok('no hard-coded vacation tiers left in getLeaveBalance', !/yearsWorked>=10\?15/.test(slice(wt,'getLeaveBalance')));
 
 console.log('\n'+pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);
+})();
