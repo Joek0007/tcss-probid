@@ -361,13 +361,13 @@ if (typeof window!=='undefined'){
   window.isCompanyHoliday=isCompanyHoliday; window.payPeriodByOffset=payPeriodByOffset; window.workweekStartOf=workweekStartOf;
   window.payrollDays=payrollDays; window.holidayEligibility=holidayEligibility; window.computeTechPayroll=computeTechPayroll;
   window.weeklyOvertimeMins=weeklyOvertimeMins; window.PAYROLL_DEFAULTS=PAYROLL_DEFAULTS; window._pd=_pd; window._pyAskText=_pyAskText;
-  window.leaveBalance=leaveBalance; window.planTimeOff=planTimeOff; window.leaveUsedHours=leaveUsedHours;
+  window.leaveBalance=leaveBalance; window.planTimeOff=planTimeOff; window.leaveUsedHours=leaveUsedHours; window._wdWorked=_wdWorked; window._wdLeave=_wdLeave;
 }
 if (typeof module!=='undefined' && module.exports){
   module.exports={ PAYROLL_DEFAULTS:PAYROLL_DEFAULTS, payrollCfg:payrollCfg, holidayActualDate:holidayActualDate, companyHolidays:companyHolidays,
     companyHolidaysInRange:companyHolidaysInRange, payPeriodByOffset:payPeriodByOffset, workweekStartOf:workweekStartOf,
     payrollDays:payrollDays, holidayEligibility:holidayEligibility, computeTechPayroll:computeTechPayroll, weeklyOvertimeMins:weeklyOvertimeMins,
-    _pd:_pd, _pdAdd:_pdAdd, _wdShiftStart:_wdShiftStart, _wdKeys:_wdKeys, leaveBalance:leaveBalance, planTimeOff:planTimeOff, leaveUsedHours:leaveUsedHours };
+    _pd:_pd, _pdAdd:_pdAdd, _wdShiftStart:_wdShiftStart, _wdKeys:_wdKeys, leaveBalance:leaveBalance, planTimeOff:planTimeOff, leaveUsedHours:leaveUsedHours, _wdWorked:_wdWorked, _wdLeave:_wdLeave };
 }
 
 // ============================================================
@@ -629,7 +629,7 @@ function renderPayrollTab(){
     });
     r.holidays.forEach(function(h){
       var e=h.elig, nm=_pyEsc(h.hol.name)+' ('+_pyFmtDate(h.hol.date)+')';
-      if (e.status==='paid') issues.push('<div class="py-issue py-ok">🎉 '+nm+' — '+_pyHrs(e.mins)+' h holiday pay'+(cfg.holidayRequireAdjacent?' (worked '+_pyFmtDate(e.before)+' and '+_pyFmtDate(e.after)+')':'')+'</div>');
+      if (e.status==='paid') issues.push('<div class="py-issue py-ok">🎉 '+nm+' — '+_pyHrs(e.mins)+' h holiday pay'+(cfg.holidayRequireAdjacent?' (present '+_pyFmtDate(e.before)+' and '+_pyFmtDate(e.after)+(cfg.holidayPtoCounts?' — worked or approved leave':'')+')':'')+'</div>');
       else if (e.status==='granted') issues.push('<div class="py-issue py-ok">🎉 '+nm+' — holiday pay recorded'+(e.record&&e.record.approvedBy?' by '+_pyEsc(e.record.approvedBy):'')+'</div>');
       else if (e.status==='ineligible') issues.push('<div class="py-issue py-info">🚫 '+nm+' — no holiday pay: no hours on '+e.missing.map(_pyFmtDate).join(' and ')+'.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant holiday pay</button>':'')+'</div>');
       else if (e.status==='pending') issues.push('<div class="py-issue py-info">⏳ '+nm+' — holiday pay waits until '+_pyFmtDate(e.after)+' is worked.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant now</button>':'')+'</div>');

@@ -44,5 +44,27 @@ ok('deny reason uses the in-app text box', /await _pyAskText\('Deny time off'/.t
 ok('approved vacation/PTO/holiday records do not need approve & lock', /!\(d\.approved && \(d\.dayType==='vacation'\|\|d\.dayType==='pto'\|\|d\.dayType==='holiday'\)\)/.test(pay));
 ok('clock OT note uses the settings threshold', /payrollCfg\(\)\.otWeeklyMins : 2400;   \/\/ r324/.test(field));
 
+// (4) All-Employees summary counted only on-site + travel from day records — office staff showed 0 h, vacation 0
+(function(){
+  var core = fs.readFileSync(__dirname + '/../js/core.js', 'utf8');
+  global.escHtml = function(x){ return String(x); };
+  eval(slice(field,'fmtMins')); global.fmtMins=fmtMins;
+  global._isClockEntry = function(){ return false; };
+  global.DB = { team:[{name:'Larry',rate:32},{name:'Dawn',rate:20}], workDays:[
+    {id:'wd-1797000001000',techName:'Larry',date:'2026-11-09',totalPaidMins:570,officeMins:570,onsiteMins:0,travelMins:0,events:[{type:'day_start',time:'2026-11-09T12:00:00Z'}]},
+    {id:'wd-1797000002000',techName:'Larry',date:'2026-11-10',totalPaidMins:570,officeMins:570,onsiteMins:0,travelMins:0,events:[{type:'day_start',time:'2026-11-10T12:00:00Z'}]},
+    {id:'wd-1797000003000',techName:'Larry',date:'2026-11-11',totalPaidMins:570,officeMins:570,onsiteMins:0,travelMins:0,events:[{type:'day_start',time:'2026-11-11T12:00:00Z'}]},
+    {id:'wd-1797000004000',techName:'Larry',date:'2026-11-12',totalPaidMins:570,officeMins:570,onsiteMins:0,travelMins:0,events:[{type:'day_start',time:'2026-11-12T12:00:00Z'}]},
+    {id:'wd-1797000005000',techName:'Larry',date:'2026-11-13',totalPaidMins:570,officeMins:300,onsiteMins:200,travelMins:70,events:[{type:'day_start',time:'2026-11-13T12:00:00Z'}]},
+    {id:'wd-toff-x-2026-11-13',techName:'Dawn',date:'2026-11-13',totalPaidMins:480,dayType:'vacation',approved:true}]};
+  global.payrollCfg = function(){ return P.payrollCfg(); };
+  eval(slice(field,'_renderAllEmployeesSummary'));
+  var el={innerHTML:''}; _renderAllEmployeesSummary(el, [], DB.workDays, '2026-11-09', '2026-11-22', '');
+  var rowL = el.innerHTML.slice(el.innerHTML.indexOf('>Larry<')), rowD = el.innerHTML.slice(el.innerHTML.indexOf('>Dawn<'));
+  ok('Larry: office time counts → 47h 30m worked (was 4h 30m)', /47h 30m/.test(rowL.slice(0,600)));
+  ok('Larry: 7h 30m overtime in the summary, matching Payroll', /7h 30m/.test(rowL.slice(0,900)));
+  ok('Dawn: approved vacation shows as leave (8h)', /8h 0m/.test(rowD.slice(0,900)));
+})();
+
 console.log('\n'+pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);

@@ -2027,7 +2027,7 @@ function saveManualTimeEntry() {
   _rebuildDaySummary(techName, date);
 }
 
-function deleteTimeEntry() {
+async function deleteTimeEntry() {
   var editId = (document.getElementById('te-edit-id')||{}).value||'';
   if (!editId) return;
   var canDelete = (typeof hasPermission==='function') ? hasPermission('time.correct')
@@ -2036,7 +2036,7 @@ function deleteTimeEntry() {
   // r48: can't delete an entry on a locked / payroll-sealed day.
   var _delEntry = (DB.timeEntries||[]).find(function(e){ return e.id===editId; });
   if (_delEntry && typeof _dayEditBlockMsg==='function'){ var _blkD=_dayEditBlockMsg(_delEntry.techName, _delEntry.date); if(_blkD){ showToast(_blkD,'error'); return; } }
-  if (!confirm('Delete this time entry? This is logged in the audit trail.')) return;
+  if (!(await ((typeof showConfirm==='function') ? showConfirm('Delete this time entry? This is logged in the audit trail.',{title:'Delete time entry',okLabel:'Delete',danger:true}) : Promise.resolve(confirm('Delete this time entry?'))))) return;   // r324: in-app dialog
 
   var adder = _currentUser ? _currentUser.full_name : 'Unknown';
   var now = new Date().toISOString();
@@ -2266,7 +2266,7 @@ function unlockDay(techName, date){
   showToast((processed?'Processed day reopened for ':'Day unlocked for ')+(techName||'')+' · '+formatDate(date),'success');
 }
 // One-click "Lock all shown" — locks every tech/day currently in the All Timesheets filter range.
-function lockAllShown(){
+async function lockAllShown(){
   if (typeof hasPermission==='function' && !hasPermission('time.correct')){ showToast('You do not have permission to lock timesheets','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
   var range = (typeof getTsDateRange==='function') ? getTsDateRange() : {};
@@ -2279,7 +2279,8 @@ function lockAllShown(){
   (DB.timeEntries||[]).forEach(function(e){ if(!e.deleted&&e.date>=from&&e.date<=to&&(!filterTech||e.techName===filterTech)) pairs[e.techName+'|'+e.date]=1; });
   var keys = Object.keys(pairs);
   if (!keys.length){ showToast('No days in view to lock','info'); return; }
-  if (!confirm('Lock all '+keys.length+' day(s) shown ('+formatDate(from)+(from!==to?' — '+formatDate(to):'')+(filterTech?', '+filterTech:'')+')? Techs will no longer be able to edit them. You can unlock any day again.')) return;
+  var _lkMsg='Lock all '+keys.length+' day(s) shown ('+formatDate(from)+(from!==to?' — '+formatDate(to):'')+(filterTech?', '+filterTech:'')+')? Techs will no longer be able to edit them. You can unlock any day again.';
+  if (!(await ((typeof showConfirm==='function') ? showConfirm(_lkMsg,{title:'Lock days',okLabel:'Lock'}) : Promise.resolve(confirm(_lkMsg))))) return;   // r324: in-app dialog
   var actor = _lockActor(), n=0, last=null;
   keys.forEach(function(k){
     var i=k.indexOf('|'), t=k.slice(0,i), dt=k.slice(i+1);
@@ -2636,12 +2637,26 @@ function _renderAllEmployeesSummary(el, entries, workDays, fromDate, toDate, fil
     var hasEntries = entries.some(function(e){ return e.techName===d.techName && e.date===d.date && !_isClockEntry(e); });
     if (!hasEntries) {
       var t = ensureTech(d.techName);
-      t.days.add(d.date);
-      t.workMins   += d.onsiteMins  || 0;
-      t.travelMins += d.travelMins  || 0;
+      if ((d.totalPaidMins||0)>0) t.days.add(d.date);
+      // r324: office time and day-record leave were dropped here (office staff showed 0 h, vacation days 0).
+      // Split exactly like the payroll engine: on-site + travel as recorded, the rest of the worked time is office.
+      var _wk = (typeof _wdWorked==='function') ? _wdWorked(d) : ((d.onsiteMins||0)+(d.travelMins||0));
+      var _on = Math.min(_wk, d.onsiteMins||0), _tr = Math.min(_wk-_on, d.travelMins||0);
+      t.workMins   += _on;
+      t.travelMins += _tr;
+      t.officeMins += Math.max(0, _wk-_on-_tr);
       t.lunchMins  += d.lunchMins   || 0;
+      if (typeof _wdLeave==='function'){ var _lv=_wdLeave(d); t.vacMins+=_lv.vac; t.ptoMins+=_lv.pto; t.holMins+=_lv.hol; }
     }
   });
+  // r324: holidays the payroll engine pays automatically count here too, so this roll-up matches the Payroll tab
+  if (typeof companyHolidaysInRange==='function' && typeof holidayEligibility==='function' && fromDate && toDate) {
+    var _hols = companyHolidaysInRange(fromDate, toDate);
+    if (_hols.length) {
+      var _names = {}; (DB.team||[]).forEach(function(m){ if(!filterTech || m.name===filterTech) _names[m.name]=1; }); Object.keys(techTotals).forEach(function(n){ _names[n]=1; });
+      Object.keys(_names).forEach(function(n){ _hols.forEach(function(h){ var e=holidayEligibility(DB.workDays||[], n, h); if (e.status==='paid'){ var t=ensureTech(n); t.holMins+=e.mins; t.days.add(h.date); } }); });
+    }
+  }
 
   var techList = Object.values(techTotals).sort(function(a,b){ return a.name.localeCompare(b.name); });
 
@@ -2651,7 +2666,7 @@ function _renderAllEmployeesSummary(el, entries, workDays, fromDate, toDate, fil
   }
 
   // Totals row
-  var grandWork = 0, grandTravel = 0, grandOther = 0, grandPay = 0;
+  var grandWork = 0, grandTravel = 0, grandOther = 0, grandPay = 0, grandTotal = 0, grandOT = 0;
 
   var rows = techList.map(function(t) {
     var totalWorked = t.workMins + t.travelMins + t.officeMins;
@@ -2662,6 +2677,8 @@ function _renderAllEmployeesSummary(el, entries, workDays, fromDate, toDate, fil
     var totalPay    = t.rate ? (regMins/60*t.rate + otMins/60*t.rate*1.5 + leaveMins/60*t.rate) : null;
     grandWork   += t.workMins;
     grandTravel += t.travelMins;
+    grandTotal  += totalWorked;   // r324: totals row = everyone's worked time (incl. office), not just on-site + travel
+    grandOT     += otMins;
     grandOther  += leaveMins;
     grandPay    += totalPay||0;
     return '<tr style="border-bottom:1px solid #f0f4f8">'+
@@ -2699,10 +2716,11 @@ function _renderAllEmployeesSummary(el, entries, workDays, fromDate, toDate, fil
     '<tbody>'+rows+'</tbody>'+
     '<tfoot><tr style="background:#1565c0;color:#fff">'+
       '<td style="padding:10px 12px;font-weight:700" colspan="2">TOTALS</td>'+
-      '<td style="padding:10px 12px;text-align:center;font-weight:700">'+fmtMins(grandWork+grandTravel)+'</td>'+
+      '<td style="padding:10px 12px;text-align:center;font-weight:700">'+fmtMins(grandTotal)+'</td>'+
       '<td style="padding:10px 12px;text-align:center;font-weight:700">'+fmtMins(grandWork)+'</td>'+
       '<td style="padding:10px 12px;text-align:center;font-weight:700">'+fmtMins(grandTravel)+'</td>'+
-      '<td colspan="2" style="padding:10px 12px;text-align:center;font-weight:700">'+fmtMins(grandOther)+' leave</td>'+
+      '<td style="padding:10px 12px;text-align:center;font-weight:700">'+fmtMins(grandOT)+'</td>'+
+      '<td style="padding:10px 12px;text-align:center;font-weight:700">'+fmtMins(grandOther)+' leave</td>'+
       '<td style="padding:10px 12px;text-align:right;font-weight:700">$'+grandPay.toFixed(2)+'</td>'+
       '<td></td>'+
     '</tr></tfoot>'+
