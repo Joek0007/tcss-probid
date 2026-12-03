@@ -35,6 +35,24 @@ s = _clockHoursSummary();
 ok('while clocked in: saved shifts + the running one (90 + 30)', s.todayMins===120);
 global.Date = RealDate;
 
+// (r325 / B6) Timesheets → My Hours "Today" card shows EVERY shift today, not just the first
+(function(){
+  var i = field.indexOf('var todayDays = myDays.filter');
+  var j = field.indexOf('} else {', i);
+  var body = field.slice(i, j);
+  var todayEl = { innerHTML:'' }, today='2026-12-03', myName='Test Owner';
+  var myDays = global.DB.workDays.slice().concat([
+    {id:'wd-s-dup', techName:'Test Owner', date:'2026-12-03', totalPaidMins:30, events:[{type:'day_start',time:'2026-12-03T14:00:00Z'},{type:'day_end',time:'2026-12-03T14:30:00Z'}]} ]);
+  var cards = [];
+  var renderDaySummaryCard = function(d){ cards.push(d.id); return '[card '+d.id+']'; };
+  var fmtMins = function(m){ return m+'m'; };
+  eval(body+'}');
+  ok('Today card renders both shifts (was only the first)', cards.length===2 && cards.indexOf('wd-s-aaa')>=0);
+  ok('a duplicate save of the same shift is shown once', cards.filter(function(c){return c==='wd-s-bbb'||c==='wd-s-dup';}).length===1);
+  ok('Today header totals 90 min across 2 shifts', /2 shifts today · 90m total paid/.test(todayEl.innerHTML));
+  ok('clocked-in banner also shows earlier shifts today', /earlier shift\(s\) today/.test(field));
+})();
+
 // (2) no native browser dialogs in the payroll actions or time-off approval
 ok('payroll.js has no native confirm()/prompt() calls', !/[^.\w]confirm\(|[^.\w_]prompt\(/.test(pay.replace(/window\.confirm\(msg\)/,'').replace(/^\s*\/\/.*$/mg,'')));
 ok('time-off approval uses the in-app confirm', /await showConfirm\(_msg/.test(slice(wt,'resolveTimeOff')));

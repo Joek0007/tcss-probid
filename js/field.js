@@ -1380,8 +1380,12 @@ async function loadTimesheets() {
       // break/lunch). On Site / Travel below stay running estimates.
       var _liveT0 = _clockState.homebaseStart || _clockState.dayStart || now;
       var livePaidMins = Math.max(0, Math.round((now - _liveT0)/60000) - (_clockState.lunchMins||0));
+      var _earlier = myDays.filter(function(d){ return d.date === today; });
+      if (typeof payrollDays==='function') _earlier = payrollDays(_earlier, myName, today, today).counted;
+      var _earlierMins = _earlier.reduce(function(s,d){ return s+(d.totalPaidMins||0); },0);
       todayEl.innerHTML =
-        '<div style="background:#e8f5e9;border-radius:8px;padding:10px;margin-bottom:10px;font-size:12px;color:#2e7d32;font-weight:700">🔴 Currently clocked in — '+(_clockState.jobName||'')+'</div>'+
+        '<div style="background:#e8f5e9;border-radius:8px;padding:10px;margin-bottom:10px;font-size:12px;color:#2e7d32;font-weight:700">🔴 Currently clocked in — '+(_clockState.jobName||'')+
+          (_earlierMins>0 ? '<span style="font-weight:400;color:#546e7a"> · earlier shift(s) today: '+fmtMins(_earlierMins)+'</span>' : '')+'</div>'+
         '<div class="ts-stat-grid">'+
           '<div class="ts-stat"><div class="ts-stat-val">'+fmtMins(livePaidMins)+'</div><div class="ts-stat-lbl">Total Paid</div></div>'+
           '<div class="ts-stat"><div class="ts-stat-val">'+fmtMins(liveOnsiteMins)+'</div><div class="ts-stat-lbl">On Site</div></div>'+
@@ -1389,9 +1393,14 @@ async function loadTimesheets() {
           '<div class="ts-stat"><div class="ts-stat-val">'+fmtMins(_clockState.lunchMins)+'</div><div class="ts-stat-lbl">Lunch</div></div>'+
         '</div>';
     } else {
-      var todayDay = myDays.find(function(d){ return d.date === today; });
-      if (todayDay) {
-        todayEl.innerHTML = renderDaySummaryCard(todayDay);
+      // r325: every shift today (a day can have several), the same shift saved twice once
+      var todayDays = myDays.filter(function(d){ return d.date === today; });
+      if (typeof payrollDays==='function') todayDays = payrollDays(todayDays, myName, today, today).counted;
+      todayDays = todayDays.filter(function(d){ return (d.totalPaidMins||0)>0 || (d.events||[]).length; });
+      if (todayDays.length) {
+        var _tdTot = todayDays.reduce(function(s,d){ return s+(d.totalPaidMins||0); },0);
+        todayEl.innerHTML = (todayDays.length>1 ? '<div style="font-size:12px;font-weight:700;color:#1565c0;margin-bottom:8px">'+todayDays.length+' shifts today · '+fmtMins(_tdTot)+' total paid</div>' : '')+
+          todayDays.map(function(d){ return renderDaySummaryCard(d); }).join('<div style="height:8px"></div>');
       } else {
         todayEl.innerHTML = '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No hours recorded today yet.</div>';
       }
