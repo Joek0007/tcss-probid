@@ -2472,6 +2472,7 @@ function _rebuildDaySummary(techName, date) {
     if (_existing0 && _existing0.hasManualEntries) {
       _existing0.onsiteMins=0; _existing0.travelMins=0; _existing0.officeMins=0; _existing0.lunchMins=0;
       _existing0.ptoMins=0; _existing0.vacationMins=0; _existing0.holidayMins=0; _existing0.totalPaidMins=0;
+      _pushManualDay(_existing0);
       saveDB();
     }
     return;
@@ -2506,6 +2507,7 @@ function _rebuildDaySummary(techName, date) {
     existing.holidayMins   = holMins;
     existing.totalPaidMins = totalPaidMins;
     existing.hasManualEntries = true;
+    _pushManualDay(existing);
   } else if (entries.length > 0) {
     DB.workDays.push({
       id:             _mid,
@@ -2521,9 +2523,13 @@ function _rebuildDaySummary(techName, date) {
       totalPaidMins:  totalPaidMins,
       hasManualEntries: true
     });
+    _pushManualDay(DB.workDays[DB.workDays.length-1]);
   }
   saveDB();
 }
+// r329: payroll records go to the cloud right away — the full background save re-sends the whole catalog first and
+// can take minutes, so a closed tab could leave a manual-entry total only on this computer.
+function _pushManualDay(wd){ try { if (wd && typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(wd); } catch(e){} }
 
 // ---- DATE RANGE HELPERS ----
 

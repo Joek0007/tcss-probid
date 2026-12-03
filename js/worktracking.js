@@ -6492,8 +6492,8 @@ function forfeitLeave(techName) {
   showToast(techName+' — unused leave forfeited','info');
 }
 
-function rolloverLeave(techName) {
-  var hours = prompt('How many hours to roll over for '+techName+'?','');
+async function rolloverLeave(techName) {
+  var hours = (typeof _pyAskText==='function') ? await _pyAskText('Roll over leave','How many hours to roll over for '+techName+'?','Hours') : null;   // r329: no native prompt()
   if (!hours||isNaN(parseFloat(hours))) return;
   if (!DB.leaveForfeiture) DB.leaveForfeiture=[];
   var now = new Date();
@@ -6541,11 +6541,19 @@ function submitTimeOffRequest() {
   var type   = (document.getElementById('toff-type')||{}).value||'vacation';
   var start  = (document.getElementById('toff-start')||{}).value||'';
   var end    = (document.getElementById('toff-end')||{}).value||'';
-  var hours  = parseFloat((document.getElementById('toff-hours')||{}).value)||8;
+  // r329: a blank Hours box means "the full days in the range". It used to default to 8, and approval treats the
+  // hours as the TOTAL — so a blank 4-day request paid one day and marked the rest unpaid.
+  var _hv    = ((document.getElementById('toff-hours')||{}).value||'').trim();
+  var hours  = _hv==='' ? null : parseFloat(_hv);
   var note   = (document.getElementById('toff-note')||{}).value||'';
   if (!name)  { showToast('Please enter your name','error'); return; }
+  // r329: the name must be a team member — a typo saved a request payroll could never match to anyone
+  var _tm = (DB.team||[]).find(function(m){ return m && m.name && m.name.toLowerCase()===name.toLowerCase(); });
+  if ((DB.team||[]).length && !_tm) { showToast('Pick a name from the list — “'+name+'” isn’t on the team','error'); return; }
+  if (_tm) name = _tm.name;
   if (!start) { showToast('Please select a start date','error'); return; }
-  if (hours < 4) { showToast('Minimum 4 hours per request','error'); return; }
+  if (end && end < start) { showToast('The end date is before the start date','error'); return; }
+  if (hours!==null && (isNaN(hours) || hours < 4)) { showToast('Minimum 4 hours per request (or leave Hours blank for full days)','error'); return; }
   if (!DB.timeOffRequests) DB.timeOffRequests=[];
   var _newTor = {
     id:          'tor-'+Date.now(),
@@ -6599,6 +6607,13 @@ function renderTimeOffTab() {
   }
 }
 
+// r329: what a request covers, in workdays and hours (blank hours = the full workdays; holidays/weekends skipped)
+function _torHoursLabel(r){
+  var plan = (typeof planTimeOff==='function') ? planTimeOff(r, 1e6) : null;
+  var days = plan ? plan.workdays : 1;
+  var hrs  = (r.hours!=null && r.hours!=='') ? parseFloat(r.hours) : (plan ? plan.paidMins/60 : 8);
+  return (Math.round(hrs*100)/100)+' hrs'+(days>1 ? ' · '+days+' workdays' : '');
+}
 function renderTimeOffRow(r, showActions) {
   var typeLabels = {vacation:'🏖 Vacation',pto:'🏥 PTO',unpaid:'Unpaid'};
   var statusBadge = r.status==='pending'  ? '<span style="background:#fff3e0;color:#e65100;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">⏳ Pending</span>'
@@ -6617,7 +6632,7 @@ function renderTimeOffRow(r, showActions) {
     '<div style="font-size:12px;color:#546e7a">'+
       (showActions?'<strong>'+escHtml(r.techName)+'</strong> · ':'')+
       escHtml(r.startDate)+(r.endDate&&r.endDate!==r.startDate?' — '+escHtml(r.endDate):'')+
-      ' · <strong>'+r.hours+' hrs</strong>'+
+      ' · <strong>'+_torHoursLabel(r)+'</strong>'+
     '</div>'+
     (r.note?'<div style="font-size:11px;color:#90a4ae;margin-top:3px">'+escHtml(r.note)+'</div>':'')+
     (r.denyReason?'<div style="font-size:11px;color:#c62828;margin-top:3px">Denied: '+escHtml(r.denyReason)+'</div>':'')+

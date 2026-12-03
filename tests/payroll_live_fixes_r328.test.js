@@ -15,7 +15,7 @@ function slice(src,name){ var i=src.indexOf('function '+name+'('); var d=0,j=src
   for(;j<src.length;j++){ if(src[j]==='{')d++; else if(src[j]==='}'&&--d===0)break; } return src.slice(i,j+1); }
 console.log('── r328 live-test fixes ──');
 Object.assign(global, P);
-['_isClockEntry','_manualDayId','_rebuildDaySummary','_tsDayShifts','_tsTechDayTotal','_isDayProcessed','_dayRecords','_dayLockState','_dayEditBlockMsg']
+['_isClockEntry','_manualDayId','_pushManualDay','_rebuildDaySummary','_tsDayShifts','_tsTechDayTotal','_isDayProcessed','_dayRecords','_dayLockState','_dayEditBlockMsg']
   .forEach(function(n){ eval('global.'+n+'='+slice(field,n).replace(/^function \w+/,'function')); });
 eval(slice(wt,'_dayIsLocked')); global._dayIsLocked=_dayIsLocked;
 global.saveDB=function(){};
