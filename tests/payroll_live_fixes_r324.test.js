@@ -76,6 +76,7 @@ ok('clock OT note uses the settings threshold', /payrollCfg\(\)\.otWeeklyMins : 
     {id:'wd-1797000005000',techName:'Larry',date:'2026-11-13',totalPaidMins:570,officeMins:300,onsiteMins:200,travelMins:70,events:[{type:'day_start',time:'2026-11-13T12:00:00Z'}]},
     {id:'wd-toff-x-2026-11-13',techName:'Dawn',date:'2026-11-13',totalPaidMins:480,dayType:'vacation',approved:true}]};
   global.payrollCfg = function(){ return P.payrollCfg(); };
+  eval(slice(field,'_manualDayId')); global._manualDayId=_manualDayId;   // r328: summary uses it
   eval(slice(field,'_renderAllEmployeesSummary'));
   var el={innerHTML:''}; _renderAllEmployeesSummary(el, [], DB.workDays, '2026-11-09', '2026-11-22', '');
   var rowL = el.innerHTML.slice(el.innerHTML.indexOf('>Larry<')), rowD = el.innerHTML.slice(el.innerHTML.indexOf('>Dawn<'));

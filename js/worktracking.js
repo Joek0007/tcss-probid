@@ -6731,13 +6731,15 @@ function openTimeCorrectionModal(workDayId) {
   var wd = (DB.workDays||[]).find(function(d){ return d.id===workDayId; });
   if (!wd) return;
   function sv(id,v){ var e=document.getElementById(id); if(e) e.value=v||''; }
+  var h = function(m){ return Math.round(((m||0)/60)*100)/100; };   // r328: the dialog works in hours
   sv('tc-tech',  wd.techName);
   sv('tc-date',  wd.date);
-  sv('tc-total', wd.totalPaidMins||0);
-  sv('tc-onsite',wd.onsiteMins||0);
-  sv('tc-travel',wd.travelMins||0);
-  sv('tc-lunch', wd.lunchMins||0);
+  sv('tc-total', h(wd.totalPaidMins));
+  sv('tc-onsite',h(wd.onsiteMins));
+  sv('tc-travel',h(wd.travelMins));
+  sv('tc-lunch', h(wd.lunchMins));
   sv('tc-reason','');
+  var who=document.getElementById('tc-who'); if (who) who.textContent=(wd.techName||'')+' · '+(typeof formatDate==='function'?formatDate(wd.date):wd.date);
   sv('tc-workday-id', workDayId);
   openModal('modal-time-correction');
 }
@@ -6748,21 +6750,30 @@ function saveTimeCorrection() {
   if (!reason) { showToast('Please enter a reason for the correction','error'); return; }
   var wd = (DB.workDays||[]).find(function(d){ return d.id===id; });
   if (!wd) { showToast('Work day not found','error'); return; }
+  // r328: same gates as every other time edit — permission, and a locked / payroll-sealed day can't change
+  if (typeof hasPermission==='function' && !hasPermission('time.correct')) { showToast('You do not have permission to correct time','error'); return; }
+  if (typeof _dayEditBlockMsg==='function') { var _blk=_dayEditBlockMsg(wd.techName, wd.date); if (_blk) { showToast(_blk,'error'); return; } }
+  var _vals = ['tc-total','tc-onsite','tc-travel','tc-lunch'].map(function(k){ var v=(document.getElementById(k)||{}).value; return (v===''||v==null) ? 0 : Math.round(parseFloat(v)*60); });
+  if (_vals.some(function(v){ return isNaN(v) || v<0 || v>24*60; })) { showToast('Enter hours between 0 and 24','error'); return; }
+  if (_vals[1]+_vals[2] > _vals[0]) { showToast('On site + travel can’t be more than the total paid','error'); return; }
   // Archive original
   if (!wd.corrections) wd.corrections=[];
   wd.corrections.push({
     correctedAt:  new Date().toISOString(),
     correctedBy:  _currentUser ? _currentUser.full_name : 'Admin',
     reason:       reason,
-    original:     {totalPaidMins:wd.totalPaidMins,onsiteMins:wd.onsiteMins,travelMins:wd.travelMins,lunchMins:wd.lunchMins}
+    original:     {totalPaidMins:wd.totalPaidMins,onsiteMins:wd.onsiteMins,travelMins:wd.travelMins,lunchMins:wd.lunchMins,officeMins:wd.officeMins}
   });
   // Apply correction
-  wd.totalPaidMins = parseInt((document.getElementById('tc-total')||{}).value)||0;
-  wd.onsiteMins    = parseInt((document.getElementById('tc-onsite')||{}).value)||0;
-  wd.travelMins    = parseInt((document.getElementById('tc-travel')||{}).value)||0;
-  wd.lunchMins     = parseInt((document.getElementById('tc-lunch')||{}).value)||0;
+  wd.totalPaidMins = _vals[0];
+  wd.onsiteMins    = _vals[1];
+  wd.travelMins    = _vals[2];
+  wd.lunchMins     = _vals[3];
+  wd.officeMins    = Math.max(0, _vals[0]-_vals[1]-_vals[2]);
   wd.corrected     = true;
   saveDB();
+  if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(wd);   // r328: land it now, not only on the next full push
+  if (typeof auditLog==='function') auditLog('time_corrected','workday',wd.id,{tech:wd.techName,date:wd.date,reason:reason,from:wd.corrections[wd.corrections.length-1].original.totalPaidMins,to:wd.totalPaidMins});
   closeModal('modal-time-correction');
   loadTimesheets();
   showToast('Time correction saved — original preserved in audit trail','success');

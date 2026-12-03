@@ -57,7 +57,7 @@ ok('manual entry counts, suppresses workDay fill', summarize([manual], [workDay]
 // ---- static guards wired in field.js ----
 ok('_rebuildDaySummary excludes clock entries',        /!e\.deleted && !_isClockEntry\(e\)/.test(src), true);
 ok('_rebuildDaySummary guards clock workDay from zeroing', /entries\.length === 0[\s\S]{0,260}hasManualEntries/.test(src), true);
-ok('summary fill rule excludes clock entries',         /hasEntries = entries\.some\([\s\S]{0,120}!_isClockEntry\(e\)/.test(src), true);
+ok('summary fill rule excludes clock entries',         /hasEntries = [\s\S]{0,120}entries\.some\([\s\S]{0,120}!_isClockEntry\(e\)/.test(src), true);
 ok('clock-in opens the line (doStartDay)',             /day_start[\s\S]{0,200}_ensureClockDayEntry\(\)/.test(src), true);
 ok('clock-in opens/fills the line (doStartTravel)',    /travel_start[\s\S]{0,120}_ensureClockDayEntry\(\)/.test(src) || /_ensureClockDayEntry\(\);[\s\S]{0,120}logTimeEvent\('travel_start'/.test(src), true);
 // #2: clock-out now routes through _writeClockSegmentEntries (splits a bounced day into per-destination

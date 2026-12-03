@@ -1534,6 +1534,10 @@ async function loadTimesheets() {
     var isAdmin = (typeof hasPermission==='function') ? hasPermission('time.viewall') : (myRole==='owner'||myRole==='manager'||myRole==='back_office');
     if (!isAdmin) {
       allEl.innerHTML='<div style="color:#90a4ae;padding:20px;text-align:center">You do not have permission to view all timesheets.</div>';
+    } else if (typeof renderAllTimesheetsTab==='function') {
+      // r328: the r48+ All Timesheets view owns this panel. The old single-date table below used to repaint it
+      // after every save ("No timesheet data for <today>"), throwing away the office's date/person filter.
+      try { renderAllTimesheetsTab(); } catch(e){ console.warn('[all timesheets]', e && e.message); }
     } else {
       var filterDate = (document.getElementById('ts-date-filter')||{}).value || today;
       var filterTech = (document.getElementById('ts-tech-filter')||{}).value || '';
@@ -2445,6 +2449,7 @@ async function _pushTimeEntryToSupabase(entry) {
 // ---- REBUILD DAY SUMMARY FROM ENTRIES ----
 // When entries change, recalculate the workDay record for that tech/date
 
+function _manualDayId(techName, date){ return 'wd-'+String(techName||'').replace(/\s/g,'')+'-'+date; }
 function _rebuildDaySummary(techName, date) {
   if (!DB.timeEntries) return;
   var entries = DB.timeEntries.filter(function(e){
@@ -2458,7 +2463,11 @@ function _rebuildDaySummary(techName, date) {
   // (set directly in _doArriveBackActual). Only a workDay that was itself built from manual entries
   // gets cleared when its entries are gone. Without this, opening the clock day-line to add notes
   // (which calls this) would zero that day's payroll.
-  var _existing0 = (DB.workDays||[]).find(function(d){ return d.techName===techName && d.date===date; });
+  // r328: manual entries have their OWN day record ("wd-<Name>-<date>"). Before, this wrote the manual total over
+  // the FIRST record of the date — usually the clock shift or a vacation/holiday record — so adding a 1 h entry
+  // to a clocked 8 h day left 1 h. Clock, leave and imported records are never touched here.
+  var _mid = _manualDayId(techName, date);
+  var _existing0 = (DB.workDays||[]).find(function(d){ return d.id===_mid; });
   if (entries.length === 0) {
     if (_existing0 && _existing0.hasManualEntries) {
       _existing0.onsiteMins=0; _existing0.travelMins=0; _existing0.officeMins=0; _existing0.lunchMins=0;
@@ -2486,7 +2495,7 @@ function _rebuildDaySummary(techName, date) {
   var totalPaidMins = workMins + travelMins + officeMins + ptoMins + vacMins + holMins;
 
   if (!DB.workDays) DB.workDays = [];
-  var existing = DB.workDays.find(function(d){ return d.techName===techName && d.date===date; });
+  var existing = DB.workDays.find(function(d){ return d.id===_mid; });
   if (existing) {
     existing.onsiteMins    = workMins;
     existing.travelMins    = travelMins;
@@ -2499,7 +2508,7 @@ function _rebuildDaySummary(techName, date) {
     existing.hasManualEntries = true;
   } else if (entries.length > 0) {
     DB.workDays.push({
-      id:             'wd-'+techName.replace(/\s/g,'')+'-'+date,
+      id:             _mid,
       techName:       techName,
       date:           date,
       onsiteMins:     workMins,
@@ -2668,7 +2677,10 @@ function _renderAllEmployeesSummary(el, entries, workDays, fromDate, toDate, fil
     // r43: a clock-sourced day line does NOT count as "has entries" here — a clocked day's numbers come
     // from its workDay (correct travel/onsite split), exactly as before Phase 1. Only a real manual entry
     // suppresses the workDay fill.
-    var hasEntries = entries.some(function(e){ return e.techName===d.techName && e.date===d.date && !_isClockEntry(e); });
+    // r328: only the manual-entry record is replaced by its entries (they're summed above); a clock shift or a
+    // leave record on the same date still counts — exactly what Payroll pays.
+    var hasEntries = d.id===_manualDayId(d.techName, d.date) &&
+      entries.some(function(e){ return e.techName===d.techName && e.date===d.date && !_isClockEntry(e); });
     if (!hasEntries) {
       var t = ensureTech(d.techName);
       if ((d.totalPaidMins||0)>0) t.days.add(d.date);
@@ -2778,6 +2790,16 @@ function _tsDayShifts(workDays, techName, date){
   var t = function(d){ var e=(d.events||[])[0]; return e&&e.time ? String(e.time) : ''; };
   return recs.slice().sort(function(a,b){ return t(a).localeCompare(t(b)); });
 }
+// r328: one person's paid minutes on one date, the same way Payroll counts them: every counted record except the
+// manual-entry record, plus the manual entries (or that record's stored total when the entries aren't loaded).
+function _tsTechDayTotal(workDays, techEntries, techName, date){
+  var mid = _manualDayId(techName, date), recs = _tsDayShifts(workDays, techName, date);
+  var manual = (techEntries||[]).filter(function(e){ return !_isClockEntry(e) && e.entryType!=='lunch'; });
+  var t = recs.filter(function(d){ return d.id!==mid; }).reduce(function(a,d){ return a+(d.totalPaidMins||0); },0);
+  if (manual.length) t += manual.reduce(function(a,e){ return a+(e.totalMins||Math.round((e.totalHours||0)*60)); },0);
+  else { var c = recs.find(function(d){ return d.id===mid; }); if (c) t += (c.totalPaidMins||0); }
+  return t;
+}
 function _tsShiftSpan(d){
   var ev = (d && d.events) || []; if (!ev.length) return '';
   var f = function(x){ var dt=new Date(x); return isNaN(dt) ? '' : dt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}); };
@@ -2816,14 +2838,20 @@ function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) 
 
     var techBlocks = techsOnDay.map(function(techName) {
       var techEntries = byDate[date][techName];
-      // r327: every record this person has on this date (two shifts = two records); the same shift saved twice counts once
+      // r328: a person's day = their records (clock shifts, leave, imported history) + their manual entries.
+      // The manual entries live in their own record ("wd-<Name>-<date>"), so totals = all counted records,
+      // which is exactly what Payroll pays. The clock's own timesheet line is shown for its notes only.
       var _recs = _tsDayShifts(workDays, techName, date);
-      var workDay = _recs[0];
-      var totalMins = techEntries.reduce(function(s,e){ return s+(e.entryType!=='lunch'?(e.totalMins||Math.round((e.totalHours||0)*60)):0); },0);
-      if (!totalMins && _recs.length) totalMins = _recs.reduce(function(s,d){ return s+(d.totalPaidMins||0); },0);
+      var _mid = _manualDayId(techName, date);
+      var _shiftRecs = _recs.filter(function(d){ return d.id!==_mid; });
+      var _manual = techEntries.filter(function(e){ return !_isClockEntry(e); });
+      var _clockLines = techEntries.filter(function(e){ return _isClockEntry(e); });
+      var totalMins = _tsTechDayTotal(workDays, techEntries, techName, date);
+      var workDay = _shiftRecs[0] || _recs[0];
       // r48: lock state drives what's editable in this block.
       var _lk = (typeof _dayLockState==='function') ? _dayLockState(techName, date) : {locked:false, processed:false};
       var _lockCtl = (typeof _dayLockControlHTML==='function') ? _dayLockControlHTML(techName, date) : '';
+      var _canCorr = (typeof hasPermission!=='function' || hasPermission('time.correct')) && !_lk.locked;
       // r49: flag an auto-stopped (24h cap) or unusually long day for the office to eyeball.
       var _autoStop = _recs.some(function(d){ return d.autoStopped; });
       var _isFlagged = _autoStop || _recs.some(function(d){ return (d.totalPaidMins||0) > 16*60; });
@@ -2836,35 +2864,37 @@ function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) 
                   : _lk.locked ? '#90a4ae'
                   : _isFlagged ? '#ef6c00'
                   : '#1565c0';
-      var _entriesHTML = (techEntries.length ?
-          techEntries.sort(function(a,b){ return (a.startTime||'').localeCompare(b.startTime||''); }).map(function(e){
-            var m = e.totalMins || Math.round((e.totalHours||0)*60);
-            return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:'+(typeColors[e.entryType]||'#f8f9fa')+';border-radius:6px;margin-bottom:3px;font-size:12px">'+
-              '<span style="min-width:90px;font-weight:600;color:#546e7a;font-variant-numeric:tabular-nums">'+(e.startTime&&e.endTime?e.startTime+' — '+e.endTime:'')+'</span>'+
-              '<span style="font-weight:700;min-width:60px">'+(typeLabels[e.entryType]||e.entryType)+'</span>'+
-              (e.woLabel&&e.woLabel!=='Office / General'?'<span style="color:#546e7a;flex:1">'+escHtml(e.woLabel)+'</span>':'<span style="flex:1"></span>')+
-              (e.notes?'<span style="color:#90a4ae;font-style:italic;flex:2">'+escHtml(e.notes)+'</span>':'<span style="flex:2"></span>')+
-              '<span style="font-weight:700;min-width:48px;text-align:right;font-variant-numeric:tabular-nums">'+fmtMins(m)+'</span>'+
-              (_lk.locked ? '' : '<button onclick="openEditTimeEntry(\''+e.id+'\')" style="background:none;border:1px solid #e0e7ef;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer;color:#546e7a">✏</button>')+
-            '</div>';
-          }).join('') :
-          (_recs.length>1 ?
-            _recs.map(function(d,i){ var sp=_tsShiftSpan(d);
-              return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:#e3f2fd;border-radius:6px;margin-bottom:3px;font-size:12px">'+
-                '<span style="font-weight:700;min-width:60px">Shift '+(i+1)+'</span>'+
-                '<span style="min-width:110px;color:#546e7a;font-variant-numeric:tabular-nums">'+sp+'</span>'+
-                '<span style="flex:1;color:#546e7a">'+escHtml(d.dayType && d.dayType!=='work' ? d.dayType : (d.jobName||''))+'</span>'+
-                '<span style="font-weight:700;min-width:48px;text-align:right;font-variant-numeric:tabular-nums">'+fmtMins(d.totalPaidMins||0)+'</span>'+
-              '</div>'+(typeof _punchDetailsHTML==='function' ? _punchDetailsHTML(d) : '');
-            }).join('') :
-          workDay ?
-            '<div style="font-size:12px;color:#90a4ae;padding:4px 0">Legacy clock-in record — '+fmtMins(workDay.totalPaidMins||0)+' total.'+(_lk.locked?'':' <span style="color:#1565c0;cursor:pointer" onclick="openAddTimeEntry(\''+escHtml(techName)+'\',\''+date+'\')">Add detail entries</span>')+'</div>' :
-            '<div style="font-size:12px;color:#90a4ae;padding:4px 0">No entries</div>'
-          )
-        );
-      // r51: punches + work note become a footer, set off from the hours by a hairline rule.
-      var _footer = (typeof _punchDetailsHTML==='function' && !(_recs.length>1 && !techEntries.length) ? _punchDetailsHTML(workDay) : '')
-                  + (typeof _workNoteHTML==='function' ? _workNoteHTML(workDay) : '');
+      var _leaveLbl = {vacation:'Vacation', pto:'PTO', holiday:'Holiday', unpaid:'Unpaid leave'};
+      var _nShift = 0;
+      var _recRows = _shiftRecs.map(function(d){
+        var lbl = _leaveLbl[d.dayType] || ((d.events||[]).length ? 'Shift '+(++_nShift) : 'Recorded');
+        return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:'+(_leaveLbl[d.dayType]?'#e8f5e9':'#e3f2fd')+';border-radius:6px;margin-bottom:3px;font-size:12px">'+
+          '<span style="font-weight:700;min-width:60px">'+lbl+'</span>'+
+          '<span style="min-width:110px;color:#546e7a;font-variant-numeric:tabular-nums">'+_tsShiftSpan(d)+'</span>'+
+          '<span style="flex:1;color:#546e7a">'+escHtml(_leaveLbl[d.dayType] ? (d.jobName||'') : (d.jobName||''))+(d.corrected?' <span style="background:#e3f2fd;color:#1565c0;border-radius:4px;padding:0 5px;font-size:9px;font-weight:700">✏ Corrected</span>':'')+'</span>'+
+          '<span style="font-weight:700;min-width:48px;text-align:right;font-variant-numeric:tabular-nums">'+fmtMins(d.totalPaidMins||0)+'</span>'+
+          (_canCorr && !_leaveLbl[d.dayType] ? '<button onclick="openTimeCorrectionModal(\''+escHtml(d.id)+'\')" title="Correct these hours (reason required, original kept)" style="background:none;border:1px solid #e0e7ef;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer;color:#546e7a">✏ Correct</button>' : '')+
+        '</div>'+(typeof _punchDetailsHTML==='function' ? _punchDetailsHTML(d) : '');
+      }).join('');
+      var _entryRow = function(e, isClock){
+        var m = e.totalMins || Math.round((e.totalHours||0)*60);
+        return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:'+(isClock?'#fafbfc':(typeColors[e.entryType]||'#f8f9fa'))+';border-radius:6px;margin-bottom:3px;font-size:12px'+(isClock?';color:#78909c':'')+'">'+
+          '<span style="min-width:90px;font-weight:600;color:#546e7a;font-variant-numeric:tabular-nums">'+(e.startTime&&e.endTime?e.startTime+' — '+e.endTime:'')+'</span>'+
+          '<span style="font-weight:700;min-width:60px">'+(isClock?'⏱ Clock line':(typeLabels[e.entryType]||e.entryType))+'</span>'+
+          (e.woLabel&&e.woLabel!=='Office / General'?'<span style="color:#546e7a;flex:1">'+escHtml(e.woLabel)+'</span>':'<span style="flex:1"></span>')+
+          (e.notes?'<span style="color:#90a4ae;font-style:italic;flex:2">'+escHtml(e.notes)+'</span>':'<span style="flex:2"></span>')+
+          (isClock ? '<span style="min-width:48px;text-align:right;font-size:11px" title="The hours come from the clock shift above">notes</span>'
+                   : '<span style="font-weight:700;min-width:48px;text-align:right;font-variant-numeric:tabular-nums">'+fmtMins(m)+'</span>')+
+          (_lk.locked ? '' : '<button onclick="openEditTimeEntry(\''+e.id+'\')" style="background:none;border:1px solid #e0e7ef;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer;color:#546e7a">✏</button>')+
+        '</div>';
+      };
+      var _sortT = function(a,b){ return (a.startTime||'').localeCompare(b.startTime||''); };
+      var _entriesHTML = _recRows +
+        _manual.slice().sort(_sortT).map(function(e){ return _entryRow(e,false); }).join('') +
+        _clockLines.slice().sort(_sortT).map(function(e){ return _entryRow(e,true); }).join('');
+      if (!_entriesHTML) _entriesHTML = '<div style="font-size:12px;color:#90a4ae;padding:4px 0">No entries</div>';
+      // r51: work note becomes a footer, set off from the hours by a hairline rule (punches now sit under each shift).
+      var _footer = (typeof _workNoteHTML==='function' ? _workNoteHTML(workDay) : '');
       if (_footer) _footer = '<div style="border-top:1px solid #eef2f7;margin-top:7px;padding-top:6px">'+_footer+'</div>';
 
       return '<div style="background:#fff;border:1px solid #e6edf5;border-left:3px solid '+_accent+';border-radius:8px;padding:9px 11px 8px 12px;margin-bottom:5px">'+
@@ -2884,12 +2914,7 @@ function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) 
     // r49: the day-group total must match the per-tech lines — include a tech's clocked workDay hours when
     // they have no manual entries (before, this summed only entries, so a clock-only day read "0 total"
     // while the tech's line showed the real hours).
-    var dayTotal = techsOnDay.reduce(function(s, tn){
-      var te = byDate[date][tn] || [];
-      var tm = te.reduce(function(a,e){ return a+(e.entryType!=='lunch'?(e.totalMins||Math.round((e.totalHours||0)*60)):0); },0);
-      if (!tm) tm = _tsDayShifts(workDays, tn, date).reduce(function(a,d){ return a+(d.totalPaidMins||0); },0);   // r327: all shifts
-      return s+tm;
-    }, 0);
+    var dayTotal = techsOnDay.reduce(function(s, tn){ return s+_tsTechDayTotal(workDays, byDate[date][tn]||[], tn, date); }, 0);   // r328
 
     return '<div style="margin-bottom:12px">'+
       // r51: a thin accent tick on the left makes the day bar read as a section break, not just another row.

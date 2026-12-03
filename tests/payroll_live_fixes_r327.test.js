@@ -35,7 +35,7 @@ var sh=_tsDayShifts(DB.workDays,'Lisa','2026-11-18');
 ok('detail view sees both shifts (4 h + 3 h)', sh.length===2 && sh[0].id==='L1' && sh[1].id==='L2');
 ok('shift time span shown', /7:00 AM — 11:00 AM/.test(_tsShiftSpan(sh[0])));
 var ren=slice(field,'_renderDetailView');
-ok('detail view and day total use every shift', /_tsDayShifts\(workDays, techName, date\)/.test(ren) && /_tsDayShifts\(workDays, tn, date\)/.test(ren) && /Shift '\+\(i\+1\)/.test(ren));
+ok('detail view and day total use every shift', /_tsDayShifts\(workDays, techName, date\)/.test(ren) && /_tsTechDayTotal\(workDays, byDate\[date\]\[tn\]/.test(ren) && /'Shift '\+\(\+\+_nShift\)/.test(ren));   // r328 form
 lockDay('Lisa','2026-11-18');
 ok('Lock locks BOTH shifts (was only the first)', DB.workDays.every(function(d){return d.dayLocked;}));
 ok('both locked records pushed to cloud', pushed.indexOf('L1')>=0 && pushed.indexOf('L2')>=0);
