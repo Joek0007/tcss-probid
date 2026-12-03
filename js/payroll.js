@@ -47,6 +47,8 @@ var PAYROLL_DEFAULTS = {
   vacTiers: [ {years:1, days:5}, {years:2, days:10}, {years:10, days:15} ],   // days per year by years of service
   ptoHoursYear: 20,                       // PTO hours per year
   ptoWaitDays: 90,                        // PTO starts after this many days employed
+  rolloverVac: false,                     // r330: unused vacation carries into the next year (off = forfeited Dec 31 — TCSS)
+  rolloverPto: false,                     // r330: unused PTO carries into the next year (off = forfeited Dec 31 — TCSS)
   leaveStart: {}                          // { "<name>": { asOf:'YYYY-MM-DD', vacation:<hrs>, pto:<hrs> } } — balances copied from ADP / the spreadsheet
 };
 
@@ -72,6 +74,7 @@ function payrollCfg(){
   c.dayHours = parseFloat(c.dayHours) || 8;
   c.ptoHoursYear = parseFloat(c.ptoHoursYear) || 0;
   c.ptoWaitDays = parseInt(c.ptoWaitDays,10) || 0;
+  c.rolloverVac = c.rolloverVac===true; c.rolloverPto = c.rolloverPto===true;
   return c;
 }
 
@@ -310,16 +313,26 @@ function leaveUsedHours(allDays, techName, type, fromStr, toStr){
 function leaveBalance(allDays, member, type, dateStr, cfg, opts){
   cfg = cfg || payrollCfg(); opts = opts || {};
   var name = member && member.name, yearStart = dateStr.slice(0,4)+'-01-01';
-  var st = (cfg.leaveStart||{})[name], start = 0, from = yearStart;
+  var st = (cfg.leaveStart||{})[name], start = 0, from = yearStart, carried = 0;
   if (st && st.asOf && st.asOf.slice(0,4)===dateStr.slice(0,4) && st.asOf<=dateStr){
-    start = parseFloat(st[type]) || 0; from = st.asOf;
+    start = parseFloat(st[type]) || 0; from = st.asOf;   // a starting balance copied from ADP already includes any carryover
+  } else if ((type==='vacation' ? cfg.rolloverVac : cfg.rolloverPto) && (opts._depth||0) < 15) {
+    // r330: roll over ON → last year's ending balance carries in. OFF (TCSS) → it is forfeited and Jan 1 starts at 0.
+    // Carry only from years ProBid can actually see: back to the year of the starting balance copied from ADP.
+    // (Before that, leave used lives in ADP — chaining to the hire date would assume none was ever taken.)
+    var py = String(+dateStr.slice(0,4)-1);
+    var stY = st && st.asOf ? st.asOf.slice(0,4) : null;
+    if (stY && py >= stY) {
+      carried = leaveBalance(allDays, member, type, py+'-12-31', cfg, { excludeIds:opts.excludeIds, _depth:(opts._depth||0)+1 }).balance;
+      start = carried;
+    }
   }
   var accrued = (from===yearStart) ? _leaveAccruedBetween(member, type, yearStart, dateStr, cfg) : _leaveAccruedBetween(member, type, from, dateStr, cfg);
   // used: paid leave on/after the start point (a starting balance already reflects what was used before it)
   var usedTo = opts.usedThrough || (dateStr.slice(0,4)+'-12-31');
   var used = leaveUsedHours((allDays||[]).filter(function(d){ return !opts.excludeIds || !opts.excludeIds[d.id]; }), name, type, from, usedTo);
   var bal = Math.round((start + accrued - used)*100)/100;
-  return { balance: Math.max(0, bal), raw: bal, accrued: accrued, used: used, start: start, asOf: (from===yearStart?null:from), from: from, hireMissing: !(member && member.hireDate) && !(st && st.asOf) };
+  return { balance: Math.max(0, bal), raw: bal, accrued: accrued, used: used, start: start, carried: carried, asOf: (from===yearStart?null:from), from: from, hireMissing: !(member && member.hireDate) && !(st && st.asOf) };
 }
 // Spread a request over its scheduled workdays (company holidays skipped — they are holidays, not leave).
 // Paid hours = min(requested hours, balance); each day gets up to dayHours; anything beyond is UNPAID.
@@ -470,7 +483,10 @@ function renderMsTimeSettings(){
     row('Paid day of leave','<input type="number" id="mts-dayhrs" min="1" max="24" step="0.5" value="'+c.dayHours+'" style="'+inp+';width:80px"'+dis+'> hours','A multi-day request is spread over its scheduled workdays at this many hours a day (holidays skipped). Days the balance does not cover are recorded as unpaid.')+
     row('Vacation by years of service','<div id="mts-tiers">'+c.vacTiers.slice().sort(function(a,b){return a.years-b.years;}).map(function(t){
         return '<div style="margin-bottom:4px">After <input type="number" class="mts-tier-y" min="0" step="0.5" value="'+t.years+'" style="'+inp+';width:64px"'+dis+'> years: <input type="number" class="mts-tier-d" min="0" step="0.5" value="'+t.days+'" style="'+inp+';width:64px"'+dis+'> days per year'+(ro?'':' <button class="btn btn-outline btn-sm" style="padding:1px 8px" onclick="this.parentNode.remove()">✕</button>')+'</div>'; }).join('')+'</div>'+
-        (ro?'':'<button class="btn btn-outline btn-sm" onclick="mtsAddTier()">+ Add tier</button>'),'Earned every two weeks from Jan 1; starts over each Jan 1 (no carryover).')+
+        (ro?'':'<button class="btn btn-outline btn-sm" onclick="mtsAddTier()">+ Add tier</button>'),'Earned every two weeks from Jan 1.')+
+    row('Year end','<label style="display:block"><input type="checkbox" id="mts-rollvac"'+(c.rolloverVac?' checked':'')+dis+'> Roll over unused <strong>vacation</strong> into the next year</label>'+
+        '<label style="display:block"><input type="checkbox" id="mts-rollpto"'+(c.rolloverPto?' checked':'')+dis+'> Roll over unused <strong>PTO</strong> into the next year</label>',
+        'Unticked = unused hours are forfeited on Dec 31 and everyone starts the new year at 0 plus what they earn. Ticked = the Dec 31 balance carries over, counted from each person\'s starting balance below (earlier years are in ADP, so ProBid can\'t carry them).')+
     row('PTO','<input type="number" id="mts-ptoyr" min="0" step="1" value="'+c.ptoHoursYear+'" style="'+inp+';width:80px"'+dis+'> hours per year, after <input type="number" id="mts-ptowait" min="0" step="1" value="'+c.ptoWaitDays+'" style="'+inp+';width:70px"'+dis+'> days employed')+
     row('Starting balances','<div style="font-size:12px;color:#607d8b;margin-bottom:6px">Copy each person\'s current balance from ADP / the spreadsheet with the date it was true. ProBid adds what they earn after that date and subtracts paid leave recorded after it. Leave blank to calculate from the hire date and Jan 1.</div>'+
         '<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px"><thead><tr style="background:#f0f4f8;color:#546e7a;text-transform:uppercase;font-size:10px">'+
@@ -512,6 +528,7 @@ function _mtsCollect(silent){
     dayHours: Math.max(1, parseFloat(v('mts-dayhrs',c.dayHours))||8),
     ptoHoursYear: Math.max(0, parseFloat(v('mts-ptoyr',c.ptoHoursYear))||0),
     ptoWaitDays: Math.max(0, parseInt(v('mts-ptowait',c.ptoWaitDays),10)||0),
+    rolloverVac: ck('mts-rollvac',c.rolloverVac), rolloverPto: ck('mts-rollpto',c.rolloverPto),
     vacTiers: c.vacTiers, leaveStart: c.leaveStart
   };
   if (typeof document!=='undefined' && document.getElementById && document.getElementById('mts-tiers')){

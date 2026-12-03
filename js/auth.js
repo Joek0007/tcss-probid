@@ -2988,7 +2988,7 @@ function _timeOffRowToObj(t){
     type: t.type || 'vacation',
     startDate: t.start_date || '',
     endDate: t.end_date || '',
-    hours: (t.hours != null ? Number(t.hours) : 8),
+    hours: (t.hours != null ? Number(t.hours) : null),   // r330: blank = the full workdays in the range (was forced to 8 → a 4-day request paid 1 day)
     note: t.note || '',
     status: t.status || 'pending',
     submittedAt: t.submitted_at || '',

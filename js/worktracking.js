@@ -6438,16 +6438,22 @@ function checkYearEndForfeiture() {
   var processed = DB.settings && DB.settings.yearEndForfeitureYear;
   if (processed === now.getFullYear()) return;
 
-  // Build forfeiture review list
+  // r330: say what will actually happen (Settings → Time & Payroll → Year end), once per year per browser.
+  // It pointed to a "Timesheets → Year End" screen that does not exist, every login in December.
+  var _yk = 'probid_yearEndNotice_'+now.getFullYear();
+  try { if (localStorage.getItem(_yk)) return; } catch(e){}
+  var _c = (typeof payrollCfg==='function') ? payrollCfg() : {};
+  var forfeit = [];
+  if (!_c.rolloverVac) forfeit.push('vacation');
+  if (!_c.rolloverPto) forfeit.push('PTO');
   var techsWithBalance = (DB.team||[]).filter(function(m){
-    return getLeaveBalance(m.name,'vacation')>0 || getLeaveBalance(m.name,'pto')>0;
+    return (!_c.rolloverVac && getLeaveBalance(m.name,'vacation')>0) || (!_c.rolloverPto && getLeaveBalance(m.name,'pto')>0);
   });
-  if (!techsWithBalance.length) return;
-
-  // Show alert on dashboard
+  if (!forfeit.length || !techsWithBalance.length) return;
   setTimeout(function(){
-    var msg = techsWithBalance.length+' team member(s) have unused leave expiring Dec 31. Review in Timesheets → Year End.';
+    var msg = techsWithBalance.length+' team member(s) have unused '+forfeit.join(' and ')+' that is forfeited on Dec 31 (Settings → Time & Payroll → Year end).';
     showToast('📅 Year-End: '+msg, 'warning', 10000);
+    try { localStorage.setItem(_yk,'1'); } catch(e){}
   }, 2000);
 }
 

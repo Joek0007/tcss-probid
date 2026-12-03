@@ -8208,7 +8208,7 @@ function renderReports() {
       if (bounds && r.startDate > bounds.end) return;
       var n = r.techName||'';
       if (!techPayMap[n]) techPayMap[n]={reg:0,ot:0,days:0,flags:0,pto:0};
-      techPayMap[n].pto += (r.hours||8);
+      techPayMap[n].pto += (r.hours!=null && r.hours!=='') ? parseFloat(r.hours)||0 : ((typeof planTimeOff==='function') ? planTimeOff(r, 1e6).paidMins/60 : 8);   // r330: blank = full workdays
     });
 
     var rprTbl = document.getElementById('rpr-tech-tbl');
