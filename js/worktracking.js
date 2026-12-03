@@ -6409,30 +6409,13 @@ function startClockInReminder() {
 // PTO/VACATION BALANCE DEDUCTION
 // ============================================================
 function getLeaveBalance(techName, type) {
-  // Accrued from pay periods
-  var tech = (DB.team||[]).find(function(m){ return m.name===techName; });
-  var hireDate = tech && tech.hireDate ? new Date(tech.hireDate) : null;
-  var now = new Date();
-  var yearStart = new Date(now.getFullYear(), 0, 1);
-  var ppElapsed = Math.floor((now-yearStart)/(1000*60*60*24*14));
-
-  var accrued = 0;
-  if (type==='vacation') {
-    var yearsWorked = hireDate ? (now-hireDate)/(1000*60*60*24*365.25) : 0;
-    var vacTier = yearsWorked>=10?15:yearsWorked>=2?10:yearsWorked>=1?5:0;
-    accrued = Math.round(vacTier*8/26*ppElapsed*10)/10;
-  } else if (type==='pto') {
-    var ptoEligible = hireDate && (now-hireDate)/(1000*60*60*24)>=90;
-    accrued = ptoEligible ? Math.round(20/26*ppElapsed*10)/10 : 0;
+  // r323: settings-driven (js/payroll.js leaveBalance): policy tiers + optional starting balance from ADP,
+  // minus the paid leave actually in the day records (not request totals).
+  if (typeof leaveBalance==='function') {
+    var m=(DB.team||[]).find(function(x){ return x.name===techName; })||{name:techName};
+    return leaveBalance(DB.workDays||[], m, type, getTodayISO()).balance;
   }
-
-  // Subtract used hours from approved requests this year
-  var used = (DB.timeOffRequests||[]).filter(function(r){
-    return r.techName===techName && r.type===type && r.status==='approved' &&
-           r.startDate && r.startDate.startsWith(String(now.getFullYear()));
-  }).reduce(function(s,r){ return s+(r.hours||0); }, 0);
-
-  return Math.max(0, accrued - used);
+  return 0;
 }
 
 // Update leave balances display to use real deducted balance
@@ -6652,27 +6635,39 @@ function resolveTimeOff(id, status) {
   r.status = status;
   r.resolvedAt = getTodayISO();
   r.resolvedBy = _currentUser ? _currentUser.full_name : 'Admin';
-  // If approved vacation/PTO, log it as a work day entry
-  // r322: ONE day record per request (id from the request), so approving twice — or on two devices —
-  // updates it instead of adding another 8 h (Dawn's Oct 23 had six). Denying removes its paid minutes.
+  // r323: spread the request over its scheduled workdays (dayHours each, company holidays skipped), pay only
+  // what the person's balance covers, and record the rest as UNPAID days (Joe 2026-12-03). One record per day,
+  // id 'wd-toff-<requestId>-<date>' — so approving twice, or on two devices, never adds hours.
   if (!DB.workDays) DB.workDays=[];
-  var _toffId='wd-toff-'+r.id, _toff=DB.workDays.find(function(d){ return d && d.id===_toffId; });
-  if (status==='approved' && (r.type==='vacation'||r.type==='pto')) {
-    var _rec={
-      id:_toffId, techName:r.techName, date:r.startDate,
-      totalPaidMins:Math.round((parseFloat(r.hours)||0)*60), onsiteMins:0, travelMins:0, lunchMins:0,
-      breakMins:0, jobName:'', dayType:r.type, approved:true,
-      approvedBy:_currentUser?_currentUser.full_name:'Admin'
-    };
-    if (_toff) Object.assign(_toff,_rec); else { DB.workDays.push(_rec); _toff=_rec; }
-    if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(_toff);
-  } else if (status==='denied' && _toff && (_toff.totalPaidMins||0)>0) {
-    if (!Array.isArray(_toff.corrections)) _toff.corrections=[];
-    _toff.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:_currentUser?_currentUser.full_name:'Admin', reason:'Time-off request denied', original:{totalPaidMins:_toff.totalPaidMins} });
-    _toff.totalPaidMins=0; _toff.approved=false; _toff.corrected=true;
-    if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(_toff);
-  }
-  saveDB();
+  var _who=_currentUser?_currentUser.full_name:'Admin';
+  var _mine=DB.workDays.filter(function(d){ return d && (d.id==='wd-toff-'+r.id || String(d.id).indexOf('wd-toff-'+r.id+'-')===0); });
+  function _zero(d, why){ if((d.totalPaidMins||0)<=0) return; if(!Array.isArray(d.corrections)) d.corrections=[];
+    d.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:_who, reason:why, original:{totalPaidMins:d.totalPaidMins,dayType:d.dayType} });
+    d.totalPaidMins=0; d.approved=false; d.corrected=true; if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d); }
+  if (status==='approved' && (r.type==='vacation'||r.type==='pto'||r.type==='unpaid')) {
+    var _ex={}; _mine.forEach(function(d){ _ex[d.id]=1; });
+    var _member=(DB.team||[]).find(function(m){ return m.name===r.techName; })||{name:r.techName};
+    var _bal=(r.type==='unpaid'||typeof leaveBalance!=='function') ? {balance:0} : leaveBalance(DB.workDays, _member, r.type, r.startDate, null, {excludeIds:_ex});
+    var _plan=(typeof planTimeOff==='function') ? planTimeOff(r, _bal.balance) : {days:[{date:r.startDate,mins:Math.round((parseFloat(r.hours)||0)*60),paid:true}],paidMins:0,unpaidDays:0};
+    if (r.type!=='unpaid' && _plan.unpaidDays>0 && typeof confirm==='function') {
+      var _msg=r.techName+' has '+(_bal.balance||0)+' h of '+r.type+' available'+(_bal.hireMissing?' (no hire date or starting balance on file — set them in Settings → Time & Payroll)':'')+'.\n\n'+
+        _plan.days.map(function(x){ return x.date+': '+(x.mins? (x.mins/60)+' h paid' : 'UNPAID'); }).join('\n')+'\n\nApprove with '+_plan.unpaidDays+' day(s) unpaid?';
+      if (!confirm(_msg)) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
+    }
+    var _keep={};
+    _plan.days.forEach(function(x){
+      var id='wd-toff-'+r.id+'-'+x.date; _keep[id]=1;
+      var rec={ id:id, techName:r.techName, date:x.date, totalPaidMins:x.mins, onsiteMins:0, travelMins:0, lunchMins:0, breakMins:0,
+                jobName:x.mins?'':'Unpaid time off', dayType:x.mins?r.type:'unpaid', approved:true, approvedBy:_who, timeOffRequestId:r.id };
+      var ex=DB.workDays.find(function(d){ return d.id===id; });
+      if (ex) Object.assign(ex,rec); else { DB.workDays.push(rec); ex=rec; }
+      if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(ex);
+    });
+    _mine.forEach(function(d){ if(!_keep[d.id]) _zero(d,'Replaced by the per-day time-off records (r323)'); });
+    r.paidHours=Math.round(_plan.paidMins/60*100)/100; r.unpaidDays=_plan.unpaidDays;
+  } else if (status==='denied') {
+    _mine.forEach(function(d){ _zero(d,'Time-off request denied'); });
+  }  saveDB();
   // per-row cloud sync (upsert the resolved request immediately)
   if (typeof _sb!=='undefined' && _sb && typeof _timeOffToRow==='function') {
     try { _sb.from('time_off_requests').upsert(_timeOffToRow(r), { onConflict:'id' }).then(function(rr){ if(rr&&rr.error)console.warn('[TimeOff push]',rr.error.message); }); } catch(e){}

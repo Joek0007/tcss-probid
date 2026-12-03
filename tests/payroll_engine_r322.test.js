@@ -112,13 +112,14 @@ ok('restored second shift has no lunch from the first', st.lunchMins===0 && st.l
 ok('… and only its own punches', st.todayEvents.length===3 && st.todayEvents[0].type==='day_start');
 
 // ── Approving time off twice keeps ONE record ──
-var DB={workDays:[],timeOffRequests:[{id:'tor-77',techName:'Dawn',type:'vacation',startDate:'2026-10-23',endDate:'2026-10-23',hours:8,status:'pending'}]};
+var DB={team:[{name:'Dawn',hireDate:'2015-01-01'}],workDays:[],timeOffRequests:[{id:'tor-77',techName:'Dawn',type:'vacation',startDate:'2026-10-23',endDate:'2026-10-23',hours:8,status:'pending'}]};
 var _currentUser={full_name:'Joe'}, _sb=null, pushed=0;
 function getTodayISO(){ return '2026-10-29'; } function saveDB(){} function renderTimeOffTab(){} function showToast(){} function hasPermission(){ return true; }
 function _pushWorkDayToCloud(){ pushed++; }
+global.DB=DB; Object.assign(global, P);   // r323: approval spreads per day + checks the balance (js/payroll.js)
 eval(slice(wt,'resolveTimeOff'));
 resolveTimeOff('tor-77','approved'); resolveTimeOff('tor-77','approved');
-ok('approve twice → one 8 h record', DB.workDays.length===1 && DB.workDays[0].totalPaidMins===480 && DB.workDays[0].id==='wd-toff-tor-77');
+ok('approve twice → one 8 h record', DB.workDays.length===1 && DB.workDays[0].totalPaidMins===480 && DB.workDays[0].id==='wd-toff-tor-77-2026-10-23');
 global.prompt=function(){ return ''; };
 resolveTimeOff('tor-77','denied');
 ok('deny afterwards → 0 h with audit', DB.workDays[0].totalPaidMins===0 && DB.workDays[0].corrections.length===1);

@@ -1474,8 +1474,10 @@ async function loadTimesheets() {
       var hireDate = techProfile && techProfile.hireDate ? new Date(techProfile.hireDate) : null;
       var now2 = new Date();
       var yearsWorked = hireDate ? (now2-hireDate)/(1000*60*60*24*365.25) : 0;
-      var vacTier = yearsWorked >= 10 ? 15 : yearsWorked >= 2 ? 10 : yearsWorked >= 1 ? 5 : 0;
-      var ptoEligible = hireDate && (now2-hireDate)/(1000*60*60*24) >= 90;
+      // r323: tiers + PTO waiting period from Settings → Time & Payroll
+      var _lc = (typeof payrollCfg==='function') ? payrollCfg() : {vacTiers:[{years:1,days:5},{years:2,days:10},{years:10,days:15}],ptoWaitDays:90};
+      var vacTier = 0; (_lc.vacTiers||[]).slice().sort(function(a,b){return a.years-b.years;}).forEach(function(t){ if (yearsWorked>=t.years) vacTier=t.days; });
+      var ptoEligible = hireDate && (now2-hireDate)/(1000*60*60*24) >= (_lc.ptoWaitDays||0);
       var yearStart = new Date(now2.getFullYear(), 0, 1);
       var ppElapsed = Math.floor((now2 - yearStart) / (1000*60*60*24*14));
       var vacAccrued = Math.round(vacTier * 8 / 26 * ppElapsed * 10) / 10;
@@ -1500,7 +1502,8 @@ async function loadTimesheets() {
       }
       if (!isAdminView && !showVac) html += '<div style="font-size:12px;color:#90a4ae;padding:6px 0">Vacation balance — contact back office.</div>';
       if (!isAdminView && !showPto) html += '<div style="font-size:12px;color:#90a4ae;padding:6px 0">PTO balance — contact back office.</div>';
-      if (vacTier===0&&yearsWorked<1) html += '<div style="font-size:12px;color:#90a4ae;padding:8px 0">Vacation accrual begins after your 1-year anniversary.</div>';
+      if (!hireDate) html += '<div style="font-size:12px;color:#c62828;padding:8px 0">No hire date on file — balances can\'t be calculated. The office sets it in Team (or a starting balance in Settings → Time & Payroll).</div>';
+      else if (vacTier===0) html += '<div style="font-size:12px;color:#90a4ae;padding:8px 0">Vacation accrual begins after your first service anniversary.</div>';
       balEl.innerHTML = html || '<div style="color:#90a4ae;font-size:13px;padding:12px 0">No leave data configured yet.</div>';
     }
   }

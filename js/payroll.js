@@ -41,7 +41,13 @@ var PAYROLL_DEFAULTS = {
   holidayExclude: [],                     // team member names that never get automatic holiday pay
   eodReminder: '16:45',                   // end-of-day clock-out reminder (HH:MM, local)
   autoStopHours: 24,                      // forgotten clock-out cap (hours) — capped + flagged
-  holidays: PAYROLL_DEFAULT_HOLIDAYS
+  holidays: PAYROLL_DEFAULT_HOLIDAYS,
+  // r323 — leave policy (was hard-coded; TCSS confirmed this is its policy 2026-12-03)
+  dayHours: 8,                            // a standard paid day of vacation / PTO
+  vacTiers: [ {years:1, days:5}, {years:2, days:10}, {years:10, days:15} ],   // days per year by years of service
+  ptoHoursYear: 20,                       // PTO hours per year
+  ptoWaitDays: 90,                        // PTO starts after this many days employed
+  leaveStart: {}                          // { "<name>": { asOf:'YYYY-MM-DD', vacation:<hrs>, pto:<hrs> } } — balances copied from ADP / the spreadsheet
 };
 
 function _pd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -61,6 +67,11 @@ function payrollCfg(){
   c.holidayHours = parseFloat(c.holidayHours) || 0;
   c.autoStopHours = parseFloat(c.autoStopHours) || 24;
   if (c.periodFreq!=='weekly') c.periodFreq = 'biweekly';
+  if (!Array.isArray(c.vacTiers)) c.vacTiers = PAYROLL_DEFAULTS.vacTiers;
+  if (!c.leaveStart || typeof c.leaveStart!=='object') c.leaveStart = {};
+  c.dayHours = parseFloat(c.dayHours) || 8;
+  c.ptoHoursYear = parseFloat(c.ptoHoursYear) || 0;
+  c.ptoWaitDays = parseInt(c.ptoWaitDays,10) || 0;
   return c;
 }
 
@@ -267,6 +278,71 @@ function computeTechPayroll(allDays, techName, period, cfg, today){
   return { name:techName, weeks:weeks, totals:T, dupGroups:res.dupGroups, holidays:hols, days:res.counted };
 }
 
+// ── Leave balances + spreading a time-off request over its days (r323) ──────────
+// Accrual: earned every completed two weeks since Jan 1 (resets each Jan 1, no carryover) —
+//   vacation = tier days × dayHours / 26 per two weeks; PTO = ptoHoursYear / 26 once past the waiting period.
+// A starting balance copied from ADP / the spreadsheet ("as of" a date) replaces everything before that date.
+function _leaveAccrualRate(member, type, dateStr, cfg){
+  var hire = member && member.hireDate ? _pdParse(String(member.hireDate).slice(0,10)) : null;
+  if (!hire) return 0;
+  var days = (_pdParse(dateStr) - hire)/86400000;
+  if (type==='vacation'){
+    var yrs = days/365.25, perYear = 0;
+    (cfg.vacTiers||[]).slice().sort(function(a,b){ return a.years-b.years; }).forEach(function(t){ if (yrs >= t.years) perYear = t.days; });
+    return perYear * cfg.dayHours / 26;
+  }
+  if (type==='pto') return days >= cfg.ptoWaitDays ? cfg.ptoHoursYear / 26 : 0;
+  return 0;
+}
+function _leaveAccruedBetween(member, type, fromStr, toStr, cfg){
+  // count completed 14-day blocks since Jan 1 of the year, between two dates of the same year
+  var y0 = _pdParse(toStr.slice(0,4)+'-01-01');
+  function blocks(ds){ return Math.floor((_pdParse(ds) - y0)/(86400000*14)); }
+  var n = Math.max(0, blocks(toStr) - blocks(fromStr));
+  return Math.round(n * _leaveAccrualRate(member, type, toStr, cfg) * 10) / 10;
+}
+function leaveUsedHours(allDays, techName, type, fromStr, toStr){
+  var r = payrollDays(allDays, techName, fromStr, toStr), m = 0;
+  r.counted.forEach(function(d){ var l=_wdLeave(d); m += (type==='vacation' ? l.vac : l.pto); });
+  return Math.round(m/60*100)/100;
+}
+// → { balance, accrued, used, start, asOf, from, hireMissing }
+function leaveBalance(allDays, member, type, dateStr, cfg, opts){
+  cfg = cfg || payrollCfg(); opts = opts || {};
+  var name = member && member.name, yearStart = dateStr.slice(0,4)+'-01-01';
+  var st = (cfg.leaveStart||{})[name], start = 0, from = yearStart;
+  if (st && st.asOf && st.asOf.slice(0,4)===dateStr.slice(0,4) && st.asOf<=dateStr){
+    start = parseFloat(st[type]) || 0; from = st.asOf;
+  }
+  var accrued = (from===yearStart) ? _leaveAccruedBetween(member, type, yearStart, dateStr, cfg) : _leaveAccruedBetween(member, type, from, dateStr, cfg);
+  // used: paid leave on/after the start point (a starting balance already reflects what was used before it)
+  var usedTo = opts.usedThrough || (dateStr.slice(0,4)+'-12-31');
+  var used = leaveUsedHours((allDays||[]).filter(function(d){ return !opts.excludeIds || !opts.excludeIds[d.id]; }), name, type, from, usedTo);
+  var bal = Math.round((start + accrued - used)*100)/100;
+  return { balance: Math.max(0, bal), raw: bal, accrued: accrued, used: used, start: start, asOf: (from===yearStart?null:from), from: from, hireMissing: !(member && member.hireDate) && !(st && st.asOf) };
+}
+// Spread a request over its scheduled workdays (company holidays skipped — they are holidays, not leave).
+// Paid hours = min(requested hours, balance); each day gets up to dayHours; anything beyond is UNPAID.
+// → { days:[{date, mins, paid}], paidMins, unpaidDays, workdays }
+function planTimeOff(req, balanceHrs, cfg){
+  cfg = cfg || payrollCfg();
+  var from=req.startDate, to=req.endDate && req.endDate>=req.startDate ? req.endDate : req.startDate;
+  var hols = companyHolidaysInRange(from, to, cfg), dates=[];
+  for (var d=from; d<=to && dates.length<366; d=_pdAdd(d,1)) if (_isWorkday(d,cfg,hols)) dates.push(d);
+  if (!dates.length) dates=[from];                                  // a request for a non-workday still gets its one day
+  var dayMins = Math.round(cfg.dayHours*60);
+  var requested = (req.hours!=null && req.hours!=='') ? Math.round(parseFloat(req.hours)*60) : dates.length*dayMins;
+  if (dates.length===1 && requested>0) dayMins = requested;          // a single (or half) day keeps its own hours
+  var payable = (req.type==='vacation' || req.type==='pto') ? Math.min(requested, Math.max(0, Math.round((balanceHrs||0)*60))) : 0;
+  var out=[], left=payable, unpaid=0;
+  dates.forEach(function(dt){
+    var m = Math.min(dayMins, left); left -= m;
+    out.push({ date:dt, mins:m, paid:m>0, partial:m>0 && m<dayMins });
+    if (m<dayMins) unpaid++;
+  });
+  return { days:out, paidMins:payable, unpaidDays:unpaid, workdays:dates.length };
+}
+
 // Weekly OT for an arbitrary list of already-filtered day records (My Hours / summaries).
 function weeklyOvertimeMins(days, cfg){
   cfg = cfg || payrollCfg();
@@ -285,12 +361,13 @@ if (typeof window!=='undefined'){
   window.isCompanyHoliday=isCompanyHoliday; window.payPeriodByOffset=payPeriodByOffset; window.workweekStartOf=workweekStartOf;
   window.payrollDays=payrollDays; window.holidayEligibility=holidayEligibility; window.computeTechPayroll=computeTechPayroll;
   window.weeklyOvertimeMins=weeklyOvertimeMins; window.PAYROLL_DEFAULTS=PAYROLL_DEFAULTS; window._pd=_pd;
+  window.leaveBalance=leaveBalance; window.planTimeOff=planTimeOff; window.leaveUsedHours=leaveUsedHours;
 }
 if (typeof module!=='undefined' && module.exports){
   module.exports={ PAYROLL_DEFAULTS:PAYROLL_DEFAULTS, payrollCfg:payrollCfg, holidayActualDate:holidayActualDate, companyHolidays:companyHolidays,
     companyHolidaysInRange:companyHolidaysInRange, payPeriodByOffset:payPeriodByOffset, workweekStartOf:workweekStartOf,
     payrollDays:payrollDays, holidayEligibility:holidayEligibility, computeTechPayroll:computeTechPayroll, weeklyOvertimeMins:weeklyOvertimeMins,
-    _pd:_pd, _pdAdd:_pdAdd, _wdShiftStart:_wdShiftStart, _wdKeys:_wdKeys };
+    _pd:_pd, _pdAdd:_pdAdd, _wdShiftStart:_wdShiftStart, _wdKeys:_wdKeys, leaveBalance:leaveBalance, planTimeOff:planTimeOff, leaveUsedHours:leaveUsedHours };
 }
 
 // ============================================================
@@ -370,6 +447,25 @@ function renderMsTimeSettings(){
         var on=c.holidayExclude.indexOf(m.name)<0;
         return '<label style="display:block;white-space:nowrap"><input type="checkbox" class="mts-holemp" value="'+_pyEsc(m.name)+'"'+(on?' checked':'')+dis+'> '+_pyEsc(m.name)+' <span style="color:#90a4ae;font-size:11px">'+_pyEsc(m.role||'')+'</span></label>'; }).join('')+'</div>',
         'Untick test accounts, subcontractors and anyone not eligible for paid holidays.')+
+    '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Vacation & PTO</div>'+
+    row('Paid day of leave','<input type="number" id="mts-dayhrs" min="1" max="24" step="0.5" value="'+c.dayHours+'" style="'+inp+';width:80px"'+dis+'> hours','A multi-day request is spread over its scheduled workdays at this many hours a day (holidays skipped). Days the balance does not cover are recorded as unpaid.')+
+    row('Vacation by years of service','<div id="mts-tiers">'+c.vacTiers.slice().sort(function(a,b){return a.years-b.years;}).map(function(t){
+        return '<div style="margin-bottom:4px">After <input type="number" class="mts-tier-y" min="0" step="0.5" value="'+t.years+'" style="'+inp+';width:64px"'+dis+'> years: <input type="number" class="mts-tier-d" min="0" step="0.5" value="'+t.days+'" style="'+inp+';width:64px"'+dis+'> days per year'+(ro?'':' <button class="btn btn-outline btn-sm" style="padding:1px 8px" onclick="this.parentNode.remove()">✕</button>')+'</div>'; }).join('')+'</div>'+
+        (ro?'':'<button class="btn btn-outline btn-sm" onclick="mtsAddTier()">+ Add tier</button>'),'Earned every two weeks from Jan 1; starts over each Jan 1 (no carryover).')+
+    row('PTO','<input type="number" id="mts-ptoyr" min="0" step="1" value="'+c.ptoHoursYear+'" style="'+inp+';width:80px"'+dis+'> hours per year, after <input type="number" id="mts-ptowait" min="0" step="1" value="'+c.ptoWaitDays+'" style="'+inp+';width:70px"'+dis+'> days employed')+
+    row('Starting balances','<div style="font-size:12px;color:#607d8b;margin-bottom:6px">Copy each person\'s current balance from ADP / the spreadsheet with the date it was true. ProBid adds what they earn after that date and subtracts paid leave recorded after it. Leave blank to calculate from the hire date and Jan 1.</div>'+
+        '<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px"><thead><tr style="background:#f0f4f8;color:#546e7a;text-transform:uppercase;font-size:10px">'+
+        '<th style="padding:5px 8px;text-align:left">Person</th><th style="padding:5px 8px;text-align:left">Hire date</th><th style="padding:5px 8px">Vacation hrs</th><th style="padding:5px 8px">PTO hrs</th><th style="padding:5px 8px">As of</th><th style="padding:5px 8px;text-align:right">Balance today (vac / PTO)</th></tr></thead><tbody>'+
+        team.slice().sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); }).map(function(m){
+          var st=c.leaveStart[m.name]||{}, today=(typeof getTodayISO==='function')?getTodayISO():_pd(new Date());
+          var bv=leaveBalance(DB.workDays||[],m,'vacation',today,c), bp=leaveBalance(DB.workDays||[],m,'pto',today,c);
+          return '<tr class="mts-ls" data-name="'+_pyEsc(m.name)+'" style="border-bottom:1px solid #f0f4f8"><td style="padding:4px 8px;white-space:nowrap">'+_pyEsc(m.name)+'</td>'+
+            '<td style="padding:4px 8px;white-space:nowrap">'+(m.hireDate?_pyFmtDate(String(m.hireDate).slice(0,10)):'<span style="color:#c62828">missing</span>')+'</td>'+
+            '<td style="padding:4px 8px"><input type="number" step="0.25" class="mts-ls-v" value="'+(st.vacation!=null?st.vacation:'')+'" style="'+inp+';width:70px"'+dis+'></td>'+
+            '<td style="padding:4px 8px"><input type="number" step="0.25" class="mts-ls-p" value="'+(st.pto!=null?st.pto:'')+'" style="'+inp+';width:70px"'+dis+'></td>'+
+            '<td style="padding:4px 8px"><input type="date" class="mts-ls-d" value="'+_pyEsc(st.asOf||'')+'" style="'+inp+'"'+dis+'></td>'+
+            '<td style="padding:4px 8px;text-align:right;white-space:nowrap">'+bv.balance+' / '+bp.balance+(bv.hireMissing?' <span style="color:#c62828" title="No hire date and no starting balance">⚠</span>':'')+'</td></tr>';
+        }).join('')+'</tbody></table></div>','Hire dates are edited in Team.')+
     '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Time clock</div>'+
     row('End-of-day reminder','<input type="time" id="mts-eod" value="'+_pyEsc(c.eodReminder)+'" style="'+inp+'"'+dis+'>','Clocked-in users get a "don\'t forget to clock out" reminder at this time.')+
     row('Forgotten clock-out cap','<input type="number" id="mts-autostop" min="1" max="24" step="1" value="'+c.autoStopHours+'" style="'+inp+';width:80px"'+dis+'> hours','A shift left running longer than this is cut off at this length and flagged for the office.')+
@@ -393,8 +489,22 @@ function _mtsCollect(silent){
     holidayExclude: (typeof document!=='undefined' && document.querySelector && document.querySelector('.mts-holemp')) ? Array.prototype.slice.call(document.querySelectorAll('.mts-holemp')).filter(function(x){return !x.checked;}).map(function(x){return x.value;}) : c.holidayExclude,
     eodReminder: v('mts-eod',c.eodReminder)||'16:45',
     autoStopHours: Math.max(1, Math.min(24, parseFloat(v('mts-autostop',c.autoStopHours))||24)),
-    holidays: _mtsHolidays || c.holidays
+    holidays: _mtsHolidays || c.holidays,
+    dayHours: Math.max(1, parseFloat(v('mts-dayhrs',c.dayHours))||8),
+    ptoHoursYear: Math.max(0, parseFloat(v('mts-ptoyr',c.ptoHoursYear))||0),
+    ptoWaitDays: Math.max(0, parseInt(v('mts-ptowait',c.ptoWaitDays),10)||0),
+    vacTiers: c.vacTiers, leaveStart: c.leaveStart
   };
+  if (typeof document!=='undefined' && document.getElementById && document.getElementById('mts-tiers')){
+    var ys=document.querySelectorAll('.mts-tier-y'), ds=document.querySelectorAll('.mts-tier-d'), t=[];
+    for (var i=0;i<ys.length;i++){ var yy=parseFloat(ys[i].value), dd=parseFloat(ds[i].value); if(!isNaN(yy) && !isNaN(dd)) t.push({years:yy,days:dd}); }
+    out.vacTiers=t.sort(function(a,b){ return a.years-b.years; });
+    var ls={}; Array.prototype.slice.call(document.querySelectorAll('.mts-ls')).forEach(function(tr){
+      var n=tr.getAttribute('data-name'), vv=tr.querySelector('.mts-ls-v').value, pp=tr.querySelector('.mts-ls-p').value, dt=tr.querySelector('.mts-ls-d').value;
+      if (dt && (vv!=='' || pp!=='')) ls[n]={ asOf:dt, vacation:vv===''?0:parseFloat(vv), pto:pp===''?0:parseFloat(pp) };
+    });
+    out.leaveStart=ls;
+  }
   return out;
 }
 function mtsHolChange(elm){
@@ -406,6 +516,10 @@ function mtsHolChange(elm){
   else r[f]=parseInt(elm.value,10);
   var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join('');
 }
+function mtsAddTier(){ var box=document.getElementById('mts-tiers'); if(!box) return; var d=document.createElement('div'); d.style.marginBottom='4px';
+  var inp='padding:6px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px';
+  d.innerHTML='After <input type="number" class="mts-tier-y" min="0" step="0.5" value="" style="'+inp+';width:64px"> years: <input type="number" class="mts-tier-d" min="0" step="0.5" value="" style="'+inp+';width:64px"> days per year <button class="btn btn-outline btn-sm" style="padding:1px 8px" onclick="this.parentNode.remove()">✕</button>';
+  box.appendChild(d); }
 function mtsAddHoliday(){ _mtsHolidays.push({ id:'h-'+Date.now(), name:'New holiday', type:'fixed', month:1, day:1, paid:true, observed:true });
   var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join(''); }
 function mtsRemoveHoliday(i){ if(!confirm('Remove "'+(_mtsHolidays[i]&&_mtsHolidays[i].name)+'" from the holiday list?')) return; _mtsHolidays.splice(i,1);
@@ -416,6 +530,8 @@ function saveMsTimeSettings(){
   var next=_mtsCollect();
   if (!next.workdays.length){ showToast('Pick at least one scheduled workday','error'); return; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(next.periodAnchor)){ showToast('Enter a pay period start date','error'); return; }
+  var _noDate=Array.prototype.slice.call(document.querySelectorAll('.mts-ls')).filter(function(tr){ return !tr.querySelector('.mts-ls-d').value && (tr.querySelector('.mts-ls-v').value!=='' || tr.querySelector('.mts-ls-p').value!==''); });
+  if (_noDate.length){ showToast('Add the "as of" date for '+_noDate[0].getAttribute('data-name')+'\'s starting balance','error'); return; }
   var prev=(DB.settings&&DB.settings.payroll)||null;
   DB.settings=Object.assign({}, DB.settings, { payroll: next });
   saveDB();
@@ -636,7 +752,7 @@ function isHoliday(dateStr){ return isCompanyHoliday(dateStr); }
 
 if (typeof window!=='undefined'){
   window.renderMsTimeSettings=renderMsTimeSettings; window.saveMsTimeSettings=saveMsTimeSettings; window.mtsHolChange=mtsHolChange;
-  window.mtsAddHoliday=mtsAddHoliday; window.mtsRemoveHoliday=mtsRemoveHoliday; window.renderPayrollTab=renderPayrollTab;
+  window.mtsAddHoliday=mtsAddHoliday; window.mtsAddTier=mtsAddTier; window.mtsRemoveHoliday=mtsRemoveHoliday; window.renderPayrollTab=renderPayrollTab;
   window.markPayrollProcessed=markPayrollProcessed; window.payrollKeepRecord=payrollKeepRecord; window.payrollGrantHoliday=payrollGrantHoliday;
   window.payrollLockAllFor=payrollLockAllFor; window.exportPayrollWeeklyCSV=exportPayrollWeeklyCSV; window.printPayrollWeekly=printPayrollWeekly;
   window.exportPayrollCSV=exportPayrollCSV; window.buildPayroll=buildPayroll; window.getPayPeriodByOffset=getPayPeriodByOffset; window.isHoliday=isHoliday;
