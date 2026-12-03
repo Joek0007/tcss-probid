@@ -6530,43 +6530,13 @@ function rolloverLeave(techName) {
 // ============================================================
 // END TIME TRACKING GAPS
 // ============================================================
-// 8 TCSS holidays per spec Section 12
+// Holidays now come from Settings → Time & Payroll (js/payroll.js)
 // ============================================================
-function getTCSSHolidays(year) {
-  var y = year || new Date().getFullYear();
-  function easterSunday(y) {
-    var a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=(h+l-7*m+114)%31+1;
-    return new Date(y,mo-1,da);
-  }
-  var easter = easterSunday(y);
-  var easterFri = new Date(easter); easterFri.setDate(easter.getDate()-2);
-  // Memorial Day: last Monday in May
-  var memDay = new Date(y,4,31);
-  while(memDay.getDay()!==1) memDay.setDate(memDay.getDate()-1);
-  // Labor Day: first Monday in September
-  var laborDay = new Date(y,8,1);
-  while(laborDay.getDay()!==1) laborDay.setDate(laborDay.getDate()+1);
-  // Thanksgiving: 4th Thursday in November
-  var thanksgiving = new Date(y,10,1);
-  while(thanksgiving.getDay()!==4) thanksgiving.setDate(thanksgiving.getDate()+1);
-  thanksgiving.setDate(thanksgiving.getDate()+21);
+// r322: getTCSSHolidays() moved to js/payroll.js (settings-driven payroll engine)
 
-  return [
-    {name:"New Year's Day",      date:new Date(y,0,1).toISOString().split('T')[0]},
-    {name:"Easter Friday",        date:easterFri.toISOString().split('T')[0]},
-    {name:"Memorial Day",         date:memDay.toISOString().split('T')[0]},
-    {name:"Independence Day",     date:new Date(y,6,4).toISOString().split('T')[0]},
-    {name:"Labor Day",            date:laborDay.toISOString().split('T')[0]},
-    {name:"Thanksgiving",         date:thanksgiving.toISOString().split('T')[0]},
-    {name:"Christmas Eve",        date:new Date(y,11,24).toISOString().split('T')[0]},
-    {name:"Christmas Day",        date:new Date(y,11,25).toISOString().split('T')[0]}
-  ];
-}
 
-function isHoliday(dateStr) {
-  var year = parseInt((dateStr||'').split('-')[0]);
-  return getTCSSHolidays(year).find(function(h){ return h.date === dateStr; }) || null;
-}
+// r322: isHoliday() moved to js/payroll.js (settings-driven payroll engine)
+
 
 // ============================================================
 // FEATURE 2: TIME OFF REQUEST WORKFLOW
@@ -6683,14 +6653,24 @@ function resolveTimeOff(id, status) {
   r.resolvedAt = getTodayISO();
   r.resolvedBy = _currentUser ? _currentUser.full_name : 'Admin';
   // If approved vacation/PTO, log it as a work day entry
+  // r322: ONE day record per request (id from the request), so approving twice — or on two devices —
+  // updates it instead of adding another 8 h (Dawn's Oct 23 had six). Denying removes its paid minutes.
+  if (!DB.workDays) DB.workDays=[];
+  var _toffId='wd-toff-'+r.id, _toff=DB.workDays.find(function(d){ return d && d.id===_toffId; });
   if (status==='approved' && (r.type==='vacation'||r.type==='pto')) {
-    if (!DB.workDays) DB.workDays=[];
-    DB.workDays.push({
-      id:'wd-toff-'+Date.now(), techName:r.techName, date:r.startDate,
-      totalPaidMins:r.hours*60, onsiteMins:0, travelMins:0, lunchMins:0,
+    var _rec={
+      id:_toffId, techName:r.techName, date:r.startDate,
+      totalPaidMins:Math.round((parseFloat(r.hours)||0)*60), onsiteMins:0, travelMins:0, lunchMins:0,
       breakMins:0, jobName:'', dayType:r.type, approved:true,
       approvedBy:_currentUser?_currentUser.full_name:'Admin'
-    });
+    };
+    if (_toff) Object.assign(_toff,_rec); else { DB.workDays.push(_rec); _toff=_rec; }
+    if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(_toff);
+  } else if (status==='denied' && _toff && (_toff.totalPaidMins||0)>0) {
+    if (!Array.isArray(_toff.corrections)) _toff.corrections=[];
+    _toff.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:_currentUser?_currentUser.full_name:'Admin', reason:'Time-off request denied', original:{totalPaidMins:_toff.totalPaidMins} });
+    _toff.totalPaidMins=0; _toff.approved=false; _toff.corrected=true;
+    if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(_toff);
   }
   saveDB();
   // per-row cloud sync (upsert the resolved request immediately)
@@ -6704,127 +6684,17 @@ function resolveTimeOff(id, status) {
 // ============================================================
 // FEATURE 3: PAYROLL SUMMARY + EXPORT
 // ============================================================
-function getPayPeriodByOffset(offset) {
-  var anchor = new Date('2025-01-06');
-  var now = new Date();
-  var diffDays = Math.floor((now-anchor)/(1000*60*60*24));
-  var periodNum = Math.floor(diffDays/14) - (offset||0);
-  var start = new Date(anchor); start.setDate(start.getDate()+periodNum*14);
-  var end = new Date(start); end.setDate(end.getDate()+13);
-  return {start:start,end:end};
-}
+// r322: getPayPeriodByOffset() moved to js/payroll.js (settings-driven payroll engine)
 
-function renderPayrollTab() {
-  var el = document.getElementById('ts-payroll-content'); if(!el) return;
-  var lockEl = document.getElementById('ts-payroll-lock-warning');
-  // Pay visibility gate: role-level payroll permission OR per-user can_view_pay flag.
-  var _canViewPayroll = (typeof _canViewPay==='function')
-    ? _canViewPay()
-    : (_currentUser && ['owner','manager'].indexOf(_currentUser.role)>=0);
-  if (!_canViewPayroll) { el.innerHTML='<div style="color:#90a4ae;padding:20px;text-align:center">You do not have permission to view payroll.</div>'; return; }
-  // Finer toggle: hide the Export CSV button unless payroll.export is granted (body also enforces).
-  var _pxBtn = document.getElementById('ts-payroll-export-btn');
-  if (_pxBtn) _pxBtn.style.display = (typeof hasPermission!=='function' || hasPermission('payroll.export')) ? '' : 'none';
 
-  var offsetSel = document.getElementById('payroll-period-select');
-  var offset = offsetSel ? {current:0,prev1:1,prev2:2}[offsetSel.value]||0 : 0;
-  var pp = getPayPeriodByOffset(offset);
-  var ppStart = pp.start.toISOString().split('T')[0];
-  var ppEnd   = pp.end.toISOString().split('T')[0];
+// r322: renderPayrollTab() moved to js/payroll.js (settings-driven payroll engine)
 
-  // Check for open flags — block payroll if any unresolved
-  var openFlags = (DB.lunchFlags||[]).filter(function(f){ return f.status==='pending_review' && f.date>=ppStart && f.date<=ppEnd; });
-  if (lockEl) lockEl.style.display = openFlags.length ? 'block' : 'none';
 
-  // Gather work days for this period, grouped by tech
-  var days = (DB.workDays||[]).filter(function(d){ return d.date>=ppStart && d.date<=ppEnd; });
-  var holidays = getTCSSHolidays(pp.start.getFullYear());
+// r322: markPayrollProcessed() moved to js/payroll.js (settings-driven payroll engine)
 
-  // Build per-tech summaries
-  var techMap = {};
-  (DB.team||[]).forEach(function(m){ techMap[m.name]={name:m.name,rate:parseFloat(m.rate)||0,workedMins:0,vacMins:0,ptoMins:0,holidayMins:0,days:[]}; });
 
-  days.forEach(function(d){
-    if (!techMap[d.techName]) techMap[d.techName]={name:d.techName,rate:0,workedMins:0,vacMins:0,ptoMins:0,holidayMins:0,days:[]};
-    var t = techMap[d.techName];
-    t.days.push(d);
-    if (d.dayType==='vacation')      t.vacMins     += d.totalPaidMins||0;
-    else if (d.dayType==='pto')      t.ptoMins     += d.totalPaidMins||0;
-    else if (d.dayType==='holiday')  t.holidayMins += d.totalPaidMins||0;
-    else                             t.workedMins  += d.totalPaidMins||0;
-  });
+// r322: exportPayrollCSV() moved to js/payroll.js (settings-driven payroll engine)
 
-  // Auto-add holidays that fall in this period
-  holidays.forEach(function(h){ if(h.date>=ppStart&&h.date<=ppEnd){
-    Object.keys(techMap).forEach(function(name){
-      var alreadyHas = techMap[name].days.find(function(d){ return d.date===h.date; });
-      if(!alreadyHas) techMap[name].holidayMins+=480;
-    });
-  }});
-
-  var techs = Object.values(techMap).filter(function(t){ return t.workedMins||t.vacMins||t.ptoMins||t.holidayMins; });
-  if (!techs.length) { el.innerHTML='<div style="color:#90a4ae;padding:20px;text-align:center">No data for this pay period.</div>'; return; }
-
-  el.innerHTML =
-    '<div style="font-size:12px;color:#546e7a;margin-bottom:14px">'+formatDate(ppStart)+' — '+formatDate(ppEnd)+'</div>'+
-    techs.map(function(t){
-      var regMins  = Math.min(t.workedMins, 4800);
-      var otMins   = Math.max(0, t.workedMins - 4800);
-      var totalPay = (regMins/60*t.rate) + (otMins/60*t.rate*1.5) +
-                     ((t.vacMins+t.ptoMins+t.holidayMins)/60*t.rate);
-      var hasFlags = openFlags.find(function(f){ return f.techName===t.name; });
-      return '<div style="background:#f8f9fa;border-radius:10px;padding:14px;margin-bottom:10px">'+
-        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'+
-          '<div style="font-weight:700;font-size:14px">'+escHtml(t.name)+'</div>'+
-          '<div style="display:flex;align-items:center;gap:8px">'+
-            (hasFlags?'<span style="background:#ffebee;color:#c62828;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">⚠ Flags</span>':'')+
-            '<span style="font-weight:800;font-size:16px;color:#2e7d32">$'+totalPay.toFixed(2)+'</span>'+
-          '</div>'+
-        '</div>'+
-        '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px">'+
-          '<div class="ts-stat"><div class="ts-stat-val">'+fmtMins(t.workedMins)+'</div><div class="ts-stat-lbl">Worked</div></div>'+
-          '<div class="ts-stat" style="'+(otMins>0?'background:#fff3e0':'')+'"><div class="ts-stat-val" style="'+(otMins>0?'color:#e65100':'')+'">'+fmtMins(otMins)+'</div><div class="ts-stat-lbl">Overtime</div></div>'+
-          '<div class="ts-stat"><div class="ts-stat-val">'+fmtMins(t.vacMins+t.ptoMins+t.holidayMins)+'</div><div class="ts-stat-lbl">Leave/Holiday</div></div>'+
-        '</div>'+
-        '<div style="font-size:11px;color:#546e7a;display:flex;gap:14px">'+
-          (t.rate?'<span>$'+t.rate+'/hr</span>':'<span style="color:#c62828">No rate set</span>')+
-          '<span>Reg: $'+(regMins/60*t.rate).toFixed(2)+'</span>'+
-          (otMins?'<span>OT: $'+(otMins/60*t.rate*1.5).toFixed(2)+'</span>':'')+
-          (t.vacMins?'<span>Vac: $'+(t.vacMins/60*t.rate).toFixed(2)+'</span>':'')+
-          (t.ptoMins?'<span>PTO: $'+(t.ptoMins/60*t.rate).toFixed(2)+'</span>':'')+
-          (t.holidayMins?'<span>Hol: $'+(t.holidayMins/60*t.rate).toFixed(2)+'</span>':'')+
-        '</div>'+
-        ((!hasFlags && (typeof hasPermission!=='function' || hasPermission('payroll.process')))?'<button class="btn btn-success btn-sm" style="margin-top:10px" onclick="markPayrollProcessed(\''+escHtml(t.name)+'\',\''+ppStart+'\',\''+ppEnd+'\')">✓ Mark Processed</button>':'')+
-      '</div>';
-    }).join('');
-}
-
-function markPayrollProcessed(techName, ppStart, ppEnd) {
-  if (typeof _canViewPay==='function' && !_canViewPay()) { showToast('You do not have permission to process payroll','error'); return; }
-  if (typeof hasPermission==='function' && !hasPermission('payroll.process')) { showToast('You do not have permission to mark payroll processed','error'); return; }
-  if (!DB.payrollLog) DB.payrollLog=[];
-  DB.payrollLog.push({tech:techName,ppStart:ppStart,ppEnd:ppEnd,processedAt:new Date().toISOString(),processedBy:_currentUser?_currentUser.full_name:'Admin'});
-  saveDB();
-  showToast(techName+' payroll marked as processed','success');
-}
-
-function exportPayrollCSV() {
-  if (typeof _canViewPay==='function' && !_canViewPay()) { showToast('You do not have permission to export payroll','error'); return; }
-  if (typeof hasPermission==='function' && !hasPermission('payroll.export')) { showToast('You do not have permission to export payroll','error'); return; }
-  var offsetSel=document.getElementById('payroll-period-select');
-  var offset={current:0,prev1:1,prev2:2}[(offsetSel&&offsetSel.value)||'current']||0;
-  var pp=getPayPeriodByOffset(offset);
-  var ppStart=pp.start.toISOString().split('T')[0];
-  var ppEnd=pp.end.toISOString().split('T')[0];
-  var days=(DB.workDays||[]).filter(function(d){return d.date>=ppStart&&d.date<=ppEnd;});
-  var rows=[['Tech','Date','Total Paid Hrs','On Site Hrs','Travel Hrs','Vacation Hrs','PTO Hrs','Holiday Hrs','Day Type','Job']];
-  days.forEach(function(d){
-    rows.push([d.techName,d.date,((d.totalPaidMins||0)/60).toFixed(2),((d.onsiteMins||0)/60).toFixed(2),((d.travelMins||0)/60).toFixed(2),(d.dayType==='vacation'?(d.totalPaidMins||0)/60:0).toFixed(2),(d.dayType==='pto'?(d.totalPaidMins||0)/60:0).toFixed(2),(d.dayType==='holiday'?(d.totalPaidMins||0)/60:0).toFixed(2),d.dayType||'work',d.jobName||'']);
-  });
-  var csv=rows.map(function(r){return r.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"';}).join(',');}).join('\n');
-  downloadCSV('TCSS-Payroll-'+ppStart+'-to-'+ppEnd+'.csv',[csv]);
-  showToast('Payroll CSV exported','success');
-}
 
 // ============================================================
 // FEATURE 4: LIVE ACTIVITY PANEL
@@ -7123,6 +6993,12 @@ function _reconstructClockState(events){
   };
   function ms(x){ return x==null?null:(x instanceof Date?x.getTime():new Date(x).getTime()); }
   function mins(a,b){ return (a==null||b==null)?0:Math.round((b-a)/60000); }
+  function _newShift(){
+    if (!s.dayEnded) return;
+    s.travelOutStart=null; s.travelOutMins=0; s.onsiteStart=null; s.onsiteMins=0; s.travelBackStart=null; s.travelBackMins=0;
+    s.breakStart=null; s.breakMins=0; s.lunchStart=null; s.lunchMins=0; s.lunchCount=0; s.onsiteBreakBase=0;
+    s.sessionId=null; s.returnTo='base'; s.todayEvents=[]; s.homebaseStart=null; s.dayEnded=false;
+  }
   (events||[]).forEach(function(e){
     var t = ms(e.timestamp);
     switch(e.event_type){
@@ -7131,11 +7007,15 @@ function _reconstructClockState(events){
         // mid-shift (seen in real data) must NOT reset an in-progress day back to at_homebase —
         // otherwise the event replay loses the true status and the restore reverts the tech.
         if (s.status==='out' || s.status==='at_homebase') {
+          // r322: a NEW shift after the day was ended starts from zero. Before, the earlier shift's lunch /
+          // break / travel carried over, so a second shift on the same day was recorded short (Lisa 11/4: −52 min).
+          _newShift();
           s.status='at_homebase'; s.dayStart=t; s.homebaseStart=t; s.dayEnded=false; // new day — clear the terminal flag
           s.todayEvents.push({type:'day_start', time:t, label:'Started Day at Base'});
         }
         break;
       case 'travel_start':
+        _newShift();
         s.status='traveling'; if(e.session_id) s.sessionId=e.session_id;
         s.dayStart=t; s.travelOutStart=t; s.jobId=e.job_id||s.jobId; s.jobName=e.job_name||s.jobName;
         s.todayEvents.push({type:'travel_start', time:t, label:'Started Travel', jobId:s.jobId, jobName:s.jobName}); break;
@@ -7157,6 +7037,7 @@ function _reconstructClockState(events){
         s.todayEvents.push({type:'job_change', time:t, label:'Traveling to next job', jobId:s.jobId, jobName:s.jobName}); break;
       // #2 — office working leg (start-of-day "Work at Office", or "Return to Office" after a WO).
       case 'office_start':
+        _newShift();
         if (s.travelBackStart){ s.travelBackMins += mins(s.travelBackStart, t); s.travelBackStart=null; } // close the return trip
         s.status='office'; s.jobId='office'; s.jobName='Office / General'; s.onsiteStart=null; s.travelOutStart=null;
         s.todayEvents.push({type:'office_start', time:t, label:'At the Office', jobId:'office', jobName:'Office / General'}); break;

@@ -257,7 +257,7 @@ async function _beginTravel(jobId, jobName){
       var sessionId=_clockNewId();
       var session={id:sessionId,user_id:_currentUser?_currentUser.id:null,user_name:_currentUser?_currentUser.full_name:'Unknown',
         job_id:jobId,job_name:jobName,status:'traveling',clock_in_at:(_clockState.dayStart||now).toISOString(),
-        clock_in_lat:lat,clock_in_lng:lng,date:now.toISOString().split('T')[0]};
+        clock_in_lat:lat,clock_in_lng:lng,date:dateStr(now)};
       await _clockSubmit({kind:'session_upsert', row:session});   // online: writes now; offline: queues + syncs on reconnect
       _clockState.sessionId=sessionId;
     } else {
@@ -303,7 +303,7 @@ async function doWorkAtOffice(){
     var sessionId=_clockNewId();
     var session={id:sessionId,user_id:_currentUser?_currentUser.id:null,user_name:_currentUser?_currentUser.full_name:'Unknown',
       job_id:'office',job_name:'Office / General',status:'clocked_in',clock_in_at:(_clockState.dayStart||now).toISOString(),
-      clock_in_lat:_clockState.gpsLat,clock_in_lng:_clockState.gpsLng,date:now.toISOString().split('T')[0]};
+      clock_in_lat:_clockState.gpsLat,clock_in_lng:_clockState.gpsLng,date:dateStr(now)};
     await _clockSubmit({kind:'session_upsert', row:session});
     _clockState.sessionId=sessionId;
   } else {
@@ -464,7 +464,7 @@ function _computeClockDayTotals(st, endTime){
 function _localDateStr(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function _splitClockDay(t0, endTime, st, LONG_DAY_MINS){
   LONG_DAY_MINS = LONG_DAY_MINS || (16*60);
-  var MAX = 24*60*60000;
+  var MAX = (((typeof payrollCfg==='function') ? payrollCfg().autoStopHours : 24) || 24)*60*60000;   // r322: Settings → Time & Payroll
   var autoStopped = false;
   if (endTime - t0 > MAX){ endTime = new Date(t0.getTime()+MAX); autoStopped = true; }
   var full = _computeClockDayTotals(st, endTime);          // breakdown over the (capped) span
@@ -583,8 +583,13 @@ function _buildDaySegments(events){
   return segs;
 }
 
+var _arriveBackBusy=false;   // r322: one end-of-day at a time (a double tap wrote the same shift twice)
 async function _doArriveBackActual(){
+  if (_arriveBackBusy || _clockState.status==='out') return;
+  _arriveBackBusy=true;
   getGPS(async function(lat,lng,acc){
+   try {
+    if (_clockState.status==='out') return;
     var now=new Date();
     var travelBackMins=_clockState.travelBackStart?Math.round((now-_clockState.travelBackStart)/60000):0;
     _clockState.travelBackMins+=travelBackMins;
@@ -613,14 +618,19 @@ async function _doArriveBackActual(){
     if (!DB.workDays) DB.workDays = [];
     var _t0 = _clockState.homebaseStart || _clockState.dayStart ||
               (_clockState.todayEvents && _clockState.todayEvents.length ? new Date(_clockState.todayEvents[0].time) : now);
-    var _evInStartOrder = _clockState.todayEvents.map(function(e){ return Object.assign({},e,{time:e.time instanceof Date?e.time.toISOString():e.time}); });
+    // r322: only THIS shift's punches — the earlier shift(s) of the same day are already saved with their own
+    // record (before, every later record re-carried them, and its per-job segments double-counted job costing).
+    var _shiftEv = _clockState.todayEvents, _prevEnd = -1;
+    for (var _ei=0; _ei<_shiftEv.length-1; _ei++){ if (_shiftEv[_ei] && _shiftEv[_ei].type==='day_end') _prevEnd=_ei; }
+    var _evInStartOrder = _shiftEv.slice(_prevEnd+1).map(function(e){ return Object.assign({},e,{time:e.time instanceof Date?e.time.toISOString():e.time}); });
     var _split = _splitClockDay(_t0, now, _clockState);
     // #2: per-DESTINATION segments (office/WO legs) derived from the SAME event timeline. On a
     // same-day shift these replace the linear office/travel/onsite split with the ACCURATE breakdown
     // (pay-neutral — totalPaidMins is unchanged) and ride along for per-job costing + the day ribbon.
     var _destSegs = _buildDaySegments(_evInStartOrder);
     var _sameDay = !_split.crossesMidnight;
-    var _baseId = 'wd-'+Date.now();
+    // r322: one id per clock SESSION, so two devices (or a retry) closing the same shift write ONE record
+    var _baseId = _clockState.sessionId ? 'wd-s-'+String(_clockState.sessionId).replace(/[^A-Za-z0-9]/g,'') : 'wd-'+Date.now();
     _split.segments.forEach(function(seg, i){
       var _rec = {
         id:            i===0 ? _baseId : _baseId+'-'+i,
@@ -651,7 +661,8 @@ async function _doArriveBackActual(){
         }
         _rec.segments=_destSegs;   // per-destination breakdown (office/WO) for costing + the day-ribbon board
       }
-      DB.workDays.push(_rec);
+      var _ix = DB.workDays.findIndex(function(x){ return x && x.id===_rec.id; });
+      if (_ix>=0) DB.workDays[_ix]=_rec; else DB.workDays.push(_rec);
     });
     // r49: report the CAPPED sum across segments (not the raw span) so a 24h-capped runaway doesn't toast
     // "435h", and an overnight shift's reported total matches the two day records that were written.
@@ -669,7 +680,9 @@ async function _doArriveBackActual(){
     _clockState.returnTo='base';
     _eodReminderShown=false;hideEodReminder();updateClockUI();
     _writeClockSegmentEntries(_destSegs, _capTotal);   // r43/r49/#2: close the day line, split into per-destination itemized rows when the day bounced
+   } finally { _arriveBackBusy=false; }
   });
+  setTimeout(function(){ _arriveBackBusy=false; }, 120000);   // safety: never leave the guard stuck if GPS never answers
 }
 
 // r43 PHASE 1 — "the clock IS the timesheet." Clocking in opens ONE itemized time_entries line for the
@@ -1270,8 +1283,8 @@ function _saveFieldSettingsOld(){
 }
 
 // EOD REMINDER
-function scheduleEodReminder(){clearInterval(window._eodInterval);window._eodInterval=setInterval(function(){if(_clockState.status==='out'){clearInterval(window._eodInterval);return;}var now=new Date(),h=now.getHours(),m=now.getMinutes();if((h===16&&m>=45)||h>=17){if(!_eodReminderShown){_eodReminderShown=true;showEodReminder();}}},60000);}
-function showEodReminder(){if(document.getElementById('eod-reminder'))return;var div=document.createElement('div');div.id='eod-reminder';div.className='eod-reminder';var btn=_clockState.status==='onsite'?'<button class="eod-clock-out-btn" onclick="doLeaveOnSite()">Leave Site</button>':_clockState.status==='returning'?'<button class="eod-clock-out-btn" onclick="doArriveBack()">End Day</button>':'<button class="eod-clock-out-btn" onclick="doArriveBack()">Clock Out</button>';div.innerHTML='<div class="eod-reminder-text">⏰ After 4:45pm — don\'t forget to clock out!</div>'+btn+'<button onclick="hideEodReminder()" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0 4px">×</button>';document.body.appendChild(div);}
+function scheduleEodReminder(){clearInterval(window._eodInterval);window._eodInterval=setInterval(function(){if(_clockState.status==='out'){clearInterval(window._eodInterval);return;}var now=new Date(),_eo=String(((typeof payrollCfg==='function')?payrollCfg().eodReminder:'16:45')||'16:45').split(':'),_eh=parseInt(_eo[0],10),_em=parseInt(_eo[1],10)||0;if(isNaN(_eh)){_eh=16;_em=45;}if(now.getHours()*60+now.getMinutes()>=_eh*60+_em){if(!_eodReminderShown){_eodReminderShown=true;showEodReminder();}}},60000);}
+function showEodReminder(){if(document.getElementById('eod-reminder'))return;var div=document.createElement('div');div.id='eod-reminder';div.className='eod-reminder';var btn=_clockState.status==='onsite'?'<button class="eod-clock-out-btn" onclick="doLeaveOnSite()">Leave Site</button>':_clockState.status==='returning'?'<button class="eod-clock-out-btn" onclick="doArriveBack()">End Day</button>':'<button class="eod-clock-out-btn" onclick="doArriveBack()">Clock Out</button>';div.innerHTML='<div class="eod-reminder-text">⏰ It\'s the end of the day — don\'t forget to clock out!</div>'+btn+'<button onclick="hideEodReminder()" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0 4px">×</button>';document.body.appendChild(div);}
 function hideEodReminder(){var el=document.getElementById('eod-reminder');if(el)el.remove();}
 
 // TIMESHEET TABS
@@ -1303,19 +1316,12 @@ function fmtMins(mins) {
   return h+'h '+m+'m';
 }
 
-function getPayPeriodDates() {
-  // Bi-weekly pay periods anchored to Jan 6, 2025 (confirmed Monday)
-  // Weeks always run Monday–Sunday per TCSS policy
-  var anchor = new Date('2025-01-06T00:00:00'); // Monday
-  var now    = new Date();
-  // Work in local midnight to avoid DST drift
-  var anchorMidnight = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
-  var todayMidnight  = new Date(now.getFullYear(),    now.getMonth(),    now.getDate());
-  var diffDays  = Math.round((todayMidnight - anchorMidnight) / (1000*60*60*24));
-  var periodNum = Math.floor(diffDays / 14);
-  var startDate = new Date(anchorMidnight); startDate.setDate(anchorMidnight.getDate() + periodNum*14);
-  var endDate   = new Date(startDate);       endDate.setDate(startDate.getDate() + 13);
-  return { start: startDate, end: endDate };
+function getPayPeriodDates(offset) {
+  // r322: from Settings → Time & Payroll (js/payroll.js); falls back to the old bi-weekly Mon 2025-01-06 anchor
+  if (typeof payPeriodByOffset==='function'){ var p=payPeriodByOffset(offset||0); return { start:p.start, end:p.end }; }
+  var anchor=new Date(2025,0,6), now=new Date(), t=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  var n=Math.floor(Math.round((t-anchor)/86400000)/14)-(offset||0), st=new Date(anchor); st.setDate(anchor.getDate()+n*14);
+  var en=new Date(st); en.setDate(st.getDate()+13); return { start:st, end:en };
 }
 
 function getWeekDates() {
@@ -1323,15 +1329,19 @@ function getWeekDates() {
   var now = new Date();
   var todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   var dow = todayMidnight.getDay(); // 0=Sun, 1=Mon ... 6=Sat
-  var daysFromMonday = dow === 0 ? 6 : dow - 1; // Sun→6, Mon→0, Tue→1 ...
+  var _wws = (typeof payrollCfg==='function') ? payrollCfg().workweekStart : 1;   // r322: Settings → Time & Payroll (default Monday)
+  var daysFromMonday = (dow - _wws + 7) % 7;
   var weekStart = new Date(todayMidnight); weekStart.setDate(todayMidnight.getDate() - daysFromMonday);
   var weekEnd   = new Date(weekStart);     weekEnd.setDate(weekStart.getDate() + 6);
   return { start: weekStart, end: weekEnd };
 }
 
-function dateStr(d) { return d.toISOString().split('T')[0]; }
+function dateStr(d) { return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }   // r322: LOCAL date (toISOString is UTC — flipped to tomorrow after 7 PM ET)
 
 function formatDate(d) {
+  // r322: a 'YYYY-MM-DD' string is a LOCAL calendar day. new Date('2026-11-09') is UTC midnight, which is
+  // Sun Nov 8 in the US — every Timesheets date label (incl. the Today header) showed one day early.
+  if (typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) { var p=d.split('-'); d=new Date(+p[0], +p[1]-1, +p[2]); }
   return new Date(d).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
 }
 
@@ -1390,12 +1400,14 @@ async function loadTimesheets() {
   // This week
   var week = getWeekDates();
   var weekDays = myDays.filter(function(d){ return d.date >= dateStr(week.start) && d.date <= dateStr(week.end); });
+  // r322: the same shift saved twice counts once (see js/payroll.js payrollDays)
+  if (typeof payrollDays==='function') { var _wkIds={}; payrollDays(weekDays, myName, dateStr(week.start), dateStr(week.end)).counted.forEach(function(d){ _wkIds[d.id]=1; }); weekDays = weekDays.filter(function(d){ return _wkIds[d.id]; }); }
   var weekTotalPaid = weekDays.reduce(function(s,d){ return s + (d.totalPaidMins||0); }, 0);
   var weekOnsite    = weekDays.reduce(function(s,d){ return s + (d.onsiteMins||0); }, 0);
   var weekTravel    = weekDays.reduce(function(s,d){ return s + (d.travelMins||0); }, 0);
   var weekEl = document.getElementById('ts-this-week-content');
   if (weekEl) {
-    var otMins = Math.max(0, weekTotalPaid - 2400); // over 40 hours
+    var otMins = (typeof weeklyOvertimeMins==='function') ? weeklyOvertimeMins(weekDays) : Math.max(0, weekTotalPaid - 2400); // r322: worked hours over the weekly threshold (paid leave excluded)
     weekEl.innerHTML =
       '<div style="font-size:11px;color:#90a4ae;margin-bottom:8px">'+formatDate(dateStr(week.start))+' — '+formatDate(dateStr(week.end))+'</div>'+
       '<div class="ts-stat-grid">'+
@@ -1422,11 +1434,13 @@ async function loadTimesheets() {
   if (ppDatesEl) ppDatesEl.textContent = formatDate(dateStr(pp.start))+' — '+formatDate(dateStr(pp.end));
 
   var ppDays = myDays.filter(function(d){ return d.date >= dateStr(pp.start) && d.date <= dateStr(pp.end); });
+  if (typeof payrollDays==='function') { var _ppIds={}; payrollDays(ppDays, myName, dateStr(pp.start), dateStr(pp.end)).counted.forEach(function(d){ _ppIds[d.id]=1; }); ppDays = ppDays.filter(function(d){ return _ppIds[d.id]; }); }
   var ppTotalPaid  = ppDays.reduce(function(s,d){ return s + (d.totalPaidMins||0); }, 0);
   var ppOnsite     = ppDays.reduce(function(s,d){ return s + (d.onsiteMins||0); }, 0);
   var ppTravel     = ppDays.reduce(function(s,d){ return s + (d.travelMins||0); }, 0);
-  var ppRegMins    = Math.min(ppTotalPaid, 4800); // 80 hours
-  var ppOtMins     = Math.max(0, ppTotalPaid - 4800);
+  // r322: overtime is per WORKWEEK (FLSA — never averaged over the two-week period)
+  var ppOtMins     = (typeof weeklyOvertimeMins==='function') ? weeklyOvertimeMins(ppDays) : Math.max(0, ppTotalPaid - 4800);
+  var ppRegMins    = Math.max(0, ppTotalPaid - ppOtMins);
 
   var ppEl = document.getElementById('ts-pay-period-content');
   if (ppEl) {
@@ -2493,10 +2507,8 @@ function applyTsPreset() {
     var pp = getPayPeriodDates();
     from = dateStr(pp.start); to = dateStr(pp.end);
   } else if (preset === 'last_period') {
-    var pp = getPayPeriodDates();
-    var ls = new Date(pp.start); ls.setDate(pp.start.getDate()-14);
-    var le = new Date(pp.end);   le.setDate(pp.end.getDate()-14);
-    from = dateStr(ls); to = dateStr(le);
+    var pp = getPayPeriodDates(1);
+    from = dateStr(pp.start); to = dateStr(pp.end);
   } else {
     // custom — don't change inputs
     return;
@@ -2607,8 +2619,13 @@ function _renderAllEmployeesSummary(el, entries, workDays, fromDate, toDate, fil
     }
   });
 
+  // r322: the same shift saved twice counts once; overtime per workweek (computed below)
+  var _cntIds = null;
+  if (typeof payrollDays==='function') { _cntIds={}; var _tn={}; workDays.forEach(function(d){ _tn[d.techName]=1; });
+    Object.keys(_tn).forEach(function(n){ payrollDays(workDays, n, fromDate||'0000-01-01', toDate||'9999-12-31').counted.forEach(function(d){ _cntIds[d.id]=1; }); }); }
   // Fill in from workDays for techs with no timeEntries
   workDays.forEach(function(d) {
+    if (_cntIds && !_cntIds[d.id]) return;
     // r43: a clock-sourced day line does NOT count as "has entries" here — a clocked day's numbers come
     // from its workDay (correct travel/onsite split), exactly as before Phase 1. Only a real manual entry
     // suppresses the workDay fill.
@@ -2634,7 +2651,8 @@ function _renderAllEmployeesSummary(el, entries, workDays, fromDate, toDate, fil
 
   var rows = techList.map(function(t) {
     var totalWorked = t.workMins + t.travelMins + t.officeMins;
-    var otMins      = Math.max(0, totalWorked - 4800); // 80hrs per period
+    var _tDays      = workDays.filter(function(d){ return d.techName===t.name && (!_cntIds || _cntIds[d.id]); });
+    var otMins      = (typeof weeklyOvertimeMins==='function') ? Math.min(totalWorked, weeklyOvertimeMins(_tDays)) : Math.max(0, totalWorked - 4800);   // r322: per workweek
     var regMins     = totalWorked - otMins;
     var leaveMins   = t.ptoMins + t.vacMins + t.holMins;
     var totalPay    = t.rate ? (regMins/60*t.rate + otMins/60*t.rate*1.5 + leaveMins/60*t.rate) : null;

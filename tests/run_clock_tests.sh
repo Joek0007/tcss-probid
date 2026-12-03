@@ -64,6 +64,7 @@ echo "── r318 invoice email opens Review & Send (From/To/CC/Subject + live p
 echo "── r319 TCSS↔DCC switch on an invoice or work order re-prices STANDARD labor (custom rates kept), like quotes ──"; node tests/brand_switch_labor_reprice_r319.test.js
 echo "── r320 rich-text: follow-along toolbar, shortcuts, Word-style brush, point sizes ──"; node tests/rte_follow_shortcuts_brush_pt_r320.test.js
 echo "── r321 shared toolbar: Highlight, Line, Word-style Brush on every rich editor ──"; node tests/rte_shared_brush_hilite_line_r321.test.js
+echo "── r322 payroll: weekly OT, duplicate shifts vs real multi-shift days, settings holidays + before/after rule, local dates ──"; node tests/payroll_engine_r322.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

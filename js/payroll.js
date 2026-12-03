@@ -1,0 +1,646 @@
+// ============================================================
+// r322 — PAYROLL ENGINE (pure, settings-driven, no DOM)
+// One place for: company payroll settings, the holiday calendar + eligibility rule, pay periods,
+// workweeks, duplicate-shift detection, and the weekly overtime math. The Payroll tab, My Hours,
+// the All-Employees summary and the weekly payroll summary all read from here so every screen agrees.
+//
+// Rules (MAP-phase0-payroll-correctness-and-holiday-settings-2026-12-02):
+//  * Overtime is per WORKWEEK (FLSA: no averaging across weeks), threshold a setting (default 40 h).
+//  * Paid leave (holiday / PTO / vacation) does NOT count toward overtime unless `otCountsLeave`.
+//  * A person may have several day records on one date (each clock-out writes one) — that is NOT a
+//    duplicate. A duplicate is the SAME shift written twice (same shift start), or the same time-off
+//    day approved twice. Duplicates are counted once and flagged for the office to resolve.
+//  * Holidays come from Settings (seeded with common US holidays; nothing is hard-coded per company).
+//    Weekend holidays can shift (Sat→Fri, Sun→Mon). Optional eligibility rule: must have worked the
+//    nearest scheduled workday before AND after (approved PTO can count); a manager can grant it.
+//  * All dates are LOCAL calendar dates (never toISOString(), which is UTC and flips after 7 PM ET).
+// ============================================================
+
+var PAYROLL_DEFAULT_HOLIDAYS = [
+  { id:'h-newyear',      name:"New Year's Day",   type:'fixed',  month:1,  day:1,  paid:true, observed:true },
+  { id:'h-goodfriday',   name:'Good Friday',      type:'easter', offset:-2,          paid:true, observed:true },
+  { id:'h-memorial',     name:'Memorial Day',     type:'nth',    month:5,  weekday:1, n:-1, paid:true, observed:true },
+  { id:'h-independence', name:'Independence Day', type:'fixed',  month:7,  day:4,  paid:true, observed:true },
+  { id:'h-labor',        name:'Labor Day',        type:'nth',    month:9,  weekday:1, n:1,  paid:true, observed:true },
+  { id:'h-thanksgiving', name:'Thanksgiving',     type:'nth',    month:11, weekday:4, n:4,  paid:true, observed:true },
+  { id:'h-xmaseve',      name:'Christmas Eve',    type:'fixed',  month:12, day:24, paid:true, observed:true },
+  { id:'h-xmas',         name:'Christmas Day',    type:'fixed',  month:12, day:25, paid:true, observed:true }
+];
+
+var PAYROLL_DEFAULTS = {
+  workweekStart: 1,                       // 0=Sun … 6=Sat (default Monday)
+  workdays: [1,2,3,4,5],                  // scheduled workdays (for the holiday before/after rule)
+  periodFreq: 'biweekly',                 // 'weekly' | 'biweekly'
+  periodAnchor: '2025-01-06',             // a workweek-start date that began a pay period
+  otWeeklyMins: 2400,                     // 40 h
+  otCountsLeave: false,                   // paid leave counts toward the OT threshold?
+  holidayWeekend: 'nearest',              // 'nearest' (Sat→Fri, Sun→Mon) | 'skip' (weekend holiday not observed, no pay)
+  holidayRequireAdjacent: true,           // must work nearest scheduled workday before AND after
+  holidayPtoCounts: true,                 // approved PTO/vacation on those days counts as present
+  holidayHours: 8,                        // default paid hours per holiday
+  holidayExclude: [],                     // team member names that never get automatic holiday pay
+  eodReminder: '16:45',                   // end-of-day clock-out reminder (HH:MM, local)
+  autoStopHours: 24,                      // forgotten clock-out cap (hours) — capped + flagged
+  holidays: PAYROLL_DEFAULT_HOLIDAYS
+};
+
+function _pd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _pdParse(s){ var p=String(s||'').split('-'); return new Date(+p[0], (+p[1]||1)-1, +p[2]||1); }
+function _pdAdd(s, n){ var d=_pdParse(s); d.setDate(d.getDate()+n); return _pd(d); }
+function _pdDow(s){ return _pdParse(s).getDay(); }
+
+function payrollCfg(){
+  var s = (typeof DB!=='undefined' && DB && DB.settings && DB.settings.payroll) || {};
+  var c = {};
+  for (var k in PAYROLL_DEFAULTS) c[k] = (s[k]!==undefined && s[k]!==null) ? s[k] : PAYROLL_DEFAULTS[k];
+  if (!Array.isArray(c.holidays) || !c.holidays.length) c.holidays = PAYROLL_DEFAULT_HOLIDAYS;
+  if (!Array.isArray(c.workdays) || !c.workdays.length) c.workdays = PAYROLL_DEFAULTS.workdays;
+  if (!Array.isArray(c.holidayExclude)) c.holidayExclude = [];
+  c.workweekStart = parseInt(c.workweekStart,10); if (isNaN(c.workweekStart)) c.workweekStart = 1;
+  c.otWeeklyMins = parseInt(c.otWeeklyMins,10) || 2400;
+  c.holidayHours = parseFloat(c.holidayHours) || 0;
+  c.autoStopHours = parseFloat(c.autoStopHours) || 24;
+  if (c.periodFreq!=='weekly') c.periodFreq = 'biweekly';
+  return c;
+}
+
+// ── Holidays ──────────────────────────────────────────────────────────────
+function _easterSunday(y){
+  var a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),
+      h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),
+      mo=Math.floor((h+l-7*m+114)/31),da=(h+l-7*m+114)%31+1;
+  return new Date(y,mo-1,da);
+}
+function holidayActualDate(rule, y){
+  if (!rule) return null;
+  if (rule.type==='fixed') return new Date(y, (rule.month||1)-1, rule.day||1);
+  if (rule.type==='easter'){ var e=_easterSunday(y); e.setDate(e.getDate()+(parseInt(rule.offset,10)||0)); return e; }
+  if (rule.type==='nth'){
+    var m=(rule.month||1)-1, wd=parseInt(rule.weekday,10)||0, n=parseInt(rule.n,10)||1, d;
+    if (n<0){ d=new Date(y,m+1,0); while(d.getDay()!==wd) d.setDate(d.getDate()-1); }
+    else { d=new Date(y,m,1); while(d.getDay()!==wd) d.setDate(d.getDate()+1); d.setDate(d.getDate()+(n-1)*7); if(d.getMonth()!==m) return null; }
+    return d;
+  }
+  if (rule.type==='date' && rule.date){ var dd=_pdParse(rule.date); return dd.getFullYear()===y ? dd : null; }   // one-off date
+  return null;
+}
+// Observed company holidays for a year: [{id,name,date (observed),actual,paid,hours,shifted}]
+function companyHolidays(y, cfg){
+  cfg = cfg || payrollCfg();
+  var out=[], taken={};
+  var rules=(cfg.holidays||[]).filter(function(r){ return r && r.observed!==false; });
+  // unshifted (weekday) holidays claim their dates first, so a shifted one never lands on top of them
+  var actuals=rules.map(function(r){ var d=holidayActualDate(r,y); return d?{r:r,d:d}:null; }).filter(Boolean);
+  actuals.forEach(function(a){ var w=a.d.getDay(); if (!(cfg.holidayWeekend==='nearest' && (w===0||w===6))) taken[_pd(a.d)]=1; });
+  actuals.forEach(function(a){
+    var r=a.r, d=a.d, actual=_pd(d), obs=new Date(d.getTime());
+    if (cfg.holidayWeekend==='skip' && (obs.getDay()===6 || obs.getDay()===0)) return;   // weekend holiday: no day off, no pay
+    if (cfg.holidayWeekend==='nearest' && (obs.getDay()===6 || obs.getDay()===0)){
+      var step = obs.getDay()===6 ? -1 : 1;                       // Sat → Friday, Sun → Monday
+      obs.setDate(obs.getDate()+step);
+      // already a holiday that day (e.g. Christmas on Sat with Christmas Eve on Fri) → keep moving the same way
+      while (taken[_pd(obs)] || obs.getDay()===0 || obs.getDay()===6) obs.setDate(obs.getDate()+step);
+      taken[_pd(obs)]=1;
+    }
+    out.push({ id:r.id||r.name, name:r.name||'Holiday', date:_pd(obs), actual:actual, shifted:_pd(obs)!==actual,
+               paid:r.paid!==false, hours:(r.hours!=null && r.hours!=='' ? parseFloat(r.hours) : cfg.holidayHours) });
+  });
+  return out.sort(function(a,b){ return a.date<b.date?-1:a.date>b.date?1:0; });
+}
+function companyHolidaysInRange(from, to, cfg){
+  cfg = cfg || payrollCfg();
+  var y0=+from.slice(0,4), y1=+to.slice(0,4), out=[];
+  for (var y=y0-1; y<=y1+1; y++) companyHolidays(y,cfg).forEach(function(h){ if(h.date>=from && h.date<=to) out.push(h); });
+  return out;
+}
+function isCompanyHoliday(dateStr, cfg){
+  return companyHolidaysInRange(dateStr, dateStr, cfg)[0] || null;
+}
+
+// ── Periods + workweeks ───────────────────────────────────────────────────
+function workweekStartOf(dateStr, cfg){
+  cfg = cfg || payrollCfg();
+  var back = (_pdDow(dateStr) - cfg.workweekStart + 7) % 7;
+  return _pdAdd(dateStr, -back);
+}
+// offset 0 = the period containing `today`, 1 = previous, …
+function payPeriodByOffset(offset, cfg, today){
+  cfg = cfg || payrollCfg();
+  today = today || (typeof getTodayISO==='function' ? getTodayISO() : _pd(new Date()));
+  var len = cfg.periodFreq==='weekly' ? 7 : 14;
+  var anchor = workweekStartOf(cfg.periodAnchor || PAYROLL_DEFAULTS.periodAnchor, cfg);   // keep periods aligned to workweeks
+  var diff = Math.round((_pdParse(today) - _pdParse(anchor)) / 86400000);
+  var num = Math.floor(diff/len) - (offset||0);
+  var startStr = _pdAdd(anchor, num*len), endStr = _pdAdd(startStr, len-1);
+  return { start:_pdParse(startStr), end:_pdParse(endStr), startStr:startStr, endStr:endStr };
+}
+
+// ── Day records: minutes by bucket, shift identity, duplicates ────────────
+function _wdLeave(d){
+  var t=d.totalPaidMins||0;
+  if (d.dayType==='vacation') return {vac:t,pto:0,hol:0};
+  if (d.dayType==='pto')      return {vac:0,pto:t,hol:0};
+  if (d.dayType==='holiday')  return {vac:0,pto:0,hol:t};
+  return { vac:d.vacationMins||0, pto:d.ptoMins||0, hol:d.holidayMins||0 };   // manual-entry days carry components
+}
+function _wdWorked(d){
+  if (d.dayType==='vacation' || d.dayType==='pto' || d.dayType==='holiday') return 0;
+  var l=_wdLeave(d); return Math.max(0, (d.totalPaidMins||0) - l.vac - l.pto - l.hol);
+}
+function _wdTs(d){ var m=/^wd-(?:s-)?(\d{13})/.exec(d.id||''); return m ? +m[1] : Infinity; }
+// The shift a clock record describes = the first punch after the previous day's end. (Before r322 a record's
+// events accumulated every earlier shift of that day, so the record's OWN shift is the last segment.)
+function _wdShiftStart(d){
+  var ev=(d.events||[]).filter(function(e){ return e && e.time!=null; });
+  if (!ev.length) return null;
+  var end=ev.length;
+  while (end>0 && ev[end-1].type==='day_end') end--;          // drop the record's own (possibly doubled) day_end
+  if (end===0) end=ev.length;
+  var prev=-1;
+  for (var i=0;i<end;i++){ if (ev[i].type==='day_end') prev=i; }
+  var first=ev[Math.min(prev+1, ev.length-1)];
+  var t=(first.time instanceof Date) ? first.time.getTime() : new Date(first.time).getTime();
+  return isNaN(t) ? null : t;
+}
+function _wdKeys(days){
+  var keys={}, byId={};
+  days.forEach(function(d){ byId[d.id]=d; });
+  days.forEach(function(d){
+    var id=d.id||'';
+    if (/^wd-toff-/.test(id) || ((d.dayType==='vacation'||d.dayType==='pto') && !d.events)) { keys[id]='toff|'+d.techName+'|'+d.date+'|'+d.dayType; return; }
+    if (d.dayType==='holiday' && /^wd-hol-/.test(id)) { keys[id]='hol|'+d.techName+'|'+d.date; return; }
+    var ss=_wdShiftStart(d);
+    if (ss!=null) { keys[id]='shift|'+d.techName+'|'+ss+'|'+d.date; return; }
+    keys[id]='id|'+id;
+  });
+  // midnight-split continuations ("wd-<ts>-<n>", no events) inherit their base record's shift key
+  days.forEach(function(d){
+    var m=/^(wd-(?:s-)?[\w]+?)-(\d{1,2})$/.exec(d.id||'');
+    if (m && (!d.events || !d.events.length) && byId[m[1]] && keys[m[1]] && keys[m[1]].indexOf('shift|')===0)
+      keys[d.id]=keys[m[1]]+'#'+m[2];
+  });
+  return keys;
+}
+// Records for one tech in [from,to], with duplicates collapsed. A group is UNRESOLVED while more than one
+// of its records still carries paid minutes; then only the earliest-written one is counted.
+function payrollDays(allDays, techName, from, to){
+  var mine=(allDays||[]).filter(function(d){ return d && d.techName===techName && d.date>=from && d.date<=to; });
+  var keys=_wdKeys(mine), groups={};
+  mine.forEach(function(d){ var k=keys[d.id]||('id|'+d.id); (groups[k]=groups[k]||[]).push(d); });
+  var counted=[], dupGroups=[];
+  Object.keys(groups).forEach(function(k){
+    var g=groups[k].slice().sort(function(a,b){ return _wdTs(a)-_wdTs(b) || String(a.id).localeCompare(String(b.id)); });
+    var live=g.filter(function(d){ return (d.totalPaidMins||0)>0; });
+    if (live.length>1){
+      dupGroups.push({ key:k, kind:k.indexOf('toff|')===0?'timeoff':'shift', date:g[0].date, records:live, kept:live[0] });
+      counted.push(live[0]);
+    } else { g.forEach(function(d){ counted.push(d); }); }
+  });
+  counted.sort(function(a,b){ return a.date<b.date?-1:a.date>b.date?1:0; });
+  return { counted:counted, dupGroups:dupGroups };
+}
+
+// ── Holiday eligibility ───────────────────────────────────────────────────
+function _isWorkday(dateStr, cfg, hols){
+  if (cfg.workdays.indexOf(_pdDow(dateStr))<0) return false;
+  return !hols.some(function(h){ return h.date===dateStr; });
+}
+function _nearestWorkday(dateStr, dir, cfg){
+  var hols=companyHolidaysInRange(_pdAdd(dateStr,-20), _pdAdd(dateStr,20), cfg), d=dateStr;
+  for (var i=0;i<14;i++){ d=_pdAdd(d,dir); if (_isWorkday(d,cfg,hols)) return d; }
+  return null;
+}
+function _presentOn(allDays, techName, dateStr, cfg){
+  var res=payrollDays(allDays, techName, dateStr, dateStr);
+  return res.counted.some(function(d){
+    if (_wdWorked(d)>0) return true;
+    if (cfg.holidayPtoCounts){ var l=_wdLeave(d); if (l.vac>0 || l.pto>0) return true; }
+    return false;
+  });
+}
+// → {status:'paid'|'granted'|'pending'|'ineligible'|'excluded'|'unpaid', mins, before, after, missing:[dates]}
+function holidayEligibility(allDays, techName, hol, cfg, today){
+  cfg = cfg || payrollCfg();
+  today = today || (typeof getTodayISO==='function' ? getTodayISO() : _pd(new Date()));
+  var mins = Math.round((hol.hours||0)*60);
+  if (!hol.paid || mins<=0) return { status:'unpaid', mins:0 };
+  // already recorded in the day records (a granted override, or a manual "holiday" time entry) → never paid twice
+  var explicit = (allDays||[]).find(function(d){ return d.techName===techName && d.date===hol.date && (d.totalPaidMins||0)>0 && (d.dayType==='holiday' || (d.holidayMins||0)>0); });
+  if (explicit) return { status:'granted', mins:0, record:explicit };          // already in the day records (manual/override)
+  if ((cfg.holidayExclude||[]).indexOf(techName)>=0) return { status:'excluded', mins:0 };
+  if (!cfg.holidayRequireAdjacent) return { status:'paid', mins:mins };
+  var before=_nearestWorkday(hol.date,-1,cfg), after=_nearestWorkday(hol.date,1,cfg);
+  var missing=[];
+  if (before && !_presentOn(allDays,techName,before,cfg)) missing.push(before);
+  if (after && after>today) return { status:'pending', mins:0, before:before, after:after, missing:missing };
+  if (after && !_presentOn(allDays,techName,after,cfg)) missing.push(after);
+  return missing.length ? { status:'ineligible', mins:0, before:before, after:after, missing:missing }
+                        : { status:'paid', mins:mins, before:before, after:after };
+}
+
+// ── The weekly payroll computation ─────────────────────────────────────────
+// Returns per tech: { name, rate, weeks:[{start,end,workedMins,regMins,otMins,vacMins,ptoMins,holMins}],
+//   totals:{…}, dupGroups, holidays:[{hol, elig}], days:[counted records] }
+function computeTechPayroll(allDays, techName, period, cfg, today){
+  cfg = cfg || payrollCfg();
+  var from=period.startStr, to=period.endStr;
+  var res=payrollDays(allDays, techName, from, to);
+  var weeks=[], ws=workweekStartOf(from,cfg);
+  while (ws<=to){ weeks.push({start:ws, end:_pdAdd(ws,6), workedMins:0, regMins:0, otMins:0, vacMins:0, ptoMins:0, holMins:0}); ws=_pdAdd(ws,7); }
+  function wk(date){ for (var i=0;i<weeks.length;i++) if (date>=weeks[i].start && date<=weeks[i].end) return weeks[i]; return null; }
+  res.counted.forEach(function(d){
+    var w=wk(d.date); if(!w) return;
+    var l=_wdLeave(d); w.workedMins+=_wdWorked(d); w.vacMins+=l.vac; w.ptoMins+=l.pto; w.holMins+=l.hol;
+  });
+  var hols=companyHolidaysInRange(from,to,cfg).map(function(h){
+    var e=holidayEligibility(allDays, techName, h, cfg, today);
+    if (e.status==='paid'){ var w=wk(h.date); if (w) w.holMins+=e.mins; }
+    return { hol:h, elig:e };
+  });
+  var T={workedMins:0,regMins:0,otMins:0,vacMins:0,ptoMins:0,holMins:0};
+  weeks.forEach(function(w){
+    var basis = w.workedMins + (cfg.otCountsLeave ? (w.vacMins+w.ptoMins+w.holMins) : 0);
+    w.otMins  = Math.min(w.workedMins, Math.max(0, basis - cfg.otWeeklyMins));
+    w.regMins = w.workedMins - w.otMins;
+    for (var k in T) T[k]+=w[k];
+  });
+  return { name:techName, weeks:weeks, totals:T, dupGroups:res.dupGroups, holidays:hols, days:res.counted };
+}
+
+// Weekly OT for an arbitrary list of already-filtered day records (My Hours / summaries).
+function weeklyOvertimeMins(days, cfg){
+  cfg = cfg || payrollCfg();
+  var byWeek={};
+  var keys=_wdKeys(days||[]), seen={};
+  (days||[]).forEach(function(d){
+    var k=keys[d.id]; if (k && k.indexOf('id|')!==0){ if (seen[k] && (d.totalPaidMins||0)>0 && (seen[k].totalPaidMins||0)>0) return; seen[k]=d; }
+    var w=workweekStartOf(d.date,cfg); byWeek[w]=(byWeek[w]||0)+_wdWorked(d);
+  });
+  var ot=0; Object.keys(byWeek).forEach(function(w){ ot+=Math.max(0, byWeek[w]-cfg.otWeeklyMins); });
+  return ot;
+}
+
+if (typeof window!=='undefined'){
+  window.payrollCfg=payrollCfg; window.companyHolidays=companyHolidays; window.companyHolidaysInRange=companyHolidaysInRange;
+  window.isCompanyHoliday=isCompanyHoliday; window.payPeriodByOffset=payPeriodByOffset; window.workweekStartOf=workweekStartOf;
+  window.payrollDays=payrollDays; window.holidayEligibility=holidayEligibility; window.computeTechPayroll=computeTechPayroll;
+  window.weeklyOvertimeMins=weeklyOvertimeMins; window.PAYROLL_DEFAULTS=PAYROLL_DEFAULTS; window._pd=_pd;
+}
+if (typeof module!=='undefined' && module.exports){
+  module.exports={ PAYROLL_DEFAULTS:PAYROLL_DEFAULTS, payrollCfg:payrollCfg, holidayActualDate:holidayActualDate, companyHolidays:companyHolidays,
+    companyHolidaysInRange:companyHolidaysInRange, payPeriodByOffset:payPeriodByOffset, workweekStartOf:workweekStartOf,
+    payrollDays:payrollDays, holidayEligibility:holidayEligibility, computeTechPayroll:computeTechPayroll, weeklyOvertimeMins:weeklyOvertimeMins,
+    _pd:_pd, _pdAdd:_pdAdd, _wdShiftStart:_wdShiftStart, _wdKeys:_wdKeys };
+}
+
+// ============================================================
+// r322 — PAYROLL UI: Settings → Time & Payroll, the Payroll tab, the weekly summary for payroll entry
+// ============================================================
+var _MTS_DOW=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+var _MTS_MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var _mtsHolidays=null;   // working copy while the settings page is open
+function _pyEsc(s){ return (typeof escHtml==='function') ? escHtml(s==null?'':String(s)) : String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function _pyHrs(m){ return ((m||0)/60).toFixed(2); }
+function _pyFmtDate(s){ try { return (typeof formatDate==='function') ? formatDate(s) : s; } catch(e){ return s; } }
+function _pyCanEdit(){
+  if (typeof _currentUser!=='undefined' && _currentUser && _currentUser.role==='owner') return true;
+  return (typeof _canViewPay==='function') ? _canViewPay() : false;
+}
+function _mtsRuleText(r){
+  if (r.type==='fixed') return _MTS_MON[(r.month||1)-1]+' '+(r.day||1);
+  if (r.type==='easter') return (r.offset===-2?'Friday before Easter':((r.offset||0)+' days from Easter'));
+  if (r.type==='nth') return ((parseInt(r.n,10)===-1)?'Last':['','1st','2nd','3rd','4th','5th'][r.n||1])+' '+_MTS_DOW[r.weekday||0]+' of '+_MTS_MON[(r.month||1)-1];
+  if (r.type==='date') return r.date||'';
+  return '';
+}
+function _mtsHolRowHTML(r, i, ro){
+  var dis = ro?' disabled':'';
+  function sel(name, opts, val){ return '<select data-h="'+i+'" data-f="'+name+'" onchange="mtsHolChange(this)"'+dis+' style="padding:4px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">'+
+      opts.map(function(o){ return '<option value="'+o[0]+'"'+(String(o[0])===String(val)?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'; }
+  var months=_MTS_MON.map(function(m,ix){ return [ix+1,m]; });
+  var when='';
+  if (r.type==='fixed') when=sel('month',months,r.month)+' '+sel('day',Array.from({length:31},function(_,k){return [k+1,k+1];}),r.day);
+  else if (r.type==='nth') when=sel('n',[[1,'1st'],[2,'2nd'],[3,'3rd'],[4,'4th'],[-1,'Last']],r.n)+' '+sel('weekday',_MTS_DOW.map(function(d,ix){return [ix,d];}),r.weekday)+' of '+sel('month',months,r.month);
+  else if (r.type==='easter') when='<input type="number" data-h="'+i+'" data-f="offset" value="'+(r.offset||0)+'" onchange="mtsHolChange(this)"'+dis+' style="width:60px;padding:4px;border:1px solid #e0e7ef;border-radius:6px"> days from Easter (−2 = Good Friday)';
+  else if (r.type==='date') when='<input type="date" data-h="'+i+'" data-f="date" value="'+_pyEsc(r.date||'')+'" onchange="mtsHolChange(this)"'+dis+' style="padding:4px;border:1px solid #e0e7ef;border-radius:6px">';
+  var y=new Date().getFullYear(), cfgPrev=_mtsCollect(true), nxt=[];
+  // preview with the WHOLE list, so a weekend holiday that would collide with another one shows its real day
+  var all=(_mtsHolidays||[]).map(function(x,ix){ return Object.assign({},x,{id:'__'+ix, observed: ix===i ? true : x.observed}); });
+  [y,y+1].forEach(function(yy){ var h=companyHolidays(yy, Object.assign({},cfgPrev,{holidays:all})).find(function(z){ return z.id==='__'+i; }); if(h) nxt.push(_pyFmtDate(h.date)+(h.shifted?' (observed)':'')); });
+  return '<tr style="border-bottom:1px solid #f0f4f8">'+
+    '<td style="padding:6px;text-align:center"><input type="checkbox" data-h="'+i+'" data-f="observed" onchange="mtsHolChange(this)"'+(r.observed!==false?' checked':'')+dis+' title="Observed (day off)"></td>'+
+    '<td style="padding:6px"><input data-h="'+i+'" data-f="name" value="'+_pyEsc(r.name||'')+'" onchange="mtsHolChange(this)"'+dis+' style="width:150px;padding:4px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></td>'+
+    '<td style="padding:6px;white-space:nowrap">'+sel('type',[['fixed','Same date'],['nth','Nth weekday'],['easter','Easter-based'],['date','One-time date']],r.type)+' '+when+'</td>'+
+    '<td style="padding:6px;text-align:center"><input type="checkbox" data-h="'+i+'" data-f="paid" onchange="mtsHolChange(this)"'+(r.paid!==false?' checked':'')+dis+'></td>'+
+    '<td style="padding:6px"><input type="number" step="0.25" min="0" data-h="'+i+'" data-f="hours" value="'+(r.hours!=null&&r.hours!==''?r.hours:'')+'" placeholder="default" onchange="mtsHolChange(this)"'+dis+' style="width:70px;padding:4px;border:1px solid #e0e7ef;border-radius:6px"></td>'+
+    '<td style="padding:6px;font-size:11px;color:#607d8b">'+nxt.join('<br>')+'</td>'+
+    '<td style="padding:6px">'+(ro?'':'<button class="btn btn-outline btn-sm" onclick="mtsRemoveHoliday('+i+')" title="Remove">✕</button>')+'</td>'+
+  '</tr>';
+}
+function renderMsTimeSettings(){
+  var el=document.getElementById('ms-time-content'); if(!el) return;
+  var c=payrollCfg(), ro=!_pyCanEdit();
+  _mtsHolidays=JSON.parse(JSON.stringify(c.holidays));
+  var dis=ro?' disabled':'';
+  var team=(typeof DB!=='undefined' && DB.team)||[];
+  function row(label, inner, help){ return '<div style="display:grid;grid-template-columns:230px 1fr;gap:12px;align-items:start;padding:8px 0;border-bottom:1px solid #f3f5f8">'+
+      '<div style="font-weight:700;font-size:13px;color:#37474f;padding-top:6px">'+label+'</div><div>'+inner+(help?'<div style="font-size:11px;color:#78909c;margin-top:4px">'+help+'</div>':'')+'</div></div>'; }
+  var inp='padding:6px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px';
+  el.innerHTML=
+    '<style>#ms-time-content input[type=checkbox]{width:16px!important;height:16px!important;min-width:0!important;margin:0 6px 0 0;vertical-align:middle;display:inline-block}'+
+    '#ms-time-content select,#ms-time-content input[type=date],#ms-time-content input[type=time]{width:auto!important;display:inline-block}'+
+    '#ms-time-content label{display:inline-flex;align-items:center}#ms-time-content .mts-col label{display:flex}</style>'+
+    (ro?'<div style="background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#8d6e00">View only — the owner or someone allowed to see pay can change these.</div>':'')+
+    '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:4px 0">Workweek, pay period & overtime</div>'+
+    row('Workweek starts on','<select id="mts-wwstart" style="'+inp+'"'+dis+'>'+_MTS_DOW.map(function(d,i){ return '<option value="'+i+'"'+(i===c.workweekStart?' selected':'')+'>'+d+'</option>'; }).join('')+'</select>','Weekly overtime is counted inside each workweek. Federal law does not allow averaging two weeks.')+
+    row('Pay period','<select id="mts-freq" style="'+inp+'"'+dis+'><option value="weekly"'+(c.periodFreq==='weekly'?' selected':'')+'>Weekly</option><option value="biweekly"'+(c.periodFreq==='biweekly'?' selected':'')+'>Every two weeks</option></select> starting <input type="date" id="mts-anchor" value="'+_pyEsc(c.periodAnchor)+'" style="'+inp+'"'+dis+'>','Any past date that began a pay period. It is snapped to the workweek start day so periods always hold whole workweeks. (Semi-monthly is not supported yet.)')+
+    row('Scheduled workdays',_MTS_DOW.map(function(d,i){ return '<label style="margin-right:10px;font-size:13px;white-space:nowrap"><input type="checkbox" class="mts-wd" value="'+i+'"'+(c.workdays.indexOf(i)>=0?' checked':'')+dis+'> '+d.slice(0,3)+'</label>'; }).join(''),'Used to find "the workday before and after" a holiday.')+
+    row('Overtime after','<input type="number" id="mts-ot" min="0" step="0.5" value="'+(c.otWeeklyMins/60)+'" style="'+inp+';width:80px"'+dis+'> hours worked per workweek<br><label style="font-size:13px"><input type="checkbox" id="mts-otleave"'+(c.otCountsLeave?' checked':'')+dis+'> <span>Count paid holiday / PTO / vacation hours toward overtime</span></label>','Off is the federal baseline: paid time off is not "hours worked", so a 32-hour week plus an 8-hour holiday has no overtime.')+
+    '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Holidays</div>'+
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#f0f4f8;font-size:11px;color:#546e7a;text-transform:uppercase">'+
+      '<th style="padding:6px">Observed</th><th style="padding:6px;text-align:left">Holiday</th><th style="padding:6px;text-align:left">When</th><th style="padding:6px">Paid</th><th style="padding:6px;text-align:left">Hours</th><th style="padding:6px;text-align:left">Next dates</th><th></th></tr></thead>'+
+      '<tbody id="mts-hol-body">'+_mtsHolidays.map(function(r,i){ return _mtsHolRowHTML(r,i,ro); }).join('')+'</tbody></table></div>'+
+    (ro?'':'<button class="btn btn-outline btn-sm" style="margin-top:8px" onclick="mtsAddHoliday()">+ Add holiday</button>')+
+    row('Holiday on a weekend','<select id="mts-weekend" style="'+inp+'"'+dis+'><option value="nearest"'+(c.holidayWeekend==='nearest'?' selected':'')+'>Saturday → observed Friday, Sunday → observed Monday</option><option value="skip"'+(c.holidayWeekend==='skip'?' selected':'')+'>Not observed (no day off, no holiday pay)</option></select>')+
+    row('Default holiday hours','<input type="number" id="mts-holhrs" min="0" step="0.25" value="'+c.holidayHours+'" style="'+inp+';width:80px"'+dis+'> hours','Used when a holiday row leaves Hours blank.')+
+    row('Holiday pay rule','<label style="font-size:13px;display:flex"><input type="checkbox" id="mts-adj"'+(c.holidayRequireAdjacent?' checked':'')+dis+'> <span>Must work the nearest scheduled workday <strong>before and after</strong> the holiday</span></label>'+
+        '<label style="font-size:13px;display:flex;margin-top:4px"><input type="checkbox" id="mts-ptocounts"'+(c.holidayPtoCounts?' checked':'')+dis+'> Approved vacation / PTO on those days counts as being there</label>',
+        'Weekends and other holidays are skipped when finding the day before/after. Someone allowed to process payroll can grant holiday pay to a person who misses the rule; the grant is recorded with their name.')+
+    row('Automatic holiday pay for','<div class="mts-col" style="columns:2;font-size:13px">'+team.slice().sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); }).map(function(m){
+        var on=c.holidayExclude.indexOf(m.name)<0;
+        return '<label style="display:block;white-space:nowrap"><input type="checkbox" class="mts-holemp" value="'+_pyEsc(m.name)+'"'+(on?' checked':'')+dis+'> '+_pyEsc(m.name)+' <span style="color:#90a4ae;font-size:11px">'+_pyEsc(m.role||'')+'</span></label>'; }).join('')+'</div>',
+        'Untick test accounts, subcontractors and anyone not eligible for paid holidays.')+
+    '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Time clock</div>'+
+    row('End-of-day reminder','<input type="time" id="mts-eod" value="'+_pyEsc(c.eodReminder)+'" style="'+inp+'"'+dis+'>','Clocked-in users get a "don\'t forget to clock out" reminder at this time.')+
+    row('Forgotten clock-out cap','<input type="number" id="mts-autostop" min="1" max="24" step="1" value="'+c.autoStopHours+'" style="'+inp+';width:80px"'+dis+'> hours','A shift left running longer than this is cut off at this length and flagged for the office.')+
+    (ro?'':'<div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-primary" onclick="saveMsTimeSettings()">💾 Save Time & Payroll Settings</button></div>');
+}
+function _mtsCollect(silent){
+  function v(id,d){ var e=(typeof document!=='undefined')&&document.getElementById(id); return e? e.value : d; }
+  function ck(id,d){ var e=(typeof document!=='undefined')&&document.getElementById(id); return e? !!e.checked : d; }
+  var c=payrollCfg();
+  var out={
+    workweekStart: parseInt(v('mts-wwstart',c.workweekStart),10),
+    periodFreq: v('mts-freq',c.periodFreq)==='weekly'?'weekly':'biweekly',
+    periodAnchor: v('mts-anchor',c.periodAnchor)||c.periodAnchor,
+    workdays: (typeof document!=='undefined' && document.querySelector && document.querySelector('.mts-wd')) ? Array.prototype.slice.call(document.querySelectorAll('.mts-wd')).filter(function(x){return x.checked;}).map(function(x){return parseInt(x.value,10);}) : c.workdays,
+    otWeeklyMins: Math.round((parseFloat(v('mts-ot',c.otWeeklyMins/60))||40)*60),
+    otCountsLeave: ck('mts-otleave',c.otCountsLeave),
+    holidayWeekend: v('mts-weekend',c.holidayWeekend)==='skip'?'skip':'nearest',
+    holidayHours: parseFloat(v('mts-holhrs',c.holidayHours))||0,
+    holidayRequireAdjacent: ck('mts-adj',c.holidayRequireAdjacent),
+    holidayPtoCounts: ck('mts-ptocounts',c.holidayPtoCounts),
+    holidayExclude: (typeof document!=='undefined' && document.querySelector && document.querySelector('.mts-holemp')) ? Array.prototype.slice.call(document.querySelectorAll('.mts-holemp')).filter(function(x){return !x.checked;}).map(function(x){return x.value;}) : c.holidayExclude,
+    eodReminder: v('mts-eod',c.eodReminder)||'16:45',
+    autoStopHours: Math.max(1, Math.min(24, parseFloat(v('mts-autostop',c.autoStopHours))||24)),
+    holidays: _mtsHolidays || c.holidays
+  };
+  return out;
+}
+function mtsHolChange(elm){
+  var i=parseInt(elm.getAttribute('data-h'),10), f=elm.getAttribute('data-f'); var r=_mtsHolidays[i]; if(!r) return;
+  if (elm.type==='checkbox') r[f]=!!elm.checked;
+  else if (f==='name' || f==='date') r[f]=elm.value;
+  else if (f==='type'){ r.type=elm.value; if(r.type==='fixed'){ r.month=r.month||1; r.day=r.day||1; } if(r.type==='nth'){ r.month=r.month||1; r.weekday=(r.weekday!=null?r.weekday:1); r.n=r.n||1; } if(r.type==='easter'){ r.offset=(r.offset!=null?r.offset:-2); } }
+  else if (f==='hours') r.hours = elm.value==='' ? null : parseFloat(elm.value);
+  else r[f]=parseInt(elm.value,10);
+  var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join('');
+}
+function mtsAddHoliday(){ _mtsHolidays.push({ id:'h-'+Date.now(), name:'New holiday', type:'fixed', month:1, day:1, paid:true, observed:true });
+  var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join(''); }
+function mtsRemoveHoliday(i){ if(!confirm('Remove "'+(_mtsHolidays[i]&&_mtsHolidays[i].name)+'" from the holiday list?')) return; _mtsHolidays.splice(i,1);
+  var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join(''); }
+function saveMsTimeSettings(){
+  if (!_pyCanEdit()){ showToast('Only the owner or someone allowed to see pay can change payroll settings','error'); return; }
+  if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open on another device — reload before saving.','error'); return; }
+  var next=_mtsCollect();
+  if (!next.workdays.length){ showToast('Pick at least one scheduled workday','error'); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(next.periodAnchor)){ showToast('Enter a pay period start date','error'); return; }
+  var prev=(DB.settings&&DB.settings.payroll)||null;
+  DB.settings=Object.assign({}, DB.settings, { payroll: next });
+  saveDB();
+  if (typeof _pushSettingsToSupabase==='function') _pushSettingsToSupabase();
+  if (typeof auditLog==='function') auditLog('payroll_settings_changed','setting','payroll',{old:prev,new:next,note:'Time & Payroll settings saved'});
+  if (typeof scheduleEodReminder==='function' && typeof _clockState!=='undefined' && _clockState.status!=='out') scheduleEodReminder();
+  renderMsTimeSettings();
+  showToast('Time & Payroll settings saved','success');
+}
+
+// ── Payroll tab ───────────────────────────────────────────────────────────
+function _pyPeriod(){
+  var sel=document.getElementById('payroll-period-select');
+  var off=sel ? ({current:0,prev1:1,prev2:2}[sel.value]||0) : 0;
+  return payPeriodByOffset(off);
+}
+function _pyProcessed(techName, p){
+  return (DB.payrollLog||[]).filter(function(x){ return x && x.tech===techName && x.ppStart===p.startStr && x.ppEnd===p.endStr; }).slice(-1)[0] || null;
+}
+function _pyTechList(p){
+  var names={};
+  (DB.team||[]).forEach(function(m){ if(m && m.name) names[m.name]=m; });
+  (DB.workDays||[]).forEach(function(d){ if (d && d.techName && d.date>=p.startStr && d.date<=p.endStr && !names[d.techName]) names[d.techName]={name:d.techName,rate:0}; });
+  return Object.keys(names).sort().map(function(n){ return names[n]; });
+}
+// Everything the Payroll tab, the weekly summary and the export need, for one period.
+function buildPayroll(p, cfg, today){
+  cfg=cfg||payrollCfg(); p=p||payPeriodByOffset(0,cfg,today);
+  var flags=(DB.lunchFlags||[]).filter(function(f){ return f.status==='pending_review' && f.date>=p.startStr && f.date<=p.endStr; });
+  return _pyTechList(p).map(function(m){
+    var r=computeTechPayroll(DB.workDays||[], m.name, p, cfg, today);
+    r.rate=parseFloat(m.rate)||0; r.member=m;
+    r.lunchFlags=flags.filter(function(f){ return f.techName===m.name; });
+    r.unlocked=r.days.filter(function(d){ return (d.totalPaidMins||0)>0 && !d.dayLocked; });
+    r.blockingDups=r.dupGroups.filter(function(g){ return g.kind==='shift'; });
+    r.processed=_pyProcessed(m.name,p);
+    // someone with no hours at all in the period (an unused / test account) is left off the list
+    var T=r.totals; r.hasData = (T.workedMins+T.vacMins+T.ptoMins+T.holMins)>0 || r.dupGroups.length>0;
+    r.blocked = r.lunchFlags.length>0 || r.blockingDups.length>0 || r.unlocked.length>0;
+    return r;
+  }).filter(function(r){ return r.hasData; });
+}
+function renderPayrollTab(){
+  var el=document.getElementById('ts-payroll-content'); if(!el) return;
+  var lockEl=document.getElementById('ts-payroll-lock-warning');
+  var canView=(typeof _canViewPay==='function') ? _canViewPay() : (typeof _currentUser!=='undefined' && _currentUser && ['owner','manager'].indexOf(_currentUser.role)>=0);
+  if (!canView){ el.innerHTML='<div style="color:#90a4ae;padding:20px;text-align:center">You do not have permission to view payroll.</div>'; return; }
+  var pxBtn=document.getElementById('ts-payroll-export-btn');
+  var canExport=(typeof hasPermission!=='function' || hasPermission('payroll.export'));
+  if (pxBtn) pxBtn.style.display=canExport?'':'none';
+  var canProcess=(typeof hasPermission!=='function' || hasPermission('payroll.process'));
+  var canCorrect=(typeof hasPermission!=='function' || hasPermission('time.correct'));
+  var cfg=payrollCfg(), p=_pyPeriod(), list=buildPayroll(p,cfg);
+  if (lockEl) lockEl.style.display = list.some(function(r){ return r.lunchFlags.length; }) ? 'block' : 'none';
+  var head='<div style="font-size:12px;color:#546e7a;margin-bottom:6px"><strong>'+_pyFmtDate(p.startStr)+' — '+_pyFmtDate(p.endStr)+'</strong> · workweek starts '+_MTS_DOW[cfg.workweekStart]+
+    ' · overtime after '+(cfg.otWeeklyMins/60)+' h worked per workweek'+(cfg.otCountsLeave?' (paid leave counts)':'')+
+    ' · <a href="#" onclick="location.hash=\'#/settings\';setTimeout(function(){if(typeof switchMsTab===\'function\')switchMsTab(\'time\');},400);return false;">Time & Payroll settings</a></div>'+
+    (canExport?'<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn btn-outline btn-sm" onclick="printPayrollWeekly()">🖨 Weekly summary (for payroll entry)</button><button class="btn btn-outline btn-sm" onclick="exportPayrollWeeklyCSV()">⬇ Weekly summary CSV</button></div>':'');
+  if (!list.length){ el.innerHTML=head+'<div style="color:#90a4ae;padding:20px;text-align:center">No hours or holidays in this pay period.</div>'; return; }
+  el.innerHTML=head+list.map(function(r){
+    var T=r.totals, rate=r.rate;
+    var pay=(T.regMins/60*rate)+(T.otMins/60*rate*1.5)+((T.vacMins+T.ptoMins+T.holMins)/60*rate);
+    var q=function(s){ return _pyEsc(s).replace(/'/g,"\\'"); };
+    var wkRows=r.weeks.map(function(w){
+      return '<tr><td style="padding:4px 8px">'+_pyFmtDate(w.start)+' – '+_pyFmtDate(w.end)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(w.regMins)+'</td>'+
+        '<td style="padding:4px 8px;text-align:right;'+(w.otMins?'color:#e65100;font-weight:700':'')+'">'+_pyHrs(w.otMins)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(w.holMins)+'</td>'+
+        '<td style="padding:4px 8px;text-align:right">'+_pyHrs(w.ptoMins)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(w.vacMins)+'</td>'+
+        '<td style="padding:4px 8px;text-align:right;font-weight:700">'+_pyHrs(w.regMins+w.otMins+w.holMins+w.ptoMins+w.vacMins)+'</td></tr>';
+    }).join('');
+    var issues=[];
+    r.lunchFlags.forEach(function(f){ issues.push('<div class="py-issue py-block">⛔ Lunch flag on '+_pyFmtDate(f.date)+' — resolve it in the Flags tab.</div>'); });
+    r.dupGroups.forEach(function(g){
+      issues.push('<div class="py-issue '+(g.kind==='shift'?'py-block':'py-info')+'">'+(g.kind==='shift'?'⛔ The same shift was saved '+g.records.length+' times':'ℹ The same time off was recorded '+g.records.length+' times')+' on '+_pyFmtDate(g.date)+' — counted once ('+_pyHrs(g.kept.totalPaidMins)+' h). '+
+        (canCorrect ? 'Keep: '+g.records.map(function(d){ return '<button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollKeepRecord(\''+q(r.name)+'\',\''+q(d.id)+'\',\''+q(g.key)+'\')">'+_pyHrs(d.totalPaidMins)+' h</button>'; }).join(' ')+' (the others are set to 0 h with an audit note)' : 'Someone allowed to correct time must pick which one to keep.')+'</div>');
+    });
+    r.holidays.forEach(function(h){
+      var e=h.elig, nm=_pyEsc(h.hol.name)+' ('+_pyFmtDate(h.hol.date)+')';
+      if (e.status==='paid') issues.push('<div class="py-issue py-ok">🎉 '+nm+' — '+_pyHrs(e.mins)+' h holiday pay'+(cfg.holidayRequireAdjacent?' (worked '+_pyFmtDate(e.before)+' and '+_pyFmtDate(e.after)+')':'')+'</div>');
+      else if (e.status==='granted') issues.push('<div class="py-issue py-ok">🎉 '+nm+' — holiday pay recorded'+(e.record&&e.record.approvedBy?' by '+_pyEsc(e.record.approvedBy):'')+'</div>');
+      else if (e.status==='ineligible') issues.push('<div class="py-issue py-info">🚫 '+nm+' — no holiday pay: no hours on '+e.missing.map(_pyFmtDate).join(' and ')+'.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant holiday pay</button>':'')+'</div>');
+      else if (e.status==='pending') issues.push('<div class="py-issue py-info">⏳ '+nm+' — holiday pay waits until '+_pyFmtDate(e.after)+' is worked.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant now</button>':'')+'</div>');
+    });
+    if (r.unlocked.length) issues.push('<div class="py-issue py-block">⛔ '+r.unlocked.length+' day'+(r.unlocked.length>1?'s':'')+' not yet approved & locked.'+(canCorrect?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollLockAllFor(\''+q(r.name)+'\')">Approve & lock all '+r.unlocked.length+'</button>':'')+' Review them in All Timesheets first.</div>');
+    var action='';
+    if (r.processed) action='<div style="margin-top:10px;font-size:12px;color:#2e7d32;font-weight:700">✓ Processed by '+_pyEsc(r.processed.processedBy||'')+' on '+_pyFmtDate(String(r.processed.processedAt||'').slice(0,10))+'</div>';
+    else if (canProcess) action = r.blocked
+      ? '<button class="btn btn-sm" style="margin-top:10px;opacity:.5;cursor:not-allowed" disabled title="Clear the ⛔ items first">✓ Mark Processed</button>'
+      : '<button class="btn btn-success btn-sm" style="margin-top:10px" onclick="markPayrollProcessed(\''+q(r.name)+'\',\''+p.startStr+'\',\''+p.endStr+'\')">✓ Mark Processed</button>';
+    return '<div style="background:#f8f9fa;border-radius:10px;padding:14px;margin-bottom:10px">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">'+
+        '<div style="font-weight:700;font-size:14px">'+_pyEsc(r.name)+'</div>'+
+        '<div style="font-size:12px;color:#546e7a">'+(rate>1?'$'+rate+'/hr · est. <strong style="color:#2e7d32;font-size:15px">$'+pay.toFixed(2)+'</strong>':'<span style="color:#c62828">Pay rate not set</span>')+'</div>'+
+      '</div>'+
+      '<table style="width:100%;border-collapse:collapse;font-size:12px;background:#fff;border-radius:6px"><thead><tr style="color:#78909c;font-size:10px;text-transform:uppercase">'+
+        '<th style="padding:4px 8px;text-align:left">Workweek</th><th style="padding:4px 8px;text-align:right">Regular</th><th style="padding:4px 8px;text-align:right">Overtime</th><th style="padding:4px 8px;text-align:right">Holiday</th><th style="padding:4px 8px;text-align:right">PTO</th><th style="padding:4px 8px;text-align:right">Vacation</th><th style="padding:4px 8px;text-align:right">Total</th></tr></thead><tbody>'+wkRows+
+        '<tr style="border-top:1px solid #e0e7ef;font-weight:700"><td style="padding:4px 8px">Period</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(T.regMins)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(T.otMins)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(T.holMins)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(T.ptoMins)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(T.vacMins)+'</td><td style="padding:4px 8px;text-align:right">'+_pyHrs(T.regMins+T.otMins+T.holMins+T.ptoMins+T.vacMins)+'</td></tr>'+
+      '</tbody></table>'+
+      (issues.length?'<div style="margin-top:8px">'+issues.join('')+'</div>':'')+action+
+    '</div>';
+  }).join('')+
+  '<style>.py-issue{font-size:12px;padding:5px 8px;border-radius:6px;margin-top:4px}.py-block{background:#ffebee;color:#b71c1c}.py-info{background:#fff8e1;color:#795548}.py-ok{background:#e8f5e9;color:#2e7d32}</style>';
+}
+function markPayrollProcessed(techName, ppStart, ppEnd){
+  if (typeof _canViewPay==='function' && !_canViewPay()){ showToast('You do not have permission to process payroll','error'); return; }
+  if (typeof hasPermission==='function' && !hasPermission('payroll.process')){ showToast('You do not have permission to mark payroll processed','error'); return; }
+  var p={startStr:ppStart,endStr:ppEnd,start:_pdParse(ppStart),end:_pdParse(ppEnd)};
+  var r=buildPayroll(p).find(function(x){ return x.name===techName; });
+  if (r && r.blocked){ showToast('Clear the ⛔ items for '+techName+' first (lunch flags, duplicate shifts, unlocked days)','error'); return; }
+  if (_pyProcessed(techName,p)){ showToast(techName+' is already processed for this period','info'); return; }
+  if (!DB.payrollLog) DB.payrollLog=[];
+  var T=r?r.totals:{};
+  DB.payrollLog.push({ tech:techName, ppStart:ppStart, ppEnd:ppEnd, processedAt:new Date().toISOString(), processedBy:(typeof _currentUser!=='undefined'&&_currentUser)?_currentUser.full_name:'Admin',
+    regMins:T.regMins||0, otMins:T.otMins||0, holMins:T.holMins||0, ptoMins:T.ptoMins||0, vacMins:T.vacMins||0 });
+  saveDB();
+  if (typeof auditLog==='function') auditLog('payroll_processed','payroll',techName+'|'+ppStart,{tech:techName,ppStart:ppStart,ppEnd:ppEnd,totals:T});
+  renderPayrollTab();
+  showToast(techName+' payroll marked as processed — those days are now sealed','success');
+}
+// Keep one record of a duplicate group; every other paid record in the group is corrected to 0 h (audited).
+function payrollKeepRecord(techName, keepId, groupKey){
+  if (typeof hasPermission==='function' && !hasPermission('time.correct')){ showToast('You do not have permission to correct time','error'); return; }
+  if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
+  var all=(DB.workDays||[]).filter(function(d){ return d.techName===techName; });
+  var keys=_wdKeys(all), grp=all.filter(function(d){ return keys[d.id]===groupKey && (d.totalPaidMins||0)>0; });
+  var keep=grp.find(function(d){ return d.id===keepId; }); if(!keep){ showToast('Record not found — refresh and try again','error'); return; }
+  if (typeof _dayEditBlockMsg==='function'){ var b=_dayEditBlockMsg(techName, keep.date); if(b){ showToast(b,'error'); return; } }
+  var others=grp.filter(function(d){ return d.id!==keepId; });
+  if (!confirm('Keep the '+_pyHrs(keep.totalPaidMins)+' h record and set '+others.length+' duplicate'+(others.length>1?'s':'')+' to 0 h? The original numbers stay in the audit trail.')) return;
+  var who=(typeof _currentUser!=='undefined'&&_currentUser)?_currentUser.full_name:'Admin';
+  others.forEach(function(d){
+    if (!Array.isArray(d.corrections)) d.corrections=[];
+    d.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:who, reason:'Duplicate of '+keepId+' — counted once (payroll)', original:{totalPaidMins:d.totalPaidMins,onsiteMins:d.onsiteMins,travelMins:d.travelMins,officeMins:d.officeMins,lunchMins:d.lunchMins} });
+    d.totalPaidMins=0; d.onsiteMins=0; d.travelMins=0; d.officeMins=0; d.corrected=true; d.duplicateOf=keepId;
+    if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d);
+  });
+  saveDB();
+  if (typeof auditLog==='function') auditLog('payroll_duplicate_resolved','workday',keepId,{tech:techName,zeroed:others.map(function(d){return d.id;})});
+  renderPayrollTab();
+  showToast('Duplicate resolved — '+others.length+' record'+(others.length>1?'s':'')+' set to 0 h','success');
+}
+function payrollGrantHoliday(techName, date, name, mins){
+  if (typeof hasPermission==='function' && !hasPermission('payroll.process')){ showToast('Only someone allowed to process payroll can grant holiday pay','error'); return; }
+  if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
+  var reason=prompt('Grant '+_pyHrs(mins)+' h holiday pay to '+techName+' for '+name+'?\nReason (recorded):','');
+  if (reason===null) return; reason=String(reason).trim(); if(!reason){ showToast('A reason is required','error'); return; }
+  var who=(typeof _currentUser!=='undefined'&&_currentUser)?_currentUser.full_name:'Admin';
+  var id='wd-hol-'+String(techName).replace(/[^A-Za-z0-9]/g,'')+'-'+date;
+  var wd=(DB.workDays||[]).find(function(d){ return d.id===id; });
+  if (!wd){ wd={ id:id, techName:techName, date:date }; (DB.workDays=DB.workDays||[]).push(wd); }
+  wd.dayType='holiday'; wd.totalPaidMins=mins; wd.onsiteMins=0; wd.travelMins=0; wd.lunchMins=0; wd.breakMins=0;
+  wd.jobName=name; wd.approved=true; wd.approvedBy=who;
+  if (!Array.isArray(wd.corrections)) wd.corrections=[];
+  wd.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:who, reason:'Holiday pay granted ('+name+'): '+reason, original:null });
+  saveDB();
+  if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(wd);
+  if (typeof auditLog==='function') auditLog('holiday_pay_granted','workday',id,{tech:techName,date:date,holiday:name,mins:mins,reason:reason});
+  renderPayrollTab();
+  showToast('Holiday pay granted to '+techName,'success');
+}
+function payrollLockAllFor(techName){
+  if (typeof hasPermission==='function' && !hasPermission('time.correct')){ showToast('You do not have permission to lock timesheets','error'); return; }
+  if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
+  var p=_pyPeriod(), r=buildPayroll(p).find(function(x){ return x.name===techName; }); if(!r) return;
+  if (!confirm('Approve & lock '+r.unlocked.length+' day record(s) for '+techName+' ('+_pyFmtDate(p.startStr)+' – '+_pyFmtDate(p.endStr)+')? Locked days can no longer be edited until unlocked.')) return;
+  var actor=(typeof _lockActor==='function')?_lockActor():{name:'',canCorrect:true};
+  var n=0;
+  r.unlocked.forEach(function(d){ var res=(typeof _applyDayLock==='function')?_applyDayLock(d,'lock',actor,false):{ok:false}; if(res.ok){ n++; if(typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d); } });
+  saveDB();
+  renderPayrollTab();
+  showToast(n+' day'+(n===1?'':'s')+' approved & locked for '+techName,'success');
+}
+function _pyWeeklyRows(p){
+  var rows=[];
+  buildPayroll(p).forEach(function(r){
+    r.weeks.forEach(function(w){
+      var tot=w.regMins+w.otMins+w.holMins+w.ptoMins+w.vacMins; if(!tot) return;
+      rows.push({ name:r.name, week:w.start+' to '+w.end, reg:_pyHrs(w.regMins), ot:_pyHrs(w.otMins), hol:_pyHrs(w.holMins), pto:_pyHrs(w.ptoMins), vac:_pyHrs(w.vacMins), total:_pyHrs(tot),
+        status: r.processed?'Processed':(r.blocked?'Needs review':'Ready') });
+    });
+  });
+  return rows;
+}
+function exportPayrollWeeklyCSV(){
+  if (typeof hasPermission==='function' && !hasPermission('payroll.export')){ showToast('You do not have permission to export payroll','error'); return; }
+  var p=_pyPeriod(), rows=_pyWeeklyRows(p);
+  var out=[['Employee','Workweek','Regular Hrs','Overtime Hrs','Holiday Hrs','PTO Hrs','Vacation Hrs','Total Hrs','Status']].concat(rows.map(function(r){ return [r.name,r.week,r.reg,r.ot,r.hol,r.pto,r.vac,r.total,r.status]; }));
+  var csv=out.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
+  var blob=new Blob([csv],{type:'text/csv'}), a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='Payroll-weekly-'+p.startStr+'-to-'+p.endStr+'.csv'; a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); },1000);
+  showToast('Weekly payroll summary exported','success');
+}
+function printPayrollWeekly(){
+  if (typeof hasPermission==='function' && !hasPermission('payroll.export')){ showToast('You do not have permission to print payroll','error'); return; }
+  var p=_pyPeriod(), rows=_pyWeeklyRows(p), co=(DB.settings&&DB.settings.cname)||'';
+  var html='<!DOCTYPE html><html><head><title>Payroll '+p.startStr+' to '+p.endStr+'</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px}h1{font-size:16px;margin:0}table{border-collapse:collapse;width:100%;margin-top:12px}th,td{border:1px solid #cfd8dc;padding:5px 7px}th{background:#eceff1;text-align:left}td.n{text-align:right}tr.sep td{border-top:2px solid #607d8b}</style></head><body>'+
+    '<h1>'+_pyEsc(co)+' — Payroll hours</h1><div>Pay period '+_pyFmtDate(p.startStr)+' – '+_pyFmtDate(p.endStr)+' · hours in decimals · printed '+new Date().toLocaleString()+'</div>'+
+    '<table><thead><tr><th>Employee</th><th>Workweek</th><th>Regular</th><th>Overtime</th><th>Holiday</th><th>PTO</th><th>Vacation</th><th>Total</th><th>Status</th></tr></thead><tbody>'+
+    rows.map(function(r,i){ var sep=i>0&&rows[i-1].name!==r.name; return '<tr'+(sep?' class="sep"':'')+'><td>'+_pyEsc(r.name)+'</td><td>'+_pyEsc(r.week)+'</td><td class="n">'+r.reg+'</td><td class="n">'+r.ot+'</td><td class="n">'+r.hol+'</td><td class="n">'+r.pto+'</td><td class="n">'+r.vac+'</td><td class="n"><b>'+r.total+'</b></td><td>'+r.status+'</td></tr>'; }).join('')+
+    '</tbody></table></body></html>';
+  var w=window.open('','_blank'); if(!w){ showToast('Allow pop-ups to print','error'); return; }
+  w.document.open(); w.document.write(html); w.document.close(); setTimeout(function(){ try{ w.print(); }catch(e){} },300);
+}
+function exportPayrollCSV(){
+  if (typeof _canViewPay==='function' && !_canViewPay()){ showToast('You do not have permission to export payroll','error'); return; }
+  if (typeof hasPermission==='function' && !hasPermission('payroll.export')){ showToast('You do not have permission to export payroll','error'); return; }
+  var p=_pyPeriod(), rows=[['Tech','Date','Total Paid Hrs','On Site Hrs','Travel Hrs','Vacation Hrs','PTO Hrs','Holiday Hrs','Day Type','Job','Record','Locked']];
+  buildPayroll(p).forEach(function(r){
+    r.days.forEach(function(d){ var l=_wdLeave(d);
+      rows.push([d.techName,d.date,_pyHrs(d.totalPaidMins),_pyHrs(d.onsiteMins),_pyHrs(d.travelMins),_pyHrs(l.vac),_pyHrs(l.pto),_pyHrs(l.hol),d.dayType||'work',d.jobName||'',d.id,d.dayLocked?'yes':'no']); });
+    r.holidays.forEach(function(h){ if(h.elig.status==='paid') rows.push([r.name,h.hol.date,_pyHrs(h.elig.mins),'0.00','0.00','0.00','0.00',_pyHrs(h.elig.mins),'holiday (auto)',h.hol.name,'','']); });
+  });
+  var csv=rows.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
+  var blob=new Blob([csv],{type:'text/csv'}), a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='Payroll-detail-'+p.startStr+'-to-'+p.endStr+'.csv'; a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); },1000);
+  showToast('Payroll detail exported','success');
+}
+// Back-compat names used elsewhere in the app
+function getPayPeriodByOffset(offset){ var p=payPeriodByOffset(offset); return {start:p.start,end:p.end}; }
+function isHoliday(dateStr){ return isCompanyHoliday(dateStr); }
+
+if (typeof window!=='undefined'){
+  window.renderMsTimeSettings=renderMsTimeSettings; window.saveMsTimeSettings=saveMsTimeSettings; window.mtsHolChange=mtsHolChange;
+  window.mtsAddHoliday=mtsAddHoliday; window.mtsRemoveHoliday=mtsRemoveHoliday; window.renderPayrollTab=renderPayrollTab;
+  window.markPayrollProcessed=markPayrollProcessed; window.payrollKeepRecord=payrollKeepRecord; window.payrollGrantHoliday=payrollGrantHoliday;
+  window.payrollLockAllFor=payrollLockAllFor; window.exportPayrollWeeklyCSV=exportPayrollWeeklyCSV; window.printPayrollWeekly=printPayrollWeekly;
+  window.exportPayrollCSV=exportPayrollCSV; window.buildPayroll=buildPayroll; window.getPayPeriodByOffset=getPayPeriodByOffset; window.isHoliday=isHoliday;
+}
+// Back-compat: the old hard-coded list's shape ({name,date}) — now read from Settings.
+function getTCSSHolidays(year){ return companyHolidays(year||new Date().getFullYear()).map(function(h){ return {name:h.name,date:h.date}; }); }
+if (typeof window!=='undefined') window.getTCSSHolidays=getTCSSHolidays;
