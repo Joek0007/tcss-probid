@@ -5,6 +5,47 @@ function calDate(v){
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v==null?'':v).trim());
   return m ? new Date(+m[1], +m[2]-1, +m[3]) : new Date(v);
 }
+// r344 (Dawn 2026-12-04: "the TOTAL COMMUNICATIONS is huge" in the emailed invoice). Email logos were sized only by CSS
+// max-width/max-height, which Outlook for Windows IGNORES — it drew the 1198×163 px logo at full size. Give every
+// <img> that has a max-width/max-height but no width attribute real width/height attributes, computed from the
+// image's actual size to fit those limits. Any failure leaves the HTML unchanged (never blocks sending).
+// r344 (Dawn, INV-13017: "Net 30 — due date blank"): one rule for an invoice's due date from its payment terms.
+// Local calendar dates (calDate), never UTC. Unknown terms → '' (left for the user).
+var INV_TERMS_DAYS = {'Due on Receipt':0,'Net 15':15,'Net 30':30,'Net 45':45,'Net 60':60,'50% Deposit / 50% on Completion':30};
+function invDueFromTerms(dateISO, terms){
+  var days = INV_TERMS_DAYS[terms]; if (days === undefined || !dateISO) return '';
+  var d = calDate(dateISO); if (isNaN(d)) return '';
+  d.setDate(d.getDate() + days);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+// r344: rich text (a WO's Work Performed) → plain text for invoice notes, keeping line breaks (no "&nbsp;" leaks).
+function htmlToPlain(s){
+  return String(s==null?'':s)
+    .replace(/<\s*br\s*\/?>/gi,'\n').replace(/<\/(p|div|li|h\d)>/gi,'\n').replace(/<li[^>]*>/gi,'• ')
+    .replace(/<[^>]*>/g,'').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&quot;/gi,'"').replace(/&#39;/g,"'")
+    .replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').replace(/[ \t]{2,}/g,' ').trim();
+}
+async function _emailSizeImgs(html){
+  try {
+    var tags = String(html||'').match(/<img\b[^>]*>/gi) || [], out = String(html||'');
+    for (var k=0; k<tags.length; k++){
+      var tag = tags[k];
+      if (/\swidth\s*=/i.test(tag)) continue;
+      var src = (/\ssrc\s*=\s*"([^"]+)"/i.exec(tag)||[])[1]; if (!src) continue;
+      var mw = +((/max-width\s*:\s*(\d+)px/i.exec(tag)||[])[1]||0), mh = +((/max-height\s*:\s*(\d+)px/i.exec(tag)||[])[1]||0);
+      if (!mw && !mh) continue;
+      var dim = await new Promise(function(res){ var im = new Image(); var t = setTimeout(function(){ res(null); }, 4000);
+        im.onload = function(){ clearTimeout(t); res({ w: im.naturalWidth, h: im.naturalHeight }); };
+        im.onerror = function(){ clearTimeout(t); res(null); }; im.src = src; });
+      if (!dim || !dim.w || !dim.h) continue;
+      var sc = Math.min(1, mw ? mw/dim.w : 1, mh ? mh/dim.h : 1);
+      var W = Math.max(1, Math.round(dim.w*sc)), H = Math.max(1, Math.round(dim.h*sc));
+      var fixed = tag.replace(/^<img\b/i, '<img width="'+W+'" height="'+H+'"').replace(/style\s*=\s*"/i, 'style="width:'+W+'px;height:'+H+'px;');
+      out = out.split(tag).join(fixed);
+    }
+    return out;
+  } catch(e){ return html; }
+}
 
 // =============================================
 // TCSS PROBID v5 — Phase 1 Enhanced

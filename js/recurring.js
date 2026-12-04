@@ -488,6 +488,7 @@ async function _sendMSInvoice(inv, opts){
     while(y<imgH){ if(y>0)pdf.addPage(); pdf.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',0,-y,imgW,imgH); y+=pageH; }
     var pdfBlob=pdf.output('blob');
     var emailHTML=_rcEmailCoverHTML(inv, opts.sandboxFor||null);
+    if(typeof _emailSizeImgs==='function') emailHTML=await _emailSizeImgs(emailHTML);   // r344: Outlook ignores CSS max-size on images
     var fd=new FormData();
     fd.append('from', _mgFromRaw);
     fd.append('to', toAddr);

@@ -3541,6 +3541,8 @@ async function createWOInvoice() {
     num:'INV-'+_invN,
     status:'draft',
     date:getTodayISO(),
+    // r344: terms from the customer (same rule as invoices from quotes) → a real due date, never 'Net 30' + blank
+    terms:(function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return (c&&c.defaultTerms)||'Net 30'; })(),   // fallback = what the editor/print always showed
     due:'',
     jobId:job?job.id:null,
     woId:woId,
@@ -3565,7 +3567,7 @@ async function createWOInvoice() {
     notes:'Labor: '+totalHrs.toFixed(2)+' hrs @ $'+rate+'/hr'+'\n'+
           (expAmt>0?'Expenses: $'+expAmt.toFixed(2)+'\n':'')+
           (parts.length?'Parts: '+parts.map(function(p){return p.name;}).join(', ')+'\n':'')+
-          (wo.workPerformed||''),
+          ((typeof htmlToPlain==='function') ? htmlToPlain(wo.workPerformed||'') : (wo.workPerformed||'')),   // r344: no '&nbsp;' in notes
     items:[]
   };
   // Add labor as invoice item
@@ -3579,6 +3581,7 @@ async function createWOInvoice() {
     inv.items.push({ _id:'woi-p-'+p.id, desc:(p.name||'Part')+(p.partNum?' ('+p.partNum+')':''), cat:'Material',
       qty:parseFloat(p.qty||1), unit:p.unit||'ea', unitPrice:sell, mc:sell, cost:parseFloat(p.unitCost||0), _part:true });
   });
+  if (typeof invDueFromTerms==='function') inv.due = invDueFromTerms(inv.date, inv.terms);   // r344
   DB.invoices.push(inv);
   // Mark the WO Invoiced + link the invoice. Persist with an AWAITED targeted cloud write so a
   // concurrent pull can't clobber the status back to NEW (the old un-awaited push lost it).

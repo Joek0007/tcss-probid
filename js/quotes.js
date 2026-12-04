@@ -333,6 +333,7 @@ async function sendInvoiceConfirmed() {
     // Applies to ANY brand whose logo is a data URL (TCSS or DCC). Content-type is sniffed from the bytes
     // (an OS can mislabel a PNG as jpeg — see r189).
     var _emailInvoiceHTML = invoiceHTML;
+    if (typeof _emailSizeImgs==='function') _emailInvoiceHTML = await _emailSizeImgs(_emailInvoiceHTML);   // r344: Outlook ignores CSS max-size on images
     if (co.logoDataUrl && /^data:/.test(co.logoDataUrl) && _emailInvoiceHTML.indexOf(co.logoDataUrl) >= 0) {
       try {
         var _ilBlob = await (await fetch(co.logoDataUrl)).blob();
@@ -3099,6 +3100,7 @@ async function sendQuoteConfirmed(){
     // (r188) DCC quote: its logo is a data URL (no hosted asset) — embed those bytes as cid:tcsslogo
     // and swap the data URL in the body. TCSS (and DCC with no logo) use the hosted email-logo.png.
     try {
+      if (typeof _emailSizeImgs==='function') htmlBody = await _emailSizeImgs(htmlBody);   // r344: Outlook ignores CSS max-size on images
       if (_qb._isDCC && _qb.logoDataUrl && /^data:/.test(_qb.logoDataUrl)) {
         var _dblob = await (await fetch(_qb.logoDataUrl)).blob();
         // (r189) Set the CID content-type from the ACTUAL bytes, not the (possibly wrong) data-URL label.
@@ -3896,6 +3898,12 @@ function renderInvoicesPage() {
   cont.innerHTML = header + rows + note + pager;
 }
 
+// r344: Payment Terms / Invoice Date change → due date follows (user can still type a different due date after)
+function invSyncDue(){
+  var t=(document.getElementById('inv-terms')||{}).value||'', d=(document.getElementById('inv-date')||{}).value||'';
+  var due=document.getElementById('inv-due'); if(!due || typeof invDueFromTerms!=='function') return;
+  var v=invDueFromTerms(d,t); if(v) due.value=v;
+}
 function reprintInvoice(invId) {
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) {
@@ -3954,8 +3962,9 @@ function reprintInvoice(invId) {
   function sv(id,val){ var el=document.getElementById(id); if(el) el.value=(val!==undefined&&val!==null)?String(val):''; }
   sv('inv-num',        inv.num||'');
   sv('inv-date',       inv.date||'');
-  sv('inv-due',        inv.due||'');
-  sv('inv-terms',      inv.terms||'Net 30');
+  // r344: an older draft with terms but no due date (Dawn, INV-13017) gets one; the editor shows the terms it was saved with
+  sv('inv-terms',      inv.terms||'Net 30');   // unchanged fallback (matches the printed invoice)
+  sv('inv-due',        inv.due || ((typeof invDueFromTerms==='function') ? invDueFromTerms(inv.date||getTodayISO(), inv.terms||'Net 30') : ''));
   sv('inv-po',         inv.po||'');
   sv('inv-tax',        inv.taxRate||0);
   sv('inv-notes',      inv.notes||'');
@@ -4319,13 +4328,8 @@ function openInvoiceModal(job) {
 
   // Payment terms — customer default → quote → Net 30
   var terms = (cust&&cust.defaultTerms) || (quote&&quote.pt) || 'Due on Receipt';
-  var daysMap = {'Due on Receipt':0,'Net 15':15,'Net 30':30,'Net 45':45,'Net 60':60,'50% Deposit / 50% on Completion':30};
-  var days = daysMap[terms];
-  var dueDate = '';
-  if (days !== undefined) {
-    var d = new Date(today); d.setDate(d.getDate()+days);
-    dueDate = d.toISOString().split('T')[0];
-  }
+  // r344: shared rule, local dates (the old toISOString() turned a 7 PM+ invoice's due date into the next day)
+  var dueDate = (typeof invDueFromTerms==='function') ? invDueFromTerms(today, terms) : '';
 
   function sv(id,val){ var el=document.getElementById(id); if(el) el.value=(val!==undefined&&val!==null)?String(val):''; }
   sv('inv-num',      '');   // blank → auto-assigned on save (user may type a custom # to override)
