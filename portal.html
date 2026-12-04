@@ -292,8 +292,14 @@
 </div>
 
 <script>
-const SUPABASE_URL = 'https://jzvoksidbelxibzbizvi.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_4qYpNQoz_RXU29p_pkuI-A_H5-rOXDL';
+// r338: the portal follows ?env=staging like the app (so it can be proven on staging); default = production.
+const _PORTAL_ENVS = {
+  prod:    { url:'https://jzvoksidbelxibzbizvi.supabase.co', key:'sb_publishable_4qYpNQoz_RXU29p_pkuI-A_H5-rOXDL' },
+  staging: { url:'https://dkqucgditvcthjgreeqd.supabase.co', key:'sb_publishable_qNv4OK5e7SXNyTFxEWardA_apfE_5mm' }
+};
+const _PORTAL_ENV = (new URLSearchParams(location.search).get('env') === 'staging') ? 'staging' : 'prod';
+const SUPABASE_URL = _PORTAL_ENVS[_PORTAL_ENV].url;
+const SUPABASE_KEY = _PORTAL_ENVS[_PORTAL_ENV].key;
 // r90 — The portal MUST act as an anonymous customer. On a real customer's browser it does. But opened
 // in a browser that's logged into ProBid, the default supabase-js client shares the app's auth session
 // (same localStorage key sb-<ref>-auth-token) and acts as that signed-in office user — so
@@ -308,6 +314,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 document.getElementById('footer-year').textContent = new Date().getFullYear();
 
 var _quoteData = null;
+var _portalToken = null;   // r338: every read/write goes through token-checked database functions
 var companyName = '';   // resolved from company settings on load (tenant-safe branding)
 
 function fmt(n) {
@@ -392,11 +399,11 @@ async function loadPortal() {
   }
 
   try {
-    // Fetch quote by approval token — no auth required (public read via token)
-    var { data, error } = await sb.from('quotes')
-      .select('*, quote_line_items(*)')
-      .eq('approval_token', token)
-      .single();
+    // r338: fetch through portal_get_quote(token) — the database matches the token exactly and returns only the
+    // fields this page shows. (Before r338 the page read the quotes table directly and its public rule let anyone
+    // read every quote that had a link.)
+    _portalToken = token;
+    var { data, error } = await sb.rpc('portal_get_quote', { p_token: token });
 
     if (error || !data) {
       showError('Proposal Not Found', 'This link may be invalid or has already expired. Please contact the sender for assistance.');
@@ -650,31 +657,17 @@ async function approveQuote() {
   var method = _sigMode;
   var png = (method==='draw' && _sigPad) ? _sigPad.toDataURL('image/png') : null;
   var device = _deviceLabel();
-  var totalAtTime  = _quoteData && _quoteData.total_sell != null ? (parseFloat(_quoteData.total_sell) || null) : null;
-  var marginAtTime = _quoteData && _quoteData.gross_margin != null ? (parseFloat(_quoteData.gross_margin) || null)
-                   : (_quoteData && _quoteData.margin_pct != null ? (parseFloat(_quoteData.margin_pct) || null) : null);
 
   try {
     var now = new Date().toISOString();
     // 1) CRITICAL — flip the quote (the business record). Also stamps method/device/total on the row,
     //    so the approval survives even if the signature-image write below fails.
-    var upd = await sb.from('quotes').update({
-      approval_status: 'approved', approved_by_name: name, approved_at: now, status: 'Won',
-      approval_method: method, approval_device: device,
-      approval_total_at_time: totalAtTime, approval_margin_at_time: marginAtTime
-    }).eq('id', _quoteData.id);
+    // r338: one database call does both — flips the quote and saves the signature record (best-effort inside),
+    // matched by the link's token. The total recorded is the quote's own total, read on the server.
+    var upd = await sb.rpc('portal_approve', { p_token: _portalToken, p_name: name, p_method: method,
+      p_device: device, p_png: png, p_consent_text: CONSENT_TEXT });
     if (upd.error) throw upd.error;
-
-    // 2) BEST-EFFORT — the full signature record (image + consent + audit). Never fail the approval on this.
-    try {
-      var ins = await sb.from('quote_approvals').insert({
-        quote_id: _quoteData.id, approval_token: _quoteData.approval_token, action: 'approved',
-        signer_name: name, method: method, signature_png: png,
-        consent: true, consent_text: CONSENT_TEXT, device: device,
-        total_at_time: totalAtTime, margin_at_time: marginAtTime
-      });
-      if (ins.error) console.warn('[portal] signature record insert failed (approval still recorded):', ins.error);
-    } catch(se){ console.warn('[portal] signature record insert threw (approval still recorded):', se); }
+    if (!upd.data || !upd.data.ok) throw new Error('approval not saved');
 
     _renderReceipt(name, method, png, now, device);
     hide('approval-section');
@@ -697,28 +690,14 @@ async function sendChangesRequest() {
   if (!_quoteData) return;
 
   try {
-    var note = '[Change Request ' + new Date().toLocaleDateString('en-US') + ']: ' + msg;
-    var existing = _quoteData.scope_notes || '';
     // status 'Review' (valid enum) — 'Followup' is NOT a valid quote_status and the whole
     // update was being rejected, so the request never saved and no notification fired.
     // We also now check the returned error instead of assuming success.
-    var { error } = await sb.from('quotes').update({
-      approval_status: 'changes_requested',
-      status:          'Review',
-      approval_note:   note,
-      scope_notes:     existing + (existing ? '\n\n' : '') + note
-    }).eq('id', _quoteData.id);
-    if (error) throw error;
-
-    // best-effort audit row for the change request (never fail the request on it)
-    try {
-      var who = (document.getElementById('legal-name') && document.getElementById('legal-name').value.trim()) || 'Customer';
-      var ci = await sb.from('quote_approvals').insert({
-        quote_id: _quoteData.id, approval_token: _quoteData.approval_token, action: 'changes_requested',
-        signer_name: who, method: 'type', consent: false, device: _deviceLabel(), note: msg
-      });
-      if (ci.error) console.warn('[portal] change-request audit insert failed:', ci.error);
-    } catch(ce){ console.warn('[portal] change-request audit insert threw:', ce); }
+    // r338: one token-checked database call (status Review, note appended to the scope, audit row best-effort).
+    var who = (document.getElementById('legal-name') && document.getElementById('legal-name').value.trim()) || 'Customer';
+    var res = await sb.rpc('portal_request_changes', { p_token: _portalToken, p_msg: msg, p_name: who, p_device: _deviceLabel() });
+    if (res.error) throw res.error;
+    if (!res.data || !res.data.ok) throw new Error('request not saved');
 
     hide('approval-section');
     show('state-changes-sent');

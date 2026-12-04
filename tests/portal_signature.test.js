@@ -25,27 +25,15 @@ ok('approve gate checks consent', /_updateApproveGate[\s\S]{0,400}consent\s*&&\s
 ok('approve gate honors expiry', /_updateApproveGate[\s\S]{0,200}window\._portalExpired/.test(src));
 ok('approveQuote bails on expired', /function approveQuote[\s\S]{0,200}window\._portalExpired\)\s*return/.test(src));
 
-// Quote-FIRST write, then the signature record (resilience)
-const qUpd = src.indexOf("from('quotes').update");
-const aIns = src.indexOf("from('quote_approvals').insert");
-ok('quote update + approval insert both present', qUpd > -1 && aIns > -1);
-ok('quote is flipped BEFORE the signature record is written', qUpd > -1 && aIns > -1 && qUpd < aIns);
-
-// Quote update carries the approval + the captured context
-ok('quote update sets status Won + approved', /status:\s*'Won'[\s\S]{0,200}approval_status:\s*'approved'|approval_status:\s*'approved'[\s\S]{0,200}status:\s*'Won'/.test(src));
-ok('quote update stamps method/device/total-at-time', /approval_method:\s*method[\s\S]{0,200}approval_total_at_time:\s*totalAtTime/.test(src));
-
-// Signature record is token-gated and complete
-ok('approval row carries approval_token (RLS gate)', /insert\(\{[\s\S]{0,300}approval_token:\s*_quoteData\.approval_token/.test(src));
-ok('approval row carries the signature PNG', /signature_png:\s*png/.test(src));
-ok('approval row records consent + consent_text', /consent:\s*true,\s*consent_text:\s*CONSENT_TEXT/.test(src));
-ok('approval row records total_at_time', /total_at_time:\s*totalAtTime/.test(src));
-
-// Signature-insert failure must NOT fail the approval (best-effort)
-ok('signature insert is best-effort (try/catch, logged)', /signature record insert failed[\s\S]{0,0}|\[portal\] signature record insert/.test(src) && /try\s*\{[\s\S]{0,400}quote_approvals'\)\.insert/.test(src));
-
-// Change-request path also audited
-ok('change request writes an audit row', /action:\s*'changes_requested'/.test(src));
+// r338 — the portal reads and writes ONLY through token-checked database functions (portal_get_quote /
+// portal_approve / portal_request_changes). The quote flip + signature record now happen inside portal_approve
+// (quote first, signature record best-effort in its own block — see claude/MAP-portal-token-rpcs-close-anon-quotes-r338).
+ok('r338: no direct quotes / quote_approvals table access from the public page', !/from\('quotes'\)/.test(src) && !/from\('quote_approvals'\)/.test(src));
+ok('r338: loads the proposal via portal_get_quote(token)', /rpc\('portal_get_quote',\s*\{\s*p_token:\s*token\s*\}\)/.test(src));
+ok('r338: approval sends token, name, method, device, signature PNG and consent text', /rpc\('portal_approve',\s*\{\s*p_token:\s*_portalToken,\s*p_name:\s*name,\s*p_method:\s*method,\s*p_device:\s*device,\s*p_png:\s*png,\s*p_consent_text:\s*CONSENT_TEXT/.test(src));
+ok('r338: approval error and a not-ok reply both surface (no false "approved")', /if \(upd\.error\) throw upd\.error;\s*if \(!upd\.data \|\| !upd\.data\.ok\) throw/.test(src));
+ok('r338: change request goes through portal_request_changes and checks the reply', /rpc\('portal_request_changes',\s*\{\s*p_token:\s*_portalToken,\s*p_msg:\s*msg/.test(src) && /if \(!res\.data \|\| !res\.data\.ok\) throw/.test(src));
+ok('r338: portal follows ?env=staging, defaults to production', /get\('env'\) === 'staging'\) \? 'staging' : 'prod'/.test(src) && /jzvoksidbelxibzbizvi/.test(src) && /dkqucgditvcthjgreeqd/.test(src));
 
 // device label is a pure helper we can exercise
 const m = src.match(/function _deviceLabel\(\)\{[\s\S]*?return br \+ ' on ' \+ os;\s*\}/);
