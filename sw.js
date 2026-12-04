@@ -11,10 +11,30 @@
 // r52: SHELL_VERSION bumped + HTML now fetched no-store (true network-first, never a stale HTTP/CDN copy)
 // + on activate the new worker reloads open tabs, so a deploy self-updates in ONE reload instead of the
 // old worker serving stale files through repeated hard-refreshes.
-var SHELL_VERSION = 'r344';
+var SHELL_VERSION = 'r345';
 var SHELL_CACHE   = 'tcss-shell-' + SHELL_VERSION;
 var RUNTIME_CACHE = 'tcss-runtime';           // stable across versions (versioned js URLs self-prune by use)
 var SHELL_ASSETS  = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+// r345 (Dawn 2026-12-04: airplane mode → "?" badge, nothing can be tapped). The app's libraries come from two CDNs via
+// plain <script> tags = no-cors = OPAQUE responses, which the runtime cache below refused (res.type must be basic/cors).
+// So supabase-js was NEVER cached: offline, window.supabase was undefined → initSupabase() failed → no profile, no
+// permissions. Measured on staging r344: supabase.min.js / Sortable / gridstack "NOT CACHED" (pdf.js, fetched as cors,
+// was). Fix: library CDNs are fetched by the worker in CORS mode (both send Access-Control-Allow-Origin), cached, and
+// the boot libraries are precached on install. Any OTHER cross-origin GET (APIs such as Mailgun) is never cached.
+var LIB_HOSTS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com'];
+var BOOT_LIBS = [
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/gridstack.js/11.3.0/gridstack-all.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/gridstack.js/11.3.0/gridstack.min.css'
+];
+function _libRequest(url){ return new Request(url, { mode:'cors', credentials:'omit' }); }
+function _precacheLibs(cache){
+  return Promise.all(BOOT_LIBS.map(function(u){
+    return fetch(_libRequest(u)).then(function(res){ if (res && res.ok) return cache.put(u, res); })
+      .catch(function(err){ console.warn('[sw] precache lib skip', u, err && err.message); });
+  }));
+}
 
 // r85: also precache the app's OWN versioned JS during install, by reading the fresh index.html and
 // pulling every same-origin `js/*.js?v=…` it references. Why: on a deploy the new ?v= URLs aren't cached
@@ -44,7 +64,8 @@ self.addEventListener('install', function(e){
       return Promise.all(SHELL_ASSETS.map(function(u){
         return cache.add(u).catch(function(err){ console.warn('[sw] precache skip', u, err && err.message); });
       })).then(function(){ return _precacheAppJS(cache); });   // r85: + the app's versioned JS
-    }).then(function(){ return self.skipWaiting(); })
+    })
+    .then(function(){ return caches.open(RUNTIME_CACHE).then(_precacheLibs); })   // r345 libs.then(function(){ return self.skipWaiting(); })
      .catch(function(err){ console.warn('[sw] install precache error', err && err.message); return self.skipWaiting(); })
   );
 });
@@ -58,6 +79,14 @@ self.addEventListener('activate', function(e){
         if (k.indexOf('tcss-shell-') === 0) return caches.delete(k);
         return null;
       }));
+    }).then(function(){
+      // r345: purge cross-origin entries that are not library files (e.g. a cached Mailgun API reply)
+      return caches.open(RUNTIME_CACHE).then(function(c){ return c.keys().then(function(reqs){
+        return Promise.all(reqs.map(function(r){
+          try { var u = new URL(r.url); if (u.origin !== self.location.origin && LIB_HOSTS.indexOf(u.hostname) < 0) return c.delete(r); } catch(_e){}
+          return null;
+        }));
+      }); });
     }).then(function(){ return self.clients.claim(); })
     // r207: DO NOT auto-navigate/reload open tabs here. This worker claims control (so the fresh shell
     // is served on the next navigation) but must NOT yank the page out from under the user. The in-app
@@ -114,7 +143,23 @@ self.addEventListener('fetch', function(e){
     return;
   }
 
-  // CACHE-FIRST for js/css/icons/CDN libs; runtime-cache on first fetch.
+  // r345: cross-origin — ONLY the library CDNs are cached (fetched in CORS mode so the response can be stored).
+  // Every other cross-origin GET (Mailgun and other APIs) goes straight to the network, never cached.
+  if (url.origin !== self.location.origin) {
+    if (LIB_HOSTS.indexOf(url.hostname) < 0) return;
+    e.respondWith(
+      caches.match(req.url).then(function(hit){
+        if (hit) return hit;
+        return fetch(_libRequest(req.url)).then(function(res){
+          if (res && res.ok) { var copy = res.clone(); caches.open(RUNTIME_CACHE).then(function(c){ c.put(req.url, copy); }); }
+          return res;
+        }).catch(function(){ return fetch(req); });   // CORS refused/unavailable → let the browser fetch it as it asked
+      })
+    );
+    return;
+  }
+
+  // CACHE-FIRST for js/css/icons (same-origin); runtime-cache on first fetch.
   e.respondWith(
     caches.match(req).then(function(hit){
       if (hit) return hit;
