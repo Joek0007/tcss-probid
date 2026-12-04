@@ -490,8 +490,7 @@ function editQuote(id) {
   setV('qq-zip',   q.adZip    || '');
   // r339: a saved job site counts as typed — never overwritten by a later customer/contact pick.
   if (typeof _qqSiteMarkLoaded==='function') _qqSiteMarkLoaded();
-  setV('qq-site-id', q.siteId||'');   // r341
-  if (typeof qqSitesRefresh==='function') qqSitesRefresh();
+  setV('qq-site-id', q.siteId||'');   // r341 (the picker is built below, once the customer id is known — r342)
   setV('qq-contact-name', q.contactName||''); setV('qq-contact-title', q.contactTitle||'');
   // Populate hidden ID fields
   setV('qq-customer-id', q.customerId||'');
@@ -501,6 +500,9 @@ function editQuote(id) {
     var mc=DB.customers.find(function(c){return (c.name||'').toLowerCase()===(q.cn||'').toLowerCase();});
     if(mc){setV('qq-customer-id',mc.id);}
   }
+  // r342: build the saved-site picker AFTER the customer id is set. Live 2026-12-04: built before it, the picker
+  // stayed disabled on every reopened quote and read 'Pick the customer first' once the site was unlinked.
+  if (typeof qqSitesRefresh==='function') qqSitesRefresh();
   // If no contactId yet, try to resolve from name
   if (!q.contactId && q.contactName) {
     var mct=DB.contacts.find(function(c){return (c.name||'').toLowerCase()===(q.contactName||'').toLowerCase();});

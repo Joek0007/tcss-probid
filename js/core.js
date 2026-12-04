@@ -1,3 +1,10 @@
+// r342: a plain 'YYYY-MM-DD' is a CALENDAR DAY — read it as local. new Date('2026-12-04') is UTC midnight, which displays
+// as Dec 3 anywhere in the US (live 2026-12-04: every proposal printed its date and valid-until one day early).
+// Anything else (full timestamps, Date objects) passes through unchanged.
+function calDate(v){
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v==null?'':v).trim());
+  return m ? new Date(+m[1], +m[2]-1, +m[3]) : new Date(v);
+}
 
 // =============================================
 // TCSS PROBID v5 — Phase 1 Enhanced

@@ -62,6 +62,8 @@ ok('day end sends each record to the cloud immediately', /_dayEndRecs\.forEach\(
   ok('Total Quotes, Revenue Won and Quote Pipeline are tagged quote.view', (html.match(/data-needs-perm="quote\.view"/g)||[]).length===3 && /data-needs-perm="quote\.view" onclick="goPage\('quotes'\)">\s*<div class="dash-stat-icon">💰/.test(html));
   ok('renderDash hides tagged widgets without the permission', /function renderDash\(\) \{\s*\/\/ r340[\s\S]{0,400}\[data-needs-perm\][\s\S]{0,200}hasPermission\(el\.getAttribute\('data-needs-perm'\)\)/.test(reports));
 
+  // r342 — live 2026-12-04: toast said '0m travel' while the saved record held 4 min travel
+  ok('Day complete message adds up the records actually written', /var _capTravel = _dayEndRecs\.reduce/.test(field) && /var _capTotal  = _dayEndRecs\.reduce/.test(field) && !/_split\.segments\.reduce\(function\(s,x\)\{ return s\+x\.travelMins/.test(field));
   console.log('  '+pass+' passed, '+fail+' failed');
   if (fail) process.exit(1);
 })();

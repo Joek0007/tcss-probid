@@ -68,20 +68,40 @@ function _siteWOs(site, woList){
   return (woList||DB.workOrders||[]).filter(function(w){ return w && w.siteId===site.id; });
 }
 // Distinct addresses on this customer's quotes/WOs that are not already a site (saved, retired or dismissed).
+// r342: two addresses are the same place when the street matches and the city / ZIP match WHERE BOTH SIDES HAVE THEM.
+// Live 2026-12-04: work orders stored "1 Main St" with no city/ZIP, the customer had "1 Main St, Asheboro 27201", and the
+// old exact street|city|zip key treated them as different — so the customer's own office was suggested as a job site.
+function _siteNorm(x){ return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''); }
+function _siteSameAddr(a, b){
+  if (!a || !b) return false;
+  var sa=_siteNorm(a.street), sb=_siteNorm(b.street);
+  if (!sa || sa!==sb) return false;
+  var ca=_siteNorm(a.city), cb=_siteNorm(b.city), za=_siteNorm(a.zip), zb=_siteNorm(b.zip);
+  if (ca && cb && ca!==cb) return false;
+  if (za && zb && za!==zb) return false;
+  return true;
+}
+// Distinct addresses on this customer's quotes/WOs that are not already a site (saved, retired or dismissed)
+// and are not the customer's own address.
 function sitesSuggest(customer, woList){
   if (!customer) return [];
-  var known = {};
-  (DB.customerSites||[]).filter(function(s){ return s.customerId===customer.id; })
-    .forEach(function(s){ known[_siteAddrKey(s.street,s.city,s.zip)] = 1; });
-  var custKey = _siteAddrKey(customer.street||customer.address, customer.city, customer.zip);
-  var found = {}, out = [];
+  var known = (DB.customerSites||[]).filter(function(s){ return s.customerId===customer.id; });
+  var own = { street: customer.street||customer.address, city: customer.city, zip: customer.zip };
+  var out = [];
   function add(street, city, state, zip, from){
     if (!String(street||'').trim()) return;
-    var k = _siteAddrKey(street, city, zip);
-    if (known[k] || k===custKey) return;
-    if (found[k]) { found[k].uses++; return; }
-    found[k] = { street:street, city:city||'', state:state||'', zip:zip||'', uses:1, from:from };
-    out.push(found[k]);
+    var cand = { street:street, city:city, zip:zip };
+    if (_siteSameAddr(cand, own)) return;
+    if (known.some(function(k){ return _siteSameAddr(cand, k); })) return;
+    var hit = out.find(function(o){ return _siteSameAddr(cand, o); });
+    if (hit) {   // same place seen again — count it, and keep the fullest version of the address
+      hit.uses++;
+      if (!hit.city && city) hit.city = city;
+      if (!hit.state && state) hit.state = state;
+      if (!hit.zip && zip) hit.zip = zip;
+      return;
+    }
+    out.push({ street:street, city:city||'', state:state||'', zip:zip||'', uses:1, from:from });
   }
   var cname = (customer.name||'').toLowerCase();
   (DB.quotes||[]).forEach(function(q){
@@ -273,5 +293,10 @@ function woSaveSiteFromWO(){
 // A typed change to the address after a site was picked unlinks it (the address no longer matches the site).
 function _siteUnlinkOnType(hidId, selId){
   var hid=document.getElementById(hidId), sel=document.getElementById(selId);
-  if (hid && hid.value){ hid.value=''; if (sel) sel.value=''; }
+  if (hid && hid.value){
+    hid.value=''; if (sel) sel.value='';
+    // r342: rebuild the picker so it is never left in a stale (disabled / wrong-customer) state after unlinking
+    if (selId==='qq-site-pick' && typeof qqSitesRefresh==='function') qqSitesRefresh();
+    if (selId==='wo-site-pick' && typeof woSitesRefresh==='function') woSitesRefresh();
+  }
 }

@@ -542,7 +542,7 @@ function _poReceiptHistoryHTML(poId, lineIdx, qtyReceived){
   var _chip=function(bg,co,txt,struck){
     return '<span style="display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;background:'+bg+';color:'+co+';white-space:nowrap'+(struck?';text-decoration:line-through':'')+'">'+txt+'</span>';
   };
-  var _fmt=function(s){ return s?new Date(s).toLocaleDateString(undefined,{month:'short',day:'numeric'}):''; };
+  var _fmt=function(s){ return s?calDate(s).toLocaleDateString(undefined,{month:'short',day:'numeric'}):''; };
   var evs=(DB.poReceipts||[]).filter(function(r){ return r.po_id===poId && Number(r.line_index)===Number(lineIdx); })
     .sort(function(a,b){ return String(a.received_at||'').localeCompare(String(b.received_at||'')); });
   if(!evs.length){

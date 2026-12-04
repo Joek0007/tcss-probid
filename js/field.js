@@ -672,9 +672,11 @@ async function _doArriveBackActual(){
     _dayEndRecs.forEach(function(r){ try { if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(r); } catch(_pe){} });
     // r49: report the CAPPED sum across segments (not the raw span) so a 24h-capped runaway doesn't toast
     // "435h", and an overnight shift's reported total matches the two day records that were written.
-    var _capTotal  = _split.segments.reduce(function(s,x){ return s+x.totalPaidMins; }, 0);
-    var _capOnsite = _split.segments.reduce(function(s,x){ return s+x.onsiteMins;   }, 0);
-    var _capTravel = _split.segments.reduce(function(s,x){ return s+x.travelMins;   }, 0);
+    // r342: report from the records actually written (the reconciled per-destination totals payroll reads), not the
+    // raw split pieces — live 2026-12-04 the toast said "0m travel" while the saved record held 4 min travel.
+    var _capTotal  = _dayEndRecs.reduce(function(s,x){ return s+(x.totalPaidMins||0); }, 0);
+    var _capOnsite = _dayEndRecs.reduce(function(s,x){ return s+(x.onsiteMins||0);   }, 0);
+    var _capTravel = _dayEndRecs.reduce(function(s,x){ return s+(x.travelMins||0);   }, 0);
     saveDB();
     showToast('Day complete — '+formatMinutes(_capTotal)+' total paid ('+formatMinutes(_capOnsite)+' on site, '+formatMinutes(_capTravel)+' travel)'+(_split.autoStopped?' · ⚠ auto-stopped at 24h — flagged for office':''),'success',6000);
     clearInterval(_clockState.timerInterval);

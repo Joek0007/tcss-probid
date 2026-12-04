@@ -2303,7 +2303,9 @@ function printWorkOrder(woId) {
   var techNames = (wo.assignedTechs||[]).map(function(t){ return typeof t==='string'?t:(t.name||''); }).filter(Boolean);
 
   function esc(s){ return (s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-  function fmt(d){ if (!d) return '—'; try { return new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); } catch(e){ return d; } }
+  // r342: a plain YYYY-MM-DD is a calendar date — read it as LOCAL. new Date('2026-12-04') is UTC midnight, which prints
+  // as Dec 3 in the US (live 2026-12-04: WO print showed Scheduled Dec 3 for a 12/04 job).
+  function fmt(d){ if (!d) return '—'; try { return calDate(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); } catch(e){ return d; } }
   function fmtTime(t){ if (!t) return ''; var p=t.split(':'); var h=parseInt(p[0]); var m=p[1]; return (h>12?h-12:h||12)+':'+m+' '+(h>=12?'PM':'AM'); }
 
   var st = typeof _getWOStatusDef==='function' ? _getWOStatusDef(wo.status) : {color:'#546e7a'};
@@ -4597,6 +4599,7 @@ function confirmCreateChangeOrder(parentWoId) {
     sv('wo-site-state',    parent.siteState||'');
     sv('wo-site-zip',      parent.siteZip||'');
     sv('wo-site-id',       parent.siteId||'');   // r341: change order keeps the parent's saved site
+    if (typeof woSitesRefresh==='function') woSitesRefresh();   // r342: build the picker for the parent's customer
     sv('wo-labor-rate',    parent.laborRate||125);
     sv('wo-tax-rate',      parent.taxRate||0);
 

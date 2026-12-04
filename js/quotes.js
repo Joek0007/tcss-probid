@@ -943,10 +943,10 @@ function updateQQStage3UI(){
     var vuVal = (document.getElementById('qq-vu')||{}).value || '';
     if (vuVal) {
       var today = new Date(); today.setHours(0,0,0,0);
-      var vu    = new Date(vuVal); vu.setHours(0,0,0,0);
+      var vu    = calDate(vuVal); vu.setHours(0,0,0,0);   // r342: local calendar day (UTC parse made quotes 'expire' a day early)
       var daysAgo = Math.round((today - vu) / 86400000);
       if (daysAgo > 0) {
-        expiryText.textContent = '⚠️ This quote expired ' + daysAgo + ' day' + (daysAgo===1?'':'s') + ' ago (' + new Date(vuVal).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + '). Update the Valid Until date before sending.';
+        expiryText.textContent = '⚠️ This quote expired ' + daysAgo + ' day' + (daysAgo===1?'':'s') + ' ago (' + calDate(vuVal).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + '). Update the Valid Until date before sending.';
         expiryBanner.style.display = 'flex';
       } else {
         expiryBanner.style.display = 'none';
@@ -2093,8 +2093,8 @@ function buildPrintHTML(q, mode) {
     return '<div style="background:#fff3cd;border:1px solid #ffc107;padding:14px;border-radius:6px;margin:18px 0"><h4 style="color:#856404;margin-bottom:10px;font-size:13px;text-transform:uppercase">INTERNAL PRICING ANALYSIS — NOT FOR CLIENT DISTRIBUTION</h4><table style="width:100%;font-size:12px"><tbody><tr><td>Material / Equipment Cost</td><td style="text-align:right;font-weight:600">' + fmt(q.totalMaterialCost||0) + '</td></tr><tr><td>Labor Hours (Estimated)</td><td style="text-align:right">' + ((q.totalLaborHours||0).toFixed(2)) + ' hrs</td></tr><tr><td>Labor Sell (' + fmt(q.laborRate||100) + '/hr)</td><td style="text-align:right">' + fmt(q.laborSell||0) + '</td></tr>' + eqHtml + pdHtml + '<tr><td>Total True Cost</td><td style="text-align:right;font-weight:700;border-top:1px solid #ccc;padding-top:4px">' + fmt(q.totalCost||0) + '</td></tr><tr><td>Target Margin</td><td style="text-align:right">' + pct(q.targetMargin||35) + '</td></tr><tr><td>Achieved Margin</td><td style="text-align:right;font-weight:700;color:' + (q.achievedMargin>=35?'#2e7d32':q.achievedMargin>=25?'#e65100':'#c62828') + '">' + pct(q.achievedMargin||0) + '</td></tr><tr><td>Pricing Health</td><td style="text-align:right;font-weight:700">' + (q.pricingHealth||'N/A') + '</td></tr>' + floorHtml + permitHtml + '</tbody></table></div>';
   }
 
-  const validUntil = q.vu ? new Date(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}) : 'Upon request';
-  const quoteDate = q.dt ? new Date(q.dt).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}) : new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
+  const validUntil = q.vu ? calDate(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}) : 'Upon request';
+  const quoteDate = q.dt ? calDate(q.dt).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}) : new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
 
   const propCSS = 'body{font-family:"Segoe UI",Arial,sans-serif;color:#1a1a2e;background:#fff;margin:0;padding:0}' +
   '.prop-wrap{max-width:900px;margin:0 auto;padding:30px 40px}' +
@@ -2662,10 +2662,10 @@ function buildEmailBody(q) {
   const uemail = _tb._isDCC ? cemail : (s.uemail || cemail);
 
   const validUntil = q.vu
-    ? new Date(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
+    ? calDate(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
     : '30 days from quote date';
   const quoteDate = q.dt
-    ? new Date(q.dt).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
+    ? calDate(q.dt).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
     : new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
 
   const contactGreeting = q.contactName ? q.contactName.split(' ')[0] : (q.cn || 'Valued Customer');
@@ -2755,10 +2755,10 @@ function buildEmailBodyHTML(q){
   var utitle = s.utitle || '';
 
   var validUntil = q.vu
-    ? new Date(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
+    ? calDate(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
     : '30 days from quote date';
   var quoteDate = q.dt
-    ? new Date(q.dt).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
+    ? calDate(q.dt).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
     : new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
   var greet = q.contactName ? q.contactName.split(' ')[0] : (q.cn || 'there');
 

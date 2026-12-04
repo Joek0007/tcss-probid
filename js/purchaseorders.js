@@ -564,7 +564,7 @@ function renderPOReceivingHistory(poId){
   wrap.style.display='';
   evs=evs.slice().sort(function(a,b){ return String(b.received_at||'').localeCompare(String(a.received_at||'')); }); // newest first
   var count=evs.filter(function(r){ return !r.reversed; }).length;
-  var fmt=function(s){ return s?new Date(s).toLocaleDateString(undefined,{month:'short',day:'numeric'}):''; };
+  var fmt=function(s){ return s?calDate(s).toLocaleDateString(undefined,{month:'short',day:'numeric'}):''; };
   var rows=evs.map(function(r){
     var who=r.received_by?(' · '+escHtml(r.received_by)):'';
     var name=escHtml(r.description||r.part_num||'Item');
