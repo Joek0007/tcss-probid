@@ -11,7 +11,7 @@
 // r52: SHELL_VERSION bumped + HTML now fetched no-store (true network-first, never a stale HTTP/CDN copy)
 // + on activate the new worker reloads open tabs, so a deploy self-updates in ONE reload instead of the
 // old worker serving stale files through repeated hard-refreshes.
-var SHELL_VERSION = 'r345';
+var SHELL_VERSION = 'r346';
 var SHELL_CACHE   = 'tcss-shell-' + SHELL_VERSION;
 var RUNTIME_CACHE = 'tcss-runtime';           // stable across versions (versioned js URLs self-prune by use)
 var SHELL_ASSETS  = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
@@ -65,7 +65,8 @@ self.addEventListener('install', function(e){
         return cache.add(u).catch(function(err){ console.warn('[sw] precache skip', u, err && err.message); });
       })).then(function(){ return _precacheAppJS(cache); });   // r85: + the app's versioned JS
     })
-    .then(function(){ return caches.open(RUNTIME_CACHE).then(_precacheLibs); })   // r345 libs.then(function(){ return self.skipWaiting(); })
+    .then(function(){ return caches.open(RUNTIME_CACHE).then(_precacheLibs); })
+    .then(function(){ return self.skipWaiting(); })
      .catch(function(err){ console.warn('[sw] install precache error', err && err.message); return self.skipWaiting(); })
   );
 });

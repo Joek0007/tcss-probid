@@ -7,12 +7,12 @@ let pass = 0, fail = 0;
 function ok(n, c){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n); } }
 const SUPA = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js';
 function makeWorker(){
-  const handlers = {}, store = {}, fetched = [];
+  const handlers = {}, store = {}, fetched = [], counters = { skip: 0 };
   let online = true;
   const cacheObj = { put(k, v){ store[typeof k === 'string' ? k : k.url] = v; return Promise.resolve(); }, add(){ return Promise.resolve(); },
     keys(){ return Promise.resolve(Object.keys(store).map(u => ({ url: u }))); }, delete(r){ delete store[r.url]; return Promise.resolve(true); } };
   const ctx = {
-    self: { addEventListener(t, f){ handlers[t] = f; }, location: { origin: 'https://joek0007.github.io' }, clients: { claim(){ return Promise.resolve(); } }, skipWaiting(){ return Promise.resolve(); } },
+    self: { addEventListener(t, f){ handlers[t] = f; }, location: { origin: 'https://joek0007.github.io' }, clients: { claim(){ return Promise.resolve(); } }, skipWaiting(){ counters.skip++; return Promise.resolve(); } },
     caches: { open(){ return Promise.resolve(cacheObj); }, keys(){ return Promise.resolve(['tcss-runtime']); }, delete(){ return Promise.resolve(true); },
       match(k){ return Promise.resolve(store[typeof k === 'string' ? k : k.url]); } },
     fetch(r){ const u = typeof r === 'string' ? r : r.url; fetched.push({ u, mode: r && r.mode }); if (!online) return Promise.reject(new TypeError('offline'));
@@ -20,7 +20,7 @@ function makeWorker(){
     Request: function(u, o){ this.url = u; this.mode = (o && o.mode) || 'no-cors'; }, Response: { error(){ return { tag: 'error' }; } },
     URL, setTimeout, clearTimeout, console, Promise };
   vm.createContext(ctx); vm.runInContext(src, ctx);
-  return { handlers, store, fetched, setOnline(v){ online = v; },
+  return { handlers, store, fetched, counters, setOnline(v){ online = v; },
     get(url, mode){ return new Promise(res => { let p = null; handlers.fetch({ request: { method: 'GET', url, mode: mode || 'no-cors', headers: { get(){ return '*/*'; } } }, respondWith(x){ p = x; }, waitUntil(){} }); res(p ? Promise.resolve(p) : null); }); } };
 }
 (async () => {
@@ -38,7 +38,11 @@ function makeWorker(){
   // install precaches the boot libraries
   w = makeWorker();
   await new Promise(res => w.handlers.install({ waitUntil(p){ Promise.resolve(p).then(res, res); } }));
+  // r346: r345 accidentally commented out skipWaiting — the new worker installed but never took over (stuck 'waiting').
+  ok('install ENDS by calling skipWaiting (new version takes over; behavioural, not a text match)', w.counters.skip === 1);
   ok('install precaches supabase-js, Sortable, gridstack JS + CSS', [SUPA, 'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/gridstack.js/11.3.0/gridstack-all.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/gridstack.js/11.3.0/gridstack.min.css'].every(u => !!w.store[u]));
+  { const w2 = makeWorker(); w2.setOnline(false); await new Promise(res => w2.handlers.install({ waitUntil(p){ Promise.resolve(p).then(res, res); } }));
+    ok('install with no network still calls skipWaiting', w2.counters.skip === 1); }
   // activate purges a previously cached API reply but keeps libraries
   w.store['https://api.mailgun.net/v3/domains/tcss.com/tracking'] = { x: 1 };
   await new Promise(res => w.handlers.activate({ waitUntil(p){ Promise.resolve(p).then(res, res); } }));

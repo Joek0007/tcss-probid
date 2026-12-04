@@ -7,6 +7,8 @@
 const fs = require('fs');
 const path = require('path');
 const swSrc   = fs.readFileSync(path.join(__dirname,'../sw.js'),'utf8');
+// r346: strip // line comments for the static checks — r345 passed while skipWaiting sat inside a comment
+const swCode = swSrc.split('\n').map(function(l){ return l.replace(/(^|[^:'"])\/\/.*$/, '$1'); }).join('\n');
 const htmlSrc = fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const authSrc = fs.readFileSync(path.join(__dirname,'../js/auth.js'),'utf8');
 
@@ -52,7 +54,7 @@ eval(precacheFn(swSrc));
 
   // ── 2) static guards: install calls the precache + skipWaiting; splash wired up ──
   okTrue('install handler calls _precacheAppJS', /addEventListener\('install'[\s\S]{0,400}_precacheAppJS\(cache\)/.test(swSrc));
-  okTrue('install still calls skipWaiting (even if precache errors)', /_precacheAppJS[\s\S]{0,200}skipWaiting\(\)[\s\S]{0,200}catch[\s\S]{0,120}skipWaiting\(\)/.test(swSrc));
+  okTrue('install still calls skipWaiting (even if precache errors)', /_precacheAppJS[\s\S]{0,300}skipWaiting\(\)[\s\S]{0,200}catch[\s\S]{0,120}skipWaiting\(\)/.test(swCode));
   okTrue('index.html has the boot splash element', /id="boot-splash"/.test(htmlSrc));
   okTrue('boot splash paints by default (no display:none)', /id="boot-splash"[^>]*position:fixed/.test(htmlSrc) && !/id="boot-splash"[^>]*display:none/.test(htmlSrc));
   okTrue('_hideBootSplash is defined inline + has a safety timeout', /window\._hideBootSplash *= *function/.test(htmlSrc) && /setTimeout\(function\(\)\{ *try *\{ *window\._hideBootSplash\(\)/.test(htmlSrc));
