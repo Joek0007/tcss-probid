@@ -86,6 +86,7 @@ echo "── r343 WO time / invoice ──"; node tests/wo_time_invoice_r343.tes
 echo "── r343 page load timeout ──"; node tests/sw_nav_timeout_r343.test.js
 echo "── r344 invoice due/notes/email logo ──"; TZ=America/New_York node tests/invoice_email_due_notes_r344.test.js
 echo "── r345 offline libraries ──"; node tests/sw_offline_libs_r345.test.js
+echo "── r347 changed-only push ──"; node tests/sync_changed_only_rows_r347.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

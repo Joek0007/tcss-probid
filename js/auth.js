@@ -357,6 +357,75 @@ function _woHash(wo){
   for (var i=0;i<_WO_HASH_KEYS.length;i++){ var k=_WO_HASH_KEYS[i]; var v=wo[k]; parts.push(k+'='+(v ? JSON.stringify(v) : '')); }
   return parts.join('|');
 }
+// r347 (2026-12-04): CHANGED-ONLY push for catalog / inventory / templates / team / contracts. Measured on prod: every
+// open office device re-upserted EVERY row of these tables on every pushAllToCloud (~2 s after any saveDB), one request
+// each — 9k–31k requests per 15 min per device, DB slow bursts + statement timeouts (Lisa's customer list 500), and a
+// long-open tab re-pushed its OLD copy over newer edits (catalog.locations = stock by location). Baseline = hash of the
+// EXACT row the push would send, taken when the cloud confirms it (built from the freshly pulled object, or after a
+// successful upsert). No baseline → push (new / offline-edited rows are never skipped), so the worst case is the old
+// behaviour. Per-user fields that differ by sender (created_by, created_at) are not part of the comparison.
+var _rowSnap = { catalog:{}, inventory:{}, templates:{}, team:{}, contracts:{} };
+var _ROW_HASH_SKIP = { created_by:1, created_at:1 };
+function _rowHash(row){
+  if (!row || typeof row !== 'object') return '';
+  return Object.keys(row).filter(function(k){ return !_ROW_HASH_SKIP[k]; }).sort()
+    .map(function(k){ var v = row[k]; return k + '=' + (v === undefined ? '' : JSON.stringify(v)); }).join('|');
+}
+function _rowSynced(table, id, row){ if (_rowSnap[table] && id != null) _rowSnap[table][String(id)] = _rowHash(row); }
+function _rowDirty(table, id, row){
+  if (!_rowSnap[table] || id == null) return true;
+  var prev = _rowSnap[table][String(id)];
+  return prev === undefined || prev !== _rowHash(row);
+}
+// The row each loop sends — one builder per table, used by BOTH the push and the pull baseline.
+function _catalogRow(item, itemId){
+  return {
+    id: itemId, name: item.name || '', description: item.desc || null, category: item.cat || null, unit: item.unit || 'ea',
+    ...(('mc' in item || 'cost' in item) ? { default_cost: (item.mc != null ? item.mc : (item.cost || 0)) } : {}),
+    ...(('msrp' in item) ? { msrp: (item.msrp != null ? item.msrp : null) } : {}),
+    price_mode: item.priceMode || 'cost', default_hours: (item.lh != null ? item.lh : (item.hours || 0)), notes: item.notes || null,
+    is_active: item.active !== false, item_type: item.itemType || 'nonstock', tracked: !!item.tracked,
+    part_num: item.partNum || item.part || null, barcode: item.barcode || null, manufacturer: item.manufacturer || null,
+    mfr_part: item.mfrPart || null, vendor: item.vendor || null, photo_url: item.photoUrl || null, returnable: !!item.returnable,
+    locations: item.locations || {}, min_qty: item.minQty || 0, reorder_qty: item.reorderQty || 0, reorder_max: item.reorderMax || 0,
+    loc_pars: item.locPars || {}, bins: item.bins || {}, serialized: !!item.serialized, purchase_unit: item.purchaseUnit || null,
+    conversion_factor: (item.conversionFactor != null ? item.conversionFactor : 1), kit_components: item.kitComponents || [], photos: item.photos || []
+  };
+}
+function _templateRow(t, tId){
+  return { id: tId, name: t.name || '', category: t.cat || null, description: t.desc || null, items: t.items || [],
+    is_active: t.active !== false, created_by: (typeof _currentUser!=='undefined' && _currentUser) ? _currentUser.id : null };
+}
+function _teamRow(tm, tmId){
+  return { id: tmId, full_name: tm.name || '', role: tm.role || 'field', phone: tm.phone || null, email: tm.email || null,
+    ...(('rate' in tm) ? { rate: parseFloat(tm.rate) || 65 } : {}), /* stale client must not reset pay rate to the 65 default */
+    hire_date: tm.hireDate || null, show_vacation: !!tm.showVacation, show_pto: !!tm.showPTO, is_active: tm.active !== false,
+    sms_enabled: tm.smsEnabled !== false, created_by: (typeof _currentUser!=='undefined' && _currentUser) ? _currentUser.id : null };
+}
+function _inventoryRow(inv){
+  return { id: inv.id, name: inv.name, tag: inv.tag||null, category: inv.cat||'General', part_num: inv.partNum||null, barcode: inv.barcode||null,
+    returnable: !!inv.returnable, locations: inv.locations||null, qty: inv.qty||0, min_qty: inv.minQty||0, unit_cost: inv.cost||0,
+    notes: inv.notes||null, created_by: (typeof _currentUser!=='undefined' && _currentUser) ? _currentUser.id : null };
+}
+function _contractRow(ctr){
+  return {
+    id:ctr.id, number:ctr.number||null, type:ctr.type||null, client:ctr.client||null,
+    project:ctr.project||null, value:(ctr.value!=null?ctr.value:null), status:ctr.status||'draft',
+    scope:ctr.scope||null, notes:ctr.notes||null,
+    date_created:ctr.dateCreated||null, date_executed:ctr.dateExecuted||null,
+    date_expires:ctr.dateExpires||null, wo_id:ctr.woId||null,
+    parent_contract_id:ctr.parentContractId||null, created_at:ctr.createdAt||new Date().toISOString(),
+    counterparty_name:ctr.counterpartyName||null, counterparty_address:ctr.counterpartyAddress||null,
+    counterparty_email:ctr.counterpartyEmail||null, effective_date:ctr.effectiveDate||null,
+    term_months:(ctr.termMonths!=null?ctr.termMonths:null), renewal_type:ctr.renewalType||null,
+    renewal_notice_days:(ctr.renewalNoticeDays!=null?ctr.renewalNoticeDays:null), renewal_date:ctr.renewalDate||null,
+    payment_terms:ctr.paymentTerms||null, payment_frequency:ctr.paymentFrequency||null, currency:ctr.currency||null,
+    governing_law:ctr.governingLaw||null, our_signatory:ctr.ourSignatory||null, our_signatory_title:ctr.ourSignatoryTitle||null,
+    their_signatory:ctr.theirSignatory||null, their_signatory_title:ctr.theirSignatoryTitle||null, signed_date:ctr.signedDate||null,
+    key_terms:ctr.keyTerms||null, document_body:ctr.documentBody||null, reminders:ctr.reminders||null
+  };
+}
+
 var _officeSnap = { quotes:{}, customers:{}, contacts:{}, work_orders:{}, invoices:{},
   // r75 (WS-3a): WO children join the changed-only model so a long-open/stale tab's sweep can't
   // re-push an unchanged child over a newer cross-device edit (the push-all clobber r41 flagged).
@@ -1693,6 +1762,9 @@ async function syncAllFromCloud(silent) {
             itemType:item.item_type||'nonstock', tracked:!!item.tracked, part:item.part_num||'', partNum:item.part_num||'', barcode:item.barcode||'', manufacturer:item.manufacturer||'', mfrPart:item.mfr_part||'', vendor:item.vendor||'', photoUrl:item.photo_url||'', returnable:!!item.returnable, locations:item.locations||{}, minQty:item.min_qty||0, reorderQty:item.reorder_qty||0, reorderMax:item.reorder_max||0, locPars:item.loc_pars||{}, bins:item.bins||{}, serialized:!!item.serialized, purchaseUnit:item.purchase_unit||'', conversionFactor:(item.conversion_factor!=null?item.conversion_factor:1), kitComponents:item.kit_components||[], photos:item.photos||[], msrp:(item.msrp!=null?item.msrp:null), priceMode:item.price_mode||'cost' };
         });
         if (typeof _deriveInventoryFromCatalog === 'function') _deriveInventoryFromCatalog();
+        // r347: the cloud just confirmed these rows → baseline (catalog + its inventory mirror) for changed-only push
+        (DB.catalog||[]).forEach(function(it){ if (it && it.id) _rowSynced('catalog', it.id, _catalogRow(it, it.id)); });
+        (DB.inventory||[]).forEach(function(iv){ if (iv && iv.id) _rowSynced('inventory', iv.id, _inventoryRow(iv)); });
       }
     } catch(e) { errors.push('catalog: '+e.message); }
 
@@ -1704,6 +1776,7 @@ async function syncAllFromCloud(silent) {
         DB.templates = tmpl.filter(function(t){ return delTmpl.indexOf(String(t.id)) < 0; }).map(function(t) {
           return { id:t.id, name:t.name, cat:t.category, desc:t.description, items:t.items||[], active:t.is_active };
         });
+        DB.templates.forEach(function(t){ if (t && t.id) _rowSynced('templates', t.id, _templateRow(t, t.id)); });   // r347
       }
     } catch(e) { errors.push('templates: '+e.message); }
 
@@ -1783,6 +1856,7 @@ async function syncAllFromCloud(silent) {
             invitedAt:    m.invited_at || null    // Login Status: persists a sent magic-link invite
           };
         });
+        DB.team.forEach(function(m){ if (m && m.id) _rowSynced('team', m.id, _teamRow(m, m.id)); });   // r347
       }
     } catch(e) { errors.push('team: '+e.message); }
 
@@ -2213,7 +2287,7 @@ async function syncAllFromCloud(silent) {
         var ctrIds = ctrMapped.map(function(r){ return String(r.id); });
         var ctrComplete = ctrRows.length > 0 && ctrRows.length < 1000;
         var ctrLocalOnly = (DB.contracts||[]).filter(function(c){ return c.id && ctrIds.indexOf(String(c.id)) < 0 && delCon.indexOf(String(c.id)) < 0 && !(c._synced && ctrComplete); });
-        ctrMapped.forEach(function(m){ m._synced = true; });
+        ctrMapped.forEach(function(m){ m._synced = true; _rowSynced('contracts', m.id, _contractRow(m)); });   // r347 baseline
         DB.contracts = ctrMapped.concat(ctrLocalOnly);
       }
     } catch(e) { errors.push('contracts: '+e.message); }
@@ -3722,63 +3796,29 @@ async function pushAllToCloud() {
     }
 
     // Push catalog (owner / back_office only — RLS blocks others, so don't even try)
+    // r347: CHANGED-ONLY — an unchanged row is skipped; the baseline moves only on a confirmed upsert.
     for (var item of (_canWriteRef66 ? (DB.catalog || []) : [])) {
       if (!item) continue;
       try {
         var itemId = ensureUUID(item);
-        _pushErr('catalog '+(item.name||itemId), await _sb.from('catalog').upsert({
-          id: itemId,
-          name: item.name || '',
-          description: item.desc || null,
-          category: item.cat || null,
-          unit: item.unit || 'ea',
-          ...(('mc' in item || 'cost' in item) ? { default_cost: (item.mc != null ? item.mc : (item.cost || 0)) } : {}),
-          ...(('msrp' in item) ? { msrp: (item.msrp != null ? item.msrp : null) } : {}),
-          price_mode: item.priceMode || 'cost',
-          default_hours: (item.lh != null ? item.lh : (item.hours || 0)),
-          notes: item.notes || null,
-          is_active: item.active !== false,
-          // Unified item master (Step 0): persist the stock profile alongside price-book fields.
-          item_type: item.itemType || 'nonstock',
-          tracked: !!item.tracked,
-          part_num: item.partNum || item.part || null,
-          barcode: item.barcode || null,
-          manufacturer: item.manufacturer || null,
-          mfr_part: item.mfrPart || null,
-          vendor: item.vendor || null,
-          photo_url: item.photoUrl || null,
-          returnable: !!item.returnable,
-          locations: item.locations || {},
-          min_qty: item.minQty || 0,
-          reorder_qty: item.reorderQty || 0,
-          reorder_max: item.reorderMax || 0,
-          loc_pars: item.locPars || {},
-          bins: item.bins || {},
-          serialized: !!item.serialized,
-          purchase_unit: item.purchaseUnit || null,
-          conversion_factor: (item.conversionFactor != null ? item.conversionFactor : 1),
-          kit_components: item.kitComponents || [],
-          photos: item.photos || []
-        }));
+        var _catRow = _catalogRow(item, itemId);
+        if (!_rowDirty('catalog', itemId, _catRow)) continue;
+        var _catRes = _pushErr('catalog '+(item.name||itemId), await _sb.from('catalog').upsert(_catRow));
+        if (_catRes && !_catRes.error) _rowSynced('catalog', itemId, _catRow);
       } catch(iErr) {
         console.warn('[Push] Catalog error for', item.name, iErr);
       }
     }
 
-    // Push templates (owner / back_office only — RLS blocks others, so don't even try)
+    // Push templates (owner / back_office only — RLS blocks others, so don't even try) — r347 changed-only
     for (var t of (_canWriteRef66 ? (DB.templates || []) : [])) {
       if (!t) continue;
       try {
         var tId = ensureUUID(t);
-        _pushErr('template '+(t.name||tId), await _sb.from('templates').upsert({
-          id: tId,
-          name: t.name || '',
-          category: t.cat || null,
-          description: t.desc || null,
-          items: t.items || [],
-          is_active: t.active !== false,   // was hardcoded true, which un-deleted templates
-          created_by: _currentUser.id
-        }));
+        var _tRow = _templateRow(t, tId);
+        if (!_rowDirty('templates', tId, _tRow)) continue;
+        var _tRes = _pushErr('template '+(t.name||tId), await _sb.from('templates').upsert(_tRow));
+        if (_tRes && !_tRes.error) _rowSynced('templates', tId, _tRow);
       } catch(tErr) {
         console.warn('[Push] Template error for', t.name, tErr);
       }
@@ -3825,26 +3865,16 @@ async function pushAllToCloud() {
       }
     }
 
-    // Push team
+    // Push team — r347 changed-only
     for (var tm of (DB.team || [])) {
       if (!tm || !tm.name) continue;
       try {
         var tmId = ensureUUID(tm);
-        var { error: tmErr } = await _sb.from('team').upsert({
-          id:           tmId,
-          full_name:    tm.name || '',
-          role:         tm.role || 'field',
-          phone:        tm.phone || null,
-          email:        tm.email || null,
-          ...(('rate' in tm) ? { rate: parseFloat(tm.rate) || 65 } : {}), /* stale client must not reset pay rate to the 65 default */
-          hire_date:    tm.hireDate || null,
-          show_vacation: !!tm.showVacation,
-          show_pto:     !!tm.showPTO,
-          is_active:    tm.active !== false,
-          sms_enabled:  tm.smsEnabled !== false,
-          created_by:   _currentUser.id
-        });
+        var _tmRow = _teamRow(tm, tmId);
+        if (!_rowDirty('team', tmId, _tmRow)) continue;
+        var { error: tmErr } = await _sb.from('team').upsert(_tmRow);
         if (tmErr) { console.warn('[Push] Team error for', tm.name, tmErr.message); _pushErrors.push('team '+(tm.name)+': '+tmErr.message); }
+        else _rowSynced('team', tmId, _tmRow);
       } catch(tmCatch) {
         console.warn('[Push] Team error for', tm.name, tmCatch.message || tmCatch);
       }
@@ -3914,25 +3944,15 @@ async function pushAllToCloud() {
       } catch(invCatch) { console.warn('[Push] Invoice error:', invCatch.message||invCatch); }
     }
 
-    // Push inventory
+    // Push inventory — the write-only mirror of the tracked catalog subset (nothing reads this table; stock lives in
+    // catalog.locations). r347 changed-only: before this, every device re-sent all ~1,000 rows every cycle.
     for (var inv of (DB.inventory || [])) {
       if (!inv || !inv.id) continue;
       try {
-        _pushErr('inventory '+(inv.name||inv.id), await _sb.from('inventory').upsert({
-          id:         inv.id,
-          name:       inv.name,
-          tag:        inv.tag||null,
-          category:   inv.cat||'General',
-          part_num:   inv.partNum||null,
-          barcode:    inv.barcode||null,
-          returnable: !!inv.returnable,
-          locations:  inv.locations||null,
-          qty:        inv.qty||0,
-          min_qty:    inv.minQty||0,
-          unit_cost:  inv.cost||0,
-          notes:      inv.notes||null,
-          created_by: _currentUser.id
-        }, {onConflict:'id'}));
+        var _invMRow = _inventoryRow(inv);
+        if (!_rowDirty('inventory', inv.id, _invMRow)) continue;
+        var _invMRes = _pushErr('inventory '+(inv.name||inv.id), await _sb.from('inventory').upsert(_invMRow, {onConflict:'id'}));
+        if (_invMRes && !_invMRes.error) _rowSynced('inventory', inv.id, _invMRow);
       } catch(invErr) { console.warn('[Push] Inventory:', invErr.message||invErr); }
     }
 
@@ -4190,22 +4210,10 @@ async function pushAllToCloud() {
     // self-healing: any contract not yet in the cloud is retried on the next sync.
     for (var ctr of (DB.contracts||[])) {
       try {
-        _pushErr('contract '+(ctr.number||ctr.id), await _sb.from('contracts').upsert({
-          id:ctr.id, number:ctr.number||null, type:ctr.type||null, client:ctr.client||null,
-          project:ctr.project||null, value:(ctr.value!=null?ctr.value:null), status:ctr.status||'draft',
-          scope:ctr.scope||null, notes:ctr.notes||null,
-          date_created:ctr.dateCreated||null, date_executed:ctr.dateExecuted||null,
-          date_expires:ctr.dateExpires||null, wo_id:ctr.woId||null,
-          parent_contract_id:ctr.parentContractId||null, created_at:ctr.createdAt||new Date().toISOString(),
-          counterparty_name:ctr.counterpartyName||null, counterparty_address:ctr.counterpartyAddress||null,
-          counterparty_email:ctr.counterpartyEmail||null, effective_date:ctr.effectiveDate||null,
-          term_months:(ctr.termMonths!=null?ctr.termMonths:null), renewal_type:ctr.renewalType||null,
-          renewal_notice_days:(ctr.renewalNoticeDays!=null?ctr.renewalNoticeDays:null), renewal_date:ctr.renewalDate||null,
-          payment_terms:ctr.paymentTerms||null, payment_frequency:ctr.paymentFrequency||null, currency:ctr.currency||null,
-          governing_law:ctr.governingLaw||null, our_signatory:ctr.ourSignatory||null, our_signatory_title:ctr.ourSignatoryTitle||null,
-          their_signatory:ctr.theirSignatory||null, their_signatory_title:ctr.theirSignatoryTitle||null, signed_date:ctr.signedDate||null,
-          key_terms:ctr.keyTerms||null, document_body:ctr.documentBody||null, reminders:ctr.reminders||null
-        }, {onConflict:'id'}));
+        var _ctrRow = _contractRow(ctr);
+        if (!_rowDirty('contracts', ctr.id, _ctrRow)) continue;   // r347 changed-only
+        var _ctrRes = _pushErr('contract '+(ctr.number||ctr.id), await _sb.from('contracts').upsert(_ctrRow, {onConflict:'id'}));
+        if (_ctrRes && !_ctrRes.error) _rowSynced('contracts', ctr.id, _ctrRow);
       } catch(ctrErr) { console.warn('[Push] contract:', ctrErr.message||ctrErr); }
     }
 
