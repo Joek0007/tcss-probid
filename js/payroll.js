@@ -636,7 +636,15 @@ function _pyProcessedDrift(log, T){
   return out;
 }
 function _pyProcessed(techName, p){
-  return (DB.payrollLog||[]).filter(function(x){ return x && x.tech===techName && x.ppStart===p.startStr && x.ppEnd===p.endStr; }).slice(-1)[0] || null;
+  var log=(DB.payrollLog||[]).filter(function(x){ return x && x.tech===techName; });
+  var exact=log.filter(function(x){ return x.ppStart===p.startStr && x.ppEnd===p.endStr; }).slice(-1)[0];
+  if (exact) return exact;
+  // r337: a period processed under a DIFFERENT pay-period setting (e.g. two-week Nov 23–Dec 6, now weekly Nov 23–29)
+  // still counts — those days are sealed by date. Before r337 the card showed "not processed" and allowed processing
+  // the same days again. Marked `other` so the totals comparison (a different date range) is not shown.
+  var ov=log.filter(function(x){ return x.ppStart<=p.endStr && x.ppEnd>=p.startStr; }).slice(-1)[0];
+  if (!ov) return null;
+  var o={}; Object.keys(ov).forEach(function(k){ o[k]=ov[k]; }); o.other=true; return o;
 }
 function _pyTechList(p){
   var names={};
@@ -710,8 +718,9 @@ function renderPayrollTab(){
     if (r.unlocked.length) issues.push('<div class="py-issue py-block">⛔ '+r.unlocked.length+' day'+(r.unlocked.length>1?'s':'')+' not yet approved & locked.'+(canCorrect?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollLockAllFor(\''+q(r.name)+'\')">Approve & lock all '+r.unlocked.length+'</button>':'')+' Review them in All Timesheets first.</div>');
     var action='';
     if (r.processed){
-      action='<div style="margin-top:10px;font-size:12px;color:#2e7d32;font-weight:700">✓ Processed by '+_pyEsc(r.processed.processedBy||'')+' on '+_pyFmtDate(String(r.processed.processedAt||'').slice(0,10))+'</div>';
-      var _chg=_pyProcessedDrift(r.processed, T);
+      action='<div style="margin-top:10px;font-size:12px;color:#2e7d32;font-weight:700">✓ Processed by '+_pyEsc(r.processed.processedBy||'')+' on '+_pyFmtDate(String(r.processed.processedAt||'').slice(0,10))+
+        (r.processed.other ? ' <span style="font-weight:400;color:#546e7a">(as part of the pay period '+_pyFmtDate(r.processed.ppStart)+' – '+_pyFmtDate(r.processed.ppEnd)+')</span>' : '')+'</div>';
+      var _chg=r.processed.other ? [] : _pyProcessedDrift(r.processed, T);
       if (_chg.length) action+='<div class="py-issue py-block">⚠ Hours changed after this was processed — '+_chg.join(', ')+'. Correct it in the payroll system too.</div>';
     }
     else if (canProcess) action = r.blocked

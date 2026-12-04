@@ -2933,7 +2933,7 @@ function _renderDetailView(el, entries, workDays, fromDate, toDate, filterTech) 
       var _entryRow = function(e, isClock){
         var m = e.totalMins || Math.round((e.totalHours||0)*60);
         return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:'+(isClock?'#fafbfc':(typeColors[e.entryType]||'#f8f9fa'))+';border-radius:6px;margin-bottom:3px;font-size:12px'+(isClock?';color:#78909c':'')+'">'+
-          '<span style="min-width:90px;font-weight:600;color:#546e7a;font-variant-numeric:tabular-nums">'+(e.startTime&&e.endTime?e.startTime+' — '+e.endTime:'')+'</span>'+
+          '<span style="min-width:90px;font-weight:600;color:#546e7a;font-variant-numeric:tabular-nums">'+(e.startTime&&e.endTime?e.startTime+' — '+e.endTime:(e.startTime&&!e.endTime&&typeof _isOpenTeamEntry==='function'&&_isOpenTeamEntry(e)?e.startTime+' — <span style="color:#2e7d32">on the clock</span>':''))+'</span>'+
           '<span style="font-weight:700;min-width:60px">'+(isClock?'⏱ Clock line':(typeLabels[e.entryType]||e.entryType))+'</span>'+
           (e.woLabel&&e.woLabel!=='Office / General'?'<span style="color:#546e7a;flex:1">'+escHtml(e.woLabel)+'</span>':'<span style="flex:1"></span>')+
           (e.notes?'<span style="color:#90a4ae;font-style:italic;flex:2">'+escHtml(e.notes)+'</span>':'<span style="flex:2"></span>')+
