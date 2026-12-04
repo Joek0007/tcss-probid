@@ -6792,13 +6792,21 @@ function renderLiveActivity() {
     var m2s={at_homebase:'at_homebase',traveling:'traveling',onsite:'clocked_in',break:'on_break',lunch:'at_lunch',returning:'returning'};
     sessions.push({ user_name:_currentUser.full_name, status:m2s[_clockState.status]||'clocked_in', job_name:_clockState.jobName||'—', clock_in_at:_clockState.dayStart?_clockState.dayStart.toISOString():null });
   }
+  // r335: people a lead/office clocked in with "Clock Teammate" (an open time entry, no phone session) — they were
+  // missing here, so the panel said "No one currently clocked in" while someone was on the clock.
+  if (typeof _openTeamShifts==='function'){
+    _openTeamShifts().forEach(function(e){
+      if (sessions.some(function(s){ return s.user_name===e.techName; })) return;
+      sessions.push({ user_name:e.techName, status:'team_clock', job_name:'Team clock by '+(e.addedBy||'?'), since_text:(e.date!==getTodayISO()?'yesterday ':'')+(e.startTime||'?') });
+    });
+  }
   if (!sessions.length) {
     el.innerHTML='<div style="color:#90a4ae;font-size:13px;padding:8px 0">No one currently clocked in. Live status syncs when field devices connect.</div>';
     return;
   }
-  var statusLabels={at_homebase:'🏠 At Base',traveling:'🚗 Traveling',clocked_in:'🔧 On Site',on_break:'⏸ On Break',at_lunch:'🍽 At Lunch',returning:'🚗 Returning'};
+  var statusLabels={at_homebase:'🏠 At Base',traveling:'🚗 Traveling',clocked_in:'🔧 On Site',on_break:'⏸ On Break',at_lunch:'🍽 At Lunch',returning:'🚗 Returning',team_clock:'⏱ On the clock'};
   el.innerHTML=sessions.map(function(s){
-    var since = s.clock_in_at ? new Date(s.clock_in_at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}) : '—';
+    var since = s.since_text ? s.since_text : (s.clock_in_at ? new Date(s.clock_in_at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}) : '—');
     return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #f5f5f5">'+
       '<div>'+
         '<div style="font-weight:700;font-size:13px">'+escHtml(s.user_name||'—')+'</div>'+

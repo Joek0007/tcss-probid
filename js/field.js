@@ -1621,16 +1621,24 @@ async function loadTimesheets() {
 // ============================================================
 function _tcNowHHMM(){ var d=new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
 function _tcHHMMtoMins(t){ var p=String(t||'').split(':'); return (parseInt(p[0],10)||0)*60+(parseInt(p[1],10)||0); }
+// r335: yesterday's date (local) — an open team shift that started before midnight is still open after it.
+function _tcYesterdayISO(){ var d=new Date(); d.setDate(d.getDate()-1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _isOpenTeamEntry(e){
+  if (!e || e.deleted || e.endTime) return false;
+  // Pre-sync the local teamClock flag is set; it is not a DB column, so after a sync an open manual entry whose
+  // added_by is someone other than the tech is a team clock-in (self-clock never uses an open time_entries row).
+  return e.teamClock===true || (e.isManual && e.addedBy && e.addedBy!==e.techName);
+}
+// r335: every open team shift today or yesterday (for the Currently Clocked In panel).
+function _openTeamShifts(){
+  var today=getTodayISO(), yest=_tcYesterdayISO();
+  return (DB.timeEntries||[]).filter(function(e){ return (e && (e.date===today||e.date===yest)) && _isOpenTeamEntry(e); });
+}
 function _findOpenTeamShift(techName){
-  var today = getTodayISO();
-  return (DB.timeEntries||[]).find(function(e){
-    if (!e || e.deleted || e.techName!==techName || e.date!==today || e.endTime) return false;
-    // Pre-sync: the local teamClock flag is set. Post-sync that flag is gone (not a DB
-    // column), so fall back to persistent fields: an open (no end-time) manual entry whose
-    // added_by is someone OTHER than the tech is a team clock-in. Self-clock never uses
-    // time_entries, so an open time_entries row is effectively always a team clock.
-    return e.teamClock===true || (e.isManual && e.addedBy && e.addedBy!==e.techName);
-  });
+  var today = getTodayISO(), yest = _tcYesterdayISO();
+  var mine = (DB.timeEntries||[]).filter(function(e){ return e && e.techName===techName && (e.date===today || e.date===yest) && _isOpenTeamEntry(e); });
+  // r335: today first, then a shift still open from before midnight (was today-only → an overnight shift could not be clocked out).
+  return mine.find(function(e){ return e.date===today; }) || mine.find(function(e){ return e.date===yest; });
 }
 function openTeamClock(){
   if (typeof hasPermission==='function' && !hasPermission('time.clockteam')) { showToast('You do not have permission to clock the team','error'); return; }
@@ -1662,7 +1670,8 @@ function _renderTeamClockState(){
   if (!tech){ stateEl.textContent=''; actEl.innerHTML=''; return; }
   var open = _findOpenTeamShift(tech);
   if (open){
-    stateEl.innerHTML = '<span style="color:#2e7d32;font-weight:700">● On the clock</span> since '+escHtml(open.startTime||'?')+' today (started by '+escHtml(open.addedBy||'?')+').';
+    var _when = open.date===getTodayISO() ? ' today' : ' on '+(typeof formatDate==='function'?formatDate(open.date):open.date)+' (past midnight — the hours are split at midnight)';
+    stateEl.innerHTML = '<span style="color:#2e7d32;font-weight:700">● On the clock</span> since '+escHtml(open.startTime||'?')+escHtml(_when)+' (started by '+escHtml(open.addedBy||'?')+').';
     actEl.innerHTML = '<button class="btn btn-danger" style="width:100%" onclick="teamClockOut()">Clock '+escHtml(tech)+' Out Now</button>';
   } else {
     stateEl.innerHTML = '<span style="color:#90a4ae;font-weight:700">○ Not on the clock</span> today.';
@@ -1674,6 +1683,8 @@ function teamClockIn(){
   var tech = (document.getElementById('tc-team-tech')||{}).value||'';
   if (!tech){ showToast('Select a teammate','error'); return; }
   if (_findOpenTeamShift(tech)){ showToast(tech+' is already clocked in','warning'); return; }
+  // r335: no writing into a locked or processed (sealed) day.
+  if (typeof _dayEditBlockMsg==='function'){ var _blkI=_dayEditBlockMsg(tech, getTodayISO()); if(_blkI){ showToast(_blkI,'error'); return; } }
   var adder = _currentUser ? _currentUser.full_name : 'Unknown';
   var now = new Date().toISOString();
   var entry = {
@@ -1710,24 +1721,54 @@ function teamClockOut(){
   if (!tech){ showToast('Select a teammate','error'); return; }
   var open = _findOpenTeamShift(tech);
   if (!open){ showToast(tech+' is not clocked in','warning'); return; }
+  var today = getTodayISO();
+  var overnight = open.date !== today;   // r335: started before midnight → split at midnight
+  // r335: no writing into a locked or processed (sealed) day — check every date this clock-out writes.
+  if (typeof _dayEditBlockMsg==='function'){
+    var _dates = overnight ? [open.date, today] : [open.date];
+    for (var _i=0; _i<_dates.length; _i++){ var _blkO=_dayEditBlockMsg(tech, _dates[_i]); if(_blkO){ showToast(_blkO,'error'); return; } }
+  }
   var adder = _currentUser ? _currentUser.full_name : 'Unknown';
   var now = new Date().toISOString();
   var endHHMM = _tcNowHHMM();
-  var mins = _tcHHMMtoMins(endHHMM) - _tcHHMMtoMins(open.startTime);
-  if (mins < 0) mins = 0; // guard against a clock-out that crosses midnight in this simple v1
-  open.endTime    = endHHMM;
-  open.totalMins  = mins;
-  open.totalHours = Math.round((mins/60)*100)/100;
+  var r = _teamClockSplit(open.startTime, endHHMM, overnight);
+  open.endTime    = r.firstEnd;
+  open.totalMins  = r.firstMins;
+  open.totalHours = Math.round((r.firstMins/60)*100)/100;
   open.teamClock  = false; // shift closed
   open.lastEditedBy = adder;
   open.lastEditedAt = now;
   if (!open.auditTrail) open.auditTrail = [];
   open.auditTrail.push({ action:'team-clock-out', by:adder, at:now });
+  var second = null;
+  if (overnight){
+    open.auditTrail.push({ action:'split-at-midnight', by:adder, at:now });
+    second = {
+      id: open.id+'-2', techName: tech, date: today, entryType: open.entryType||'work',
+      startTime: '00:00', endTime: endHHMM, totalMins: r.secondMins, totalHours: Math.round((r.secondMins/60)*100)/100,
+      isPaid: true, woId: open.woId||'', jobId: open.jobId||'', woLabel: open.woLabel||'',
+      notes: (open.notes||'Team clock-in')+' (continued after midnight)',
+      isManual: true, teamClock: false, addedBy: open.addedBy||adder, addedAt: now,
+      auditTrail: [{ action:'split-at-midnight', from: open.id, by:adder, at:now }, { action:'team-clock-out', by:adder, at:now }]
+    };
+    if (!DB.timeEntries.some(function(e){ return e.id===second.id; })) DB.timeEntries.push(second);
+  }
   saveDB();
-  if (typeof _pushTimeEntryToSupabase==='function') _pushTimeEntryToSupabase(open);
-  showToast(tech+' clocked out — '+open.totalHours+' hrs','success');
+  if (typeof _pushTimeEntryToSupabase==='function'){ _pushTimeEntryToSupabase(open); if (second) _pushTimeEntryToSupabase(second); }
+  // r335: the hours must reach payroll — rebuild each day's manual-entry record (wd-<Name>-<date>, pushed now).
+  // Before r335 this was missing: the entry showed on All Timesheets but the Payroll tab paid 0.
+  if (typeof _rebuildDaySummary==='function'){ _rebuildDaySummary(tech, open.date); if (second) _rebuildDaySummary(tech, today); }
+  var totH = Math.round(((r.firstMins+r.secondMins)/60)*100)/100;
+  showToast(tech+' clocked out — '+totH+' hrs'+(overnight?' (split at midnight)':''),'success');
   _renderTeamClockState();
   if (typeof loadTimesheets==='function') loadTimesheets();
+}
+// r335: minutes for a team shift. Same day: end − start (never negative). Past midnight: first part runs to
+// midnight (shown ending 23:59, counted to 24:00), second part 00:00 → end on the new date.
+function _teamClockSplit(startHHMM, endHHMM, overnight){
+  var s=_tcHHMMtoMins(startHHMM), e=_tcHHMMtoMins(endHHMM);
+  if (!overnight){ var m=e-s; if (m<0) m=0; return { firstEnd:endHHMM, firstMins:m, secondMins:0 }; }
+  return { firstEnd:'23:59', firstMins:Math.max(0,1440-s), secondMins:Math.max(0,e) };
 }
 
 function openAddTimeEntry(prefillTech, prefillDate, prefillWoId) {
