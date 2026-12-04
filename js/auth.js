@@ -2516,6 +2516,7 @@ async function syncAllFromCloud(silent) {
   // until a full app reload. Guarded so it never fires while a modal/editor is open. (fix: new
   // contact not appearing after sync until close+reopen.)
   _officeSnapReady = true;   // r34: a pull has rebuilt the changed-only snapshot from the cloud — the office sweep may now run safely
+  try { if (typeof _afterFirstPull === 'function') _afterFirstPull(); } catch(_afp){}   // r348: send anything not in the cloud yet
   if (typeof _rerenderActivePage === 'function') _rerenderActivePage();
   hideSpinner();
   if (errors.length) {
@@ -3416,6 +3417,7 @@ async function pushAllToCloud() {
     return;
   }
   _pushInProgress = true;
+  var _snapWasReady = !!_officeSnapReady;   // r348: a pass before the first pull skips office records — never 'all clear' then
   // Background push — silent, no spinner, no UI blocking
   var syncEl = document.getElementById('dash-last-updated');
   if (syncEl) syncEl.textContent = 'Saving...';
@@ -4294,6 +4296,7 @@ async function pushAllToCloud() {
   } else {
     if (syncEl) { syncEl.textContent = 'Saved ' + _now; syncEl.title = ''; }
   }
+  _pushOutcome(_pushErrors, _snapWasReady);   // r348: remember + retry failed writes until they land
   // No hideSpinner — push runs silently in background
 }
 
@@ -4750,14 +4753,58 @@ var AUTO_SYNC_INTERVAL = 15 * 60 * 1000; // 15 minutes
 // never sent them either. Flush on reconnect, and once on load if an offline edit is still pending from
 // a prior session. pushAllToCloud is a guarded, lock-protected upsert reconciler; it no-ops for
 // helper_tech (whose field data syncs via its own clock / WT queues), so this targets office records.
+// r348 (2026-12-04, Dawn's Frank Thomas): a write the DATABASE refused (403 / timeout / 500) was only retried on the
+// next local save — reopening the app did not resend it (the start-up retry was for OFFLINE edits only, ran before the
+// first pull so customers/contacts were skipped, and cleared its flag anyway), auto-sync only pulls, and the warning
+// vanished on reload. The record looked saved on her screen and never reached the cloud. Now: every failed pass leaves
+// 'probid_pendingPush' + 'probid_unsent' (count/time/first items) on the device and retries with back-off; the flag is
+// cleared ONLY by a pass that ran after the first pull with zero errors; after the first pull of every page load one
+// pass runs (changed-only → sends only what isn't in the cloud); the warning is shown again after a reload.
+var _PUSH_RETRY_STEPS = [2, 5, 10, 15];   // minutes; then every 15
+var _pushRetryN = 0, _pushRetryTimer = null;
+function _pushOutcome(errs, snapReady){
+  try {
+    if (errs && errs.length) {
+      localStorage.setItem(_envKey('probid_pendingPush'), '1');
+      var prev = null; try { prev = JSON.parse(localStorage.getItem(_envKey('probid_unsent')) || 'null'); } catch(_p){}
+      localStorage.setItem(_envKey('probid_unsent'), JSON.stringify({ n: errs.length, since: (prev && prev.since) || new Date().toISOString(), last: new Date().toISOString(), items: errs.slice(0, 10) }));
+      var mins = _PUSH_RETRY_STEPS[Math.min(_pushRetryN, _PUSH_RETRY_STEPS.length - 1)];
+      _pushRetryN++;
+      clearTimeout(_pushRetryTimer);
+      _pushRetryTimer = setTimeout(function(){ _pushRetryTimer = null; _flushLocalChanges('retry'); }, mins * 60000);
+    } else if (snapReady) {
+      localStorage.removeItem(_envKey('probid_pendingPush'));
+      localStorage.removeItem(_envKey('probid_unsent'));
+      _pushRetryN = 0; clearTimeout(_pushRetryTimer); _pushRetryTimer = null;
+    }
+  } catch(e){ console.warn('[Sync] pushOutcome', e && e.message); }
+}
+function _unsentNotice(){
+  try {
+    var u = JSON.parse(localStorage.getItem(_envKey('probid_unsent')) || 'null');
+    if (!u || !u.n) return null;
+    var el = document.getElementById('dash-last-updated');
+    if (el) { el.textContent = '⚠ ' + u.n + ' item(s) not synced — kept locally, will retry'; el.title = (u.items || []).join('\n'); }
+    if (typeof showToast === 'function') showToast(u.n + ' change(s) from earlier are not saved to the cloud yet — kept on this device, retrying now', 'warning', 6000);
+    return u;
+  } catch(e){ return null; }
+}
+var _firstPullPushDone = false;
+function _afterFirstPull(){
+  if (_firstPullPushDone) return;
+  _firstPullPushDone = true;
+  if (typeof _currentUser === 'undefined' || !_currentUser || _currentUser.role === 'field' || _currentUser.role === 'helper_tech') return;   // same roles saveDB never pushes for
+  _unsentNotice();
+  setTimeout(function(){ _flushLocalChanges('after-first-pull'); }, 1500);
+}
+
 function _flushLocalChanges(reason){
   try {
     if (typeof navigator!=='undefined' && navigator.onLine===false) return;
     if (typeof _sb==='undefined' || !_sb || typeof _currentUser==='undefined' || !_currentUser) return;
     if (typeof pushAllToCloud!=='function') return;
     console.log('[Sync] flushing local changes ('+(reason||'event')+')');
-    pushAllToCloud();
-    try { localStorage.removeItem(_envKey('probid_pendingPush')); } catch(e){}
+    pushAllToCloud();   // r348: the flag is cleared by _pushOutcome only after a clean pass — not here
   } catch(e){ console.warn('[Sync] flush failed', e&&e.message); }
 }
 var _reconnectPushTimer = null;
