@@ -346,17 +346,45 @@ function reopenWorkOrder(id){
   showToast('Work order re-opened → '+ip,'success');
   if (typeof openWorkOrder==='function') openWorkOrder(id);   // reload editable
 }
+// r343 (Dawn 2026-12-04): undo a previous closed WO's view-only lock before showing ANY work order. Dawn opened a
+// closed order, then New Work Order: the red 'closed — view only' banner stayed, every field stayed greyed, and the
+// previous order's Work Performed text stayed on screen (WO-904528 opened greyed the same way). Restores only what
+// the lock itself changed (data-wo-lock marks), cancels a pending lock, removes the banner, shows Save again.
+function _woClearLockUI(){
+  if (window._woLockTimer){ clearTimeout(window._woLockTimer); window._woLockTimer = null; }
+  var modal = document.getElementById('modal-work-order'); if (!modal) return;
+  var old = document.getElementById('wo-lock-banner'); if (old) old.remove();
+  modal.querySelectorAll('[data-wo-lock]').forEach(function(el){
+    try { var st = JSON.parse(el.dataset.woLock); el.disabled = st.d; el.readOnly = st.r; el.style.background = st.bg; } catch(e){}
+    delete el.dataset.woLock;
+  });
+  modal.querySelectorAll('[data-wo-lock-ce]').forEach(function(el){
+    el.setAttribute('contenteditable','true'); el.style.background = el.dataset.woLockCe || ''; delete el.dataset.woLockCe;
+  });
+  modal.querySelectorAll('[onclick*="saveWorkOrder"]').forEach(function(b){ b.style.display=''; });
+}
 // When a WO is locked (closed), make the open modal view-only and offer Re-open to credentialed users.
 function _applyWOLockUI(wo){
   var modal = document.getElementById('modal-work-order'); if (!modal) return;
   var old = document.getElementById('wo-lock-banner'); if (old) old.remove();
   var saveBtns = modal.querySelectorAll('[onclick*="saveWorkOrder"]');
-  if (!_isWOLocked(wo)) { saveBtns.forEach(function(b){ b.style.display=''; }); return; }
+  if (!_isWOLocked(wo)) { _woClearLockUI(); return; }
   var canReopen = (typeof hasPermission==='function') ? hasPermission('wo.reopen') : false;
-  setTimeout(function(){
+  var _lockFor = wo.id;
+  window._woLockTimer = setTimeout(function(){
+    window._woLockTimer = null;
+    // r343: a different WO (or a New WO) opened during the delay — don't lock that one.
+    if (_woCurrentId !== _lockFor) return;
     try {
-      modal.querySelectorAll('input,select,textarea').forEach(function(el){ try{el.disabled=true; el.readOnly=true;}catch(e){} el.style.background='#f5f5f5'; });
-      modal.querySelectorAll('[contenteditable="true"]').forEach(function(el){ el.setAttribute('contenteditable','false'); el.style.background='#f5f5f5'; });
+      // r343: mark every element the lock changes so _woClearLockUI can undo exactly that (and nothing that
+      // is read-only by design, e.g. Created/Closed). Before r343 nothing undid this: the next WO opened greyed.
+      modal.querySelectorAll('input,select,textarea').forEach(function(el){
+        if (el.dataset.woLock) return;
+        el.dataset.woLock = JSON.stringify({d:!!el.disabled, r:!!el.readOnly, bg:el.style.background||''});
+        try{el.disabled=true; el.readOnly=true;}catch(e){} el.style.background='#f5f5f5'; });
+      modal.querySelectorAll('[contenteditable="true"]').forEach(function(el){
+        el.dataset.woLockCe = el.style.background||'';
+        el.setAttribute('contenteditable','false'); el.style.background='#f5f5f5'; });
       modal.querySelectorAll('[onclick*="saveWorkOrder"]').forEach(function(b){ b.style.display='none'; });
       // r56: a closed order can't be invoiced or get a change order either — hide those actions.
       ['wo-btn-invoice','wo-btn-invoice-top','wo-btn-co'].forEach(function(bid){ var b=document.getElementById(bid); if(b) b.style.display='none'; });
@@ -1048,6 +1076,13 @@ function _woShowFleet(show){
 function openNewWorkOrder() {
   _woCurrentId = null;
   window._convertingIssueId = null; // clear any stale vehicle-issue conversion link
+  _woClearLockUI();   // r343: never inherit a closed WO's view-only lock / banner
+  // r343: same reset openWorkOrder has had since r56 — a locked rich-text box (contenteditable=false) was skipped by
+  // the clear below, so the PREVIOUS order's Work Requested / Work Performed text showed on the new order.
+  ['wo-description','wo-work-performed'].forEach(function(rid){
+    var rel=document.getElementById(rid);
+    if(rel){ rel.setAttribute('contenteditable','true'); rel.style.background=''; try{ rel.innerHTML=''; }catch(e){} }
+  });
   var today = getTodayISO();
   // Clear fields
   ['wo-customer-name','wo-customer-id','wo-vehicle-name','wo-vehicle-id','wo-description','wo-work-performed',
@@ -1063,6 +1098,7 @@ function openNewWorkOrder() {
       el.value='';
     }
   });
+  if (typeof renderAssignedTechs==='function') renderAssignedTechs(null);   // r343: don't show the previous WO's team/hours
   var reqEl=document.getElementById('wo-date-requested'); if(reqEl) reqEl.value=today;
   document.getElementById('wo-modal-title').textContent='New Work Order';
   document.getElementById('wo-modal-num').textContent='';
@@ -1226,6 +1262,7 @@ function openWorkOrder(id) {
     return;
   }
   _woCurrentId = id;
+  _woClearLockUI();   // r343: start from an unlocked form; _applyWOLockUI re-locks below if THIS order is closed
 
   document.getElementById('wo-modal-title').textContent='Work Order';
   document.getElementById('wo-modal-num').textContent=wo.woNumber||'';
@@ -2528,47 +2565,51 @@ function printWorkOrder(woId) {
 
 
 // ---- LABOR TAB ----
+// r343 (Dawn 2026-12-04, WO-904526): ONE rule for "which time entries belong to this WO and how many hours each is",
+// shared by the Labor tab, the Team panel and Create Invoice. Before r343 each had its own filter:
+//   • a MANUAL entry (time-entry window: date + start/end, linked by woId, no clock-in) showed on the Labor tab as
+//     "⏱ ACTIVE" under "Unknown Date" and in the Clocked column, its ✕ did nothing, and
+//   • Create Invoice matched only jobId — so manual time NEVER reached the invoice; it also counted deleted/lunch lines.
+function _woTimeEntries(woId){
+  return (DB.timeEntries||[]).filter(function(t){
+    return t && !t.deleted && (t.jobId===woId || t.job_id===woId || t.woId===woId || t.wo_id===woId);
+  }).map(function(t){
+    var ci = t.clockIn || t.clock_in || null, co = t.clockOut || t.clock_out || null;
+    var manual = t.isManual===true || t.is_manual===true || (!ci && !!(t.startTime || t.start_time));
+    var type = String(t.entryType || t.entry_type || 'work').toLowerCase();
+    var member = (DB.team||[]).find(function(m){ return m.id===t.teamMemberId || m.id===t.team_member_id; });
+    var hrs = 0, active = false;
+    if (t.totalHours!=null && t.totalHours!=='') hrs = parseFloat(t.totalHours)||0;
+    else if (ci && co) { hrs = Math.max(0, (new Date(co)-new Date(ci))/3600000 - ((t.breakMinutes||0)/60)); }
+    else if (ci && !co && !manual) { active = true; hrs = Math.max(0, (Date.now()-new Date(ci))/3600000); }
+    var day = t.date || t.work_date || (ci ? ((typeof dateStr==='function') ? dateStr(new Date(ci)) : String(ci).slice(0,10)) : '') || String(t.createdAt||t.created_at||'').slice(0,10);
+    return { id:t.id, techName: member ? member.name : (t.techName||t.userName||t.user_name||'Unknown'),
+      hours: Math.round(hrs*100)/100, kind: manual ? 'manual' : 'clock', entryType: type,
+      date: day || '', clockIn: ci, clockOut: co, startTime: t.startTime||t.start_time||'', endTime: t.endTime||t.end_time||'',
+      isActive: active, isManual: manual, notes: t.notes||'', _te: true,
+      billable: !active && type!=='lunch' };   // a running clock and unpaid lunch never bill
+  });
+}
+
 function renderWOLaborTab(woId) {
   var manualEntries = (DB.woLabor||[]).filter(function(l){ return l.woId===woId; });
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
 
-  // ---- Pull clocked time entries for this WO from DB.timeEntries ----
-  var clockedEntries = (DB.timeEntries||[]).filter(function(t){
-    return t.jobId===woId || t.job_id===woId || t.woId===woId || t.wo_id===woId;
-  }).map(function(t) {
-    // Look up tech name from team member ID
-    var member = (DB.team||[]).find(function(m){ return m.id===t.teamMemberId||m.id===t.team_member_id; });
-    var techName = member ? member.name : (t.techName||t.userName||t.user_name||'Unknown');
-    // Calculate hours
-    var hrs = 0;
-    if (t.totalHours) {
-      hrs = parseFloat(t.totalHours)||0;
-    } else if (t.clockIn && t.clockOut) {
-      var ms = new Date(t.clockOut) - new Date(t.clockIn);
-      hrs = ms / 3600000;
-      if (t.breakMinutes) hrs -= (t.breakMinutes/60);
-      hrs = Math.max(0, hrs);
-    } else if (t.clockIn && !t.clockOut) {
-      // Still active — calculate to now
-      var ms = Date.now() - new Date(t.clockIn);
-      hrs = Math.max(0, ms / 3600000);
-    }
-    return {
-      id:         t.id,
-      woId:       woId,
-      techName:   techName,
-      hours:      Math.round(hrs*100)/100,
-      entryType:  'clocked',
-      clockIn:    t.clockIn || t.clock_in,
-      clockOut:   t.clockOut || t.clock_out,
-      isActive:   !t.clockOut && !t.clock_out,
-      source:     'clock',
-      createdAt:  t.clockIn || t.created_at
-    };
+  // ---- Time entries for this WO (clocked AND manual) — r343: shared rule, see _woTimeEntries ----
+  var teRows = _woTimeEntries(woId).filter(function(e){ return e.entryType!=='lunch'; }).map(function(e){
+    return Object.assign({}, e, {
+      woId: woId,
+      // clocked sessions keep the 'clocked' column; manual entries go to Manual / Travel like a manual WO entry
+      entryType: e.kind==='clock' ? 'clocked' : (e.entryType==='travel' ? 'travel' : 'work'),
+      source: e.kind==='clock' ? 'clock' : 'timeentry',
+      createdAt: e.clockIn || ''
+    });
   });
+  var clockedEntries = teRows.filter(function(e){ return e.source==='clock'; });
+  var manualTE = teRows.filter(function(e){ return e.source==='timeentry'; });
 
   // Merge: all entries for the tab
-  var entries = manualEntries.concat(clockedEntries);
+  var entries = manualEntries.concat(manualTE, clockedEntries);
 
   // ---- SUMMARY: hours by tech ----
   var techMap = {};
@@ -2580,8 +2621,9 @@ function renderWOLaborTab(woId) {
     else if (type==='clocked') techMap[t].clocked += parseFloat(e.hours)||0;
     else techMap[t].work += parseFloat(e.hours)||0;
   });
-  var totalWork    = manualEntries.filter(function(e){return (e.entryType||'work')!=='travel';}).reduce(function(s,e){return s+(parseFloat(e.hours)||0);},0);
-  var totalTravel  = manualEntries.filter(function(e){return (e.entryType||'work')==='travel';}).reduce(function(s,e){return s+(parseFloat(e.hours)||0);},0);
+  var _manualAll   = manualEntries.concat(manualTE);   // r343: manual time-entry lines count as Manual / Travel
+  var totalWork    = _manualAll.filter(function(e){return (e.entryType||'work')!=='travel';}).reduce(function(s,e){return s+(parseFloat(e.hours)||0);},0);
+  var totalTravel  = _manualAll.filter(function(e){return (e.entryType||'work')==='travel';}).reduce(function(s,e){return s+(parseFloat(e.hours)||0);},0);
   var totalClocked = clockedEntries.reduce(function(s,e){return s+(parseFloat(e.hours)||0);},0);
   var totalAll     = totalWork + totalTravel + totalClocked;
 
@@ -2642,7 +2684,7 @@ function renderWOLaborTab(woId) {
 
   var byDate = {};
   allEntries.forEach(function(e){
-    var d = (e.clockIn||'').split('T')[0] || (e.createdAt||'').split('T')[0] || 'Unknown';
+    var d = e.date || (e.clockIn||'').split('T')[0] || (e.createdAt||'').split('T')[0] || 'Unknown';   // r343: manual entries carry their date
     if (!byDate[d]) byDate[d]=[];
     byDate[d].push(e);
   });
@@ -2659,7 +2701,7 @@ function renderWOLaborTab(woId) {
   }
 
   dateKeys.forEach(function(dateKey){
-    var dayEntries = byDate[dateKey].sort(function(a,b){ return (a.clockIn||'').localeCompare(b.clockIn||''); });
+    var dayEntries = byDate[dateKey].sort(function(a,b){ return (a.clockIn||a.startTime||'').localeCompare(b.clockIn||b.startTime||''); });
     var dateLabel  = dateKey==='Unknown' ? 'Unknown Date' : new Date(dateKey+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',year:'numeric'});
     var dayTotal   = dayEntries.reduce(function(s,e){ return s+(parseFloat(e.hours)||0); },0);
 
@@ -2682,6 +2724,10 @@ function renderWOLaborTab(woId) {
       var typeLabel= isClock?(isActive?'⏱ Active':'⏱ Clocked'):type.charAt(0).toUpperCase()+type.slice(1);
       var timeIn   = e.clockIn  && e.clockIn.includes('T')  ? new Date(e.clockIn).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true})  : '';
       var timeOut  = e.clockOut && e.clockOut.includes('T') ? new Date(e.clockOut).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}) : '';
+      // r343: a manual entry has start/end clock times (HH:MM), not timestamps
+      function _hm(v){ var m=/^(\d{1,2}):(\d{2})/.exec(v||''); if(!m) return ''; var h=+m[1]; return ((h%12)||12)+':'+m[2]+' '+(h<12?'AM':'PM'); }
+      if (!timeIn && e.startTime) timeIn = _hm(e.startTime);
+      if (!timeOut && e.endTime) timeOut = _hm(e.endTime);
       var canEdit  = isAdmin || e.techName===myName;
 
       html += '<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-left:3px solid '+borderC+';margin-bottom:5px;background:#fff;border-radius:0 8px 8px 0;box-shadow:0 1px 3px rgba(0,0,0,.05)">'+
@@ -2703,7 +2749,11 @@ function renderWOLaborTab(woId) {
         '</div>'+
         '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:64px">'+
           '<span style="font-weight:700;font-size:14px;color:'+borderC+'">'+hrs.toFixed(1)+' hrs</span>'+
-          (canEdit?'<button class="btn btn-danger btn-sm" style="font-size:10px;padding:2px 6px" onclick="deleteWOLabor(\''+e.id+'\')">✕</button>':'')+
+          (e._te
+            // r343: a time-entry line is edited/deleted in the time-entry window (permission-checked, audited, really
+            // deletes). The ✕ below only knew WO labor lines, so on these it silently did nothing.
+            ? ((typeof hasPermission!=='function' || hasPermission('time.correct')) ? '<button class="btn btn-outline btn-sm" style="font-size:10px;padding:2px 8px" onclick="openEditTimeEntry(\''+e.id+'\')">Edit</button>' : '')
+            : (canEdit?'<button class="btn btn-danger btn-sm" style="font-size:10px;padding:2px 6px" onclick="deleteWOLabor(\''+e.id+'\')">✕</button>':''))+
         '</div>'+
       '</div>';
     });
@@ -3406,16 +3456,24 @@ function _partsMarkupFor(customerId) {
 async function createWOInvoice() {
   var woId=_woCurrentId; if(!woId) return;
   var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;}); if(!wo) return;
-  // #8: if this WO already has an invoice, offer to open it instead of making a duplicate.
-  if (wo.invoiceId) {
-    var _goEx = (typeof confirm==='function') ? confirm('This work order already has invoice '+(wo.invoiceNum||'')+'. Open that invoice instead of creating another?') : false;
-    if (_goEx) {
-      closeModal('modal-work-order'); goPage('invoices');
-      var _ex=(DB.invoices||[]).find(function(i){return i.id===wo.invoiceId;});
-      if (_ex && typeof reprintInvoice==='function') reprintInvoice(_ex.id);
-      else if (typeof fetchInvoiceById==='function') fetchInvoiceById(wo.invoiceId).then(function(f){ if(f&&typeof reprintInvoice==='function') reprintInvoice(wo.invoiceId); });
-      return;
-    }
+  // #8 / r343 (Dawn 2026-12-04): if this WO already has a live invoice, the ONLY choices are "open it" or "cancel".
+  // Before r343 a browser confirm() asked "Open that invoice instead of creating another?" and CANCEL fell through
+  // and created ANOTHER invoice — prod WO-904526 got INV-13014, INV-13015 (voided) and INV-13016 that way.
+  // Also catches a live invoice that points at this WO even if wo.invoiceId was lost (not void / cancelled).
+  var _liveInv = (DB.invoices||[]).find(function(i){ return i && !i.deleted && i.woId===woId && !/^(void|cancel)/i.test(i.status||''); });
+  var _exId = _liveInv ? _liveInv.id : wo.invoiceId;
+  if (_liveInv || wo.invoiceId) {
+    var _exNum = (_liveInv && _liveInv.num) || wo.invoiceNum || '';
+    var _goEx = (typeof showConfirm==='function')
+      ? await showConfirm('This work order already has invoice '+_exNum+'.\n\nOpen that invoice to make changes? (A second invoice is not created — void the first one if you really need a new one.)',
+          { title:'Invoice already exists', okLabel:'Open '+(_exNum||'the invoice'), cancelLabel:'Cancel — back to the work order' })
+      : false;
+    if (!_goEx) return;   // Cancel = nothing created, stay on the work order
+    closeModal('modal-work-order'); goPage('invoices');
+    var _ex=(DB.invoices||[]).find(function(i){return i.id===_exId;});
+    if (_ex && typeof reprintInvoice==='function') reprintInvoice(_ex.id);
+    else if (typeof fetchInvoiceById==='function') fetchInvoiceById(_exId).then(function(f){ if(f&&typeof reprintInvoice==='function') reprintInvoice(_exId); });
+    return;
   }
   if (typeof ensureWOExpensesLoaded === 'function') { try { await ensureWOExpensesLoaded(woId); } catch(e){} }
   var labor=(DB.woLabor||[]).filter(function(l){return l.woId===woId;});
@@ -3425,18 +3483,8 @@ async function createWOInvoice() {
   // Without this the invoice missed all clocked time and totaled $0 when techs clocked instead of adding manual entries.
   // Prefer stored totalHours; fall back to clockIn/clockOut minus breaks for completed sessions.
   // A still-active session (no clock-out) is skipped — we don't invoice a running clock.
-  var clocked=(DB.timeEntries||[]).filter(function(t){return t.jobId===woId||t.job_id===woId;});
-  function _woClockedHrs(t){
-    if(t.totalHours!=null && t.totalHours!=='') return parseFloat(t.totalHours)||0;
-    var ci=t.clockIn||t.clock_in, co=t.clockOut||t.clock_out;
-    if(ci && co){
-      var h=(new Date(co)-new Date(ci))/3600000;
-      if(t.breakMinutes) h-=(t.breakMinutes/60);
-      return Math.max(0,h);
-    }
-    return 0; // active/unknown — not billed
-  }
-  var clockedHrs=clocked.reduce(function(s,t){return s+_woClockedHrs(t);},0);
+  // r343: clocked AND manual time entries, via the same rule the Labor tab shows (running clocks + lunch excluded).
+  var clockedHrs=_woTimeEntries(woId).filter(function(e){ return e.billable; }).reduce(function(s,e){ return s+(e.hours||0); },0);
   var rate=parseFloat(wo.laborRate)||125;
   var manualHrs=labor.reduce(function(s,l){return s+parseFloat(l.hours||0);},0);
   var actualHrs=manualHrs+clockedHrs;
@@ -3454,6 +3502,22 @@ async function createWOInvoice() {
   var partsCost = billableParts.reduce(function(s,p){ return s + (parseFloat(p.qty||0)*parseFloat(p.unitCost||0)); },0);
   var partsAmt  = _r2w(billableParts.reduce(function(s,p){ return s + (parseFloat(p.qty||0)*_sellUnit(p.unitCost,_mkPct)); },0));
   var subtotal=_r2w(laborAmt+expAmt+partsAmt);
+  // r343 (Dawn 2026-12-04): "hit Create Invoice, then 'ah I forgot something' and Cancel — it still creates it".
+  // Creating writes the invoice to the cloud AND marks the WO Invoiced (which locks it), so confirm FIRST, while
+  // Cancel can still mean "nothing happened, back to the work order". The $0 case keeps its own stronger warning.
+  if (subtotal > 0) {
+    var _sumTax = _r2w(subtotal*((parseFloat(wo.taxRate)||0)/100));
+    var _okCreate = (typeof showConfirm === 'function')
+      ? await showConfirm('Create a draft invoice for this work order?\n\n'+
+          'Labor: '+totalHrs.toFixed(2)+' hrs × $'+rate+'/hr = $'+laborAmt.toFixed(2)+'\n'+
+          (expAmt>0 ? 'Expenses: $'+expAmt.toFixed(2)+'\n' : '')+
+          (partsAmt>0 ? 'Parts: $'+partsAmt.toFixed(2)+'\n' : '')+
+          'Total: $'+_r2w(subtotal+_sumTax).toFixed(2)+(_sumTax>0?' (incl. $'+_sumTax.toFixed(2)+' tax)':'')+'\n\n'+
+          'This marks the work order as invoiced and locks it. If you still need to add time, parts or notes, Cancel now.',
+          { title:'Create invoice?', okLabel:'Create Draft Invoice', cancelLabel:'Cancel — back to the work order' })
+      : true;
+    if (!_okCreate) return;
+  }
   if (subtotal <= 0) {
     var partsNote = parts.length ? ' There are '+parts.length+' part(s) listed (requested/ordered parts do not bill until received/used).' : '';
     var _ok0 = (typeof showConfirm === 'function')
@@ -3480,6 +3544,7 @@ async function createWOInvoice() {
     due:'',
     jobId:job?job.id:null,
     woId:woId,
+    woNum:wo.woNumber||'',   // r343: printed on the invoice (Dawn: 'we don't know what WO it was')
     job:{ name:(typeof _invClean==='function'?_invClean(wo.description||''):(wo.description||'')), customer:wo.customerName||'' },
     billEmail:(function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return c?(c.invoicingEmail||c.email||''):''; })(),
     billName:wo.customerName||_bt.name||'',
@@ -3918,13 +3983,13 @@ function renderAssignedTechs(woId) {
   }
 
   var labor    = (DB.woLabor||[]).filter(function(l){ return l.woId===woId; });
-  var teEntries= (DB.timeEntries||[]).filter(function(e){ return !e.deleted&&e.woId===woId; });
+  var teEntries= _woTimeEntries(woId).filter(function(e){ return e.entryType!=='lunch'; });   // r343: same rule as Labor tab + invoice
 
   var grandHrs = 0;
   var rows = assigned.map(function(name, i) {
     var hrs = 0;
     labor.filter(function(l){return l.techName===name;}).forEach(function(l){hrs+=parseFloat(l.hours)||0;});
-    teEntries.filter(function(e){return e.techName===name&&e.entryType!=='lunch';}).forEach(function(e){hrs+=parseFloat(e.totalHours)||0;});
+    teEntries.filter(function(e){return e.techName===name;}).forEach(function(e){hrs+=parseFloat(e.hours)||0;});
     grandHrs += hrs;
     return '<tr style="background:'+(i%2===0?'#e8edf4':'#f5f7fa')+';border-bottom:1px solid #d0d9e8">' +
       '<td style="padding:5px 8px;font-size:12px;font-weight:700;color:#1a2840">' +

@@ -3902,6 +3902,14 @@ function reprintInvoice(invId) {
     if (typeof fetchInvoiceById==='function') { fetchInvoiceById(invId).then(function(f){ if(f){ reprintInvoice(invId); } else { showToast && showToast('Invoice not found','error'); } }); }
     return;
   }
+  // r343: the invoice prints its work order number. An older closed WO may be outside the loaded window — fetch it
+  // once (per invoice, per page) so the number appears, then carry on. Never blocks: a failed fetch just prints none.
+  if (inv.woId && !inv.woNum && !(DB.workOrders||[]).some(function(w){ return w.id===inv.woId; })
+      && typeof fetchWorkOrderById==='function' && !(window._invWoFetchTried||{})[invId]) {
+    (window._invWoFetchTried = window._invWoFetchTried || {})[invId] = true;
+    fetchWorkOrderById(inv.woId).then(function(){ reprintInvoice(invId); }, function(){ reprintInvoice(invId); });
+    return;
+  }
   // Guard against old invoice records that may not have .job object
   var invJob = inv.job || {};
   // Migrate old items: if they have mc but no unitPrice, use mc as unitPrice
@@ -4632,6 +4640,8 @@ function buildInvoiceHTML(inv) {
         '<strong>'+escHtml(_invClean((inv.job&&inv.job.name)||''))+'</strong>'+
         ((inv.job&&inv.job.address)?'<br>'+escHtml(inv.job.address):'')+
         ((inv.job&&inv.job.num)?'<br><span style="color:#546e7a">Job #'+escHtml(inv.job.num)+'</span>':'')+
+        // r343 (Dawn 2026-12-04, INV-13013): show which work order this bills — stored woNum, else looked up from woId
+        (function(){ var n = inv.woNum || ''; if (!n && inv.woId){ var w=(DB.workOrders||[]).find(function(x){ return x.id===inv.woId; }); n = w ? (w.woNumber||'') : ''; } return n ? '<br><span style="color:#546e7a">Work Order: '+escHtml(n)+'</span>' : ''; })()+
         (inv.po?'<br><span style="color:#546e7a">PO: '+escHtml(inv.po)+'</span>':'')+
       '</div></div>'+
       '<div class="addr-block"><label>Payment</label><div class="val">'+

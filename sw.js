@@ -11,7 +11,7 @@
 // r52: SHELL_VERSION bumped + HTML now fetched no-store (true network-first, never a stale HTTP/CDN copy)
 // + on activate the new worker reloads open tabs, so a deploy self-updates in ONE reload instead of the
 // old worker serving stale files through repeated hard-refreshes.
-var SHELL_VERSION = 'r342';
+var SHELL_VERSION = 'r343';
 var SHELL_CACHE   = 'tcss-shell-' + SHELL_VERSION;
 var RUNTIME_CACHE = 'tcss-runtime';           // stable across versions (versioned js URLs self-prune by use)
 var SHELL_ASSETS  = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
@@ -84,19 +84,33 @@ self.addEventListener('fetch', function(e){
     // NETWORK-FIRST (r52: no-store so it bypasses the HTTP/CDN cache entirely — a hard-refresh otherwise
     // could still be handed a stale index.html here, which is what pinned the app to an old build).
     // Online always gets the freshest index.html; offline → cached shell.
-    e.respondWith(
-      fetch(new Request(req.url, { cache:'no-store' })).then(function(res){
-        if (res && res.status === 200) {
-          var copy = res.clone();
-          caches.open(SHELL_CACHE).then(function(c){ c.put('./index.html', copy); });
-        }
-        return res;
-      }).catch(function(){
-        return caches.match(req).then(function(m){
-          return m || caches.match('./index.html') || caches.match('./');
-        });
-      })
-    );
+    // r343 (Dawn 2026-12-04): on ONE BAR of signal the request neither succeeds nor fails — it hangs — so the phone
+    // showed a white screen indefinitely (airplane mode worked only because it fails instantly). Give the network
+    // NAV_TIMEOUT_MS; if a cached shell exists, serve it then, and let the network finish in the background to
+    // refresh the cache for next time. No cached shell yet → keep waiting for the network (nothing else to show).
+    var NAV_TIMEOUT_MS = 4000;
+    var net = fetch(new Request(req.url, { cache:'no-store' })).then(function(res){
+      if (res && res.status === 200) {
+        var copy = res.clone();
+        caches.open(SHELL_CACHE).then(function(c){ c.put('./index.html', copy); });
+      }
+      return res;
+    });
+    function cachedShell(){
+      return caches.match(req).then(function(m){
+        return m || caches.match('./index.html').then(function(i){ return i || caches.match('./'); });
+      });
+    }
+    e.respondWith(new Promise(function(resolve){
+      var settled = false;
+      function done(r){ if (!settled && r){ settled = true; resolve(r); } }
+      var timer = setTimeout(function(){
+        cachedShell().then(function(c){ if (c) done(c); });   // slow network → cached shell now
+      }, NAV_TIMEOUT_MS);
+      net.then(function(res){ clearTimeout(timer); done(res); },
+               function(){ clearTimeout(timer); cachedShell().then(function(c){ done(c || Response.error()); }); });
+    }));
+    if (e.waitUntil) e.waitUntil(net.catch(function(){}));   // keep the worker alive so the background refresh lands
     return;
   }
 

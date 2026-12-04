@@ -2102,6 +2102,7 @@ function saveManualTimeEntry() {
   // If we're on a WO, refresh its labor tab too
   if (woId && typeof switchWOTab === 'function' && typeof _woCurrentId !== 'undefined' && _woCurrentId === woId) {
     switchWOTab('labor');
+    if (typeof renderAssignedTechs==='function') renderAssignedTechs(woId);   // r343: Team hours follow the Labor tab
   }
 
   // Refresh the tech's day summary
@@ -2146,6 +2147,11 @@ async function deleteTimeEntry() {
   closeModal('modal-time-entry');
   if (entry) _rebuildDaySummary(entry.techName, entry.date); // recompute payroll day totals without the deleted entry
   loadTimesheets();
+  // r343: deleted from a work order's Labor tab → redraw that tab (and its Team hours) like a save does
+  var _eWo = entry && (entry.woId || entry.jobId);
+  if (_eWo && typeof switchWOTab==='function' && typeof _woCurrentId!=='undefined' && _woCurrentId===_eWo) {
+    switchWOTab('labor'); if (typeof renderAssignedTechs==='function') renderAssignedTechs(_eWo);
+  }
   showToast('Entry deleted','info');
 }
 
