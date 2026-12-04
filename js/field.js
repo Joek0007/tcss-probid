@@ -631,6 +631,7 @@ async function _doArriveBackActual(){
     var _sameDay = !_split.crossesMidnight;
     // r322: one id per clock SESSION, so two devices (or a retry) closing the same shift write ONE record
     var _baseId = _clockState.sessionId ? 'wd-s-'+String(_clockState.sessionId).replace(/[^A-Za-z0-9]/g,'') : 'wd-'+Date.now();
+    var _dayEndRecs = [];   // r340: every record this clock-out writes — each is sent to the cloud right away below
     _split.segments.forEach(function(seg, i){
       var _rec = {
         id:            i===0 ? _baseId : _baseId+'-'+i,
@@ -663,7 +664,12 @@ async function _doArriveBackActual(){
       }
       var _ix = DB.workDays.findIndex(function(x){ return x && x.id===_rec.id; });
       if (_ix>=0) DB.workDays[_ix]=_rec; else DB.workDays.push(_rec);
+      _dayEndRecs.push(_rec);
     });
+    // r340: SEND THE DAY NOW (Addendum 2 rule 6). Before r340 the clock-out only saved on the device and left the
+    // records to the background full save — measured 2026-12-04: a tech's overnight clock-out never reached the cloud
+    // (prod: 11 closed clock sessions in 14 days with no payroll record for that person that day).
+    _dayEndRecs.forEach(function(r){ try { if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(r); } catch(_pe){} });
     // r49: report the CAPPED sum across segments (not the raw span) so a 24h-capped runaway doesn't toast
     // "435h", and an overnight shift's reported total matches the two day records that were written.
     var _capTotal  = _split.segments.reduce(function(s,x){ return s+x.totalPaidMins; }, 0);
@@ -1158,12 +1164,18 @@ function _clockHoursSummary(){
   var weekRec = days.filter(function(d){ return d.date>=wkStart && d.date<=wkEnd && d.date!==todayS; })
                     .reduce(function(s,d){ return s+(d.totalPaidMins||0); }, 0);
   var todayMins = days.filter(function(d){ return d.date===todayS; }).reduce(function(s,d){ return s+(d.totalPaidMins||0); }, 0);
+  var runaway = null;
   if (_clockState.status !== 'out') {
     var now = new Date();
     var t0 = _clockState.homebaseStart || _clockState.dayStart || now;
-    todayMins += Math.max(0, Math.round((now - t0)/60000) - (_clockState.lunchMins||0));
+    var liveMins = Math.max(0, Math.round((now - t0)/60000) - (_clockState.lunchMins||0));
+    // r340: same cap payroll applies at clock-out (Settings → Forgotten clock-out cap). Before, a clock left running
+    // for weeks showed "673h today / 633h overtime" here while payroll would only ever record the capped 24h.
+    var capMins = (((typeof payrollCfg==='function') ? payrollCfg().autoStopHours : 24) || 24) * 60;
+    if (liveMins > capMins){ runaway = { since: new Date(t0), capMins: capMins }; liveMins = capMins; }
+    todayMins += liveMins;
   }
-  return { todayMins: todayMins, weekMins: weekRec + todayMins };
+  return { todayMins: todayMins, weekMins: weekRec + todayMins, runaway: runaway };
 }
 
 // Paint the Time Clock "My Hours" strip (Today / This Week).
@@ -1180,7 +1192,10 @@ function _renderClockHours(){
     if (otEl) {
       var _otT = (typeof payrollCfg==='function') ? payrollCfg().otWeeklyMins : 2400;   // r324: threshold from settings
       var ot = Math.max(0, s.weekMins - _otT);
-      if (ot > 0) { otEl.style.display='block'; otEl.style.color='#e65100'; otEl.textContent='⚠️ '+fmtMins(ot)+' overtime this week (over '+(_otT/60)+'h)'; }
+      if (s.runaway) {   // r340: a forgotten clock-out — say so plainly instead of showing huge overtime
+        otEl.style.display='block'; otEl.style.color='#c62828';
+        otEl.textContent='⚠️ Your clock has been running since '+s.runaway.since.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' '+s.runaway.since.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'. End your day now and tell the office — it will be capped at '+(s.runaway.capMins/60)+'h and flagged for review.';
+      } else if (ot > 0) { otEl.style.display='block'; otEl.style.color='#e65100'; otEl.textContent='⚠️ '+fmtMins(ot)+' overtime this week (over '+(_otT/60)+'h)'; }
       else if (s.weekMins >= _otT-120 && s.weekMins < _otT) { otEl.style.display='block'; otEl.style.color='#90a4ae'; otEl.textContent=fmtMins(_otT - s.weekMins)+' until overtime'; }
       else { otEl.style.display='none'; otEl.textContent=''; }
     }
@@ -1205,6 +1220,9 @@ function _fieldJobTitleHtml(j){
     + (desc?((wn?' · ':'')+'<span style="color:#0d1b2a">'+desc+'</span>'):'')) || '<span style="color:#1565c0">Work Order</span>';
 }
 function renderFieldPage(){
+  // r340: crew clock card for anyone allowed to clock the team (the Timesheets-page button is out of reach for lead techs)
+  try { var _tcc=document.getElementById('field-team-clock-card');
+    if (_tcc) _tcc.style.display = (typeof hasPermission==='function' && hasPermission('time.clockteam')) ? '' : 'none'; } catch(_e){}
   var sel=document.getElementById('clock-job-select');
   if(sel){
     sel.innerHTML='<option value="">-- Choose your job --</option>';
@@ -2250,6 +2268,24 @@ async function _pushWorkDayToCloud(wd) {
     var r = await _wdUpsertSafe(row);
     if (r && r.error) console.warn('[WorkDay push]', r.error.message);
   } catch(e) { console.warn('[WorkDay push]', e.message||e); }
+}
+
+// r340: send this person's own day records (last 60 days) that exist on this device but not in the cloud.
+// Own records only (the device that clocked the shift is the one holding it); never overwrites a cloud row.
+async function _flushUnsentWorkDays(){
+  if (!_sb || typeof _currentUser==='undefined' || !_currentUser) return 0;
+  var me=_currentUser.full_name||''; if (!me) return 0;
+  var since=new Date(); since.setDate(since.getDate()-60);
+  var sinceS=(typeof dateStr==='function') ? dateStr(since) : since.toISOString().slice(0,10);
+  var mine=(DB.workDays||[]).filter(function(d){ return d && d.id && d.techName===me && d.date>=sinceS && !d.deleted; });
+  if (!mine.length) return 0;
+  var r=await _sb.from('app_work_days').select('id').eq('tech_name', me).gte('work_date', sinceS);
+  if (r.error || !r.data) return 0;
+  var have={}; r.data.forEach(function(x){ have[x.id]=1; });
+  var missing=mine.filter(function(d){ return !have[d.id]; });
+  for (var i=0;i<missing.length;i++){ await _pushWorkDayToCloud(missing[i]); }
+  if (missing.length) console.log('[WorkDay flush] sent '+missing.length+' day record(s) that had never reached the cloud');
+  return missing.length;
 }
 
 // ---- r48: DAY LOCK — payroll-integrity lock state + lock/unlock actions + the edit gate ----

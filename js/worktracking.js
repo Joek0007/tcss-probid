@@ -7901,6 +7901,9 @@ function selectCustomer(id) {
   // r339: job site filled only while empty or auto-filled — switching customers updates an auto-filled site,
   // a typed site is never overwritten.
   if (typeof _qqSiteFill==='function') _qqSiteFill({ street: cust.street||cust.address||'', city: cust.city||'', state: cust.state||'', zip: cust.zip||'' });
+  // r341: a saved site belongs to one customer — drop a link to another customer's site, then list this customer's sites
+  (function(){ var h=document.getElementById('qq-site-id'); var st=(h&&h.value&&typeof siteById==='function')?siteById(h.value):null; if (h && h.value && (!st || st.customerId!==cust.id)) h.value=''; })();
+  if (typeof qqSitesRefresh==='function') qqSitesRefresh();
   var ptEl=document.getElementById('qq-pt');       if(ptEl&&cust.defaultTerms) ptEl.value=cust.defaultTerms;
   // r72: cascade the customer's default tax rate onto the quote on the PRIMARY customer-pick path
   // (the autocomplete dropdown → selectCustomer). Tax-exempt wins (→ 0); else the customer's rate if

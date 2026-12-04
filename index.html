@@ -1802,12 +1802,12 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 
   <!-- TOP STAT STRIP -->
   <div class="dash-stat-strip" id="dash-stat-strip">
-    <div class="dash-stat-tile" onclick="goPage('quotes')">
+    <div class="dash-stat-tile" data-needs-perm="quote.view" onclick="goPage('quotes')">
       <div class="dash-stat-icon">📋</div>
       <div class="dash-stat-val" id="ds-tq">0</div>
       <div class="dash-stat-lbl">Total Quotes</div>
     </div>
-    <div class="dash-stat-tile green" onclick="goPage('quotes')">
+    <div class="dash-stat-tile green" data-needs-perm="quote.view" onclick="goPage('quotes')">
       <div class="dash-stat-icon">💰</div>
       <div class="dash-stat-val" id="ds-won-rev">$0</div>
       <div class="dash-stat-lbl">Revenue Won</div>
@@ -1908,8 +1908,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <!-- RIGHT COLUMN -->
     <div class="dash-col-right">
 
-      <!-- Quote Pipeline -->
-      <div class="card dash-card">
+      <!-- Quote Pipeline (r340: hidden without "View Quotes") -->
+      <div class="card dash-card" data-needs-perm="quote.view">
         <div class="dash-card-head">
           <span class="dash-card-title">📊 Quote Pipeline</span>
           <button class="btn btn-ghost btn-sm" onclick="goPage('quotes')">All Quotes →</button>
@@ -2091,6 +2091,12 @@ body.role-lead-tech .page-settings-btn{display:none!important}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
             <label style="margin:0;font-weight:700;color:#1565c0">📍 Job Site Address</label>
             <button type="button" class="btn btn-ghost btn-sm" onclick="qqUseCustomerAddress()" title="Copy the customer's address into the job site">↺ Use customer's address</button>
+          </div>
+          <!-- r341: saved job sites for this customer -->
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+            <select id="qq-site-pick" onchange="qqPickSite()" style="flex:1;padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"><option value="">— Pick the customer first —</option></select>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="qqSaveSiteFromQuote()" title="Save this address to the customer's job sites">＋ Save as a site</button>
+            <input type="hidden" id="qq-site-id">
           </div>
           <div class="form-row"><div><label>Street</label><input id="qq-ad" placeholder="Where the work will be done" oninput="_qqSiteTyped()"></div></div>
           <div class="form-row cols3"><div><label>City</label><input id="qq-city" placeholder="City" oninput="_qqSiteTyped()"></div><div><label>State</label><input id="qq-state" placeholder="NC" maxlength="2" style="text-transform:uppercase" oninput="_qqSiteTyped()"></div><div><label>Zip</label><input id="qq-zip" placeholder="00000" maxlength="10" oninput="_qqSiteTyped()"></div></div>
@@ -3193,6 +3199,14 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div style="font-weight:700;font-size:14px;color:#e65100">📵 No Connection — Offline Mode</div>
       <div style="font-size:12px;color:#546e7a;margin-top:4px">Your time entries are saved locally. They will sync automatically when you reconnect.</div>
       <div id="offline-queue-count" style="font-size:12px;color:#e65100;font-weight:700;margin-top:4px"></div>
+    </div>
+
+    <!-- r340: Clock a teammate — for people with "Clock Team In / Out" (lead techs) who can't open Timesheets.
+         Shown only when the permission allows (_fieldTeamClockCard). -->
+    <div class="clock-card" id="field-team-clock-card" style="display:none">
+      <div style="font-size:12px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px">⏱ Crew Clock</div>
+      <div style="font-size:13px;color:#546e7a;margin-bottom:12px">Clock a crew member in or out (for someone without a phone today).</div>
+      <button class="btn btn-outline btn-sm" style="width:100%;padding:14px;font-size:15px;border-radius:12px" onclick="openTeamClock()">⏱ Clock a Teammate</button>
     </div>
 
     <!-- Quick time off request -->
@@ -7235,12 +7249,19 @@ body.role-lead-tech .page-settings-btn{display:none!important}
           <!-- Job Site Address — nested close to customer -->
           <div class="wo-fleet-hide" style="margin-bottom:12px">
             <label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">Job Site Address</label>
-            <input id="wo-site-addr" placeholder="Street address" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
-            <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:4px">
-              <input id="wo-site-city" placeholder="City" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-              <input id="wo-site-state" placeholder="ST" maxlength="2" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
-              <input id="wo-site-zip" placeholder="Zip" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+            <!-- r341: saved job sites for this customer -->
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">
+              <select id="wo-site-pick" onchange="woPickSite()" style="flex:1;padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px"><option value="">— Pick the customer first —</option></select>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="woSaveSiteFromWO()" title="Save this address to the customer's job sites">＋ Save as a site</button>
+              <input type="hidden" id="wo-site-id">
             </div>
+            <input id="wo-site-addr" placeholder="Street address" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
+            <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:4px">
+              <input id="wo-site-city" placeholder="City" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+              <input id="wo-site-state" placeholder="ST" maxlength="2" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
+              <input id="wo-site-zip" placeholder="Zip" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+            </div>
+            <div id="wo-site-access" style="font-size:12px;color:#6d4c41;margin-top:4px"></div>
           </div>
 
           <!-- Divider before work fields -->
@@ -7780,6 +7801,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <button class="cp-tab ftab" onclick="switchCPTab('quotes')" id="cpt-quotes"><span class="fem">📋</span>Quotes</button>
         <button class="cp-tab ftab" onclick="switchCPTab('jobs')" id="cpt-jobs"><span class="fem">🔧</span>Jobs</button>
         <button class="cp-tab ftab" onclick="switchCPTab('contacts')" id="cpt-contacts"><span class="fem">👤</span>Contacts</button>
+        <button class="cp-tab ftab" onclick="switchCPTab('sites')" id="cpt-sites"><span class="fem">🏢</span>Job Sites</button>
         <button class="cp-tab ftab" onclick="switchCPTab('projects')" id="cpt-projects"><span class="fem">✅</span>Projects</button>
       </div>
       <div class="cp-frow front">
@@ -8156,7 +8178,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r334"></script>
-<script src="js/quotes.js?v=r339"></script>
+<script src="js/quotes.js?v=r341"></script>
+<script src="js/sites.js?v=r341"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
 <script src="js/tools_db.js?v=20261111r125toolidstable"></script>
@@ -8164,22 +8187,22 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/collections_db.js?v=20260919ix"></script>
 <script src="js/tools.js?v=r316"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
-<script src="js/field.js?v=r337"></script>
-<script src="js/crm.js?v=r339"></script>
+<script src="js/field.js?v=r340"></script>
+<script src="js/crm.js?v=r341"></script>
 <script src="js/vehicles.js?v=20261022docroll"></script>
 <script src="js/dispatch.js?v=r284cutover"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r339"></script>
+<script src="js/worktracking.js?v=r341"></script>
 <script src="js/payroll.js?v=r337"></script>
 <script src="js/calendar.js?v=20261105r73ws1status"></script>
-<script src="js/workorders.js?v=r319"></script>
+<script src="js/workorders.js?v=r341"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r307"></script>
 <script src="js/rfq.js?v=20261120r180rfqfooter"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=20261121r193recvby"></script>
-<script src="js/reports.js?v=r339"></script>
+<script src="js/reports.js?v=r341"></script>
 <script src="js/expenses.js?v=r316"></script>
 <script src="js/perdiem.js?v=20260919kd"></script>
 <script src="js/notifrules.js?v=r300ctrrule"></script>
@@ -8191,7 +8214,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r334"></script>
-  <script src="js/auth.js?v=r339"></script>
+  <script src="js/auth.js?v=r341"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9921,7 +9944,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r339';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r341';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-03';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

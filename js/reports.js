@@ -278,6 +278,7 @@ function getQData(id) {
     adCity:   (document.getElementById('qq-city')||{}).value||'',
     adState:  (document.getElementById('qq-state')||{}).value||'',
     adZip:    (document.getElementById('qq-zip')||{}).value||'',
+    siteId:   (document.getElementById('qq-site-id')||{}).value||'',   // r341: link to a saved job site (address kept on the quote too)
     contactName:  (document.getElementById('qq-contact-name')||{}).value || '',
     contactId:    (document.getElementById('qq-contact-id')||{}).value || '',
     contactTitle: (document.getElementById('qq-contact-title')||{}).value || '',
@@ -370,7 +371,7 @@ function qqFieldIds(){
   // qq-id / qq-customer-id / qq-contact-id are the quote's IDENTITY fields and MUST be
   // included: the draft save/restore uses this list, and without them a resumed draft of
   // an existing quote loses its id (saveQQ then creates a DUPLICATE) and its customer link.
-  return ['qq-id','qq-customer-id','qq-contact-id','qq-cn','qq-contact-name','qq-ph','qq-em','qq-contact-title','qq-ad','qq-city','qq-state','qq-zip','qq-jn','qq-jt','qq-env','qq-dt','qq-num','qq-rep','qq-vu','qq-followup','qq-created','qq-pt','qq-notes','qq-tc','qq-int','qq-status','qq-lr','qq-labor-class','qq-mk','qq-tx','qq-disc','lumpsum-label','pd-men','pd-days','pd-rate','pd-rooms','pd-nights','pd-lodging-rate','pd-travel-desc','pd-trips','pd-travel-rate','cqq-count','cqq-type','cqq-cable','cqq-nvr','cqq-labor','cqq-env','qq-item-style','qq-show-hours','eq-delivery','qq-eq-sepline'];
+  return ['qq-id','qq-customer-id','qq-contact-id','qq-cn','qq-contact-name','qq-ph','qq-em','qq-contact-title','qq-ad','qq-city','qq-state','qq-zip','qq-site-id','qq-jn','qq-jt','qq-env','qq-dt','qq-num','qq-rep','qq-vu','qq-followup','qq-created','qq-pt','qq-notes','qq-tc','qq-int','qq-status','qq-lr','qq-labor-class','qq-mk','qq-tx','qq-disc','lumpsum-label','pd-men','pd-days','pd-rate','pd-rooms','pd-nights','pd-lodging-rate','pd-travel-desc','pd-trips','pd-travel-rate','cqq-count','cqq-type','cqq-cable','cqq-nvr','cqq-labor','cqq-env','qq-item-style','qq-show-hours','eq-delivery','qq-eq-sepline'];
 }
 
 function clearQQ(skipConfirm) {
@@ -406,7 +407,7 @@ function clearQQ(skipConfirm) {
   const otx = document.getElementById('permit-other-text'); if(otx) otx.value='';
   const pco = document.getElementById('permit-coord'); if(pco) pco.value='';
   updatePermitStatus();
-  ['qq-cn','qq-ph','qq-em','qq-ad','qq-city','qq-state','qq-zip','qq-jn','qq-num','qq-id','qq-notes','qq-int','qq-tc','qq-exec-summary','qq-contact-name','qq-contact-title'].forEach(function(id){ const el=document.getElementById(id); if(el) el.value=''; });
+  ['qq-cn','qq-ph','qq-em','qq-ad','qq-city','qq-state','qq-zip','qq-site-id','qq-jn','qq-num','qq-id','qq-notes','qq-int','qq-tc','qq-exec-summary','qq-contact-name','qq-contact-title'].forEach(function(id){ const el=document.getElementById(id); if(el) el.value=''; });
   // qq-notes (Scope of Work) is a rich-text contenteditable div — .value is a no-op on it,
   // so clear its innerHTML explicitly or the PREVIOUS quote's scope bleeds into a new quote.
   var _qnClr = document.getElementById('qq-notes');
@@ -489,6 +490,8 @@ function editQuote(id) {
   setV('qq-zip',   q.adZip    || '');
   // r339: a saved job site counts as typed — never overwritten by a later customer/contact pick.
   if (typeof _qqSiteMarkLoaded==='function') _qqSiteMarkLoaded();
+  setV('qq-site-id', q.siteId||'');   // r341
+  if (typeof qqSitesRefresh==='function') qqSitesRefresh();
   setV('qq-contact-name', q.contactName||''); setV('qq-contact-title', q.contactTitle||'');
   // Populate hidden ID fields
   setV('qq-customer-id', q.customerId||'');
@@ -1704,6 +1707,12 @@ function _naClaim(qid){
 }
 
 function renderDash() {
+  // r340: widgets tagged data-needs-perm (quote count, revenue won, quote pipeline) are hidden without that permission.
+  // Before, a field tech's dashboard showed company revenue and every quote's customer and amount.
+  try { document.querySelectorAll('[data-needs-perm]').forEach(function(el){
+    var ok = (typeof hasPermission!=='function') || hasPermission(el.getAttribute('data-needs-perm'));
+    el.style.display = ok ? '' : 'none';
+  }); } catch(_e){}
   // Field techs get their own dashboard — check role directly, no dependency on worktracking.js
   var _role = typeof _currentUser !== 'undefined' && _currentUser ? _currentUser.role : null;
   if (_role === 'helper_tech') {

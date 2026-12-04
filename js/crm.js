@@ -101,6 +101,7 @@ function switchCPTab(tab) {
   else if (tab==='quotes')   content.innerHTML = renderCPQuotes(quotes);
   else if (tab==='jobs')     content.innerHTML = renderCPJobs(jobs);
   else if (tab==='contacts') content.innerHTML = renderCPContacts(contacts, customer);
+  else if (tab==='sites')    content.innerHTML = (typeof renderCPSites==='function') ? renderCPSites(customer) : '';   // r341
   else if (tab==='projects') content.innerHTML = renderCPProjects(projects);
   else if (tab==='invoices') content.innerHTML = renderCPInvoices();
   else if (tab==='workorders') content.innerHTML = renderCPWorkOrders();
@@ -1042,6 +1043,7 @@ async function confirmConvertJob() {
     serviceRep:    leadTech||null,
     assignedTechs: leadTech ? [leadTech] : [],   // r13: lead tech assigned so the WO shows in the field (was job.assignedTo)
     siteAddr:      address||q.adStreet||q.ad||'',   // r339: street only
+    siteId:        q.siteId||'',   // r341: the quote's saved job site carries to the work order
     siteCity:      q.adCity||'',
     siteState:     q.adState||'',
     siteZip:       q.adZip||'',

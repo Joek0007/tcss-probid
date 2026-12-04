@@ -799,7 +799,7 @@ async function fetchInvoiceById(id){
 // Map a work_orders DB row -> the in-memory WO object shape. Shared by the sync pull
 // and the on-demand fetchers so all three stay identical.
 function _mapWORow(w){
-  return { id:w.id, woNumber:w.wo_number, customerId:w.customer_id, customerName:w.customer_name, vehicleId:w.vehicle_id||null, contactId:w.contact_id, description:w.description, workPerformed:w.work_performed, status:w.status, serviceType:w.service_type, priority:w.priority, serviceRep:w.service_rep, refNum:w.reference_num, siteAddr:w.site_address, siteCity:w.site_city, siteState:w.site_state, siteZip:w.site_zip, laborRate:w.labor_rate, taxRate:w.tax_rate, dateRequested:w.date_requested, dateFollowup:w.date_followup, dateOpened:w.date_opened, dateClosed:w.date_closed, internalNotes:w.internal_notes, invoiceId:w.invoice_id, jobId:w.job_id, quoteId:w.quote_id, assignedTechs:w.assigned_techs||[], assignedTechIds:w.assigned_tech_ids||[], scheduledDate:w.scheduled_date||'', scheduledTime:w.scheduled_time||'', scheduledDuration:(w.scheduled_duration!=null?w.scheduled_duration:null), wtProjectId:w.wt_project_id||null, parentWoId:w.parent_wo_id||null, isChangeOrder:w.is_change_order||false, changeOrderReason:w.change_order_reason||null, createdBy:w.created_by, createdByName:w.created_by_name, createdAt:w.created_at, updatedAt:w.updated_at, brand:w.brand||null, legacyStatus:w.legacy_status||null };
+  return { id:w.id, woNumber:w.wo_number, customerId:w.customer_id, customerName:w.customer_name, vehicleId:w.vehicle_id||null, contactId:w.contact_id, description:w.description, workPerformed:w.work_performed, status:w.status, serviceType:w.service_type, priority:w.priority, serviceRep:w.service_rep, refNum:w.reference_num, siteId:w.site_id||'', siteAddr:w.site_address, siteCity:w.site_city, siteState:w.site_state, siteZip:w.site_zip, laborRate:w.labor_rate, taxRate:w.tax_rate, dateRequested:w.date_requested, dateFollowup:w.date_followup, dateOpened:w.date_opened, dateClosed:w.date_closed, internalNotes:w.internal_notes, invoiceId:w.invoice_id, jobId:w.job_id, quoteId:w.quote_id, assignedTechs:w.assigned_techs||[], assignedTechIds:w.assigned_tech_ids||[], scheduledDate:w.scheduled_date||'', scheduledTime:w.scheduled_time||'', scheduledDuration:(w.scheduled_duration!=null?w.scheduled_duration:null), wtProjectId:w.wt_project_id||null, parentWoId:w.parent_wo_id||null, isChangeOrder:w.is_change_order||false, changeOrderReason:w.change_order_reason||null, createdBy:w.created_by, createdByName:w.created_by_name, createdAt:w.created_at, updatedAt:w.updated_at, brand:w.brand||null, legacyStatus:w.legacy_status||null };
 }
 
 // On-demand work-order fetch (Phase-2 load-on-demand). The sync keeps only a bounded
@@ -1072,6 +1072,14 @@ async function loadCurrentUserProfile() {
   if (!window._yearEndNoticeScheduled && typeof checkYearEndForfeiture==='function'){
     window._yearEndNoticeScheduled = true;
     setTimeout(function(){ try { checkYearEndForfeiture(); } catch(e){} }, 12000);
+  }
+  // r340: recover payroll days that were saved on this device but never reached the cloud (clock-outs before r340
+  // were left to the background save). Once per page, after the first sync has had time to run.
+  // r341: load the saved job sites once per page (small table; pickers also load on demand)
+  if (!window._sitesLoadScheduled && typeof sitesLoad==='function'){ window._sitesLoadScheduled = true; setTimeout(function(){ try { sitesLoad(); } catch(e){} }, 6000); }
+  if (!window._wdFlushScheduled && typeof _flushUnsentWorkDays==='function'){
+    window._wdFlushScheduled = true;
+    setTimeout(function(){ try { _flushUnsentWorkDays(); } catch(e){} }, 20000);
   }
   if (!_sb) { console.warn('[Profile] No Supabase client'); return; }
   var session = await _sb.auth.getSession();
@@ -1585,6 +1593,7 @@ async function syncAllFromCloud(silent) {
             ph: q.phone || null,
             em: q.email || null,
             portalView: q.portal_view || null,   // r339: what the approval page shows (copied from the client proposal)
+            siteId: q.site_id || '',   // r341: saved job site link
             adStreet: q.site_address || null,
             adCity: q.site_city || null,
             adState: q.site_state || null,
@@ -2857,6 +2866,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       phone: q.ph || null,
       email: q.em || null,
       portal_view: q.portalView || null,   // r339
+      site_id: q.siteId || null,   // r341
       site_address: q.adStreet || null,
       site_city: q.adCity || null,
       site_state: q.adState || null,
@@ -3524,6 +3534,7 @@ async function pushAllToCloud() {
           phone: q.ph || null,
           email: q.em || null,
           portal_view: q.portalView || null,   // r339
+      site_id: q.siteId || null,   // r341
       site_address: q.adStreet || null,
           site_city: q.adCity || null,
           site_state: q.adState || null,

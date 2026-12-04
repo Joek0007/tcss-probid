@@ -78,6 +78,8 @@ echo "── r334 prod/staging chosen per tab ──"; node tests/env_per_tab_r3
 echo "── r335 Clock Teammate: payroll, overnight, lock, live panel ──"; node tests/team_clock_r335.test.js
 echo "── r337 processed under another pay-period setting ──"; node tests/processed_overlap_r337.test.js
 echo "── r339 quote job site address + approval-page proposal copy ──"; node tests/quote_site_and_portal_view_r339.test.js
+echo "── r340 clock-out push, runaway readout, crew clock, dashboard perms ──"; node tests/clockout_push_runaway_r340.test.js
+echo "── r341 saved job sites per customer ──"; node tests/customer_sites_r341.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

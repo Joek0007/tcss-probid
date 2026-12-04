@@ -5317,7 +5317,7 @@ function _qqSiteFill(src, force){
   _qqSiteHint();
   return true;
 }
-function _qqSiteTyped(){ _qqSiteSetAuto(false); _qqSiteHint(); }
+function _qqSiteTyped(){ _qqSiteSetAuto(false); _qqSiteHint(); if (typeof _siteUnlinkOnType==='function') _siteUnlinkOnType('qq-site-id','qq-site-pick'); }   // r341: typed address unlinks a saved site
 // A saved quote's job site counts as typed (it was saved on purpose), unless it is empty.
 function _qqSiteMarkLoaded(){ _qqSiteSetAuto(false); _qqSiteHint(); }
 function _qqCustAddrParts(c){
@@ -5365,6 +5365,7 @@ function refreshQuoteCustomerFields(custId) {
   var _ctIdNow=(document.getElementById('qq-contact-id')||{}).value||'';
   var _ctNow=_ctIdNow ? (DB.contacts||[]).find(function(x){ return x.id===_ctIdNow; }) : null;
   if (!(_ctNow && (_ctNow.street||_ctNow.city))) _qqSiteFill(_qqCustAddrParts(c));
+  if (typeof qqSitesRefresh==='function') qqSitesRefresh();   // r341
   if (c.defaultTerms) sv('qq-pt', c.defaultTerms);
   // r71: cascade the customer's default tax rate onto the quote. Tax-exempt wins (→ 0); else the
   // customer's default rate if set; else leave the company-default seed. The qq-tx field stays editable.

@@ -1,0 +1,277 @@
+// ============================================================
+// r341 — SAVED JOB SITES PER CUSTOMER (Joe 2026-12-03)
+// A customer can have many places where work happens (property managers, GCs, a contact over several buildings).
+// Each site: name, address, optional site contact, access notes (gate code, check-in, parking).
+// • Customer profile → "Job Sites" tab: add / edit / retire, per-site history (quotes + work orders), and SUGGESTED
+//   sites from addresses already used on this customer's quotes/WOs (office confirms Add or Dismiss — nothing automatic).
+// • Quote + Work Order job-site block: "Saved sites" picker (fills the address) + "Save as a site".
+//   Records keep their own address AND a site_id link, so editing a site never changes old quotes/WOs.
+// Table: public.customer_sites (RLS: signed-in active users only; anonymous denied). Map:
+//   claude/MAP-customer-job-sites-list-2026-12-03.md
+// ============================================================
+var _sitesLoaded = false, _sitesLoading = null;
+
+function _siteRowToObj(r){
+  return { id:r.id, customerId:r.customer_id, name:r.name||'', street:r.street||'', city:r.city||'', state:r.state||'',
+           zip:r.zip||'', contactId:r.contact_id||'', accessNotes:r.access_notes||'', active:r.active!==false,
+           dismissed:!!r.dismissed, updatedAt:r.updated_at };
+}
+function _siteObjToRow(s){
+  return { id:s.id, customer_id:s.customerId, name:(s.name||'').trim(), street:s.street||null, city:s.city||null,
+           state:s.state||null, zip:s.zip||null, contact_id:s.contactId||null, access_notes:s.accessNotes||null,
+           active:s.active!==false, dismissed:!!s.dismissed, updated_at:new Date().toISOString() };
+}
+function sitesLoad(force){
+  if (_sitesLoaded && !force) return Promise.resolve(DB.customerSites||[]);
+  if (_sitesLoading && !force) return _sitesLoading;
+  if (typeof _sb==='undefined' || !_sb) return Promise.resolve(DB.customerSites||[]);
+  _sitesLoading = _sb.from('customer_sites').select('*').then(function(r){
+    if (r && !r.error && r.data){ DB.customerSites = r.data.map(_siteRowToObj); _sitesLoaded = true; }
+    else if (r && r.error) console.warn('[sites] load', r.error.message);
+    _sitesLoading = null;
+    return DB.customerSites||[];
+  }, function(e){ _sitesLoading=null; console.warn('[sites] load failed', e); return DB.customerSites||[]; });
+  return _sitesLoading;
+}
+function sitesFor(customerId, includeRetired){
+  return (DB.customerSites||[]).filter(function(s){ return s.customerId===customerId && !s.dismissed && (includeRetired || s.active); })
+    .sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
+}
+function siteById(id){ return id ? (DB.customerSites||[]).find(function(s){ return s.id===id; }) || null : null; }
+function siteAddressText(s){
+  if (!s) return '';
+  return (typeof quoteSiteAddress==='function') ? quoteSiteAddress({adStreet:s.street, adCity:s.city, adState:s.state, adZip:s.zip})
+         : [s.street, s.city, s.state, s.zip].filter(Boolean).join(' ');
+}
+function _siteAddrKey(street, city, zip){
+  return [street, city, zip].map(function(x){ return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''); }).join('|');
+}
+async function sitesSave(site){
+  if (!site || !site.customerId) throw new Error('No customer');
+  if (!String(site.name||'').trim()) throw new Error('Give the site a name');
+  if (!site.id) site.id = (typeof makeUUID==='function') ? makeUUID() : ('site-'+Date.now());
+  var r = await _sb.from('customer_sites').upsert(_siteObjToRow(site), {onConflict:'id'}).select('*');
+  if (r.error) throw new Error(r.error.message);
+  var saved = _siteRowToObj((r.data&&r.data[0]) || _siteObjToRow(site));
+  if (!DB.customerSites) DB.customerSites = [];
+  var ix = DB.customerSites.findIndex(function(x){ return x.id===saved.id; });
+  if (ix>=0) DB.customerSites[ix]=saved; else DB.customerSites.push(saved);
+  if (typeof auditLog==='function') { try { auditLog('customer_site_saved','customer',site.customerId,{site:saved.name}); } catch(e){} }
+  return saved;
+}
+
+// ── history + suggestions ──────────────────────────────────────────────────────────────────────────
+function _siteQuotes(site){
+  return (DB.quotes||[]).filter(function(q){ return q && q.siteId===site.id; });
+}
+function _siteWOs(site, woList){
+  return (woList||DB.workOrders||[]).filter(function(w){ return w && w.siteId===site.id; });
+}
+// Distinct addresses on this customer's quotes/WOs that are not already a site (saved, retired or dismissed).
+function sitesSuggest(customer, woList){
+  if (!customer) return [];
+  var known = {};
+  (DB.customerSites||[]).filter(function(s){ return s.customerId===customer.id; })
+    .forEach(function(s){ known[_siteAddrKey(s.street,s.city,s.zip)] = 1; });
+  var custKey = _siteAddrKey(customer.street||customer.address, customer.city, customer.zip);
+  var found = {}, out = [];
+  function add(street, city, state, zip, from){
+    if (!String(street||'').trim()) return;
+    var k = _siteAddrKey(street, city, zip);
+    if (known[k] || k===custKey) return;
+    if (found[k]) { found[k].uses++; return; }
+    found[k] = { street:street, city:city||'', state:state||'', zip:zip||'', uses:1, from:from };
+    out.push(found[k]);
+  }
+  var cname = (customer.name||'').toLowerCase();
+  (DB.quotes||[]).forEach(function(q){
+    if (!q || !(q.customerId===customer.id || (q.cn||'').toLowerCase()===cname)) return;
+    add(q.adStreet || (q.adCity||q.adZip ? '' : q.ad), q.adCity, q.adState, q.adZip, 'quote '+(q.num||''));
+  });
+  (woList||DB.workOrders||[]).forEach(function(w){
+    if (!w || !(w.customerId===customer.id || (w.customerName||'').toLowerCase()===cname)) return;
+    add(w.siteAddr, w.siteCity, w.siteState, w.siteZip, 'work order '+(w.woNumber||''));
+  });
+  return out.sort(function(a,b){ return b.uses-a.uses; });
+}
+
+// ── customer profile tab ───────────────────────────────────────────────────────────────────────────
+function renderCPSites(customer){
+  if (!_sitesLoaded){ sitesLoad().then(function(){ if (typeof _cpTab!=='undefined' && _cpTab==='sites' && typeof switchCPTab==='function') switchCPTab('sites'); }); return '<div style="padding:20px;color:#90a4ae">Loading job sites…</div>'; }
+  var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x||''); };
+  var woList = (typeof _cpWorkOrders!=='undefined' && Array.isArray(_cpWorkOrders)) ? _cpWorkOrders : (DB.workOrders||[]);
+  var sites = sitesFor(customer.id, true);
+  var canEdit = (typeof hasPermission!=='function') || hasPermission('cust.edit');
+  var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">'+
+    '<div style="font-size:13px;color:#546e7a">Places where work is done for this customer. Pick one on a quote or work order to fill the job site.</div>'+
+    (canEdit ? '<button class="btn btn-primary btn-sm" onclick="openSiteEditor(null,\''+e(customer.id)+'\')">+ Add job site</button>' : '')+'</div>';
+  if (!sites.length) html += '<div style="padding:14px;background:#f8fafc;border-radius:8px;color:#78909c;font-size:13px">No saved job sites yet.</div>';
+  sites.forEach(function(s){
+    var qs=_siteQuotes(s), ws=_siteWOs(s, woList);
+    var ct = s.contactId ? (DB.contacts||[]).find(function(c){ return c.id===s.contactId; }) : null;
+    html += '<div style="border:1px solid #e0e7ef;border-radius:10px;padding:12px 14px;margin-bottom:8px;'+(s.active?'':'opacity:.55;background:#fafafa')+'">'+
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'+
+        '<div><div style="font-weight:800;color:#1a2332">🏢 '+e(s.name)+(s.active?'':' <span style="font-size:11px;color:#90a4ae">(retired)</span>')+'</div>'+
+        '<div style="font-size:13px;color:#546e7a;margin-top:2px">'+e(siteAddressText(s)||'No address')+'</div>'+
+        (ct?'<div style="font-size:12px;color:#1565c0;margin-top:2px">👤 '+e(ct.name)+(ct.phone?' · '+e(ct.phone):'')+'</div>':'')+
+        (s.accessNotes?'<div style="font-size:12px;color:#6d4c41;background:#fff8e1;border-radius:6px;padding:4px 8px;margin-top:6px">🔑 '+e(s.accessNotes)+'</div>':'')+
+        '</div>'+
+        (canEdit ? '<div style="display:flex;gap:6px;flex-shrink:0"><button class="btn btn-ghost btn-sm" onclick="openSiteEditor(\''+e(s.id)+'\')">✏ Edit</button>'+
+          '<button class="btn btn-ghost btn-sm" onclick="siteSetActive(\''+e(s.id)+'\','+(s.active?'false':'true')+')">'+(s.active?'Retire':'Restore')+'</button></div>' : '')+
+      '</div>'+
+      '<div style="font-size:12px;color:#78909c;margin-top:8px">📋 '+qs.length+' quote'+(qs.length===1?'':'s')+' · 🔨 '+ws.length+' work order'+(ws.length===1?'':'s')+'</div>'+
+      ((qs.length||ws.length) ? '<div style="font-size:12px;margin-top:4px;display:flex;flex-wrap:wrap;gap:6px">'+
+        qs.slice(0,12).map(function(q){ return '<span style="background:#e3f2fd;color:#1565c0;border-radius:4px;padding:1px 6px;cursor:pointer" onclick="closeCustomerProfile&&closeCustomerProfile();editQuote&&editQuote(\''+e(q.id)+'\')">'+e(q.num||'Quote')+'</span>'; }).join('')+
+        ws.slice(0,12).map(function(w){ return '<span style="background:#fff3e0;color:#e65100;border-radius:4px;padding:1px 6px;cursor:pointer" onclick="closeCustomerProfile&&closeCustomerProfile();openWorkOrder&&openWorkOrder(\''+e(w.id)+'\')">'+e(w.woNumber||'WO')+'</span>'; }).join('')+'</div>' : '')+
+    '</div>';
+  });
+  var sug = canEdit ? sitesSuggest(customer, woList) : [];
+  if (sug.length){
+    html += '<div style="margin-top:16px;font-size:12px;font-weight:800;color:#546e7a;text-transform:uppercase;letter-spacing:.5px">Suggested from past quotes &amp; work orders</div>'+
+      '<div style="font-size:12px;color:#90a4ae;margin-bottom:6px">Addresses already used for this customer. Add the ones that are real job sites.</div>';
+    sug.slice(0,15).forEach(function(g, i){
+      var addr = siteAddressText({street:g.street, city:g.city, state:g.state, zip:g.zip});
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px dashed #cfd8dc;border-radius:8px;padding:8px 12px;margin-bottom:6px">'+
+        '<div><div style="font-size:13px;color:#37474f">'+e(addr)+'</div><div style="font-size:11px;color:#90a4ae">used '+g.uses+'× · e.g. '+e(g.from)+'</div></div>'+
+        '<div style="display:flex;gap:6px;flex-shrink:0"><button class="btn btn-outline btn-sm" onclick="siteFromSuggestion('+i+')">+ Add</button>'+
+        '<button class="btn btn-ghost btn-sm" onclick="siteDismissSuggestion('+i+')">Dismiss</button></div></div>';
+    });
+    window._siteSuggestCache = { customerId: customer.id, list: sug };
+  } else { window._siteSuggestCache = { customerId: customer.id, list: [] }; }
+  return html;
+}
+function _cpSitesRefresh(){ if (typeof _cpTab!=='undefined' && _cpTab==='sites' && typeof switchCPTab==='function') switchCPTab('sites'); }
+function siteFromSuggestion(i){
+  var c = window._siteSuggestCache; if (!c || !c.list[i]) return;
+  var g = c.list[i];
+  openSiteEditor(null, c.customerId, { street:g.street, city:g.city, state:g.state, zip:g.zip });
+}
+async function siteDismissSuggestion(i){
+  var c = window._siteSuggestCache; if (!c || !c.list[i]) return;
+  var g = c.list[i];
+  try { await sitesSave({ customerId:c.customerId, name:'(dismissed) '+(g.street||''), street:g.street, city:g.city, state:g.state, zip:g.zip, active:false, dismissed:true });
+        showToast('Suggestion dismissed','success'); _cpSitesRefresh(); }
+  catch(e){ showToast('Could not dismiss: '+e.message,'error'); }
+}
+async function siteSetActive(id, on){
+  var s = siteById(id); if (!s) return;
+  var copy = Object.assign({}, s, { active: !!on });
+  try { await sitesSave(copy); showToast(on?'Site restored':'Site retired — kept on past quotes and work orders','success'); _cpSitesRefresh(); }
+  catch(e){ showToast('Could not update: '+e.message,'error'); }
+}
+
+// ── site editor (add / edit) ───────────────────────────────────────────────────────────────────────
+// onSaved(site) is called after a successful save (used by the quote / WO "Save as a site" buttons).
+function openSiteEditor(siteId, customerId, prefill, onSaved){
+  var s = siteId ? siteById(siteId) : null;
+  var cid = s ? s.customerId : customerId;
+  if (!cid){ showToast('Pick the customer first','warning'); return; }
+  var v = s || Object.assign({ name:'', street:'', city:'', state:'', zip:'', contactId:'', accessNotes:'' }, prefill||{});
+  var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x||''); };
+  var contacts = (DB.contacts||[]).filter(function(c){ return c.customerId===cid; });
+  var old = document.getElementById('modal-site-editor'); if (old) old.remove();
+  var inp = 'width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;box-sizing:border-box';
+  var html = '<div class="modal-overlay open" id="modal-site-editor" style="z-index:12000" onclick="if(event.target===this)this.remove()">'+
+    '<div class="modal-box sm" style="max-width:480px"><div class="modal-head"><h3>🏢 '+(s?'Edit job site':'New job site')+'</h3>'+
+    '<button class="btn-icon" onclick="document.getElementById(\'modal-site-editor\').remove()">✕</button></div><div class="modal-body">'+
+    '<label style="font-size:12px;font-weight:700;color:#546e7a">Site name *</label><input id="se-name" style="'+inp+'" placeholder="e.g. Main St building, Greensboro warehouse" value="'+e(v.name)+'">'+
+    '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Street</label><input id="se-street" style="'+inp+'" value="'+e(v.street)+'">'+
+    '<div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;margin-top:6px"><input id="se-city" style="'+inp+'" placeholder="City" value="'+e(v.city)+'">'+
+    '<input id="se-state" style="'+inp+';text-transform:uppercase" maxlength="2" placeholder="ST" value="'+e(v.state)+'"><input id="se-zip" style="'+inp+'" placeholder="Zip" value="'+e(v.zip)+'"></div>'+
+    '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Site contact (optional)</label><select id="se-contact" style="'+inp+'"><option value="">— none —</option>'+
+      contacts.map(function(c){ return '<option value="'+e(c.id)+'"'+(c.id===v.contactId?' selected':'')+'>'+e(c.name)+'</option>'; }).join('')+'</select>'+
+    '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Access notes (gate code, check-in, parking)</label><textarea id="se-notes" rows="3" style="'+inp+'">'+e(v.accessNotes)+'</textarea>'+
+    '<div style="font-size:11px;color:#90a4ae;margin-top:6px">Editing a site never changes past quotes or work orders — they keep the address they had.</div>'+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-ghost" onclick="document.getElementById(\'modal-site-editor\').remove()">Cancel</button>'+
+    '<button class="btn btn-primary" id="se-save">💾 Save site</button></div></div></div></div>';
+  var w = document.createElement('div'); w.innerHTML = html; document.body.appendChild(w.firstChild);
+  document.getElementById('se-save').onclick = async function(){
+    var g = function(id){ return (document.getElementById(id)||{}).value||''; };
+    var site = Object.assign({}, s||{}, { customerId:cid, name:g('se-name').trim(), street:g('se-street').trim(), city:g('se-city').trim(),
+      state:g('se-state').trim().toUpperCase(), zip:g('se-zip').trim(), contactId:g('se-contact'), accessNotes:g('se-notes').trim(), active: s ? s.active : true, dismissed:false });
+    if (!site.name){ showToast('Give the site a name','error'); return; }
+    this.disabled = true;
+    try { var saved = await sitesSave(site); document.getElementById('modal-site-editor').remove();
+          showToast('Job site saved','success'); _cpSitesRefresh(); if (typeof onSaved==='function') onSaved(saved); }
+    catch(err){ this.disabled=false; showToast('Could not save: '+err.message,'error'); }
+  };
+  setTimeout(function(){ var n=document.getElementById('se-name'); if(n) n.focus(); }, 50);
+}
+
+// ── quote picker ───────────────────────────────────────────────────────────────────────────────────
+function qqSitesRefresh(){
+  var sel = document.getElementById('qq-site-pick'); if (!sel) return;
+  var cid = (document.getElementById('qq-customer-id')||{}).value||'';
+  var cur = (document.getElementById('qq-site-id')||{}).value||'';
+  function paint(){
+    var list = cid ? sitesFor(cid) : [];
+    var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x||''); };
+    var curSite = siteById(cur);
+    if (curSite && !list.some(function(s){ return s.id===cur; })) list = list.concat([curSite]);   // a retired site still shows on old quotes
+    sel.innerHTML = '<option value="">'+(cid ? (list.length ? '— Saved sites ('+list.length+') —' : '— No saved sites yet —') : '— Pick the customer first —')+'</option>'+
+      list.map(function(s){ return '<option value="'+e(s.id)+'">'+e(s.name)+(siteAddressText(s)?' — '+e(siteAddressText(s)):'')+'</option>'; }).join('');
+    sel.value = cur && list.some(function(s){ return s.id===cur; }) ? cur : '';
+    sel.disabled = !cid;
+  }
+  paint();
+  if (!_sitesLoaded) sitesLoad().then(paint);
+}
+function qqPickSite(){
+  var sel = document.getElementById('qq-site-pick'); var s = siteById(sel && sel.value);
+  var hid = document.getElementById('qq-site-id');
+  if (!s){ if (hid) hid.value=''; return; }
+  if (typeof _qqSiteFill==='function'){ _qqSiteFill({ street:s.street, city:s.city, state:s.state, zip:s.zip }, true); _qqSiteSetAuto(false); _qqSiteHint(); }
+  if (hid) hid.value = s.id;
+  if (typeof setQQDirty==='function') setQQDirty(true, 'job site picked');
+}
+function qqSaveSiteFromQuote(){
+  var cid = (document.getElementById('qq-customer-id')||{}).value||'';
+  var g = function(id){ return (document.getElementById(id)||{}).value||''; };
+  if (!g('qq-ad').trim()){ showToast('Type the job site address first','warning'); return; }
+  openSiteEditor(null, cid, { street:g('qq-ad'), city:g('qq-city'), state:g('qq-state'), zip:g('qq-zip') }, function(saved){
+    var hid=document.getElementById('qq-site-id'); if (hid) hid.value = saved.id;
+    qqSitesRefresh();
+    if (typeof setQQDirty==='function') setQQDirty(true, 'job site saved');
+  });
+}
+
+// ── work order picker ──────────────────────────────────────────────────────────────────────────────
+function woSitesRefresh(){
+  var sel = document.getElementById('wo-site-pick'); if (!sel) return;
+  var cid = (document.getElementById('wo-customer-id')||{}).value||'';
+  var cur = (document.getElementById('wo-site-id')||{}).value||'';
+  function paint(){
+    var list = cid ? sitesFor(cid) : [];
+    var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x||''); };
+    var curSite = siteById(cur);
+    if (curSite && !list.some(function(s){ return s.id===cur; })) list = list.concat([curSite]);
+    sel.innerHTML = '<option value="">'+(cid ? (list.length ? '— Saved sites ('+list.length+') —' : '— No saved sites yet —') : '— Pick the customer first —')+'</option>'+
+      list.map(function(s){ return '<option value="'+e(s.id)+'">'+e(s.name)+(siteAddressText(s)?' — '+e(siteAddressText(s)):'')+'</option>'; }).join('');
+    sel.value = cur && list.some(function(s){ return s.id===cur; }) ? cur : '';
+    sel.disabled = !cid;
+  }
+  paint();
+  if (!_sitesLoaded) sitesLoad().then(paint);
+}
+function woPickSite(){
+  var sel = document.getElementById('wo-site-pick'); var s = siteById(sel && sel.value);
+  var hid = document.getElementById('wo-site-id');
+  if (!s){ if (hid) hid.value=''; return; }
+  [['wo-site-addr',s.street],['wo-site-city',s.city],['wo-site-state',s.state],['wo-site-zip',s.zip]].forEach(function(p){ var el=document.getElementById(p[0]); if(el) el.value=p[1]||''; });
+  if (hid) hid.value = s.id;
+  var info = document.getElementById('wo-site-access'); if (info) info.textContent = s.accessNotes ? '🔑 '+s.accessNotes : '';
+}
+function woSaveSiteFromWO(){
+  var cid = (document.getElementById('wo-customer-id')||{}).value||'';
+  var g = function(id){ return (document.getElementById(id)||{}).value||''; };
+  if (!g('wo-site-addr').trim()){ showToast('Type the job site address first','warning'); return; }
+  openSiteEditor(null, cid, { street:g('wo-site-addr'), city:g('wo-site-city'), state:g('wo-site-state'), zip:g('wo-site-zip') }, function(saved){
+    var hid=document.getElementById('wo-site-id'); if (hid) hid.value = saved.id;
+    woSitesRefresh();
+  });
+}
+// A typed change to the address after a site was picked unlinks it (the address no longer matches the site).
+function _siteUnlinkOnType(hidId, selId){
+  var hid=document.getElementById(hidId), sel=document.getElementById(selId);
+  if (hid && hid.value){ hid.value=''; if (sel) sel.value=''; }
+}

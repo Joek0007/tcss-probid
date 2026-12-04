@@ -1051,7 +1051,7 @@ function openNewWorkOrder() {
   var today = getTodayISO();
   // Clear fields
   ['wo-customer-name','wo-customer-id','wo-vehicle-name','wo-vehicle-id','wo-description','wo-work-performed',
-   'wo-ref-num','wo-site-addr','wo-site-city','wo-site-state','wo-site-zip',
+   'wo-ref-num','wo-site-addr','wo-site-city','wo-site-state','wo-site-zip','wo-site-id',
    'wo-internal-notes','wo-date-followup','wo-scheduled-date','wo-scheduled-time',
    'wo-created-date','wo-closed-date'].forEach(function(id){
     var el=document.getElementById(id); if(!el) return;
@@ -1278,6 +1278,9 @@ function openWorkOrder(id) {
   sv('wo-site-city',      wo.siteCity||'');
   sv('wo-site-state',     wo.siteState||'');
   sv('wo-site-zip',       wo.siteZip||'');
+  sv('wo-site-id',        wo.siteId||'');   // r341: saved job site link
+  (function(){ var st=(typeof siteById==='function')?siteById(wo.siteId):null; var a=document.getElementById('wo-site-access'); if(a) a.textContent=(st&&st.accessNotes)?'🔑 '+st.accessNotes:''; })();
+  if (typeof woSitesRefresh==='function') woSitesRefresh();
   sv('wo-date-requested', wo.dateRequested||'');
   sv('wo-date-followup',  wo.dateFollowup||'');
   sv('wo-scheduled-date', wo.scheduledDate||'');
@@ -1470,6 +1473,7 @@ async function saveWorkOrder() {
     siteCity:     gv('wo-site-city'),
     siteState:    gv('wo-site-state'),
     siteZip:      gv('wo-site-zip'),
+    siteId:       gv('wo-site-id'),   // r341
     dateRequested:  gv('wo-date-requested'),
     dateFollowup:   gv('wo-date-followup'),
     scheduledDate:  gv('wo-scheduled-date'),
@@ -1513,6 +1517,7 @@ async function saveWorkOrder() {
     data.workPerformedIsHtml = _existingWO.workPerformedIsHtml;
     data.siteAddr   = _existingWO.siteAddr;   data.siteCity  = _existingWO.siteCity;
     data.siteState  = _existingWO.siteState;  data.siteZip   = _existingWO.siteZip;
+    data.siteId     = _existingWO.siteId;   // r341
     data.serviceType= _existingWO.serviceType; data.refNum   = _existingWO.refNum;
   }
 
@@ -1727,6 +1732,9 @@ function selectWOCustomer(id, name) {
     if(cityEl&&!cityEl.value) cityEl.value=cust.city||'';
     if(stEl&&!stEl.value)     stEl.value=cust.state||'';
     if(zipEl&&!zipEl.value)   zipEl.value=cust.zip||'';
+    // r341: a saved site belongs to one customer — drop a link to another customer's site, then list this customer's sites
+    (function(){ var h=document.getElementById('wo-site-id'); var st=(h&&h.value&&typeof siteById==='function')?siteById(h.value):null; if (h && h.value && (!st || st.customerId!==cust.id)) h.value=''; })();
+    if (typeof woSitesRefresh==='function') woSitesRefresh();
   }
 
   // Selecting a customer clears any vehicle link (a WO is for a customer OR a vehicle)
@@ -2408,6 +2416,8 @@ function printWorkOrder(woId) {
         '</div>'+
         '<div>'+
           '<div class="field-label">Site Address</div>'+
+          // r341: saved site name + access notes for the tech
+          (function(){ var st=(typeof siteById==='function')?siteById(wo.siteId):null; return st ? '<div class="field-val" style="font-weight:700">🏢 '+esc(st.name)+'</div>'+(st.accessNotes?'<div class="field-val" style="background:#fff8e1;color:#6d4c41;border-radius:6px;padding:3px 7px;margin:3px 0">🔑 '+esc(st.accessNotes)+'</div>':'') : ''; })()+
           '<div class="field-val">'+esc(wo.siteAddr||'')+'<br>'+esc(wo.siteCity||'')+(wo.siteCity&&wo.siteState?', ':'')+esc(wo.siteState||'')+(wo.siteZip?' '+esc(wo.siteZip):'')+'</div>'+
         '</div>'+
       '</div>'+
@@ -3596,6 +3606,7 @@ async function _pushWOToCloud(wo) {
       service_rep:   wo.serviceRep||null,
       reference_num: wo.refNum||null,
       site_address:  wo.siteAddr||null,
+      site_id:       wo.siteId||null,   // r341
       site_city:     wo.siteCity||null,
       site_state:    wo.siteState||null,
       site_zip:      wo.siteZip||null,
@@ -4585,6 +4596,7 @@ function confirmCreateChangeOrder(parentWoId) {
     sv('wo-site-city',     parent.siteCity||'');
     sv('wo-site-state',    parent.siteState||'');
     sv('wo-site-zip',      parent.siteZip||'');
+    sv('wo-site-id',       parent.siteId||'');   // r341: change order keeps the parent's saved site
     sv('wo-labor-rate',    parent.laborRate||125);
     sv('wo-tax-rate',      parent.taxRate||0);
 
