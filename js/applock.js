@@ -49,7 +49,9 @@
     try { return (typeof _currentUser === 'object' && _currentUser && _currentUser.id) ? String(_currentUser.id) : ''; }
     catch (e) { return ''; }
   }
-  var K_ACTIVE = 'probid_lastActive';
+  // r334: one idle clock per environment — a staging tab must never move prod's lock clock (same origin, shared storage)
+  // (applock.js loads before auth.js, so decide at USE time, once PROBID_ENV exists)
+  function _kActive(){ return (typeof PROBID_ENV !== 'undefined' && PROBID_ENV === 'staging') ? 'probid_lastActive_staging' : 'probid_lastActive'; }
   function _pinKey(uid)  { return 'probid_pin_' + (uid || _uid()); }
   function _failKey(uid) { return 'probid_pinfail_' + (uid || _uid()); }
   function _pkKey(uid)   { return 'probid_passkey_' + (uid || _uid()); }
@@ -80,10 +82,10 @@
     var now = Date.now();
     if (now - _lastWrite < 15000) return; // throttle writes
     _lastWrite = now;
-    _lsSet(K_ACTIVE, String(now));
+    _lsSet(_kActive(), String(now));
   }
-  function getLastActive() { var v = Number(_lsGet(K_ACTIVE)); return isFinite(v) && v > 0 ? v : 0; }
-  function clearLastActive() { _lsDel(K_ACTIVE); }
+  function getLastActive() { var v = Number(_lsGet(_kActive())); return isFinite(v) && v > 0 ? v : 0; }
+  function clearLastActive() { _lsDel(_kActive()); }
 
   /* ---------- the decision (PURE — unit tested) ----------
    * returns 'ok' | 'quicklock' | 'relogin'

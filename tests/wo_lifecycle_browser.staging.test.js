@@ -7,7 +7,7 @@
 // GitHub Actions (its network reaches the live app + staging Supabase); in a blocked sandbox
 // it exits 2 (environment) rather than a false pass.
 //
-//   - Forces staging (localStorage probid_env='staging') -- can NEVER touch production.
+//   - Forces staging (?env=staging + per-tab sessionStorage probid_env='staging', r334) -- can NEVER touch production.
 //   - Logs in with the staging TEST accounts (automated test of our own app on our own test
 //     backend -- never a real/production credential). Override via env:
 //       PROBID_STAGING_EMAIL / PROBID_STAGING_PASSWORD (office owner)
@@ -27,7 +27,9 @@
 // ============================================================================
 const { chromium } = require('playwright');
 
-const APP_URL     = process.env.PROBID_APP_URL || 'https://joek0007.github.io/tcss-probid/';
+const _APP_BASE   = process.env.PROBID_APP_URL || 'https://joek0007.github.io/tcss-probid/';
+// r334: always carry ?env=staging in the address too (the environment is per tab now) — this test must never hit prod.
+const APP_URL     = /[?&]env=staging\b/.test(_APP_BASE) ? _APP_BASE : _APP_BASE + (_APP_BASE.indexOf('?')>=0 ? '&' : '?') + 'env=staging';
 const OWNER_EMAIL = process.env.PROBID_STAGING_EMAIL    || 'owner@tcss.com';
 const OWNER_PASS  = process.env.PROBID_STAGING_PASSWORD || 'TCSSstaging!2026';
 const TECH_EMAIL  = process.env.PROBID_TECH_EMAIL       || 'tech@tcss.com';
@@ -48,7 +50,9 @@ async function newAppPage(context){
   const page = await context.newPage();
   page.on('pageerror', e => ok('crash', 'uncaught page error: '+String(e).split('\n')[0], true, false));
   page.on('console', m => { if (m.type()==='error') consoleErrs.push(m.text().slice(0,160)); });
-  await page.addInitScript(() => { try { localStorage.setItem('probid_env','staging'); } catch(e){} });
+  // r334: the environment is chosen PER TAB (sessionStorage), never browser-wide — set it for this page so every
+  // load/reload in it stays on STAGING (APP_URL also carries ?env=staging). Never prod.
+  await page.addInitScript(() => { try { sessionStorage.setItem('probid_env','staging'); } catch(e){} });
   return page;
 }
 

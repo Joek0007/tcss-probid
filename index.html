@@ -10,7 +10,10 @@
 (function(){
   try {
     var q = (new URLSearchParams(location.search||'').get('env')||'').toLowerCase();
-    if (q==='staging' || q==='prod') localStorage.setItem('probid_env', q);
+    // r334: remember it for THIS TAB only (sessionStorage survives the SW reload in the same tab). The old
+    // browser-wide localStorage copy leaked staging into every other ProBid tab — remove it.
+    if (q==='staging' || q==='prod') sessionStorage.setItem('probid_env', q);
+    localStorage.removeItem('probid_env');
   } catch(e){}
 })();
 </script>
@@ -8142,7 +8145,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r319"></script>
+<script src="js/core.js?v=r334"></script>
 <script src="js/quotes.js?v=r330"></script>
 <script src="js/qq-selftest.js?v=20260919jg"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -8177,8 +8180,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/equipment.js?v=r313"></script>
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
-  <script src="js/applock.js?v=r296mousemove"></script>
-  <script src="js/auth.js?v=r333"></script>
+  <script src="js/applock.js?v=r334"></script>
+  <script src="js/auth.js?v=r334"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9908,7 +9911,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r333';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r334';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-03';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
@@ -9958,8 +9961,11 @@ window.getQData = function() {
                   + (_blocked ? '' : '<span class="au-x" title="Later">&times;</span>');
     bar.addEventListener('click', function(e){
       if(e.target && e.target.classList.contains('au-x')){ _auDismissed = live; bar.remove(); e.stopPropagation(); return; }
-      // Reload fresh: a new query sidesteps the HTML cache; keep the current route (hash).
-      location.href = _auBase() + '?v=' + Date.now() + (location.hash || '');
+      // Reload fresh: a new query sidesteps the HTML cache; keep the current route (hash) AND the rest of the query —
+      // r334: dropping ?env=staging here turned a staging tab back into prod (and, with the old browser-wide memory,
+      // a prod tab into staging).
+      var _q = new URLSearchParams(location.search || ''); _q.set('v', String(Date.now()));
+      location.href = _auBase() + '?' + _q.toString() + (location.hash || '');
     });
     document.body.appendChild(bar);
   }

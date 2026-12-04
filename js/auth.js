@@ -144,17 +144,25 @@ var _PROBID_BACKENDS = {
   prod:    { url:'https://jzvoksidbelxibzbizvi.supabase.co', key:'sb_publishable_4qYpNQoz_RXU29p_pkuI-A_H5-rOXDL' },
   staging: { url:'https://dkqucgditvcthjgreeqd.supabase.co', key:'sb_publishable_qNv4OK5e7SXNyTFxEWardA_apfE_5mm' }
 };
+// r334: the choice is remembered PER TAB (sessionStorage), never for the whole browser. Prod and staging share one
+// GitHub Pages origin, so the old localStorage 'probid_env' leaked: opening staging in one tab made every other ProBid
+// tab in that browser load as staging on its next reload (Joe 2026-12-03: his prod tab came back as staging after the
+// update bar, showed staging's PIN lock, and he had to sign in again).
+function _probidEnvResolve(q, tabStored, hostpath){
+  q = String(q||'').toLowerCase(); tabStored = String(tabStored||'').toLowerCase(); hostpath = String(hostpath||'').toLowerCase();
+  if (q==='staging' || q==='prod') return q;                 // explicit in the address always wins
+  if (tabStored==='staging' || tabStored==='prod') return tabStored;   // this tab's earlier choice (reloads, update bar)
+  if (hostpath.indexOf('staging')>=0) return 'staging';      // a separate staging deploy
+  return 'prod';                                             // default: the live system
+}
 function _probidEnv(){
   var env = 'prod';
   try {
-    var qs = new URLSearchParams(location.search||'');
-    var q  = (qs.get('env')||'').toLowerCase();
-    if (q==='staging' || q==='prod') { try { localStorage.setItem('probid_env', q); } catch(e){} }
-    var stored = '';
-    try { stored = (localStorage.getItem('probid_env')||'').toLowerCase(); } catch(e){}
-    var hostpath = ((location.hostname||'')+(location.pathname||'')).toLowerCase();
-    if (q==='staging' || stored==='staging' || hostpath.indexOf('staging')>=0) env = 'staging';
-    if (q==='prod' || stored==='prod') env = 'prod';   // explicit prod always wins
+    var q = (new URLSearchParams(location.search||'').get('env')||'').toLowerCase();
+    var tabStored = ''; try { tabStored = sessionStorage.getItem('probid_env')||''; } catch(e){}
+    env = _probidEnvResolve(q, tabStored, (location.hostname||'')+(location.pathname||''));
+    try { sessionStorage.setItem('probid_env', env); } catch(e){}
+    try { localStorage.removeItem('probid_env'); } catch(e){}   // the old browser-wide copy is what leaked
   } catch(e){}
   return env;
 }

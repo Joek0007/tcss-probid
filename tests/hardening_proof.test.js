@@ -121,6 +121,7 @@ async function runChildClobber(mode){ // mode: 'OLD_pushall' | 'FIXED_changedonl
   var oldKey = function(env){ return 'tcssv8'; };                              // pre-r74: fixed key
   var newKey = function(env){ var prev=''; try{prev=global.localStorage&&global.localStorage.getItem('probid_env');}catch(e){} // force env for _envKey
     global.localStorage = { getItem:function(){return env;}, setItem:function(){}, removeItem:function(){} };
+    global.sessionStorage = global.localStorage;   // r334: the env signal is per tab now (sessionStorage)
     global.location = { search:'', hostname:'x', pathname:'/' };
     var k = _envKey('tcssv8'); return k; };
   var redLeak   = runLeak(oldKey);

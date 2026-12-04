@@ -90,11 +90,16 @@ window._isStdLaborRate=_isStdLaborRate; window._repriceRateText=_repriceRateText
 // localStorage key by environment. PROD KEEPS ITS KEY UNCHANGED ('tcssv8') so no live user is
 // migrated or disturbed; only staging moves to a separate '_staging' store that can never push to prod.
 // Env is read from the same sticky flag auth.js uses (set synchronously in the <head> before this file).
+// r334: SAME rule as auth.js _probidEnvResolve — address ?env= → this TAB's sessionStorage → a 'staging' host/path →
+// prod. Never the browser-wide localStorage (it leaked staging into prod tabs). core.js runs before auth.js, so it
+// also records the tab's choice, keeping both files on the same environment.
 function _probidEnvKeySuffix(){
   var env='';
   try{ var q=(new URLSearchParams(location.search||'').get('env')||'').toLowerCase(); if(q==='staging'||q==='prod') env=q; }catch(e){}
-  if(!env){ try{ env=(localStorage.getItem('probid_env')||'').toLowerCase(); }catch(e){} }
+  if(!env){ try{ var t=(sessionStorage.getItem('probid_env')||'').toLowerCase(); if(t==='staging'||t==='prod') env=t; }catch(e){} }
   if(!env){ try{ if(((location.hostname||'')+(location.pathname||'')).toLowerCase().indexOf('staging')>=0) env='staging'; }catch(e){} }
+  if(!env) env='prod';
+  try{ sessionStorage.setItem('probid_env', env); }catch(e){}
   return env==='staging' ? '_staging' : '';
 }
 // Append the env suffix to a base localStorage key (prod → unchanged base; staging → base+'_staging').
