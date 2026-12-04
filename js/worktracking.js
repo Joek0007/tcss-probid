@@ -6781,6 +6781,8 @@ async function resolveTimeOff(id, status) {
 // ============================================================
 // FEATURE 4: LIVE ACTIVITY PANEL
 // ============================================================
+// r336: '21:56' → '9:56 PM' (same style as the phone-clock rows).
+function _wtHHMM12(t){ var p=String(t||'').split(':'); var h=parseInt(p[0],10), m=p[1]||'00'; if(isNaN(h)) return '?'; return ((h%12)||12)+':'+m+' '+(h<12?'AM':'PM'); }
 function renderLiveActivity() {
   var el = document.getElementById('live-activity'); if(!el) return;
   // Refresh from the live clock_sessions table if our cache is stale (the fetch repaints us).
@@ -6797,7 +6799,7 @@ function renderLiveActivity() {
   if (typeof _openTeamShifts==='function'){
     _openTeamShifts().forEach(function(e){
       if (sessions.some(function(s){ return s.user_name===e.techName; })) return;
-      sessions.push({ user_name:e.techName, status:'team_clock', job_name:'Team clock by '+(e.addedBy||'?'), since_text:(e.date!==getTodayISO()?'yesterday ':'')+(e.startTime||'?') });
+      sessions.push({ user_name:e.techName, status:'team_clock', job_name:'Team clock by '+(e.addedBy||'?'), since_text:(e.date!==getTodayISO()?'yesterday ':'')+_wtHHMM12(e.startTime) });
     });
   }
   if (!sessions.length) {

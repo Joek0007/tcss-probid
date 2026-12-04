@@ -68,6 +68,10 @@ ok('B26: clock-in refused on a locked day', DB.timeEntries.length===n && /locked
 ok('B24: open team shifts listed (today or yesterday)', _openTeamShifts().map(e=>e.id).join()==='te-c');
 ok('B24: live panel adds team clock-ins with their own label', /_openTeamShifts\(\)\.forEach/.test(wt) && /team_clock:'⏱ On the clock'/.test(wt));
 
+// r336: loadTimesheets no longer paints a placeholder over the panel renderLiveActivity() just drew
+ok('r336: no placeholder overwrite of the live panel in loadTimesheets', !/Live status syncs from Supabase/.test(field) && /renderLiveActivity\(\);/.test(field));
+load(wt,['_wtHHMM12']);
+ok('r336: team clock time shown 12-hour (21:56 → 9:56 PM, 00:05 → 12:05 AM)', _wtHHMM12('21:56')==='9:56 PM' && _wtHHMM12('00:05')==='12:05 AM' && _wtHHMM12('12:30')==='12:30 PM');
 console.log('  '+pass+' passed, '+fail+' failed');
 global.Date=RealDate;
 if (fail) process.exit(1);

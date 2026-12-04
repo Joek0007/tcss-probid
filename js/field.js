@@ -1579,9 +1579,8 @@ async function loadTimesheets() {
         : '<div style="color:#90a4ae;padding:20px;text-align:center">No timesheet data for '+filterDate+(filterTech?' — '+filterTech:'')+'.</div>';
     }
   }
-  if (liveEl) {
-    liveEl.innerHTML='<div style="color:#90a4ae;font-size:13px;padding:8px 0">Live status syncs from Supabase. Connect field devices to see real-time clock-in status.</div>';
-  }
+  // r336: removed — this overwrote the Currently Clocked In panel that renderLiveActivity() had just drawn above,
+  // so on every Timesheets load it showed a placeholder (hiding team clock-ins and phone sessions) until a later refetch.
 
   // ---- FLAGS TAB ----
   var flagsBody = document.getElementById('timesheet-body');
