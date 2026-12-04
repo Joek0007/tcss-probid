@@ -4,7 +4,8 @@
 // Verifies refreshQuoteCustomerFields() maps EVERY field correctly, in both modes:
 //   • customer selected, NO contact  → customer values flow to the quote
 //   • contact selected               → contact values take priority (name, title, phone,
-//                                       email, and address), with customer as the fallback
+//                                       email, and job site while it is empty/auto-filled), customer as fallback
+//   • r339: a job site the user TYPED is never overwritten
 // Zero footprint: it uses throwaway in-memory records that are NEVER saved to disk or the
 // cloud, removes them afterward, and restores the quote's original selection. Synchronous,
 // so it can't hang.
@@ -33,6 +34,8 @@
     try{
       // A) customer-level — no contact selected: customer values flow to the quote
       setv('qq-customer-id',cust.id); setv('qq-contact-id',''); setv('qq-contact-name','');
+      // r339: the job site fills from the customer only while empty/auto-filled — start empty
+      ['qq-ad','qq-city','qq-state','qq-zip'].forEach(function(id){ setv(id,''); });
       refreshQuoteCustomerFields(cust.id);
       A('Customer name',  cust.name,         qv('qq-cn'));
       A('Customer phone', cust.phone,        qv('qq-ph'));
@@ -53,6 +56,11 @@
       A('Contact city',  ct.city,  qv('qq-city'));
       A('Contact state', ct.state, qv('qq-state'));
       A('Contact zip',   ct.zip,   qv('qq-zip'));
+      // C) r339 — a TYPED job site is never overwritten by a customer/contact refresh
+      setv('qq-ad','99 Jobsite Way'); setv('qq-city','Raleigh'); if (typeof _qqSiteTyped==='function') _qqSiteTyped();
+      refreshQuoteCustomerFields(cust.id);
+      A('Typed job site kept (street)', '99 Jobsite Way', qv('qq-ad'));
+      A('Typed job site kept (city)',   'Raleigh',        qv('qq-city'));
     } catch(e){ R.push({ field:'EXCEPTION', expected:'none', got:(e&&e.message)||String(e), pass:false }); }
     finally{
       // remove the throwaway records (in-memory only) and restore the quote's selection

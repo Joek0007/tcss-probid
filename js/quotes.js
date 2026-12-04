@@ -1134,6 +1134,10 @@ async function saveQQ() {
     if (cust && typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(cust);
   }
 
+  // r339: the customer approval page shows a copy of the client proposal's items + pricing summary (built here so
+  // it always matches what was saved; refreshed again when a link is generated).
+  q.portalView = quotePortalView(q);
+
   // Upsert into DB.quotes — update if exists, insert if new
   if (!DB.quotes) DB.quotes = [];
   var idx = DB.quotes.findIndex(function(x){ return x.id === q.id; });
@@ -1166,7 +1170,7 @@ function upsertCustomer(q) {
     // Update phone/email/address if the customer record is missing them
     if (!existing.phone && q.ph) existing.phone = q.ph;
     if (!existing.email && q.em) existing.email = q.em;
-    if (!existing.address && q.ad) existing.address = q.ad;
+    // r339: the quote's address is the JOB SITE, not the customer's — never copied onto the customer.
     return existing;
   }
   // Create new customer record
@@ -1175,7 +1179,7 @@ function upsertCustomer(q) {
     name: q.cn,
     phone: q.ph || '',
     email: q.em || '',
-    address: q.ad || '',
+    address: '',   // r339: the quote's address is the job site, not the customer's
     notes: '',
     createdAt: new Date().toISOString()
   };
@@ -2205,11 +2209,13 @@ table{font-size:12.5px}
   (q.contactName ? '<span style="color:#1565c0;font-weight:600">' + escHtml(q.contactName) + '</span>' + (q.contactTitle ? ' &nbsp;·&nbsp; <span style="color:#607d8b;font-size:12px">' + escHtml(q.contactTitle) + '</span>' : '') + '<br>' : '') +
   (q.ph ? '<span style="color:#546e7a">&#128222; ' + escHtml(q.ph) + '</span><br>' : '') +
   (q.em ? '<span style="color:#546e7a">&#9993; ' + escHtml(q.em) + '</span><br>' : '') +
-  (q.ad ? '<span style="color:#546e7a">&#128205; ' + escHtml(q.ad) + '</span>' : '') +
+  // r339: "Prepared For" shows the CUSTOMER's address (from the customer record); the job site goes under Project Details.
+  (function(){ var _c=(DB.customers||[]).find(function(x){return x.id===q.customerId || (q.cn && (x.name||'').toLowerCase()===(q.cn||'').toLowerCase());}); var _a=_c?quoteSiteAddress({adStreet:_c.street||_c.address||'', adCity:_c.city||'', adState:_c.state||'', adZip:_c.zip||''}):''; return _a?'<span style="color:#546e7a">' + escHtml(_a) + '</span>':''; })() +
   '</div></div>' +
   '<div class="prop-section"><div class="prop-section-title">Project Details</div>' +
   '<div class="info-block">' +
   (q.jn ? '<strong>Job Name:</strong> ' + escHtml(q.jn) + '<br>' : '') +
+  (quoteSiteAddress(q) ? '<strong>Job Site:</strong> ' + escHtml(quoteSiteAddress(q)) + '<br>' : '') +
   '<strong>Type:</strong> ' + escHtml(q.jt||'') + '<br>' +
   '<strong>Environment:</strong> ' + escHtml(envLabel) + '<br>' +
   (q.rep ? '<strong>Sales Rep:</strong> ' + escHtml(q.rep) + '<br>' : '') +
@@ -2674,7 +2680,8 @@ function buildEmailBody(q) {
   lines.push('  Quote Number:   ' + (q.num||''));
   lines.push('  Project:        ' + (q.jn||''));
   lines.push('  Job Type:       ' + (q.jt||''));
-  if (q.ad)  lines.push('  Location:       ' + q.ad);
+  var _site = quoteSiteAddress(q);   // r339: job site from the stored parts (survives sync)
+  if (_site) lines.push('  Job Site:       ' + _site);
   lines.push('  Quote Date:     ' + quoteDate);
   lines.push('  Valid Until:    ' + validUntil);
   lines.push('');
@@ -2775,7 +2782,8 @@ function buildEmailBodyHTML(q){
   details += drow('Quote Number', _emEsc(q.num||''));
   if (q.jn) details += drow('Project', _emEsc(q.jn));
   if (q.jt) details += drow('Job Type', _emEsc(q.jt));
-  if (q.ad) details += drow('Location', _emEsc(q.ad));
+  var _siteH = quoteSiteAddress(q);   // r339: job site from the stored parts (survives sync)
+  if (_siteH) details += drow('Job Site', _emEsc(_siteH));
   details += drow('Quote Date', quoteDate);
   details += drow('Valid Until', validUntil);
 
@@ -3614,6 +3622,60 @@ function _generateToken() {
   });
 }
 
+// ── r339: what the customer approval page shows ───────────────────────────────────────────────────────────
+// The approval page must show what the customer received — the CLIENT proposal's line items, equipment rental and
+// pricing summary — not a second calculation. So the view is COPIED from the same buildPrintHTML(q,'client') the PDF
+// uses, as plain text cells (never cost or margin: the client proposal never contains them). Stored on the quote
+// (quotes.portal_view) and returned by portal_get_quote(token). Pure string parsing so it runs (and is tested) anywhere.
+var _PV_SECTIONS = /^(Equipment, Materials|Equipment Rental|Pricing Summary)/i;
+function _pvText(h){
+  var t = String(h||'').replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,' ')
+    .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'")
+    .replace(/&mdash;/g,'—').replace(/&ndash;/g,'–').replace(/&middot;/g,'·').replace(/&times;/g,'×')
+    .replace(/&#(\d+);/g,function(_,n){ return String.fromCharCode(parseInt(n,10)); });
+  return t.replace(/\s+/g,' ').trim();
+}
+function _portalViewFromHTML(html){
+  var out=[];
+  String(html||'').split('<div class="prop-section"').slice(1).forEach(function(chunk){
+    chunk = chunk.slice(chunk.indexOf('>')+1);   // drop the rest of the opening tag
+    var tm = chunk.match(/<div class="prop-section-title">([\s\S]*?)<\/div>/);
+    var title = tm ? _pvText(tm[1]) : '';
+    if (!_PV_SECTIONS.test(title)) return;
+    var tables=[], rest=chunk.replace(tm?tm[0]:'','');
+    (chunk.match(/<table[\s\S]*?<\/table>/g)||[]).forEach(function(tb){
+      rest = rest.replace(tb,' ');
+      var head=[], rows=[];
+      var hm = tb.match(/<thead[\s\S]*?<\/thead>/);
+      if (hm) (hm[0].match(/<th[\s\S]*?<\/th>/g)||[]).forEach(function(th){ head.push(_pvText(th)); });
+      var body = hm ? tb.replace(hm[0],'') : tb;
+      var re=/<tr([^>]*)>([\s\S]*?)<\/tr>/g, m;
+      while ((m=re.exec(body))){
+        var cells=[], wide=false;
+        (m[2].match(/<t[dh][\s\S]*?<\/t[dh]>/g)||[]).forEach(function(td){ if(/colspan/i.test(td.slice(0,td.indexOf('>')))) wide=true; cells.push(_pvText(td)); });
+        if (!cells.length || !cells.some(Boolean)) continue;
+        var cls=(m[1].match(/class="([^"]*)"/)||[])[1]||'';
+        rows.push({ c: cells, k: /total-row/.test(cls) ? 'total' : (wide && cells.length===1 ? 'note' : '') });
+      }
+      if (head.length || rows.length) tables.push({ head: head, rows: rows });
+    });
+    // Notes = text in the section outside its tables (e.g. "Installation Labor included"). Not for the Pricing Summary —
+    // the proposal continues after it with other blocks that are not part of this section.
+    var notes=/^Pricing Summary/i.test(title) ? '' : _pvText(rest).slice(0,600);
+    if (tables.length || notes) out.push({ title: title, tables: tables, notes: notes });
+  });
+  return out;
+}
+function quotePortalView(q){
+  try {
+    if (!q || typeof buildPrintHTML!=='function') return null;
+    var sections=_portalViewFromHTML(buildPrintHTML(q,'client'));
+    if (!sections.length) return null;
+    return { v:1, total: Math.round((parseFloat(q.total)||0)*100)/100, site: (typeof quoteSiteAddress==='function'?quoteSiteAddress(q):''),
+             lump: !!(q.lumpSum && q.lumpSum.enabled), sections: sections, at: new Date().toISOString() };
+  } catch(e){ console.warn('[portal view] not built', e && e.message); return null; }
+}
+
 // r86: Make the approval-portal token BULLETPROOF. The portal (portal.html) resolves a proposal
 // link by matching the URL's token to a quotes row; if that token was never written to the cloud,
 // the customer's click 404s ("Proposal Not Found"). That is exactly what happened to Q-2071: the
@@ -3630,7 +3692,10 @@ function _ensureApprovalToken(q){
   var tok = q.approvalToken || (saved && saved.approvalToken) || _generateToken();
   q.approvalToken = tok;
   if (saved && saved.approvalToken !== tok){ saved.approvalToken = tok; try { if (typeof saveDB==='function') saveDB(); } catch(_e){} }
-  _persistApprovalTokenCloud(saved || q, tok);
+  // r339: refresh the approval-page copy from the record being sent, so the link shows what the customer gets.
+  var _pvSrc = saved || q, _pv = quotePortalView(_pvSrc);
+  if (_pv){ _pvSrc.portalView = _pv; if (saved && saved !== q) q.portalView = _pv; try { if (typeof saveDB==='function') saveDB(); } catch(_e){} }
+  _persistApprovalTokenCloud(_pvSrc, tok);
   return tok;
 }
 function _persistApprovalTokenCloud(q, tok){
@@ -3638,7 +3703,9 @@ function _persistApprovalTokenCloud(q, tok){
     var cloudId = q && q.id;
     if (cloudId && typeof _sb!=='undefined' && _sb && typeof _currentUser!=='undefined' && _currentUser && tok){
       // two-arg .then (onFulfilled,onRejected) — no .catch chain (keeps the fake-client test honest too)
-      _sb.from('quotes').update({ approval_token: tok }).eq('id', cloudId).then(
+      var _upd = { approval_token: tok };
+      if (q.portalView) _upd.portal_view = q.portalView;   // r339: the approval page's copy of the proposal
+      _sb.from('quotes').update(_upd).eq('id', cloudId).then(
         function(r){ if (r && r.error) console.warn('[approval token] cloud persist error', r.error); },
         function(e){ console.warn('[approval token] cloud persist failed', e); }
       );
@@ -5229,6 +5296,61 @@ function editCustomerFromQuote(id) {
   _editCustReturnToQuote = id;
   editCustomer(id);
 }
+// ── r339: JOB SITE ADDRESS ─────────────────────────────────────────────────────────────────────────────
+// The quote's address (qq-ad / qq-city / qq-state / qq-zip) is the JOB SITE — often not the customer's address.
+// One fill rule for every path that used to copy the customer/contact address in: fill only while the job site is
+// EMPTY or was itself AUTO-filled (data-auto="1"). Anything the user typed is never overwritten. Before r339,
+// picking a contact or editing the customer from the quote always overwrote it (Joe 2026-12-03: "it reverted").
+var _QQ_SITE_IDS = ['qq-ad','qq-city','qq-state','qq-zip'];
+function _qqSiteEls(){ return _QQ_SITE_IDS.map(function(id){ return document.getElementById(id); }); }
+function _qqSiteEmpty(){ return _qqSiteEls().every(function(el){ return !el || !String(el.value||'').trim(); }); }
+function _qqSiteIsAuto(){ var a=document.getElementById('qq-ad'); return !!(a && a.getAttribute('data-auto')==='1'); }
+function _qqSiteSetAuto(on){ _qqSiteEls().forEach(function(el){ if(!el) return; if(on) el.setAttribute('data-auto','1'); else el.removeAttribute('data-auto'); }); }
+// src = {street, city, state, zip}. force=true only for the explicit "Use customer's address" button.
+function _qqSiteFill(src, force){
+  if (!src) return false;
+  if (!force && !_qqSiteEmpty() && !_qqSiteIsAuto()) return false;   // typed by the user → leave it
+  var v=[src.street||'', src.city||'', src.state||'', src.zip||''];
+  if (!force && !v.some(function(x){ return String(x).trim(); })) return false;
+  _qqSiteEls().forEach(function(el,i){ if(el) el.value=v[i]; });
+  _qqSiteSetAuto(true);
+  _qqSiteHint();
+  return true;
+}
+function _qqSiteTyped(){ _qqSiteSetAuto(false); _qqSiteHint(); }
+// A saved quote's job site counts as typed (it was saved on purpose), unless it is empty.
+function _qqSiteMarkLoaded(){ _qqSiteSetAuto(false); _qqSiteHint(); }
+function _qqCustAddrParts(c){
+  if (!c) return null;
+  return { street: c.street || c.address || '', city: c.city||'', state: c.state||'', zip: c.zip||'' };   // same as the old fill
+}
+function _qqSiteHint(){
+  var h=document.getElementById('qq-site-hint'); if(!h) return;
+  h.textContent = _qqSiteEmpty() ? 'Not set — the email and proposal will show no job site.'
+               : (_qqSiteIsAuto() ? 'Filled from the customer/contact — type over it if the work is somewhere else.' : '');
+}
+function qqUseCustomerAddress(){
+  var cid=(document.getElementById('qq-customer-id')||{}).value||'';
+  var c=cid ? (DB.customers||[]).find(function(x){ return x.id===cid; }) : null;
+  if (!c){ showToast('Pick the customer first','warning'); return; }
+  var p=_qqCustAddrParts(c);
+  if (!p.street && !p.city && !p.zip){ showToast('This customer has no address on file','warning'); return; }
+  _qqSiteFill(p, true);
+  if (typeof _woRtfDirty==='function') { try{ _woRtfDirty(); }catch(e){} }
+  showToast('Job site set to the customer’s address','success');
+}
+// ONE reader for every output (email, proposal, portal, convert-to-WO). Uses the stored parts (they round-trip
+// through the cloud as site_address/site_city/site_state/site_zip); the old combined `ad` is only a fallback —
+// it is NOT stored in the cloud, which is why the email lost its Location line after a sync (r339).
+function quoteSiteAddress(q){
+  if (!q) return '';
+  var st=(q.adStreet||'').trim(), ci=(q.adCity||'').trim(), sa=(q.adState||'').trim(), z=(q.adZip||'').trim();
+  if (st||ci||sa||z){
+    var cityLine = ci && sa ? ci+', '+sa : (ci||sa);
+    return [st, cityLine, z].filter(Boolean).join(' ');
+  }
+  return (q.ad||'').trim();
+}
 // After a customer is saved, pull the latest values back onto the quote that's open on it.
 function refreshQuoteCustomerFields(custId) {
   var cidEl = document.getElementById('qq-customer-id');
@@ -5239,10 +5361,10 @@ function refreshQuoteCustomerFields(custId) {
   sv('qq-cn', c.name);
   sv('qq-ph', c.phone);
   sv('qq-em', c.email);
-  sv('qq-ad', c.street || c.address || '');
-  sv('qq-city', c.city || '');
-  sv('qq-state', c.state || '');
-  sv('qq-zip', c.zip || '');
+  // r339: the job site is filled only while empty/auto-filled (a contact with an address takes priority below).
+  var _ctIdNow=(document.getElementById('qq-contact-id')||{}).value||'';
+  var _ctNow=_ctIdNow ? (DB.contacts||[]).find(function(x){ return x.id===_ctIdNow; }) : null;
+  if (!(_ctNow && (_ctNow.street||_ctNow.city))) _qqSiteFill(_qqCustAddrParts(c));
   if (c.defaultTerms) sv('qq-pt', c.defaultTerms);
   // r71: cascade the customer's default tax rate onto the quote. Tax-exempt wins (→ 0); else the
   // customer's default rate if set; else leave the company-default seed. The qq-tx field stays editable.
@@ -5684,10 +5806,8 @@ function newQuoteForContact(contactId) {
     if (emEl && !emEl.value) emEl.value = c.email||'';
 
     if (cust) {
-      if (adEl && !adEl.value) adEl.value = cust.address||cust.addr||cust.street||'';
-      if (cyEl && !cyEl.value) cyEl.value = cust.city||'';
-      if (stEl && !stEl.value) stEl.value = cust.state||'NC';
-      if (zpEl && !zpEl.value) zpEl.value = cust.zip||'';
+      // r339: one job-site fill rule (only while empty/auto-filled); no hard-coded default state.
+      _qqSiteFill({ street: cust.street||cust.address||cust.addr||'', city: cust.city||'', state: cust.state||'', zip: cust.zip||'' });
       // Apply customer defaults: payment terms and tax exempt
       var ptEl2 = document.getElementById('qq-pt');
       if (ptEl2 && cust.defaultTerms) { refreshAllPaymentTermsDropdowns && refreshAllPaymentTermsDropdowns(); ptEl2.value = cust.defaultTerms; }

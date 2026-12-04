@@ -979,7 +979,8 @@ function prepareConvertModal(qid) {
   var el=document.getElementById('ctj-qid'); if(el) el.value=qid;
   var nm=document.getElementById('ctj-name'); if(nm) nm.value=q.jn||'';
   var cu=document.getElementById('ctj-customer'); if(cu) cu.value=q.cn||'';
-  var ad=document.getElementById('ctj-address'); if(ad) ad.value=q.ad||'';
+  // r339: street only (city/state/zip carry separately) — from the stored parts, which survive a sync.
+  var ad=document.getElementById('ctj-address'); if(ad) ad.value=q.adStreet||q.ad||'';
   var st=document.getElementById('ctj-start'); if(st) st.value=getTodayISO();
   // Populate customer datalist
   var cdl=document.getElementById('ctj-cust-list'); if(cdl) cdl.innerHTML=(DB.customers||[]).map(function(c){ return '<option value="'+escHtml(c.name)+'">'; }).join('');
@@ -1040,7 +1041,7 @@ async function confirmConvertJob() {
     priority:      'Normal',
     serviceRep:    leadTech||null,
     assignedTechs: leadTech ? [leadTech] : [],   // r13: lead tech assigned so the WO shows in the field (was job.assignedTo)
-    siteAddr:      address||q.ad||'',
+    siteAddr:      address||q.adStreet||q.ad||'',   // r339: street only
     siteCity:      q.adCity||'',
     siteState:     q.adState||'',
     siteZip:       q.adZip||'',

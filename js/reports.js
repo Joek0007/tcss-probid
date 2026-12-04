@@ -487,6 +487,8 @@ function editQuote(id) {
   setV('qq-city',  q.adCity   || '');
   setV('qq-state', q.adState  || '');
   setV('qq-zip',   q.adZip    || '');
+  // r339: a saved job site counts as typed — never overwritten by a later customer/contact pick.
+  if (typeof _qqSiteMarkLoaded==='function') _qqSiteMarkLoaded();
   setV('qq-contact-name', q.contactName||''); setV('qq-contact-title', q.contactTitle||'');
   // Populate hidden ID fields
   setV('qq-customer-id', q.customerId||'');

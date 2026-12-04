@@ -7898,10 +7898,9 @@ function selectCustomer(id) {
   var cidEl=document.getElementById('qq-customer-id'); if(cidEl) cidEl.value=cust.id||'';
   var phEl=document.getElementById('qq-ph');       if(phEl&&cust.phone&&!phEl.value) phEl.value=cust.phone;
   var emEl=document.getElementById('qq-em');       if(emEl&&cust.email&&!emEl.value) emEl.value=cust.email;
-  var adEl=document.getElementById('qq-ad');       if(adEl&&!adEl.value) adEl.value=cust.street||cust.address||'';
-  var cityEl=document.getElementById('qq-city');   if(cityEl&&!cityEl.value) cityEl.value=cust.city||'';
-  var stEl=document.getElementById('qq-state');    if(stEl&&!stEl.value) stEl.value=cust.state||'';
-  var zipEl=document.getElementById('qq-zip');     if(zipEl&&!zipEl.value) zipEl.value=cust.zip||'';
+  // r339: job site filled only while empty or auto-filled — switching customers updates an auto-filled site,
+  // a typed site is never overwritten.
+  if (typeof _qqSiteFill==='function') _qqSiteFill({ street: cust.street||cust.address||'', city: cust.city||'', state: cust.state||'', zip: cust.zip||'' });
   var ptEl=document.getElementById('qq-pt');       if(ptEl&&cust.defaultTerms) ptEl.value=cust.defaultTerms;
   // r72: cascade the customer's default tax rate onto the quote on the PRIMARY customer-pick path
   // (the autocomplete dropdown → selectCustomer). Tax-exempt wins (→ 0); else the customer's rate if
@@ -8115,24 +8114,16 @@ function selectContact(id) {
   // Contact phone/email always take priority over customer-level values
   var phEl=document.getElementById('qq-ph');  if(phEl&&contact.phone) phEl.value=contact.phone;
   var emEl=document.getElementById('qq-em');  if(emEl&&contact.email) emEl.value=contact.email;
-  // Address: use contact's own address if set, otherwise fall back to customer address
-  var adEl=document.getElementById('qq-ad');
-  var cyEl=document.getElementById('qq-city');
-  var stEl=document.getElementById('qq-state');
-  var zpEl=document.getElementById('qq-zip');
-  if (contact.street || contact.city) {
-    if(adEl) adEl.value = contact.street||'';
-    if(cyEl) cyEl.value = contact.city||'';
-    if(stEl) stEl.value = contact.state||'';
-    if(zpEl) zpEl.value = contact.zip||'';
-  } else {
-    var custId = (document.getElementById('qq-customer-id')||{}).value;
-    var cust = custId ? (DB.customers||[]).find(function(c){ return c.id===custId; }) : null;
-    if (cust) {
-      if(adEl) adEl.value = cust.street||cust.address||'';
-      if(cyEl) cyEl.value = cust.city||'';
-      if(stEl) stEl.value = cust.state||'';
-      if(zpEl) zpEl.value = cust.zip||'';
+  // Job site (r339): the contact's own address if set, else the customer's — but ONLY while the job site is
+  // empty or was auto-filled. Before r339 this always overwrote it, so a typed job site "reverted" to the
+  // customer's address as soon as a contact was picked (Joe 2026-12-03).
+  if (typeof _qqSiteFill==='function') {
+    if (contact.street || contact.city) {
+      _qqSiteFill({ street: contact.street||'', city: contact.city||'', state: contact.state||'', zip: contact.zip||'' });
+    } else {
+      var custId = (document.getElementById('qq-customer-id')||{}).value;
+      var cust = custId ? (DB.customers||[]).find(function(c){ return c.id===custId; }) : null;
+      if (cust) _qqSiteFill({ street: cust.street||cust.address||'', city: cust.city||'', state: cust.state||'', zip: cust.zip||'' });
     }
   }
   closeContactDropdown();

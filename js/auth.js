@@ -1584,6 +1584,7 @@ async function syncAllFromCloud(silent) {
             jn: q.job_name || null,
             ph: q.phone || null,
             em: q.email || null,
+            portalView: q.portal_view || null,   // r339: what the approval page shows (copied from the client proposal)
             adStreet: q.site_address || null,
             adCity: q.site_city || null,
             adState: q.site_state || null,
@@ -2855,6 +2856,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       contact_title: q.contactTitle || null,
       phone: q.ph || null,
       email: q.em || null,
+      portal_view: q.portalView || null,   // r339
       site_address: q.adStreet || null,
       site_city: q.adCity || null,
       site_state: q.adState || null,
@@ -3521,7 +3523,8 @@ async function pushAllToCloud() {
           contact_title: q.contactTitle || null,
           phone: q.ph || null,
           email: q.em || null,
-          site_address: q.adStreet || null,
+          portal_view: q.portalView || null,   // r339
+      site_address: q.adStreet || null,
           site_city: q.adCity || null,
           site_state: q.adState || null,
           site_zip: q.adZip || null,

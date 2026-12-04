@@ -47,6 +47,13 @@
   tbody td { padding: 10px 12px; border-bottom: 1px solid #f5f7fa; font-size: 14px; }
   tbody tr:last-child td { border-bottom: none; }
   .td-right { text-align: right; font-weight: 600; }
+  /* r339: proposal copy (same rows as the PDF) */
+  .pv-title { font-size: 12px; font-weight: 800; color: #546e7a; text-transform: uppercase; letter-spacing: .5px; margin: 18px 0 2px; }
+  .pv-title:first-child { margin-top: 4px; }
+  .pv-note td { font-style: italic; color: #607d8b; font-size: 13px; background: #fafbfc; }
+  .pv-total td { font-weight: 800; color: #1a2332; border-top: 2px solid #e0e7ef; font-size: 16px; }
+  .pv-notes { font-size: 13px; color: #2e7d32; background: #e8f5e9; border-radius: 6px; padding: 8px 12px; margin-top: 8px; }
+  .pv-num { text-align: right; white-space: nowrap; }
 
   /* Totals */
   .totals-block { background: #f8fafc; border-radius: 10px; padding: 20px 24px; margin-top: 8px; }
@@ -205,6 +212,7 @@
         <div class="quote-meta-item"><div class="quote-meta-label">Date</div><div class="quote-meta-value" id="q-date"></div></div>
         <div class="quote-meta-item"><div class="quote-meta-label">Valid Until</div><div class="quote-meta-value" id="q-valid"></div></div>
         <div class="quote-meta-item"><div class="quote-meta-label">Sales Rep</div><div class="quote-meta-value" id="q-rep"></div></div>
+        <div class="quote-meta-item" id="q-site-wrap" style="display:none"><div class="quote-meta-label">Job Site</div><div class="quote-meta-value" id="q-site"></div></div>
       </div>
     </div>
 
@@ -451,6 +459,8 @@ async function loadPortal() {
     setText('q-date', fmtDate(data.quote_date));
     setText('q-valid', fmtDate(data.valid_until));
     setText('q-rep', data.sales_rep_name || (companyName ? companyName + ' Team' : 'Sales Team'));
+    // r339: where the work is (the quote's job site — not the customer's address)
+    if (data.job_site) { setText('q-site', data.job_site); show('q-site-wrap'); }
 
     // Scope — render cleaned rich HTML so the customer sees the same formatting as the quote/PDF
     var scopeHtml = cleanScopeHtml(data.scope_notes);
@@ -510,6 +520,15 @@ async function loadPortal() {
       itemsHtml = '<div style="color:#90a4ae;font-size:14px;padding:8px 0">See scope of work above for full project details.</div>';
     }
 
+    // r339: when the quote carries a copy of the proposal (made from the same client proposal as the PDF, and only
+    // returned while its total matches the quote), show exactly those rows + its Pricing Summary.
+    var _pv = data.portal_view && Array.isArray(data.portal_view.sections) ? data.portal_view : null;
+    if (_pv) {
+      var _pvItems = _pv.sections.filter(function(sec){ return !/^Pricing Summary/i.test(sec.title||''); });
+      var _pvSum   = _pv.sections.filter(function(sec){ return /^Pricing Summary/i.test(sec.title||''); })[0];
+      if (_pvItems.length) itemsHtml = _pvItems.map(_pvSectionHTML).join('');
+      if (_pvSum) window._pvSummaryHTML = _pvTablesHTML(_pvSum, true);
+    }
     document.getElementById('items-body').innerHTML = itemsHtml;
 
     // Totals block
@@ -522,6 +541,7 @@ async function loadPortal() {
     if (discount > 0) totalsHtml += '<div class="total-row"><span>Discount</span><span style="color:#2e7d32">-' + fmt(discount) + '</span></div>';
     if (taxAmt > 0)   totalsHtml += '<div class="total-row"><span>Tax</span><span>' + fmt(taxAmt) + '</span></div>';
     totalsHtml += '<div class="total-row grand"><span class="total-label">Total Investment</span><span>' + fmt(total) + '</span></div>';
+    if (window._pvSummaryHTML) totalsHtml = window._pvSummaryHTML;   // r339: the proposal's own Pricing Summary
     document.getElementById('totals-block').innerHTML = totalsHtml;
 
     // Show proposal
@@ -533,6 +553,27 @@ async function loadPortal() {
     console.error('Portal error:', e);
     showError('Something went wrong', 'We encountered an error loading this proposal. Please try again or contact ' + (companyName || 'the sender') + ' directly.');
   }
+}
+
+// r339: render the proposal copy — text only (every cell escaped), same rows and order as the PDF.
+function _pvRowHTML(r, nCols){
+  var cells = (r && r.c) || [];
+  if (r.k === 'note') return '<tr class="pv-note"><td colspan="'+Math.max(nCols,1)+'">'+escHtml(cells[0]||'')+'</td></tr>';
+  return '<tr'+(r.k==='total'?' class="pv-total"':'')+'>' + cells.map(function(c, i){
+    var num = /^[-$\d,.()%\u2014]+$/.test(String(c||'').trim()) && i>0;
+    return '<td'+(num?' class="pv-num"':'')+'>'+escHtml(c)+'</td>';
+  }).join('') + '</tr>';
+}
+function _pvTablesHTML(sec, isSummary){
+  return (sec.tables||[]).map(function(t){
+    var n = Math.max((t.head||[]).length, (t.rows||[]).reduce(function(m,r){ return Math.max(m, (r.c||[]).length); }, 0));
+    return '<table>' + ((t.head&&t.head.length) ? '<thead><tr>'+t.head.map(function(h,i){ return '<th'+(i>1&&!isSummary?' style="text-align:right"':'')+'>'+escHtml(h)+'</th>'; }).join('')+'</tr></thead>' : '') +
+      '<tbody>' + (t.rows||[]).map(function(r){ return _pvRowHTML(r, n); }).join('') + '</tbody></table>';
+  }).join('');
+}
+function _pvSectionHTML(sec){
+  return '<div class="pv-title">'+escHtml(sec.title||'')+'</div>' + _pvTablesHTML(sec, false) +
+    (sec.notes ? '<div class="pv-notes">'+escHtml(sec.notes)+'</div>' : '');
 }
 
 function showError(title, msg) {
