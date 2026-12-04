@@ -3446,6 +3446,16 @@ async function pushAllToCloud() {
       // blocked/no-op one (empty data) and KEEP the tombstone so the pull filter keeps
       // suppressing the row. A tombstone that never clears is harmless; a lost one is the bug.
       function _delFailed(r){ return !r || r.error || !(r.data && r.data.length); }
+      // r349 (2026-12-04): a delete that matched NOTHING kept its tombstone forever, so every device re-sent the same
+      // deletes on every save (prod: 2 POs ×53, 2 wo_labor ids ×166 in 24 h — rows long gone). Now 0 rows → look the row
+      // up: absent (no error) = already deleted → done; still there (= the delete was refused) or the lookup failed →
+      // keep retrying. A row that doesn't exist can't be pulled back, so clearing is safe.
+      async function _delDone(table, id, r){
+        if (!r || r.error) return false;
+        if (r.data && r.data.length) return true;
+        try { var _chk = await _sb.from(table).select('id').eq('id', id).limit(1); return !_chk.error && !(_chk.data && _chk.data.length); }
+        catch(_ce){ return false; }
+      }
       // Quotes delete via the authorized soft-delete RPC (role check + audit +
       // recoverable). The RPC returns an error only on real failure/refusal, so a
       // clean return clears the tombstone; an error keeps it for the next retry.
@@ -3469,11 +3479,11 @@ async function pushAllToCloud() {
       // 0 rows) keeps its tombstone instead of resurrecting the row on the next pull.
       var dwo = DB.deletedIds.workOrders||[], dpo = DB.deletedIds.purchaseOrders||[];
       var keepWO=[], keepPO=[];
-      for (var _iw of dwo) { var _r4 = await _sb.from('work_orders').delete().eq('id',_iw).select('id'); if (_delFailed(_r4)) keepWO.push(_iw); }
+      for (var _iw of dwo) { var _r4 = await _sb.from('work_orders').delete().eq('id',_iw).select('id'); if (!(await _delDone('work_orders', _iw, _r4))) keepWO.push(_iw); }
       for (var _ip of dpo) {
         // Cascade line items first so no orphan po_line_items rows are left behind.
         try { await _sb.from('po_line_items').delete().eq('po_id',_ip); } catch(e) {}
-        var _r5 = await _sb.from('purchase_orders').delete().eq('id',_ip).select('id'); if (_delFailed(_r5)) keepPO.push(_ip);
+        var _r5 = await _sb.from('purchase_orders').delete().eq('id',_ip).select('id'); if (!(await _delDone('purchase_orders', _ip, _r5))) keepPO.push(_ip);
       }
       // Time entries soft-delete (deleted=true). UPDATE, so it re-matches on every retry
       // and clears the tombstone once the flag is confirmed persisted. Payroll-sensitive:
@@ -3487,20 +3497,20 @@ async function pushAllToCloud() {
           deleted_by: (_le && _le.deletedBy) || (_currentUser ? _currentUser.full_name : null),
           deleted_at: (_le && _le.deletedAt) || new Date().toISOString()
         }).eq('id',_ite).select('id');
-        if (_delFailed(_r6)) keepTE.push(_ite);
+        if (!(await _delDone('time_entries', _ite, _r6))) keepTE.push(_ite);
       }
       // Contracts and recurring contracts are HARD-delete tables (no soft-delete flag).
       // Same RLS-silent-block guard as WO/PO: .select('id') so a blocked delete keeps its
       // tombstone instead of resurrecting on the next pull.
       var dcon = DB.deletedIds.contracts||[], drc = DB.deletedIds.recurringContracts||[];
       var keepCon=[], keepRC=[];
-      for (var _icn of dcon) { var _r7 = await _sb.from('contracts').delete().eq('id',_icn).select('id'); if (_delFailed(_r7)) keepCon.push(_icn); }
-      for (var _irc of drc) { var _r8 = await _sb.from('recurring_contracts').delete().eq('id',_irc).select('id'); if (_delFailed(_r8)) keepRC.push(_irc); }
+      for (var _icn of dcon) { var _r7 = await _sb.from('contracts').delete().eq('id',_icn).select('id'); if (!(await _delDone('contracts', _icn, _r7))) keepCon.push(_icn); }
+      for (var _irc of drc) { var _r8 = await _sb.from('recurring_contracts').delete().eq('id',_irc).select('id'); if (!(await _delDone('recurring_contracts', _irc, _r8))) keepRC.push(_irc); }
       // SC-3b: WO parts are a HARD-delete table (text ids). Same RLS-silent-block guard:
       // .select('id') so a blocked/no-op delete keeps its tombstone rather than letting
       // the row resurrect on the next full-replace pull.
       var dwp = DB.deletedIds.woParts||[]; var keepWP=[];
-      for (var _iwp of dwp) { var _r9 = await _sb.from('wo_parts').delete().eq('id',_iwp).select('id'); if (_delFailed(_r9)) keepWP.push(_iwp); }
+      for (var _iwp of dwp) { var _r9 = await _sb.from('wo_parts').delete().eq('id',_iwp).select('id'); if (!(await _delDone('wo_parts', _iwp, _r9))) keepWP.push(_iwp); }
       // WO child records (labor / expenses / checklist) — HARD-delete tables (text ids).
       // Delete-guard hardening: same single-writer + RLS-silent-block .select('id') pattern
       // as WO parts. deleteWOLabor previously did NO cloud delete at all (payroll-adjacent
@@ -3509,12 +3519,12 @@ async function pushAllToCloud() {
       // offline-safe (tombstone retries), and RLS-block-safe.
       var dwl = DB.deletedIds.woLabor||[], dwe = DB.deletedIds.woExpenses||[], dwcl = DB.deletedIds.woChecklist||[];
       var keepWL=[], keepWE=[], keepWCl=[];
-      for (var _iwl of dwl)  { var _r10 = await _sb.from('wo_labor').delete().eq('id',_iwl).select('id');     if (_delFailed(_r10)) keepWL.push(_iwl); }
-      for (var _iwe of dwe)  { var _r11 = await _sb.from('wo_expenses').delete().eq('id',_iwe).select('id');  if (_delFailed(_r11)) keepWE.push(_iwe); }
-      for (var _iwc of dwcl) { var _r12 = await _sb.from('wo_checklist').delete().eq('id',_iwc).select('id'); if (_delFailed(_r12)) keepWCl.push(_iwc); }
+      for (var _iwl of dwl)  { var _r10 = await _sb.from('wo_labor').delete().eq('id',_iwl).select('id');     if (!(await _delDone('wo_labor', _iwl, _r10))) keepWL.push(_iwl); }
+      for (var _iwe of dwe)  { var _r11 = await _sb.from('wo_expenses').delete().eq('id',_iwe).select('id');  if (!(await _delDone('wo_expenses', _iwe, _r11))) keepWE.push(_iwe); }
+      for (var _iwc of dwcl) { var _r12 = await _sb.from('wo_checklist').delete().eq('id',_iwc).select('id'); if (!(await _delDone('wo_checklist', _iwc, _r12))) keepWCl.push(_iwc); }
       // RED #4: invoices — hard-delete table (text ids), same single-writer + .select('id') guard.
       var dinvc = DB.deletedIds.invoices||[]; var keepInvoices=[];
-      for (var _iinv of dinvc) { var _r13 = await _sb.from('app_invoices').delete().eq('id',_iinv).select('id'); if (_delFailed(_r13)) keepInvoices.push(_iinv); }
+      for (var _iinv of dinvc) { var _r13 = await _sb.from('app_invoices').delete().eq('id',_iinv).select('id'); if (!(await _delDone('app_invoices', _iinv, _r13))) keepInvoices.push(_iinv); }
       // Only confirmed cloud deletes (a row actually came back from .select) clear the
       // tombstone; blocked/no-op deletes stay tombstoned so the row never resurrects.
       DB.deletedIds = {quotes:keepQ, team:keepT, customers:keepC, contacts:keepCt, jobs:keepJ, catalog:keepCat, templates:keepTmpl, inventory:keepInv, workOrders:keepWO, purchaseOrders:keepPO, timeEntries:keepTE, contracts:keepCon, recurringContracts:keepRC, woParts:keepWP, woLabor:keepWL, woExpenses:keepWE, woChecklist:keepWCl, invoices:keepInvoices};
