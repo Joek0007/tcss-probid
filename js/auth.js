@@ -484,6 +484,23 @@ function _officeMarkSynced(table, rec){
   if (!rec || rec.id==null || !_officeSnap[table]) return;
   _officeSnap[table][String(rec.id)] = _officeHashFor(table, rec);
 }
+// r355 (2026-12-04): may a local record the cloud did NOT return in this pull be kept (and therefore pushed)?
+// Before: invoices outside the working window, payroll work days, time-off requests, serials and count sessions kept
+// EVERY such record — after a reload the change snapshot is empty, so "no baseline" read as "unsaved edit" and the
+// stale copy was re-sent: deleted rows were re-created (159 invoices, 2026-12-04 6:13 PM) or un-deleted (soft-delete
+// tables send deleted:false), and merged rows were overwritten (18). Rule, same as the r38 in-window merge:
+//   never confirmed by the cloud (_synced !== true)        → keep: new / not yet sent
+//   confirmed, and edited since its baseline this session   → keep: a real unsent edit
+//   confirmed, no baseline this session (reload)            → drop: deleted elsewhere or out of the window (on demand)
+function _keepCloudMissing(table, rec){
+  if (!rec || rec.id == null) return false;
+  if (rec._synced !== true) return true;
+  var snap = _officeSnap[table];
+  var base = snap ? snap[String(rec.id)] : undefined;
+  if (base === undefined) return false;
+  return _officeHashFor(table, rec) !== base;
+}
+
 function _officeDirty(table, rec){
   if (!rec || rec.id==null || !_officeSnap[table]) return true;   // no id / unknown table → push (safe)
   var prev = _officeSnap[table][String(rec.id)];
@@ -1896,7 +1913,7 @@ async function syncAllFromCloud(silent) {
       if (wdpe) { errors.push('app_work_days: '+wdpe.message); }
       else if (wdRows) {
         var cloudWdIds = new Set(wdRows.map(function(w){ return String(w.id); }));
-        var localOnlyWd = (DB.workDays||[]).filter(function(w){ return w.id && !cloudWdIds.has(String(w.id)); });
+        var localOnlyWd = (DB.workDays||[]).filter(function(w){ return w.id && !cloudWdIds.has(String(w.id)) && _keepCloudMissing('app_work_days', w); });   // r355
         var _mappedWd = wdRows.map(function(w){
           return {
             id: w.id, techName: w.tech_name||null, techId: w.tech_id||null, date: w.work_date||null,
@@ -1913,7 +1930,8 @@ async function syncAllFromCloud(silent) {
             // r46: field-tech work note + its lock + audit (see _workDayToRow).
             workNote: w.work_note||'', noteLocked: !!w.note_locked, noteAudit: w.note_audit||null,
             // r48: day lock + processed-reopen + lock audit.
-            dayLocked: !!w.day_locked, payrollUnlocked: !!w.payroll_unlocked, lockAudit: w.lock_audit||null
+            dayLocked: !!w.day_locked, payrollUnlocked: !!w.payroll_unlocked, lockAudit: w.lock_audit||null,
+            _synced: true   // r355: confirmed by the cloud
           };
         });
         _mappedWd.forEach(function(m){ if(m&&m.id) _officeMarkSynced('app_work_days', m); });  // r76: seed changed-only baseline
@@ -1955,7 +1973,7 @@ async function syncAllFromCloud(silent) {
         // dropped from memory (load-on-demand), exactly as before.
         var localOnlyInv = (DB.invoices||[]).filter(function(i){
           return i.id && !cloudInvIds.has(String(i.id)) && delInvoices.indexOf(i.id) === -1
-              && (i._synced !== true || _officeDirty('invoices', i));
+              && _keepCloudMissing('invoices', i);   // r355 (was: _synced!==true || _officeDirty → no baseline = 're-push')
         });
         // r38 INV1: dirty-aware merge instead of cloud-wins concat — a locally-edited invoice not yet
         // pushed survives this pull instead of being silently reverted to the cloud copy. Also seeds the
@@ -2424,8 +2442,9 @@ async function syncAllFromCloud(silent) {
     if (torRows) {
       var _torDel2 = (DB.deletedIds && DB.deletedIds.timeOffRequests) || [];
       var cloudTor = torRows.filter(function(t){ return _torDel2.indexOf(String(t.id)) < 0; }).map(_timeOffRowToObj);
+      cloudTor.forEach(function(t){ if (t) t._synced = true; });   // r355: confirmed by the cloud
       var _cloudTorIds = {}; cloudTor.forEach(function(t){ _cloudTorIds[t.id] = 1; });
-      var _localOnlyTor = (DB.timeOffRequests || []).filter(function(t){ return t && t.id && !_cloudTorIds[t.id]; });
+      var _localOnlyTor = (DB.timeOffRequests || []).filter(function(t){ return t && t.id && !_cloudTorIds[t.id] && _keepCloudMissing('time_off_requests', t); });   // r355
       // r333: a request changed HERE and not yet confirmed in the cloud wins over the cloud copy (it is about to be
       // pushed); everything else takes the cloud version and becomes the changed-only baseline.
       var _localTorById = {}; (DB.timeOffRequests || []).forEach(function(t){ if (t && t.id) _localTorById[t.id] = t; });
@@ -2445,8 +2464,9 @@ async function syncAllFromCloud(silent) {
     if (serRows) {
       var _serDel = (DB.deletedIds && DB.deletedIds.itemSerials) || [];
       var cloudSer = serRows.filter(function(s){ return _serDel.indexOf(String(s.id)) < 0; }).map(_serialRowToObj);
+      cloudSer.forEach(function(x){ if (x) x._synced = true; });   // r355
       var _cloudSerIds = {}; cloudSer.forEach(function(s){ _cloudSerIds[s.id] = 1; });
-      var _localOnlySer = (DB.itemSerials || []).filter(function(s){ return s && s.id && !_cloudSerIds[s.id]; });
+      var _localOnlySer = (DB.itemSerials || []).filter(function(s){ return s && s.id && !_cloudSerIds[s.id] && _keepCloudMissing('item_serials', s); });   // r355
       DB.itemSerials = cloudSer.concat(_localOnlySer);
     }
   } catch(e) { errors.push('item_serials: '+e.message); }
@@ -2457,8 +2477,9 @@ async function syncAllFromCloud(silent) {
     if (csRows) {
       var _csDel = (DB.deletedIds && DB.deletedIds.countSessions) || [];
       var cloudCs = csRows.filter(function(c){ return _csDel.indexOf(String(c.id)) < 0; }).map(_countRowToObj);
+      cloudCs.forEach(function(x){ if (x) x._synced = true; });   // r355
       var _cloudCsIds = {}; cloudCs.forEach(function(c){ _cloudCsIds[c.id] = 1; });
-      var _localOnlyCs = (DB.countSessions || []).filter(function(c){ return c && c.id && !_cloudCsIds[c.id]; });
+      var _localOnlyCs = (DB.countSessions || []).filter(function(c){ return c && c.id && !_cloudCsIds[c.id] && _keepCloudMissing('count_sessions', c); });   // r355
       DB.countSessions = cloudCs.concat(_localOnlyCs);
     }
   } catch(e) { errors.push('count_sessions: '+e.message); }
