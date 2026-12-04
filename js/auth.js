@@ -353,6 +353,9 @@ var _officeSnap = { quotes:{}, customers:{}, contacts:{}, work_orders:{}, invoic
   // r75 (WS-3a): WO children join the changed-only model so a long-open/stale tab's sweep can't
   // re-push an unchanged child over a newer cross-device edit (the push-all clobber r41 flagged).
   wo_parts:{}, wo_labor:{}, wo_expenses:{}, wo_checklist:{},
+  // r333: time-off requests too — the full save re-upserted EVERY request from the page's copy, so a stale browser
+  // reverted an approval/denial/cancellation made elsewhere (measured: a cancellation went back to "approved").
+  time_off_requests:{},
   // r76 (WS-3a-ii): payroll tables join the changed-only model too.
   time_entries:{}, app_work_days:{},
   // Managed-services contracts join the changed-only model so the server-side auto-biller's
@@ -375,6 +378,7 @@ var _CHILD_HASH_KEYS = {
   // hashed (deleted, isApproved, corrected, dayLocked, …), so excluding the blobs avoids a
   // permanent-dirty trap that would churn-re-push payroll rows every sweep.
   time_entries:['techName','date','entryType','startTime','endTime','totalHours','totalMins','isPaid','woId','jobId','woLabel','notes','gpsReason','isManual','userId','teamMemberId','clockIn','clockOut','breakMinutes','gpsLat','gpsLng','isApproved','approvedBy','deleted','deletedBy','deletedAt'],
+  time_off_requests:['techName','type','startDate','endDate','hours','note','status','resolvedAt','resolvedBy','denyReason','advancedHrs','advancedBy','advancedAt','deleted'],
   app_work_days:['techName','techId','date','totalPaidMins','onsiteMins','travelMins','breakMins','lunchMins','officeMins','ptoMins','vacationMins','holidayMins','jobName','jobId','dayType','approved','approvedBy','lunchFlagged','hasManualEntries','autoStopped','corrected','workNote','noteLocked','dayLocked','payrollUnlocked','segments'],
   // Hash over the round-tripping local fields the contract pull mapper produces (auth.js ~2056). A
   // cloud-pulled contract and the same contract after a local save hash IDENTICALLY, so only a REAL
@@ -2330,6 +2334,14 @@ async function syncAllFromCloud(silent) {
       var cloudTor = torRows.filter(function(t){ return _torDel2.indexOf(String(t.id)) < 0; }).map(_timeOffRowToObj);
       var _cloudTorIds = {}; cloudTor.forEach(function(t){ _cloudTorIds[t.id] = 1; });
       var _localOnlyTor = (DB.timeOffRequests || []).filter(function(t){ return t && t.id && !_cloudTorIds[t.id]; });
+      // r333: a request changed HERE and not yet confirmed in the cloud wins over the cloud copy (it is about to be
+      // pushed); everything else takes the cloud version and becomes the changed-only baseline.
+      var _localTorById = {}; (DB.timeOffRequests || []).forEach(function(t){ if (t && t.id) _localTorById[t.id] = t; });
+      cloudTor = cloudTor.map(function(t){
+        var loc = _localTorById[t.id];
+        if (loc && _officeSnap.time_off_requests[String(t.id)] !== undefined && _officeDirty('time_off_requests', loc)) return loc;
+        _officeMarkSynced('time_off_requests', t); return t;
+      });
       DB.timeOffRequests = cloudTor.concat(_localOnlyTor);
     }
   } catch(e) { errors.push('time_off_requests: '+e.message); }
@@ -4194,7 +4206,11 @@ async function pushAllToCloud() {
     try {
       for (var _tor of (DB.timeOffRequests || [])) {
         if (!_tor || !_tor.id) continue;
-        _pushErr('time_off '+(_tor.techName || _tor.id), await _sb.from('time_off_requests').upsert(_timeOffToRow(_tor), { onConflict: 'id' }));
+        if (!_officeSnapReady) continue;                                  // r333: not before the first pull this session
+        if (!_officeDirty('time_off_requests', _tor)) continue;           // r333: unchanged → never re-push a stale copy
+        var _torRes = await _sb.from('time_off_requests').upsert(_timeOffToRow(_tor), { onConflict: 'id' });
+        _pushErr('time_off '+(_tor.techName || _tor.id), _torRes);
+        if (!(_torRes && _torRes.error)) _officeMarkSynced('time_off_requests', _tor);
       }
       var _torDel = (DB.deletedIds && DB.deletedIds.timeOffRequests) || [];
       for (var _tid of _torDel) {

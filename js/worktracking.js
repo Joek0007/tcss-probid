@@ -6580,7 +6580,7 @@ function submitTimeOffRequest() {
   saveDB();
   // per-row cloud sync (upsert the single new request immediately)
   if (typeof _sb!=='undefined' && _sb && typeof _timeOffToRow==='function') {
-    try { _sb.from('time_off_requests').upsert(_timeOffToRow(_newTor), { onConflict:'id' }).then(function(r){ if(r&&r.error)console.warn('[TimeOff push]',r.error.message); }); } catch(e){}
+    try { _sb.from('time_off_requests').upsert(_timeOffToRow(_newTor), { onConflict:'id' }).then(function(r){ if(r&&r.error)console.warn('[TimeOff push]',r.error.message); else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', _newTor); }); } catch(e){}
   }
   closeModal('modal-time-off');
   renderTimeOffTab();
@@ -6672,6 +6672,13 @@ function renderTimeOffRow(r, showActions) {
   '</div>';
 }
 
+// r333: after any await, the request may have been replaced by a cloud pull — carry the decision onto the current object
+function _torRefresh(r, id){
+  var cur = (DB.timeOffRequests||[]).find(function(x){ return x.id===id; });
+  if (!cur || cur===r) return r;
+  ['status','resolvedAt','resolvedBy','denyReason'].forEach(function(k){ if (r[k]!==undefined) cur[k]=r[k]; });
+  return cur;
+}
 async function resolveTimeOff(id, status) {
   if (typeof hasPermission==='function' && !hasPermission('leave.approve')) { showToast('You do not have permission to approve or deny time off','error'); return; }
   var r = (DB.timeOffRequests||[]).find(function(x){ return x.id===id; }); if(!r) return;
@@ -6687,6 +6694,10 @@ async function resolveTimeOff(id, status) {
     _cr = String(_cr||'').trim(); if (!_cr) { showToast('A reason is required to cancel approved time off','error'); return; }
     r.denyReason = 'Cancelled: '+_cr;
   }
+  // r333: a cloud pull can run while a dialog is open and replace DB.timeOffRequests with new objects — always act on
+  // the CURRENT object, or the change lands on a copy the page no longer shows (and a stale copy gets pushed later).
+  var _cur = (DB.timeOffRequests||[]).find(function(x){ return x.id===id; });
+  if (_cur && _cur!==r) { if (r.denyReason!==undefined) _cur.denyReason = r.denyReason; r = _cur; }
   r.status = status;
   r.resolvedAt = getTodayISO();
   r.resolvedBy = _currentUser ? _currentUser.full_name : 'Admin';
@@ -6718,11 +6729,13 @@ async function resolveTimeOff(id, status) {
           '\n\nAdvancing '+_advHrs+' h from this year\'s bank:\n'+_torPlanLines(r,_advPlan).replace(/\n\nApprove with .*$/,'')+
           '\n\nAre you sure you want to advance time that hasn\'t been earned yet? It is recorded with your name.',
           [{key:'unpaid',label:'Approve — unearned unpaid'},{key:'advance',label:'Advance '+_advHrs+' h & approve',cls:'btn-primary'}]);
+        r = _torRefresh(r, id);
         if (!_pick) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
         if (_pick==='advance') _plan = _advPlan; else _advHrs = 0;
       } else {
         var _msg=_head+'\n\n'+_torPlanLines(r, _plan);
         var _ok = (typeof showConfirm==='function') ? await showConfirm(_msg,{title:'Some days are unpaid',okLabel:'Approve'}) : confirm(_msg);
+        r = _torRefresh(r, id);
         if (!_ok) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
       }
     }
@@ -6744,7 +6757,7 @@ async function resolveTimeOff(id, status) {
   }  saveDB();
   // per-row cloud sync (upsert the resolved request immediately)
   if (typeof _sb!=='undefined' && _sb && typeof _timeOffToRow==='function') {
-    try { _sb.from('time_off_requests').upsert(_timeOffToRow(r), { onConflict:'id' }).then(function(rr){ if(rr&&rr.error)console.warn('[TimeOff push]',rr.error.message); }); } catch(e){}
+    try { _sb.from('time_off_requests').upsert(_timeOffToRow(r), { onConflict:'id' }).then(function(rr){ if(rr&&rr.error)console.warn('[TimeOff push]',rr.error.message); else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', r); }); } catch(e){}
   }
   renderTimeOffTab();
   showToast('Request '+status,'success');

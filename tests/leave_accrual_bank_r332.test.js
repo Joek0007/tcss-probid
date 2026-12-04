@@ -69,7 +69,8 @@ ok('advance survives the cloud round trip', back.advancedHrs===25 && back.advanc
   global._sb=null; global.confirm=function(){ return true; };
   eval(slice(wt,'_torPlanLines')); global._torPlanLines=_torPlanLines;
   var asked=null; global._pyChoice=function(t,m,bt){ asked=m; return Promise.resolve('advance'); };
-  eval(slice(wt,'resolveTimeOff'));
+  eval(slice(wt,'_torRefresh')); global._torRefresh=_torRefresh;   // r333
+eval(slice(wt,'resolveTimeOff'));
   await resolveTimeOff('tor-a','approved');
   var r=DB.timeOffRequests[0], recs=DB.workDays.filter(function(d){ return d.id.indexOf('wd-toff-tor-a-')===0; });
   ok('advance dialog warns "are you sure" and names the bank', /Are you sure you want to advance/.test(asked) && /this year's bank: 80 h/.test(asked));

@@ -119,6 +119,7 @@ function getTodayISO(){ return '2026-10-29'; } function saveDB(){} function rend
 function _pushWorkDayToCloud(){ pushed++; }
 global.DB=DB; Object.assign(global, P);   // r323: approval spreads per day + checks the balance (js/payroll.js)
 eval(slice(wt,'_torPlanLines')); global._torPlanLines=_torPlanLines;   // r331: approval dialog text
+eval(slice(wt,'_torRefresh')); global._torRefresh=_torRefresh;   // r333
 eval('async '+slice(wt,'resolveTimeOff'));
 await resolveTimeOff('tor-77','approved'); await resolveTimeOff('tor-77','approved');
 ok('approve twice → one 8 h record', DB.workDays.length===1 && DB.workDays[0].totalPaidMins===480 && DB.workDays[0].id==='wd-toff-tor-77-2026-10-23');
