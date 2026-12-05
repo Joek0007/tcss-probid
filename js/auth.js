@@ -276,15 +276,30 @@ function _jobsNextWatermark(rows, prevWM){
 // locally (new/unpushed) and are always kept. Timestamps compared by parsed time (not lexically) so a
 // client "…Z" and a Postgres "…+00:00" for the same instant don't mis-order; ties go to cloud.
 function _tsMs(v){ var t = v ? Date.parse(v) : NaN; return isNaN(t) ? 0 : t; }
-function _lwwMerge(cloudRows, localRows, localOnly){
+// r356: acceptLocal(lr, cr) (optional) — a "newer" local copy is only kept when it plausibly belongs to THIS environment.
+function _lwwMerge(cloudRows, localRows, localOnly, acceptLocal){
   var localById = {};
   (localRows||[]).forEach(function(r){ if(r && r.id!=null) localById[String(r.id)] = r; });
   var merged = (cloudRows||[]).map(function(cr){
     var lr = localById[String(cr.id)];
-    if (lr && _tsMs(lr.updatedAt) > _tsMs(cr.updatedAt)) return lr; // local offline edit is newer → keep it
+    if (lr && _tsMs(lr.updatedAt) > _tsMs(cr.updatedAt) && (!acceptLocal || acceptLocal(lr, cr))) return lr; // local offline edit is newer → keep it
     return cr;                                                       // cloud newer/equal, or no local edit
   });
   return merged.concat(localOnly||[]);
+}
+
+// r356 (prod/staging 2026-12-04): a staging cache held 17 PROD quotes re-keyed onto staging ids by quote number; being
+// "newer", they beat staging's own rows and were re-sent forever (refused only because prod customers don't exist on
+// staging — the reverse direction would have overwritten real prod quotes). Two rules:
+//  • _isUuidId: only a legacy (non-UUID, pre-ensureUUID) local id may be re-keyed by quote number. Numbers are
+//    server-allocated, so a UUID-keyed quote sharing a number with a DIFFERENT cloud id is foreign or stale — never adopt.
+//  • _quoteLocalPlausible: a newer local copy is kept only if its customer link resolves here (empty, same as the
+//    cloud row, or a customer this cache knows). Otherwise it is foreign content → the cloud row wins.
+function _isUuidId(v){ return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v); }
+function _quoteLocalPlausible(lr, cr, knownCustIds){
+  var c = lr && lr.customerId; if (!c) return true;
+  if (cr && cr.customerId && String(c) === String(cr.customerId)) return true;
+  return !!(knownCustIds && knownCustIds.has(String(c)));
 }
 
 // r38: dirty-aware merge for a PULL, for records that have NO reliable per-edit `updatedAt` (invoices:
@@ -1648,7 +1663,7 @@ async function syncAllFromCloud(silent) {
         var cloudNumToId = {};
         quotes.forEach(function(q){ if (q.quote_number) cloudNumToId[String(q.quote_number)] = q.id; });
         (DB.quotes||[]).forEach(function(lq){
-          if (lq.num && cloudNumToId[String(lq.num)] && lq.id !== cloudNumToId[String(lq.num)]) {
+          if (lq.num && cloudNumToId[String(lq.num)] && lq.id !== cloudNumToId[String(lq.num)] && !_isUuidId(String(lq.id))) {   // r356: legacy ids only
             lq.id = cloudNumToId[String(lq.num)];
           }
         });
@@ -1740,7 +1755,8 @@ async function syncAllFromCloud(silent) {
           setTimeout(pushAllToCloud, 500);
         }
         cloudQuotes.forEach(function(cq){ cq._synced = true; _officeMarkSynced('quotes', cq); }); // mark known-in-cloud + r32 content snapshot (cloud baseline)
-        DB.quotes = _lwwMerge(cloudQuotes, DB.quotes, localOnlyQuotes);  // r26: LWW (keep newer local edits)
+        var _knownCustIds = new Set((DB.customers||[]).map(function(c){ return String(c && c.id); }));
+        DB.quotes = _lwwMerge(cloudQuotes, DB.quotes, localOnlyQuotes, function(lr, cr){ return _quoteLocalPlausible(lr, cr, _knownCustIds); });  // r26 LWW + r356 foreign-content guard
         // Clear any stale QQ draft — cloud is now the source of truth. But NOT during a
         // silent background sync: that would wipe an in-progress quote the user is writing.
         try { if (!silent && typeof clearQQDraft === 'function') clearQQDraft(); } catch(e) {}
