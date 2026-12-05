@@ -105,6 +105,7 @@ echo "── r367 no native dialogs on the work order screen ──"; node tests
 echo "── r368 no native dialogs in Quotes ──"; node tests/quotes_no_native_dialogs_r368.test.js
 echo "── r369 no native dialogs in Work Tracking ──"; node tests/worktracking_no_native_dialogs_r369.test.js
 echo "── r370 no native dialogs anywhere + non-uuid tombstones dropped ──"; node tests/no_native_dialogs_app_wide_r370.test.js
+echo "── r371 snapshots per environment, no decompress to read a date ──"; node tests/snapshot_env_keys_no_unpack_r371.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

@@ -326,6 +326,15 @@ function saveDB() {
 // ============================================================
 var BACKUP_LASTGOOD_KEY = 'tcss_backup_lastgood';
 var BACKUP_DAILY_KEY    = 'tcss_backup_daily';
+// r371: prod and staging share one origin → one IndexedDB. The snapshot keys were NOT per environment, so a staging
+// tab's snapshot could replace prod's, and 'Restore local snapshot' (additive) could pull staging rows into prod.
+// Keys are now per environment, worked out at use time (rule 20). The snapshot time is kept beside it so start-up
+// and Settings never decompress a whole snapshot just to read its date (measured 2026-12-04: 1,374 ms + 1,176 ms
+// main-thread blocks on prod right after start-up, both _dbUnpack of the daily snapshot).
+function _bkKey(base){ return (typeof _envKey==='function') ? _envKey(base) : base; }
+function _bkAtKey(base){ return _bkKey(base) + '_at'; }
+function _bkGetAt(base){ try { return localStorage.getItem(_bkAtKey(base)) || ''; } catch(e){ return ''; } }
+function _bkSetAt(base, iso){ try { localStorage.setItem(_bkAtKey(base), iso); } catch(e){} }
 var BACKUP_DL_TS_KEY    = 'tcss_backup_last_download';
 
 // r31: the two full-DB backup snapshots used to live in localStorage (~1.6MB each). Together with the
@@ -501,9 +510,10 @@ function restoreFromBackupFile(input) {
 // compression here was a second source of the whole-app freeze).
 function _saveRestorePoint(tag) {
   try {
-    _dbPackAsync({ tag: tag||'snapshot', at: new Date().toISOString(), db: DB }, 'restore').then(function(packed){
+    var _rpAt = new Date().toISOString();
+    _dbPackAsync({ tag: tag||'snapshot', at: _rpAt, db: DB }, 'restore').then(function(packed){
       if (packed == null) return;
-      idbSet(BACKUP_LASTGOOD_KEY, packed).catch(function(e){ console.warn('[Backup] restore-point skipped:', e && e.name); });
+      idbSet(_bkKey(BACKUP_LASTGOOD_KEY), packed).then(function(){ _bkSetAt(BACKUP_LASTGOOD_KEY, _rpAt); }).catch(function(e){ console.warn('[Backup] restore-point skipped:', e && e.name); });
     });
   } catch(e) { console.warn('[Backup] restore-point skipped:', e && e.name); }
 }
@@ -511,20 +521,21 @@ function _saveRestorePoint(tag) {
 // Once-a-day rolling snapshot (runs on login), now in IndexedDB. Off-main-thread pack.
 function _saveDailySnapshot() {
   try {
-    idbGet(BACKUP_DAILY_KEY).then(function(raw){
-      if (raw) { try { var last = _dbUnpack(raw); if (last && last.at && (new Date() - new Date(last.at)) < 20*60*60*1000) return; } catch(e){} }
-      _dbPackAsync({ at: new Date().toISOString(), db: DB }, 'daily').then(function(packed){
-        if (packed == null) return;
-        idbSet(BACKUP_DAILY_KEY, packed).catch(function(e){ console.warn('[Backup] daily snapshot skipped:', e && e.name); });
-      });
-    }).catch(function(){ /* idb unavailable — skip the daily snapshot, cloud is authoritative */ });
+    // r371: decide from the stored time — never decompress the whole snapshot just to read its date
+    var _lastAt = _bkGetAt(BACKUP_DAILY_KEY);
+    if (_lastAt && (new Date() - new Date(_lastAt)) < 20*60*60*1000) return;
+    var _dAt = new Date().toISOString();
+    _dbPackAsync({ at: _dAt, db: DB }, 'daily').then(function(packed){
+      if (packed == null) return;
+      idbSet(_bkKey(BACKUP_DAILY_KEY), packed).then(function(){ _bkSetAt(BACKUP_DAILY_KEY, _dAt); }).catch(function(e){ console.warn('[Backup] daily snapshot skipped:', e && e.name); });
+    });
   } catch(e) { console.warn('[Backup] daily snapshot skipped:', e && e.name); }
 }
 
 // Emergency: restore from the most recent local snapshot (additive merge).
 async function restoreLastKnownGood() {
   // r31: snapshots live in IndexedDB now (read is async).
-  Promise.all([idbGet(BACKUP_LASTGOOD_KEY), idbGet(BACKUP_DAILY_KEY)]).then(async function(res){
+  Promise.all([idbGet(_bkKey(BACKUP_LASTGOOD_KEY)), idbGet(_bkKey(BACKUP_DAILY_KEY))]).then(async function(res){   // r371: this environment's snapshots only
     try {
       var raw = res[0] || res[1];
       if (!raw) { if (typeof showToast==='function') showToast('No local snapshot found.', 'error'); return; }
@@ -545,10 +556,10 @@ function updateBackupInfo() {
   var parts = [];
   try { var d = localStorage.getItem(BACKUP_DL_TS_KEY); if (d) parts.push('Last download: ' + new Date(d).toLocaleString()); } catch(e) {}
   // r31: the auto snapshot lives in IndexedDB now (async read).
-  idbGet(BACKUP_DAILY_KEY).then(function(snap){
-    try { if (snap) { var s = _dbUnpack(snap); if (s && s.at) parts.push('Auto snapshot: ' + new Date(s.at).toLocaleString()); } } catch(e){}
-    el.textContent = parts.length ? parts.join('   •   ') : 'No backup taken yet — download one now to be safe.';
-  }).catch(function(){ el.textContent = parts.length ? parts.join('   •   ') : 'No backup taken yet — download one now to be safe.'; });
+  // r371: the stored time — no decompress
+  var _sAt = _bkGetAt(BACKUP_DAILY_KEY);
+  if (_sAt) parts.push('Auto snapshot: ' + new Date(_sAt).toLocaleString());
+  el.textContent = parts.length ? parts.join('   •   ') : 'No backup taken yet — download one now to be safe.';
 }
 
 // Lazy-load JSZip (only when a full backup/restore is actually requested).
