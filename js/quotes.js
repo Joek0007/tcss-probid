@@ -4744,6 +4744,7 @@ function _openEditForInvEmail(custId) {
 var LIST_PAGE_SIZE = 100;
 var _custPage = 1, _custKey = null, _custSearchTimer = null;
 var _custSel = {};   // r376: customers ticked for "Assign to…" (id → true)
+var _custAssignTo = '';   // r378: the person chosen in the Assign-to bar — survives a background re-draw of the list
 var _contPage = 1, _contKey = null, _contSearchTimer = null;
 function _custSearch(){ clearTimeout(_custSearchTimer); _custSearchTimer = setTimeout(function(){ try{ renderCustomers(); }catch(e){} }, 160); }
 function _contSearch(){ clearTimeout(_contSearchTimer); _contSearchTimer = setTimeout(function(){ try{ renderContacts(); }catch(e){} }, 160); }
@@ -5006,9 +5007,9 @@ function custAssignBarHTML(pageItems){
   return '<div id="cust-assign-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border:1px solid #e0e7ef;border-radius:8px;background:#f8fafc;font-size:12px;color:#455a64">'+
     '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;margin:0"><input type="checkbox"'+(allOnPage?' checked':'')+' onclick="custSelPage(this.checked)" style="width:16px;height:16px;min-width:16px;min-height:0;flex:0 0 auto;margin:0;padding:0"> Select this page</label>'+
     '<span style="font-weight:700;color:#0d1b2a">'+ids.length+' selected</span>'+
-    (ids.length ? '<span style="white-space:nowrap">Assign to</span><select id="cust-assign-to" style="width:auto;min-width:180px;max-width:260px;flex:0 0 auto;display:inline-block;padding:5px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:12px">'+
+    (ids.length ? '<span style="white-space:nowrap">Assign to</span><select id="cust-assign-to" onchange="_custAssignTo=this.value" style="width:auto;min-width:180px;max-width:260px;flex:0 0 auto;display:inline-block;padding:5px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:12px">'+
       '<option value="">— choose a person —</option>'+
-      people.map(function(p){ return '<option value="'+escHtml(p.id)+'">'+escHtml(p.full_name||'')+'</option>'; }).join('')+
+      people.map(function(p){ return '<option value="'+escHtml(p.id)+'"'+(p.id===_custAssignTo?' selected':'')+'>'+escHtml(p.full_name||'')+'</option>'; }).join('')+
       '</select><button class="btn btn-primary btn-sm" onclick="custAssignSelected()">Assign</button>'+
       '<button class="btn btn-ghost btn-sm" onclick="custClearSel()">Clear</button>' : '<span style="color:#90a4ae">Tick customers to hand them over to someone.</span>')+
   '</div>';
@@ -5019,7 +5020,7 @@ function custSelPage(on){
   Array.prototype.forEach.call(boxes, function(b){ var id = b.getAttribute('data-cust-sel'); if (on) _custSel[id] = true; else delete _custSel[id]; });
   renderCustomers();
 }
-function custClearSel(){ _custSel = {}; renderCustomers(); }
+function custClearSel(){ _custSel = {}; _custAssignTo = ''; renderCustomers(); }
 async function custAssignSelected(){
   var ids = Object.keys(_custSel).filter(function(k){ return _custSel[k]; });
   var to = (document.getElementById('cust-assign-to')||{}).value || '';
@@ -5033,7 +5034,7 @@ async function custAssignSelected(){
   if (res.kept) msg += ' · '+res.kept+' not changed (no permission)';
   if (res.failed) msg += ' · '+res.failed+' could not be saved';
   showToast(msg+((res.kept||res.failed)?'':' ✓'), (res.kept||res.failed)?'error':'success', 5000);
-  _custSel = {};
+  _custSel = {}; _custAssignTo = '';
   renderCustomers();
 }
 function setCustSort(val) {

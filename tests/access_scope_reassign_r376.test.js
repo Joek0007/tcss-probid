@@ -86,6 +86,7 @@ eval('global.coReassignCustomers = ' + fn.replace(/^function \w+/, 'async functi
   ok('r377: company-change audit uses old/new/note', /auditLog\('user_companies_changed','profile',uid,\{ old:before, new:/.test(quotes));
   ok('r377: tick boxes have fixed size incl. min-height:0 (app-wide input rules stretched them)', (quotes.match(/width:16px;height:16px;min-width:16px;min-height:0/g) || []).length >= 3);
   ok('r377: narrowing switches read On (restricted) / Off in ⚙ Access', /On \(restricted\)<\/option>/.test(quotes) && /RESTRICTION_PERMS\.indexOf\(p\.key\) >= 0/.test(quotes));
+  ok('r378: the chosen person survives a background re-draw of the list', /onchange="_custAssignTo=this\.value"/.test(quotes) && /p\.id===_custAssignTo\?' selected':''/.test(quotes) && /_custSel = \{\}; _custAssignTo = '';/.test(quotes));
   console.log('  ' + pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);
 })();
