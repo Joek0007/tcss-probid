@@ -289,9 +289,13 @@ function _renderToolsInner() {
                  '<button class="btn btn-danger btn-sm" data-action="delTool" data-id="'+t.id+'">Del</button>';
     }
 
+    // r361: on a phone the Actions column is off-screen — tapping the tool's tag or name does the row's main action
+    // (Check Out when available, Return when out). Same data-action the button uses, so the same handler + permissions.
+    var _tap = isPV || isPendingTr ? '' : (isOut ? ' class="tool-tap" data-action="checkinTool" data-id="'+co.id+'" title="Tap to return"'
+                                                 : ' class="tool-tap" data-action="checkoutTool" data-id="'+t.id+'" title="Tap to check out"');
     return '<tr>'+
-      '<td><span class="asset-tag-badge">'+escHtml(t.tag||'—')+'</span></td>'+
-      '<td style="display:flex;align-items:center;gap:8px;padding:8px 12px">'+photoHtml+' <div><span style="font-weight:700">'+escHtml(t.name||'')+'</span>'+personalBadge+flagBadge+'</div></td>'+
+      '<td'+_tap+'><span class="asset-tag-badge">'+escHtml(t.tag||'—')+'</span></td>'+
+      '<td'+_tap+' style="display:flex;align-items:center;gap:8px;padding:8px 12px">'+photoHtml+' <div><span style="font-weight:700">'+escHtml(t.name||'')+'</span>'+personalBadge+flagBadge+'</div></td>'+
       '<td style="font-size:12px">'+escHtml(t.cat||'')+'</td>'+
       '<td style="font-size:12px">'+escHtml(t.location||'')+'</td>'+
       '<td>'+lgBadge+'</td>'+
