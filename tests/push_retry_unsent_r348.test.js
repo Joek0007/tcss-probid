@@ -43,6 +43,6 @@ ok('never for field / helper roles (saveDB never pushes for them)', flushes.leng
 ok('pushAllToCloud records the outcome with whether the snapshot was ready', /var _snapWasReady = !!_officeSnapReady;/.test(src) && /_pushOutcome\(_pushErrors, _snapWasReady\);/.test(src));
 ok('the pull calls _afterFirstPull right after the snapshot is ready', /_officeSnapReady = true;[^\n]*\n\s*try \{ if \(typeof _afterFirstPull === 'function'\) _afterFirstPull\(\); \}/.test(src));
 ok('_flushLocalChanges no longer clears the flag itself', !/pushAllToCloud\(\);\s*\n\s*try \{ localStorage\.removeItem\(_envKey\('probid_pendingPush'\)\)/.test(grab('_flushLocalChanges')));
-ok('customer push still marks synced only on success', /if \(!\(_cUp && _cUp\.error\)\) _officeMarkSynced\('customers', c\);/.test(src));
+ok('customer push still marks synced only on success', /if \(!\(_cUp && _cUp\.error\)\) _markConfirmed\('customers', c, _cSentH2\);/.test(src));   // r372: _markConfirmed = _officeMarkSynced + persisted baseline
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

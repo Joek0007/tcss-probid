@@ -90,6 +90,7 @@ echo "── r347 changed-only push ──"; node tests/sync_changed_only_rows_r
 echo "── r348 failed writes retried ──"; node tests/push_retry_unsent_r348.test.js
 echo "── r349 delete of gone row stops retrying ──"; node tests/delete_tombstone_done_r349.test.js
 echo "── r355 no resurrection of cloud-missing rows ──"; node tests/no_resurrection_cloud_missing_r355.test.js
+echo "── r372 customers/contacts no resurrection ──"; node tests/customers_contacts_no_resurrect_r372.test.js
 echo "── r356 no cross-environment quote takeover ──"; node tests/cross_env_quote_takeover_r356.test.js
 echo "── r357 changed-only app_collections + margin_floors ──"; node tests/changed_only_collections_floors_r357.test.js
 echo "── r358 email lookup + send-time typo check ──"; node tests/email_lookup_typo_check_r358.test.js

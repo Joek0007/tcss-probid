@@ -508,8 +508,19 @@ function _officeMarkSynced(table, rec){
 //   never confirmed by the cloud (_synced !== true)        → keep: new / not yet sent
 //   confirmed, and edited since its baseline this session   → keep: a real unsent edit
 //   confirmed, no baseline this session (reload)            → drop: deleted elsewhere or out of the window (on demand)
+// r372: a record can carry `_sh` = the content hash of the exact version the cloud last confirmed (set on pull and
+// after a successful upsert; `_`-keys are ignored by the content hashes, so it never changes them). Unlike the
+// in-memory `_officeSnap`, `_sh` survives a reload — so "edited since the cloud confirmed it" is known after a reload too.
+function _markConfirmed(table, rec, h){
+  if (!rec || rec.id == null) return;
+  if (h === undefined) h = _officeHashFor(table, rec);
+  rec._synced = true;
+  rec._sh = h;
+  if (_officeSnap[table]) _officeSnap[table][String(rec.id)] = h;
+}
 function _keepCloudMissing(table, rec){
   if (!rec || rec.id == null) return false;
+  if (typeof rec._sh === 'string') return _officeHashFor(table, rec) !== rec._sh;   // r372: persisted baseline
   if (rec._synced !== true) return true;
   var snap = _officeSnap[table];
   var base = snap ? snap[String(rec.id)] : undefined;
@@ -1793,11 +1804,13 @@ async function _syncAllFromCloudImpl(silent) {
         // Complete = fetched with no error AND non-empty. Pagination now returns the
         // FULL set, so completeness no longer depends on being under the 1000 cap.
         var cCloudComplete = custs.length > 0;
-        var localOnlyCusts = (DB.customers||[]).filter(function(c){ return c.id && !cloudCustIds.has(String(c.id)) && delC.indexOf(String(c.id)) < 0 && !(c._synced && cCloudComplete); });
+        // r372: same keep-rule as every other synced table (rule 61) — before, a customer the cloud no longer returns
+        // (deleted) was kept whenever the cached copy lacked _synced, and re-sent as active (deleted-but-active zombie).
+        var localOnlyCusts = (DB.customers||[]).filter(function(c){ return c.id && !cloudCustIds.has(String(c.id)) && delC.indexOf(String(c.id)) < 0 && (!cCloudComplete || _keepCloudMissing('customers', c)); });
         var cloudCusts = custs.map(function(c) {
           return { id:c.id, name:c.name, company:c.company, email:c.email, phone:c.phone, phone2:c.phone_alt, address:c.address, street:c.street||null, city:c.city, state:c.state, zip:c.zip, defaultTerms:c.default_terms||null, taxExempt:!!c.tax_exempt, defaultTaxRate:(c.default_tax_rate!=null?c.default_tax_rate:null), hotNoteTech:c.hot_note_tech||null, hotNoteOffice:c.hot_note_office||null, officeAlertScope:c.office_alert_scope||null, invoicingContact:c.invoicing_contact||null, invoicingEmail:c.invoicing_email||null, defaultContactId:c.default_contact_id||null, partsMarkupPct:(c.parts_markup_pct!=null?c.parts_markup_pct:null), moduleAlerts:c.module_alerts||null, accountNumber:(c.account_number!=null?c.account_number:null), notes:c.notes, active:c.is_active, createdAt:c.created_at, updatedAt:c.updated_at };
         });
-        cloudCusts.forEach(function(cc){ cc._synced = true; _officeMarkSynced('customers', cc); }); // r32 content snapshot
+        cloudCusts.forEach(function(cc){ _markConfirmed('customers', cc); }); // r32 content snapshot + r372 persisted baseline
         DB.customers = _lwwMerge(cloudCusts, DB.customers, localOnlyCusts);  // r26: LWW (keep newer local edits)
       }
     } catch(e) { errors.push('customers: '+e.message); }
@@ -1859,7 +1872,7 @@ async function _syncAllFromCloudImpl(silent) {
         var cloudContIds = new Set(conts.map(function(c){ return String(c.id); }));
         // Complete = non-empty (pagination returns the full set); no longer 1000-capped.
         var ctCloudComplete = conts.length > 0;
-        var localOnlyConts = (DB.contacts||[]).filter(function(c){ return c.id && !cloudContIds.has(String(c.id)) && delCt.indexOf(String(c.id)) < 0 && !(c._synced && ctCloudComplete); });
+        var localOnlyConts = (DB.contacts||[]).filter(function(c){ return c.id && !cloudContIds.has(String(c.id)) && delCt.indexOf(String(c.id)) < 0 && (!ctCloudComplete || _keepCloudMissing('contacts', c)); });   // r372 (rule 61)
         var cloudConts = conts.map(function(c) {
           return {
             id:          c.id,
@@ -1877,7 +1890,7 @@ async function _syncAllFromCloudImpl(silent) {
             updatedAt:   c.updated_at
           };
         });
-        cloudConts.forEach(function(cc){ cc._synced = true; _officeMarkSynced('contacts', cc); }); // r32 content snapshot
+        cloudConts.forEach(function(cc){ _markConfirmed('contacts', cc); }); // r32 content snapshot + r372 persisted baseline
         DB.contacts = _lwwMerge(cloudConts, DB.contacts, localOnlyConts);  // r26: LWW (keep newer local edits)
       }
     } catch(e) { errors.push('contacts: '+e.message); }
@@ -2687,6 +2700,7 @@ async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
   if (!_sb || !_currentUser || !c) return;
   try {
     var cId = (typeof ensureUUID === 'function') ? ensureUUID(c) : c.id;
+    var _cSentH = _officeHashFor('customers', c);   // r372: the version being sent
     var { error } = await _sb.from('customers').upsert({
       id: cId,
       name: c.name || '',
@@ -2716,6 +2730,7 @@ async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
       created_by: _currentUser.id
     });
     if (error) console.warn('[Customer Push]', error.message);
+    else _markConfirmed('customers', c, _cSentH);   // r372: cloud confirmed THIS version (survives a reload)
   } catch (e) { console.warn('[Customer Push]', e.message || e); }
 }
 
@@ -2739,11 +2754,15 @@ async function _pushContactToCloud(ct) { if (_writesBlocked()) return;
       contact_type: ct.contactType || null,
       contact_pref: ct.contactPref || null
     });
+    var _ctSentH = _officeHashFor('contacts', ct);   // r372: the version being sent
     var ctRes = await _sb.from('contacts').upsert(ctFull);
     if (ctRes.error && ctRes.error.message && ctRes.error.message.includes('column')) {
-      await _sb.from('contacts').upsert(ctBase);
+      var _ctB1 = await _sb.from('contacts').upsert(ctBase);
+      if (!(_ctB1 && _ctB1.error)) _markConfirmed('contacts', ct, _ctSentH);
     } else if (ctRes.error) {
       console.warn('[Contact Push]', ctRes.error.message);
+    } else {
+      _markConfirmed('contacts', ct, _ctSentH);   // r372: cloud confirmed THIS version (survives a reload)
     }
   } catch (e) { console.warn('[Contact Push]', e.message || e); }
 }
@@ -3846,6 +3865,7 @@ async function pushAllToCloud() {
       if (!_officeDirty('customers', c)) continue;   // r32: unchanged since last sync → skip
       try {
         var cId = ensureUUID(c);
+        var _cSentH2 = _officeHashFor('customers', c);   // r372: the version being sent
         var _cUp = await _sb.from('customers').upsert({
           id: cId,
           name: c.name || '',
@@ -3875,7 +3895,7 @@ async function pushAllToCloud() {
           created_by: _currentUser.id
         });
         _pushErr('customer '+(c.name||cId), _cUp);
-        if (!(_cUp && _cUp.error)) _officeMarkSynced('customers', c);   // r32
+        if (!(_cUp && _cUp.error)) _markConfirmed('customers', c, _cSentH2);   // r32 + r372 persisted baseline
       } catch(cErr) {
         console.warn('[Push] Customer error for', c.name, cErr);
       }
@@ -3935,16 +3955,17 @@ async function pushAllToCloud() {
           contact_type: ct.contactType || null,
           contact_pref: ct.contactPref || null
         });
+        var _ctSentH2 = _officeHashFor('contacts', ct);   // r372: the version being sent
         var ctRes = await _sb.from('contacts').upsert(ctFull);
         if (ctRes.error && ctRes.error.message && ctRes.error.message.includes('column')) {
           var _ctB = await _sb.from('contacts').upsert(ctBase);
           _pushErr('contact '+(ct.name||ctId), _ctB);
-          if (!(_ctB && _ctB.error)) _officeMarkSynced('contacts', ct);   // r32
+          if (!(_ctB && _ctB.error)) _markConfirmed('contacts', ct, _ctSentH2);   // r32 + r372
         } else if (ctRes.error) {
           console.warn('[Push] Contact error for', ct.name, ctRes.error.message);
           _pushErrors.push('contact '+(ct.name||ctId)+': '+ctRes.error.message);
         } else {
-          _officeMarkSynced('contacts', ct);   // r32
+          _markConfirmed('contacts', ct, _ctSentH2);   // r32 + r372 persisted baseline
         }
       } catch(ctErr) {
         console.warn('[Push] Contact error for', ct.name, ctErr.message || ctErr);
