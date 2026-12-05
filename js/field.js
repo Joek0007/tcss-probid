@@ -1965,6 +1965,14 @@ function updateTeDuration() {
 // ---- SAVE MANUAL ENTRY ----
 
 function saveManualTimeEntry() {
+  // r366: no labor changes on a CLOSED work order (new target or the entry's current WO)
+  if (typeof _woChildWriteBlocked==='function') {
+    var _r366wo = (document.getElementById('te-wo')||{}).value||'';
+    var _r366id = (document.getElementById('te-edit-id')||{}).value||'';
+    var _r366old = _r366id ? (DB.timeEntries||[]).find(function(e){ return e.id===_r366id; }) : null;
+    if (_woChildWriteBlocked(_r366wo, 'labor')) return;
+    if (_r366old && _woChildWriteBlocked(_r366old.woId || _r366old.jobId, 'labor')) return;
+  }
   var editId   = (document.getElementById('te-edit-id')||{}).value||'';
   // Adding a new entry = time.clockteam; editing an existing one = time.correct.
   var _needPerm = editId ? 'time.correct' : 'time.clockteam';
@@ -2117,6 +2125,7 @@ async function deleteTimeEntry() {
   if (!canDelete) { showToast('Permission denied','error'); return; }
   // r48: can't delete an entry on a locked / payroll-sealed day.
   var _delEntry = (DB.timeEntries||[]).find(function(e){ return e.id===editId; });
+  if (_delEntry && typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked(_delEntry.woId || _delEntry.jobId, 'labor')) return;   // r366
   if (_delEntry && typeof _dayEditBlockMsg==='function'){ var _blkD=_dayEditBlockMsg(_delEntry.techName, _delEntry.date); if(_blkD){ showToast(_blkD,'error'); return; } }
   if (!(await ((typeof showConfirm==='function') ? showConfirm('Delete this time entry? This is logged in the audit trail.',{title:'Delete time entry',okLabel:'Delete',danger:true}) : Promise.resolve(confirm('Delete this time entry?'))))) return;   // r324: in-app dialog
 

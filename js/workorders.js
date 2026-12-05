@@ -249,6 +249,37 @@ function _isWOLocked(wo){
   var def = _getWOStatuses().find(function(s){ return s.id===st || (s.id||'').toLowerCase()===st.toLowerCase(); });
   return !!(def && def.open === false);
 }
+// r366 — a CLOSED (view-only) work order must not take changes to its money/labor/parts/checklist. Before r366 only status,
+// Save and one edit path checked the lock: on staging 2026-12-04 a $1.23 expense was added to closed WO-970360 through the
+// Expenses tab and reached the DB. Every child write calls this first; Re-open (wo.reopen) is the one way back in.
+// Comments, field documents and Print stay allowed (notes/attachments after close are normal).
+function _woChildWriteBlocked(woId, what){
+  try {
+    var wo = woId ? (DB.workOrders||[]).find(function(w){ return w.id===woId; }) : null;
+    if (wo && _isWOLocked(wo)) {
+      if (typeof showToast==='function') showToast('This work order is closed — reopen it to change '+(what||'it'), 'error', 4000);
+      return true;
+    }
+  } catch(e){}
+  return false;
+}
+// Grey out the action controls of the tab just drawn on a closed WO (the 360 ms open-time lock never saw tab content).
+var _WO_LOCK_ACTIONS = /addWOExpense|editWOExpense|deleteWOExpense|addWOPart|deleteWOPart|useReservedPart|releaseReservedPart|addWOChecklistItem|deleteWOChecklistItem|toggleWOChecklistItem|addWOLaborEntry|deleteWOLabor|openEditTimeEntry|openManualTimeEntry|woRemoveTech|saveFieldLogEntry|openFieldLogEntry|openWOAddItem|woStartTimer|_woeAttach|woeReceipt/;
+function _woLockTabActions(){
+  try {
+    var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
+    var locked = !!(wo && _isWOLocked(wo));
+    ['wo-timer-work-btn','wo-timer-travel-btn'].forEach(function(id){ var b=document.getElementById(id); if(b) b.style.display = locked ? 'none' : ''; });
+    if (!locked) return;
+    var content = document.getElementById('wo-tab-content'); if (!content) return;
+    if (_woTab==='comments' || _woTab==='photos') return;          // notes + documents stay open
+    content.querySelectorAll('input,select,textarea').forEach(function(el){ el.disabled = true; el.style.background='#f5f5f5'; });
+    content.querySelectorAll('button,[onclick],[onchange]').forEach(function(el){
+      var h = (el.getAttribute('onclick')||'') + (el.getAttribute('onchange')||'') + (el.getAttribute('data-action')||'');
+      if (_WO_LOCK_ACTIONS.test(h)) { el.disabled = true; el.style.opacity='.45'; el.style.pointerEvents='none'; el.title='Closed — reopen to change'; }
+    });
+  } catch(e){}
+}
 // r56: is this status a FINISHED one (closed/voided/invoiced) that should drop off a field tech's active
 // list? New / anything starting "Open" / RMA stay (active, even legacy orphans like "OPEN"); otherwise a
 // configured-or-legacy closed status (Void, Invoiced, Completed, Closed, Billed, No Charge) counts finished.
@@ -2074,6 +2105,10 @@ function _populateWORepSelect(currentRep) {
 
 // ---- TABS ----
 function switchWOTab(tab) {
+  _switchWOTabInner(tab);
+  setTimeout(_woLockTabActions, 0);   // r366: closed WO → tab actions greyed
+}
+function _switchWOTabInner(tab) {
   _woTab = tab;
   document.querySelectorAll('.wo-tab').forEach(function(t){ t.classList.remove('active'); });
   var btn=document.getElementById('wotab-'+tab); if(btn) btn.classList.add('active');
@@ -2765,6 +2800,7 @@ function renderWOLaborTab(woId) {
 }
 
 function addWOLaborEntry() {
+  if (_woChildWriteBlocked(_woCurrentId, 'labor')) return;   // r366
   var woId = _woCurrentId;
   if (!woId) { showToast('Save the work order first','error'); return; }
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
@@ -2802,6 +2838,7 @@ function addWOLaborEntry() {
 }
 
 function deleteWOLabor(id) {
+  if (_woChildWriteBlocked(_woCurrentId, 'labor')) return;   // r366
   if(!confirm('Remove this labor entry?')) return;
   DB.woLabor=(DB.woLabor||[]).filter(function(l){return l.id!==id;});
   // Single-writer delete: tombstone so pushAllToCloud performs the cloud delete exactly
@@ -2817,6 +2854,7 @@ function deleteWOLabor(id) {
 
 // ---- TIMERS ----
 async function woStartTimer(type) {
+  if (_woChildWriteBlocked(_woCurrentId, 'labor')) return;   // r366
   if (_woTimerInterval) { woStopTimer(); return; }
   if (!_woCurrentId) { await saveWorkOrder(); }
   _woTimerType  = type;
@@ -2936,6 +2974,7 @@ function renderWOExpensesTab(woId) {
 }
 
 function addWOExpense() {
+  if (_woChildWriteBlocked(_woCurrentId, 'expenses')) return;   // r366
   var woId=_woCurrentId; if(!woId){showToast('Save the work order first','error');return;}
   var amt=parseFloat((document.getElementById('woe-amt')||{}).value)||0;
   if(!amt){showToast('Enter an amount','error');return;}
@@ -3016,6 +3055,7 @@ function addWOExpense() {
 }
 
 function editWOExpense(id){
+  if (_woChildWriteBlocked(_woCurrentId, 'expenses')) return;   // r366
   var e=(DB.woExpenses||[]).find(function(x){return x.id===id;}); if(!e){showToast('Expense not found','error');return;}
   window._woeEditId=id;
   var g=function(f){return document.getElementById(f);};
@@ -3031,6 +3071,7 @@ function editWOExpense(id){
 }
 
 function deleteWOExpense(id) {
+  if (_woChildWriteBlocked(_woCurrentId, 'expenses')) return;   // r366
   if (!confirm('Remove this expense?')) return;
   DB.woExpenses = (DB.woExpenses||[]).filter(function(e){ return e.id!==id; });
   // Single-writer delete via tombstone (replaces the old unguarded fire-and-forget delete,
@@ -3273,6 +3314,7 @@ function renderWOPartsTab(woId) {
 }
 
 function addWOPart() {
+  if (_woChildWriteBlocked(_woCurrentId, 'parts')) return;   // r366
   var woId=_woCurrentId; if(!woId){showToast('Save the work order first','error');return;}
   var name=(document.getElementById('wop-name')||{}).value||'';
   if(!name.trim()){showToast('Enter a part name','error');return;}
@@ -3314,6 +3356,7 @@ function updateWOPartQty(id,val) {
 }
 
 function deleteWOPart(id) {
+  if (_woChildWriteBlocked(_woCurrentId, 'parts')) return;   // r366
   if(!confirm('Remove this part request?'))return;
   DB.woParts=(DB.woParts||[]).filter(function(p){return p.id!==id;});
   // SC-3b: single-writer delete. Record a tombstone so the cloud delete is performed
@@ -3363,6 +3406,7 @@ function renderReservedGroup(groupParts, isOffice) {
 }
 
 function useReservedPart(id) {
+  if (_woChildWriteBlocked(_woCurrentId, 'parts')) return;   // r366
   var p=(DB.woParts||[]).find(function(x){return x.id===id;});
   if(!p || p.status!=='reserved') return;
   // Consume the reserved stock now: decrement on-hand at the reserved location, flip to used.
@@ -3374,6 +3418,7 @@ function useReservedPart(id) {
 }
 
 function releaseReservedPart(id) {
+  if (_woChildWriteBlocked(_woCurrentId, 'parts')) return;   // r366
   var p=(DB.woParts||[]).find(function(x){return x.id===id;});
   if(!p) return;
   if(!confirm('Release this reservation? The stock stays on hand and becomes available again.')) return;
@@ -3407,6 +3452,7 @@ function renderWOChecklistTab(woId) {
 }
 
 function addWOChecklistItem() {
+  if (_woChildWriteBlocked(_woCurrentId, 'the checklist')) return;   // r366
   var woId=_woCurrentId; if(!woId){showToast('Save the work order first','error');return;}
   var item=(document.getElementById('wocl-new')||{}).value||'';
   if(!item.trim()){showToast('Enter item text','error');return;}
@@ -3419,6 +3465,7 @@ function addWOChecklistItem() {
 }
 
 function toggleWOChecklistItem(id,checked) {
+  if (_woChildWriteBlocked(_woCurrentId, 'the checklist')) { try{ renderWOChecklistTab && switchWOTab(_woTab); }catch(e){} return; }   // r366
   var item=(DB.woChecklist||[]).find(function(c){return c.id===id;});
   if(item){
     item.completed=checked;item.completedBy=checked?((_currentUser&&_currentUser.full_name)||'Unknown'):null;item.completedAt=checked?new Date().toISOString():null;
@@ -3428,6 +3475,7 @@ function toggleWOChecklistItem(id,checked) {
 }
 
 function deleteWOChecklistItem(id) {
+  if (_woChildWriteBlocked(_woCurrentId, 'the checklist')) return;   // r366
   DB.woChecklist=(DB.woChecklist||[]).filter(function(c){return c.id!==id;});
   // Single-writer delete via tombstone (replaces the old unguarded fire-and-forget delete).
   // pushAllToCloud performs the guarded cloud delete; the pull filter suppresses the row
@@ -4014,6 +4062,7 @@ function renderAssignedTechs(woId) {
 }
 
 function woRemoveTech(techName) {
+  if (_woChildWriteBlocked(_woCurrentId, 'the team')) return;   // r366
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (!wo) return;
   wo.assignedTechs = (wo.assignedTechs||[]).filter(function(t){
@@ -5066,6 +5115,7 @@ function openFieldLogEntry(woId) {
 
 // ── Save the log entry ────────────────────────────────────────────────────────
 async function saveFieldLogEntry(woId) {
+  if (_woChildWriteBlocked(woId || _woCurrentId, 'the field log')) return;   // r366
   var work = ((document.getElementById('fl-work')||{}).value||'').trim();
   var tech = ((document.getElementById('fl-tech')||{}).value||'').trim();
   var date = (document.getElementById('fl-date')||{}).value || getTodayISO();
