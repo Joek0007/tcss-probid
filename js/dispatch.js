@@ -1399,8 +1399,13 @@ var PERM_DEFS = [
   {key:'cust.reassign',   label:'Reassign Customers to Another Person', group:'CRM', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   // r376 (rule 70): a narrowing switch (restriction) — set per person under ⚙ Access. Takes effect when company filtering is
   // switched on (step 5); owners are never restricted.
-  {key:'scope.own_only',  label:'Sees Only Customers, Contacts & Quotes Assigned to Them', group:'Data Scope', fixed:false, defaults:{owner:0,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'scope.own_only',  label:'Sees Only Customers, Contacts, Quotes & Leads Assigned to Them', group:'Data Scope', fixed:false, defaults:{owner:0,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'contact.edit',    label:'Add / Edit Contacts',        group:'CRM',            fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
+  // r380 — Leads (Addendum 3 rule 71). Defaults MUST equal the database policy/guard arrays in r379 (Joe D3: owner + manager).
+  {key:'lead.edit',       label:'Create & Edit Leads',        group:'Leads',          fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'lead.delete',     label:'Delete Leads',               group:'Leads',          fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'lead.reassign',   label:'Reassign Leads to Another Person', group:'Leads',    fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'leads.config',    label:'Edit Lead Pipelines, Stages, Sources & Settings', group:'Leads', fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'job.create',      label:'Create / Edit Jobs',         group:'Jobs',           fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'job.delete',      label:'Delete Jobs',                group:'Jobs',           fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'job.closeout',    label:'Job Closeout / Sign-off',    group:'Jobs',           fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:1,subcontractor:0}},
@@ -1516,6 +1521,7 @@ var PERM_DEFS = [
   {key:'page.vendors',     label:'Vendors Page',          group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'page.customers',   label:'Customers Page',        group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'page.contacts',    label:'Contacts Page',         group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
+  {key:'page.leads',       label:'Leads Page',            group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},   // r380 (rule 71, Joe D3)
   {key:'page.team',        label:'Team Page',             group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'page.catalog',     label:'Price Catalog Page',    group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'page.templates',   label:'Job Templates Page',    group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
@@ -1787,7 +1793,7 @@ function exportPermissionsDoc() {
 // Settings page (page.settings). Tabs not listed here are governed only by page
 // access. Company + Roles/Permissions are company-admin functions (owner-only by
 // default, customizable per tenant); Quoting margin floors need settings.margin.
-var _MS_TAB_PERM = { company:'settings.company', roles:'settings.company', security:'settings.company', quoting:'settings.margin', purchaseorders:'po.review_slips' };
+var _MS_TAB_PERM = { company:'settings.company', roles:'settings.company', security:'settings.company', quoting:'settings.margin', purchaseorders:'po.review_slips', leads:'leads.config' };   // r380: + Leads
 
 // Hide settings sub-tab buttons the current user can't use, and return the first
 // tab they ARE allowed to open (so we never land them on a forbidden default).
@@ -1830,6 +1836,7 @@ function switchMsTab(tab) {
   if (tab==='inventory')       typeof renderLocationSettings === 'function' && renderLocationSettings();
   if (tab==='time')            typeof renderMsTimeSettings   === 'function' && renderMsTimeSettings();
   if (tab==='notifications')   typeof loadNotificationSettings === 'function' && loadNotificationSettings();
+  if (tab==='leads')           typeof renderMsLeadsSettings === 'function' && renderMsLeadsSettings();   // r380
 }
 
 // ── Purchase Orders settings ───────────────────────────────────────────────────
