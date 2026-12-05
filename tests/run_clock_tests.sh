@@ -103,6 +103,7 @@ echo "── r365 older expenses are not kept forever ──"; node tests/expens
 echo "── r366 a closed work order takes no child changes ──"; node tests/closed_wo_child_writes_r366.test.js
 echo "── r367 no native dialogs on the work order screen ──"; node tests/wo_no_native_dialogs_r367.test.js
 echo "── r368 no native dialogs in Quotes ──"; node tests/quotes_no_native_dialogs_r368.test.js
+echo "── r369 no native dialogs in Work Tracking ──"; node tests/worktracking_no_native_dialogs_r369.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

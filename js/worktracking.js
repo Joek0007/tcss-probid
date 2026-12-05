@@ -1343,7 +1343,7 @@ async function wtConfirmCheckoff(itemId, phase) {
 
 async function wtUnlockCheckoff(itemId, phase) {
   if (typeof hasPermission==='function' && !hasPermission('wt.reopen')) { showToast('You do not have permission to reopen confirmed check-offs','error'); return; }
-  if (!confirm('This will unlock a confirmed check-off. Back office only. Continue?')) return;
+  if (!(await showConfirm('This will unlock a confirmed check-off. Back office only. Continue?', { title:'Unlock check-off', okLabel:'Unlock', danger:true }))) return;   // r369: in-app dialog
   var co = wtGetCheckoff(itemId, phase);
   if (!co) return;
   try {
@@ -1358,7 +1358,7 @@ async function wtUnlockCheckoff(itemId, phase) {
 }
 
 async function wtRejectCheckoffPrompt(itemId, phase) {
-  var reason = prompt('Reason for rejection:');
+  var reason = (await showPrompt('Reject check-off', 'Reason for rejection:', {}));   // r369: in-app dialog
   if (!reason) return;
   var co = wtGetCheckoff(itemId, phase);
   if (!co) return;
@@ -1864,7 +1864,7 @@ async function wtUndoComplete(itemId, phId) {
   // confirmation; reopening a CONFIRMED item is the supervisory wt.reopen path.
   if (typeof hasPermission==='function' && !hasPermission('wt.checkoff')) { showToast('You do not have permission to change check-offs','error'); return; }
   // Remove the checkoff entirely — as if nothing was done
-  if (!confirm('Mark this item as not done? The check-off will be removed.')) return;
+  if (!(await showConfirm('Mark this item as not done? The check-off will be removed.', { title:'Mark not done', okLabel:'Mark not done', danger:true }))) return;   // r369: in-app dialog
   var d = wtProjData();
   try {
     if (_sb) {
@@ -1970,7 +1970,7 @@ async function wtConfirmAllVisible() {
   var d = wtProjData();
   var pending = (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; });
   if (!pending.length) return;
-  if (!confirm('Confirm all '+pending.length+' pending check-offs?')) return;
+  if (!(await showConfirm('Confirm all '+pending.length+' pending check-offs?', { title:'Confirm check-offs', okLabel:'Confirm' }))) return;   // r369: in-app dialog
   showSpinner('Confirming…');
   try {
     for (var co of pending) {
@@ -2780,9 +2780,9 @@ function wtAbwAddFloor() {
   wtAbwRefreshStep2();
 }
 
-function wtAbwDeleteFloor() {
+async function wtAbwDeleteFloor() {
   if(_wtABW.bldg.floors.length<=1)return;
-  if(!confirm('Delete "'+_wtABW.bldg.floors[_wtABW.s2floor].name+'"?'))return;
+  if(!(await showConfirm('Delete "'+_wtABW.bldg.floors[_wtABW.s2floor].name+'"?', { title:'Delete floor', okLabel:'Delete', danger:true })))return;   // r369: in-app dialog
   _wtABW.bldg.floors.splice(_wtABW.s2floor,1);
   _wtABW.s2floor=Math.max(0,_wtABW.s2floor-1);
   wtAbwRefreshStep2();
@@ -3079,7 +3079,7 @@ async function wtAddFloor(bldgId) {
   var d = wtProjData();
   var existingFloors = (d.floors||[]).filter(function(f){ return f.building_id===bldgId; });
   var nextNum = existingFloors.length + 1;
-  var name = prompt('Floor name:', 'Floor '+nextNum);
+  var name = (await showPrompt('Add floor', 'Floor name:', { value: 'Floor '+nextNum }));   // r369: in-app dialog
   if (!name) return;
   try {
     var { data, error } = await _sb.from('wt_floors').insert({
@@ -3094,9 +3094,9 @@ async function wtAddFloor(bldgId) {
 }
 
 async function wtAddRoom(floorId, bldgId) {
-  var name = prompt('Room / Unit name (e.g. "Unit 204B", "Laundry Room"):');
+  var name = (await showPrompt('Add room', 'Room / Unit name (e.g. "Unit 204B", "Laundry Room"):', {}));   // r369: in-app dialog
   if (!name) return;
-  var unitType = prompt('Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', '2BR');
+  var unitType = (await showPrompt('Add room', 'Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', { value: '2BR' }));   // r369: in-app dialog
   try {
     var d = wtProjData();
     var sortOrder = (d.rooms||[]).filter(function(r){ return r.floor_id===floorId; }).length;
@@ -3117,7 +3117,7 @@ async function wtAddItem(roomId, bldgId) {
 }
 
 async function wtSaveBuildingTemplate(bldgId) {
-  var name = prompt('Template name (e.g. "Smith Properties 2BR Standard Building"):');
+  var name = (await showPrompt('Save building template', 'Template name (e.g. "Smith Properties 2BR Standard Building"):', {}));   // r369: in-app dialog
   if (!name) return;
   var d = wtProjData();
   // Capture full building structure
@@ -3356,8 +3356,8 @@ function wtSaveCatalogItem(itemId) {
   showToast('✅ Catalog updated','success');
 }
 
-function wtDeleteCatalogItem(itemId) {
-  if (!confirm('Remove this item from the catalog?\nThis does not affect items already added to projects.')) return;
+async function wtDeleteCatalogItem(itemId) {
+  if (!(await showConfirm('Remove this item from the catalog?\nThis does not affect items already added to projects.', { title:'Remove catalog item', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
   DB.wtItemCatalog = wtGetCatalog().filter(function(i){ return i.id!==itemId; });
   saveDB();
   var tbl = document.getElementById('wt-catalog-table');
@@ -3540,8 +3540,8 @@ function wtSaveTemplate() {
   showToast('✅ Template saved','success');
 }
 
-function wtDeleteTemplate(tplId) {
-  if (!confirm('Delete this template?')) return;
+async function wtDeleteTemplate(tplId) {
+  if (!(await showConfirm('Delete this template?', { title:'Delete template', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   DB.wtRoomTemplates = wtGetTemplates().filter(function(t){ return t.id!==tplId; });
   saveDB();
   var list = document.getElementById('wt-tmpl-list');
@@ -3680,14 +3680,14 @@ function wtUnitDef(id) {
 }
 
 // ─── WIZARD OPEN / SHOW ───────────────────────────────────────────────────────
-function openNewProjectWizard() {
+async function openNewProjectWizard() {
   if (typeof hasPermission==='function' && !hasPermission('wt.create')) { showToast('You do not have permission to create Work Tracking projects','error'); return; }
   var draft = wtWizLoadDraft();
   // Validate draft is compatible with V5 format (rooms array, not units)
   var draftValid = draft && draft.proj && draft.proj.name && draft.proj.name.trim() &&
     Array.isArray(draft.buildings) && typeof draft.s3bldg === 'number';
   if (draftValid) {
-    if (confirm('You have an unsaved project "'+draft.proj.name+'" in progress (Step '+draft.step+' of 5).\nResume where you left off?')) {
+    if ((await showConfirm('You have an unsaved project "'+draft.proj.name+'" in progress (Step '+draft.step+' of 5).\nResume where you left off?', { title:'Resume project?', okLabel:'Resume' }))) {   // r369: in-app dialog
       _wiz = draft;
       // Ensure buildings have rooms arrays not units (V4→V5 migration)
       (_wiz.buildings||[]).forEach(function(b){
@@ -4163,9 +4163,9 @@ function wtWizS3AddFloor() {
   wtWizRefreshStep3();
 }
 
-function wtWizS3DeleteFloor() {
+async function wtWizS3DeleteFloor() {
   var b=_wiz.buildings[_wiz.s3bldg]; if(!b||b.floors.length<=1) return;
-  if (!confirm('Delete "'+b.floors[_wiz.s3floor].name+'"? All rooms on this floor will be removed.')) return;
+  if (!(await showConfirm('Delete "'+b.floors[_wiz.s3floor].name+'"? All rooms on this floor will be removed.', { title:'Delete floor', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   b.floors.splice(_wiz.s3floor,1);
   _wiz.s3floor=Math.max(0,_wiz.s3floor-1);
   wtWizRefreshStep3();
@@ -4456,7 +4456,7 @@ function wtWizStep5() {
 }
 
 // ─── WIZARD NAVIGATION ────────────────────────────────────────────────────────
-function wtWizNext(fromStep) {
+async function wtWizNext(fromStep) {
   if (fromStep===1) {
     var name=(document.getElementById('wiz-name')||{}).value||'';
     if(!name.trim()){ showToast('Project name is required','warning'); return; }
@@ -4479,7 +4479,7 @@ function wtWizNext(fromStep) {
     });
     if (empties.length) {
       var names = empties.map(function(b){ return '"'+b.name+'"'; }).join(', ');
-      if (!confirm(names+' '+(empties.length>1?'have':'has')+' no rooms and will be created empty. Continue anyway?')) return;
+      if (!(await showConfirm(names+' '+(empties.length>1?'have':'has')+' no rooms and will be created empty. Continue anyway?', { title:'Empty floors', okLabel:'Continue' }))) return;   // r369: in-app dialog
     }
   }
   _wiz.step=fromStep+1;
@@ -5041,7 +5041,7 @@ async function wtSaveAssignments() {
 }
 
 async function wtRemoveAssignment(assignmentId) {
-  if (!confirm('Remove this tech from the project?')) return;
+  if (!(await showConfirm('Remove this tech from the project?', { title:'Remove tech', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
   try {
     if (_sb) {
       var { error } = await _sb.from('wt_assignments').delete().eq('id', assignmentId);
@@ -5124,9 +5124,9 @@ function wtUpdateNotificationBell() {
 // ─── EDIT / DELETE LAYER ──────────────────────────────────────────────────────
 async function wtEditProject() {
   if (!WT.proj) return;
-  var name = prompt('Project name:', WT.proj.name);
+  var name = (await showPrompt('Edit project', 'Project name:', { value: WT.proj.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
-  var cust = prompt('Customer name:', WT.proj.customer_name||'');
+  var cust = (await showPrompt('Edit project', 'Customer name:', { value: WT.proj.customer_name||'' }));   // r369: in-app dialog
   try {
     await _sb.from('wt_projects').update({ name:name.trim(), customer_name:cust||null, updated_at:new Date().toISOString() }).eq('id',WT.proj.id);
     WT.proj.name = name.trim(); WT.proj.customer_name = cust||null;
@@ -5141,7 +5141,7 @@ async function wtEditBuilding(bldgId) {
   var d = wtProjData();
   var b = (d.buildings||[]).find(function(x){ return x.id===bldgId; });
   if (!b) return;
-  var name = prompt('Building name:', b.name);
+  var name = (await showPrompt('Edit building', 'Building name:', { value: b.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
   try {
     await _sb.from('wt_buildings').update({ name:name.trim() }).eq('id',bldgId);
@@ -5170,7 +5170,7 @@ async function wtDeleteBuilding(bldgId) {
   var d = wtProjData();
   var b = (d.buildings||[]).find(function(x){ return x.id===bldgId; });
   if (!b) return;
-  if (!confirm('Delete "'+b.name+'" and ALL its floors, rooms, and items? This cannot be undone.')) return;
+  if (!(await showConfirm('Delete "'+b.name+'" and ALL its floors, rooms, and items? This cannot be undone.', { title:'Delete building', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   try {
     // Cascade descendants first (all carry building_id except checkoffs, keyed by item_id).
     var itemIds = (d.items||[]).filter(function(x){ return x.building_id===bldgId; }).map(function(x){ return x.id; });
@@ -5197,7 +5197,7 @@ async function wtEditFloor(floorId) {
   var d = wtProjData();
   var f = (d.floors||[]).find(function(x){ return x.id===floorId; });
   if (!f) return;
-  var name = prompt('Floor name:', f.name);
+  var name = (await showPrompt('Edit floor', 'Floor name:', { value: f.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
   try {
     await _sb.from('wt_floors').update({ name:name.trim() }).eq('id',floorId);
@@ -5211,7 +5211,7 @@ async function wtDeleteFloor(floorId) {
   var d = wtProjData();
   var f = (d.floors||[]).find(function(x){ return x.id===floorId; });
   if (!f) return;
-  if (!confirm('Delete "'+f.name+'" and all its rooms and items?')) return;
+  if (!(await showConfirm('Delete "'+f.name+'" and all its rooms and items?', { title:'Delete floor', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   try {
     // Rooms carry floor_id; items carry room_id (not floor_id), so cascade items by their room ids.
     var roomIds = (d.rooms||[]).filter(function(r){ return r.floor_id===floorId; }).map(function(r){ return r.id; });
@@ -5238,9 +5238,9 @@ async function wtEditRoom(roomId) {
   var d = wtProjData();
   var r = (d.rooms||[]).find(function(x){ return x.id===roomId; });
   if (!r) return;
-  var name = prompt('Room name / number:', r.name);
+  var name = (await showPrompt('Edit room', 'Room name / number:', { value: r.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
-  var utype = prompt('Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', r.unit_type||'');
+  var utype = (await showPrompt('Edit room', 'Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', { value: r.unit_type||'' }));   // r369: in-app dialog
   try {
     await _sb.from('wt_rooms').update({ name:name.trim(), room_number:name.trim(), unit_type:utype||null }).eq('id',roomId);
     r.name = name.trim(); r.room_number = name.trim(); r.unit_type = utype||null;
@@ -5252,7 +5252,7 @@ async function wtEditRoom(roomId) {
 async function wtDeleteRoom(roomId) {
   var d = wtProjData();
   var r = (d.rooms||[]).find(function(x){ return x.id===roomId; });
-  if (!r || !confirm('Delete room "'+r.name+'" and all its items?')) return;
+  if (!r || !(await showConfirm('Delete room "'+r.name+'" and all its items?', { title:'Delete room', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   try {
     var itemIds = (d.items||[]).filter(function(x){ return x.room_id===roomId; }).map(function(x){ return x.id; });
     await _wtDelCheckoffsForItems(itemIds);
@@ -5274,7 +5274,7 @@ async function wtEditItem(itemId) {
   var d = wtProjData();
   var item = (d.items||[]).find(function(x){ return x.id===itemId; });
   if (!item) return;
-  var name = prompt('Item name:', item.name);
+  var name = (await showPrompt('Edit item', 'Item name:', { value: item.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
   try {
     await _sb.from('wt_items').update({ name:name.trim(), updated_at:new Date().toISOString() }).eq('id',itemId);
@@ -5287,7 +5287,7 @@ async function wtEditItem(itemId) {
 async function wtDeleteItem(itemId) {
   var d = wtProjData();
   var item = (d.items||[]).find(function(x){ return x.id===itemId; });
-  if (!item || !confirm('Delete item "'+item.name+'"?')) return;
+  if (!item || !(await showConfirm('Delete item "'+item.name+'"?', { title:'Delete item', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   try {
     await _sb.from('wt_checkoffs').delete().eq('item_id',itemId);
     var res = await _sb.from('wt_items').delete().eq('id',itemId).select('id');
@@ -7702,8 +7702,8 @@ function saveTermsAdmin(btn){
   var note=document.getElementById('terms-admin-saved'); if(note){ note.style.display='inline'; setTimeout(function(){ note.style.display='none'; }, 2500); }
 }
 
-function resetTermsAdmin(){
-  var go = (typeof confirm==='function') ? confirm('Reset the clause library, core terms, and job-type templates back to the built-in defaults? Any custom edits you saved will be removed.') : true;
+async function resetTermsAdmin(){
+  var go = (await showConfirm('Reset the clause library, core terms, and job-type templates back to the built-in defaults? Any custom edits you saved will be removed.', { title:'Reset terms', okLabel:'Reset', danger:true }));   // r369: in-app dialog
   if (!go) return;
   // (r202) An empty string reverts to the code seed and propagates through the merge (a key deletion
   // cannot — the merge only adds/updates keys present in the delta).
@@ -8773,7 +8773,7 @@ function saveEmailSendSettings(){
 }
 
 async function testClickSendSMS() {
-  var phone = prompt('Enter a phone number to send a test SMS to (10 digits):');
+  var phone = (await showPrompt('Test SMS', 'Enter a phone number to send a test SMS to (10 digits):', {}));   // r369: in-app dialog
   if (!phone) return;
   showToast('Sending test SMS...','info',2000);
   var _coT = (typeof coLabel==='function' ? coLabel() : '');
@@ -8836,10 +8836,10 @@ function exportCatalogCSV() {
 }
 
 // ---- CATALOG IMPORT ----
-function handleCatalogImport(input) {
+async function handleCatalogImport(input) {
   const file=input.files[0]; if(!file) return;
   const reader=new FileReader();
-  reader.onload=function(e){
+  reader.onload=async function(e){
     try {
       const parsed=parseCSV(e.target.result);
       if(parsed.length<2){showImportResult('catalog-import-result',false,'File appears empty — need header + at least one row.');return;}
@@ -8858,7 +8858,7 @@ function handleCatalogImport(input) {
         seq++;
       });
       if(!items.length){showImportResult('catalog-import-result',false,'No valid items found.');input.value='';return;}
-      if(!confirm('Import '+items.length+' catalog items? This REPLACES your current catalog ('+((DB.catalog||[]).length)+' items). Quotes are not affected.')){input.value='';return;}
+      if(!(await showConfirm('Import '+items.length+' catalog items? This REPLACES your current catalog ('+((DB.catalog||[]).length)+' items). Quotes are not affected.', { title:'Import catalog', okLabel:'Import', danger:true }))){input.value='';return;}   // r369: in-app dialog
       DB.catalog=items; DB.catalogVersion='custom-'+Date.now(); saveDB(); input.value='';
       showImportResult('catalog-import-result',true,'✓ Imported '+items.length+' catalog items successfully.');
     } catch(err){showImportResult('catalog-import-result',false,'Parse error: '+err.message);input.value='';}
@@ -8878,10 +8878,10 @@ function exportTemplatesCSV() {
 }
 
 // ---- TEMPLATES IMPORT ----
-function handleTemplatesImport(input) {
+async function handleTemplatesImport(input) {
   const file=input.files[0]; if(!file) return;
   const reader=new FileReader();
-  reader.onload=function(e){
+  reader.onload=async function(e){
     try {
       const parsed=parseCSV(e.target.result);
       if(parsed.length<2){showImportResult('templates-import-result',false,'File appears empty.');return;}
@@ -8905,7 +8905,7 @@ function handleTemplatesImport(input) {
       const templates=tplOrder.map(function(k){return tplMap[k];});
       if(!templates.length){showImportResult('templates-import-result',false,'No valid templates found.');input.value='';return;}
       const summary=templates.slice(0,5).map(function(t){return t.name+' ('+t.items.length+' items)';}).join('\n')+(templates.length>5?'\n+ '+(templates.length-5)+' more...':'');
-      if(!confirm('Import '+templates.length+' templates?\n\n'+summary+'\n\nReplaces current templates ('+(DB.templates||[]).length+'). Quotes unaffected. Continue?')){input.value='';return;}
+      if(!(await showConfirm('Import '+templates.length+' templates?\n\n'+summary+'\n\nReplaces current templates ('+(DB.templates||[]).length+'). Quotes unaffected. Continue?', { title:'Import templates', okLabel:'Import', danger:true }))){input.value='';return;}   // r369: in-app dialog
       DB.templates=templates; saveDB(); input.value='';
       if(typeof renderTplLibrary==='function') renderTplLibrary();
       if(typeof renderTemplates==='function') renderTemplates();
@@ -8923,11 +8923,11 @@ function exportData() {
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='tcss-probid-backup-'+getTodayISO()+'.json'; a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
 }
-function importData() {
+async function importData() {
   const input=document.getElementById('import-file'); if(!input) return;
-  input.onchange=function(e){
+  input.onchange=async function(e){
     const file=e.target.files[0]; if(!file) return;
-    if(!confirm('Restore from backup? This REPLACES all current data — quotes, jobs, customers, catalog, templates, settings. Cannot be undone. Continue?')){input.value='';return;}
+    if(!(await showConfirm('Restore from backup? This REPLACES all current data — quotes, jobs, customers, catalog, templates, settings. Cannot be undone. Continue?', { title:'Restore from backup', okLabel:'Restore', danger:true }))){input.value='';return;}   // r369: in-app dialog
     const reader=new FileReader();
     reader.onload=function(ev){
       try {
@@ -8953,9 +8953,9 @@ function importData() {
   };
   input.click();
 }
-function clearData() {
-  if(!confirm('CLEAR ALL DATA?\n\nPermanently deletes ALL quotes, jobs, customers, contacts, catalog, templates, and settings.\n\nThis CANNOT be undone.')) return;
-  if(!confirm('Last warning — everything will be gone. Are you absolutely sure?')) return;
+async function clearData() {
+  if(!(await showConfirm('CLEAR ALL DATA?\n\nPermanently deletes ALL quotes, jobs, customers, contacts, catalog, templates, and settings.\n\nThis CANNOT be undone.', { title:'Clear all data', okLabel:'Clear', danger:true }))) return;   // r369: in-app dialog
+  if(!(await showConfirm('Last warning — everything will be gone. Are you absolutely sure?', { title:'Clear all data', okLabel:'Clear', danger:true }))) return;   // r369: in-app dialog
   localStorage.removeItem(DB_KEY); showToast('All data cleared','info'); location.reload();
 }
 
@@ -9895,8 +9895,8 @@ function applyLogoEverywhere(dataUrl) {
   }
 }
 
-function removeLogo() {
-  if (!confirm('Remove the company logo?')) return;
+async function removeLogo() {
+  if (!(await showConfirm('Remove the company logo?', { title:'Remove logo', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
   DB.settings.logoDataUrl = null;
   saveDB();
   applyLogoEverywhere(null);

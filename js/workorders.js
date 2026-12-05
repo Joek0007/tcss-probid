@@ -2327,9 +2327,9 @@ function woCreateWTProject() {
   // wtOpenFromWorkOrder().
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (typeof goPage==='function') goPage('worktracking');
-  setTimeout(function(){
+  setTimeout(async function(){
     if (typeof openNewProjectWizard !== 'function') return;
-    openNewProjectWizard();
+    await openNewProjectWizard();   // r369: it may ask 'Resume draft?' in-app — pre-fill only after it opens
     setTimeout(function(){
       var nameEl = document.getElementById('wiz-name');
       var custEl = document.getElementById('wiz-cust');
@@ -4824,9 +4824,9 @@ async function wtOpenFromWorkOrder() {
   // No project yet — launch wizard pre-filled with WO data
   if (!(await showConfirm('No Work Tracking project found for this work order.\nLaunch the wizard to create one?', { title:'Work Tracking', okLabel:'Launch wizard' }))) return;   // r367
   goPage('worktracking');
-  setTimeout(function(){
+  setTimeout(async function(){
     if (typeof openNewProjectWizard !== 'function') return;
-    openNewProjectWizard();
+    await openNewProjectWizard();   // r369: it may ask 'Resume draft?' in-app — pre-fill only after it opens
     // Pre-fill after wizard opens
     setTimeout(function(){
       var nameEl = document.getElementById('wiz-name');
