@@ -4323,6 +4323,12 @@ function _fireCustomerModuleAlert(cust, key, title, icon){
 window._fireCustomerModuleAlert = _fireCustomerModuleAlert;
 
 function openInvoiceModal(job) {
+  // r365: older expenses are no longer kept in memory for every WO — load this WO's full set first, then build.
+  if (job && job.woId && typeof ensureWOExpensesLoaded === 'function' && typeof _ondemandExpWOIds !== 'undefined' && !_ondemandExpWOIds[job.woId] && !job._expLoaded) {
+    var _j2 = Object.assign({}, job, { _expLoaded: true });
+    ensureWOExpensesLoaded(job.woId).then(function(){ openInvoiceModal(_j2); }, function(){ openInvoiceModal(_j2); });
+    return;
+  }
   // Invoice number is NOT allocated here anymore. Opening (and cancelling) the
   // modal used to burn a number off the counter; now the authoritative number is
   // allocated atomically on SAVE (saveAndPrintInvoice), so cancels cost nothing.

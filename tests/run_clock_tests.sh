@@ -99,6 +99,7 @@ echo "── r361 tools Check Out reachable on a phone ──"; node tests/tools
 echo "── r362 one full sync at a time (prod tab freeze) ──"; node tests/sync_single_flight_r362.test.js
 echo "── r363 never compress a big DB on the page ──"; node tests/pack_never_blocks_main_r363.test.js
 echo "── r364 retired junk jobs leave the local cache ──"; node tests/retire_junk_jobs_r364.test.js
+echo "── r365 older expenses are not kept forever ──"; node tests/expenses_window_trim_r365.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

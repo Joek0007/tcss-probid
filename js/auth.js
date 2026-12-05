@@ -2206,7 +2206,11 @@ async function _syncAllFromCloudImpl(silent) {
           if (!e || !e.id || _expHave[e.id] || delWE.indexOf(String(e.id)) >= 0) return;
           var _old = (!e.createdAt || e.createdAt < _expCut);
           var _localUnsynced = (e._synced !== true);
-          if (_old || _localUnsynced) _mappedExp.push(e);
+          // r365: an OLDER confirmed row is kept only if its WO's expenses were loaded on demand THIS session.
+          // Before, every older row ever loaded stayed forever (prod: all 8,292 since 2015, ~3.6 MB, re-packed every save);
+          // they reload per WO when that WO / vehicle / invoice is opened (ensureWOExpensesLoaded / ForIds).
+          var _openedThisSession = !!(e.woId && _ondemandExpWOIds[e.woId]);
+          if (_localUnsynced || (_old && _openedThisSession)) _mappedExp.push(e);
         });
         DB.woExpenses = _mappedExp;
         _mappedExp.forEach(function(e){ if(e&&e._synced===true) _officeMarkSynced('wo_expenses', e); });  // r75: seed changed-only baseline
