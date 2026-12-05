@@ -97,6 +97,7 @@ echo "── r359 deleted customers/contacts/team never load ──"; node tests
 echo "── r360 email identity from Settings only (no hard-coded company domain/mailbox) ──"; node tests/email_identity_from_settings_r360.test.js
 echo "── r361 tools Check Out reachable on a phone ──"; node tests/tools_phone_checkout_r361.test.js
 echo "── r362 one full sync at a time (prod tab freeze) ──"; node tests/sync_single_flight_r362.test.js
+echo "── r363 never compress a big DB on the page ──"; node tests/pack_never_blocks_main_r363.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

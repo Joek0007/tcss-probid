@@ -213,26 +213,48 @@ function _getPackWorker(){
     var blob = new Blob([code], {type:'application/javascript'});
     _packWorker = new Worker(URL.createObjectURL(blob));
     _packWorker.onmessage = function(e){ var d=e.data||{}; var cb=_packCbs[d.id]; if(cb){ delete _packCbs[d.id]; cb(d); } };
-    _packWorker.onerror   = function(){ _packWorkerDead = true; try{ _packWorker.terminate(); }catch(_){} _packWorker = null; };
+    _packWorker.onerror   = function(){ _packWorkerDead = true; try{ _packWorker.terminate(); }catch(_){} _packWorker = null;
+      var ids = Object.keys(_packCbs); ids.forEach(function(k){ var cb=_packCbs[k]; delete _packCbs[k]; try{ cb({ error:'worker died' }); }catch(_){} }); };   // r363: release a waiting job
     return _packWorker;
   } catch(e){ _packWorkerDead = true; return null; }
 }
 // Resolve to the packed ("\u0001Z"+compressed) string; compress in the worker, fall back
 // to the synchronous pack on any failure.
-function _dbPackAsync(obj){
+// r363 — measured on prod 2026-12-04: the local DB is 17.5 MB as JSON; LZ compression costs ~1.24 s/MB (~21 s).
+// Several pack jobs (persist, post-sync, restore point) queued in the worker, a later one passed its 60 s timer and the
+// old code then compressed SYNCHRONOUSLY on the main thread → the page froze 19–21 s per job (long tasks 20,662 ms and
+// 19,321 ms recorded). Now: ONE worker job at a time; per kind only the NEWEST waiting job is kept (an older waiting
+// one resolves null = skipped); no timeout fallback; the synchronous pack is only allowed for small objects.
+// A null result means "not packed this time" — every caller skips the write (the next save tries again).
+var _PACK_SYNC_MAX = 1024 * 1024;            // only pack on the main thread below ~1 MB of JSON
+var _packBusy = false, _packWaiting = {};    // kind -> { obj, resolve }
+function _dbPackAsync(obj, kind){
   _stampEnv(obj);
+  kind = kind || 'cache';
   return new Promise(function(resolve){
-    var json;
-    try { json = JSON.stringify(obj); } catch(e){ resolve(_dbPack(obj)); return; }
-    var w = _getPackWorker();
-    if (!w){ resolve(_dbPack(obj)); return; }
-    var id = ++_packSeq, settled = false;
-    _packCbs[id] = function(d){ if(settled) return; settled = true;
-      resolve((d && !d.error && d.compressed != null) ? ("\u0001Z" + d.compressed) : _dbPack(obj)); };
-    try { w.postMessage({ id:id, json:json }); }
-    catch(e){ delete _packCbs[id]; resolve(_dbPack(obj)); return; }
-    setTimeout(function(){ if(!settled && _packCbs[id]){ settled=true; delete _packCbs[id]; resolve(_dbPack(obj)); } }, 60000);
+    var prev = _packWaiting[kind];
+    if (prev) prev.resolve(null);            // superseded by newer data — skip the older one
+    _packWaiting[kind] = { obj: obj, resolve: resolve };
+    _packPump();
   });
+}
+function _packPump(){
+  if (_packBusy) return;
+  var kinds = Object.keys(_packWaiting); if (!kinds.length) return;
+  var job = _packWaiting[kinds[0]]; delete _packWaiting[kinds[0]];
+  var json;
+  try { json = JSON.stringify(job.obj); } catch(e){ job.resolve(null); _packPump(); return; }
+  var w = _getPackWorker();
+  if (!w){ job.resolve(json.length <= _PACK_SYNC_MAX ? _dbPack(job.obj) : null); _packPump(); return; }
+  _packBusy = true;
+  var id = ++_packSeq;
+  var _settled = false;
+  function done(v){ if (_settled) return; _settled = true; clearTimeout(_guard); _packBusy = false; job.resolve(v); _packPump(); }
+  // a hung worker must not block every later save: after 3 min release the queue and SKIP this write (no main-thread pack)
+  var _guard = setTimeout(function(){ delete _packCbs[id]; done(null); }, 180000);
+  _packCbs[id] = function(d){ done((d && !d.error && d.compressed != null) ? ("\u0001Z" + d.compressed) : (json.length <= _PACK_SYNC_MAX ? _dbPack(job.obj) : null)); };
+  try { w.postMessage({ id:id, json:json }); }
+  catch(e){ delete _packCbs[id]; done(json.length <= _PACK_SYNC_MAX ? _dbPack(job.obj) : null); }
 }
 
 // Debounced, coalesced local persist. Rapid changes never queue multiple compressions.
@@ -246,7 +268,8 @@ function _doLocalPersist(){
   _persistTimer = null;
   if (!_persistPending) return;
   _persistPending = false; _persistInFlight = true;
-  _dbPackAsync(DB).then(function(packed){
+  _dbPackAsync(DB, 'cache').then(function(packed){
+    if (packed == null) return;   // r363: not packed this round (superseded / too big for the main thread)
     try { localStorage.setItem(DB_KEY, packed); }
     catch(e){ _persistQuotaFallback(e); }
   }).catch(function(){}).then(function(){
@@ -262,7 +285,8 @@ function _persistQuotaFallback(e){
       if (slim.wtItemCatalog && slim.wtItemCatalog.length > 0 && slim.wtItemCatalog[0].id && slim.wtItemCatalog[0].id.startsWith('itm_')) delete slim.wtItemCatalog;
       if (slim.wtRoomTemplates && slim.wtRoomTemplates.length > 0 && slim.wtRoomTemplates[0].id && slim.wtRoomTemplates[0].id.startsWith('tpl_')) delete slim.wtRoomTemplates;
       if (slim.wtBuildingTypes) delete slim.wtBuildingTypes;
-      _dbPackAsync(slim).then(function(p2){
+      _dbPackAsync(slim, 'cache-slim').then(function(p2){
+        if (p2 == null) return;
         try { localStorage.setItem(DB_KEY, p2); console.warn('saveDB: trimmed WT defaults to fit quota'); }
         catch(e2){ console.error('saveDB: quota still exceeded after trim', e2); if (typeof showToast==='function') showToast('Storage full — please clear old data or use a different browser profile','error'); }
       });
@@ -477,7 +501,8 @@ function restoreFromBackupFile(input) {
 // compression here was a second source of the whole-app freeze).
 function _saveRestorePoint(tag) {
   try {
-    _dbPackAsync({ tag: tag||'snapshot', at: new Date().toISOString(), db: DB }).then(function(packed){
+    _dbPackAsync({ tag: tag||'snapshot', at: new Date().toISOString(), db: DB }, 'restore').then(function(packed){
+      if (packed == null) return;
       idbSet(BACKUP_LASTGOOD_KEY, packed).catch(function(e){ console.warn('[Backup] restore-point skipped:', e && e.name); });
     });
   } catch(e) { console.warn('[Backup] restore-point skipped:', e && e.name); }
@@ -488,7 +513,8 @@ function _saveDailySnapshot() {
   try {
     idbGet(BACKUP_DAILY_KEY).then(function(raw){
       if (raw) { try { var last = _dbUnpack(raw); if (last && last.at && (new Date() - new Date(last.at)) < 20*60*60*1000) return; } catch(e){} }
-      _dbPackAsync({ at: new Date().toISOString(), db: DB }).then(function(packed){
+      _dbPackAsync({ at: new Date().toISOString(), db: DB }, 'daily').then(function(packed){
+        if (packed == null) return;
         idbSet(BACKUP_DAILY_KEY, packed).catch(function(e){ console.warn('[Backup] daily snapshot skipped:', e && e.name); });
       });
     }).catch(function(){ /* idb unavailable — skip the daily snapshot, cloud is authoritative */ });

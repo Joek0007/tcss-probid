@@ -2547,7 +2547,7 @@ async function _syncAllFromCloudImpl(silent) {
     if (pruneNotifyRecipients()) { try { await _pushSettingsToCloud(); } catch(e) {} }
   } catch(e) {}
   // Persist the freshly-pulled data off the main thread (no push — data came FROM cloud).
-  try { _dbPackAsync(DB).then(function(p){ try{ localStorage.setItem(DB_KEY, p); }catch(e){} }); } catch(e) {}
+  try { if (typeof _scheduleLocalPersist==='function') _scheduleLocalPersist(); } catch(e) {}   // r363: one coalesced, off-thread persist
   // (fix 2026-10-06) A Save made DURING this sync was NOT pushed: saveDB() skips the
   // cloud push while _syncInProgress is true (core.js). Previously this line
   // unconditionally cancelled the push timer, stranding those edits unpushed until the
@@ -2919,7 +2919,9 @@ async function flushStockSync() {
       if (!error) { _dequeueStockSync(op.id); done++; }
     } catch (e) { /* keep queued */ }
   }
-  try { saveDB(); } catch(e) {}
+  // r363: save only when the queue changed. pushAllToCloud calls this every pass, and saveDB() schedules another
+  // pushAllToCloud 2 s later — an unconditional save here kept the full push running forever on an idle page.
+  if (done) { try { saveDB(); } catch(e) {} }
   if (typeof _updateOfflineIndicator === 'function') _updateOfflineIndicator();
   return { done: done, left: (DB.stockSyncQueue || []).length };
 }
@@ -3587,7 +3589,7 @@ async function pushAllToCloud() {
       // Only confirmed cloud deletes (a row actually came back from .select) clear the
       // tombstone; blocked/no-op deletes stay tombstoned so the row never resurrects.
       DB.deletedIds = {quotes:keepQ, team:keepT, customers:keepC, contacts:keepCt, jobs:keepJ, catalog:keepCat, templates:keepTmpl, inventory:keepInv, workOrders:keepWO, purchaseOrders:keepPO, timeEntries:keepTE, contracts:keepCon, recurringContracts:keepRC, woParts:keepWP, woLabor:keepWL, woExpenses:keepWE, woChecklist:keepWCl, invoices:keepInvoices};
-      try { _dbPackAsync(DB).then(function(p){ try{ localStorage.setItem(DB_KEY, p); }catch(e){} }); } catch(e) {}
+      try { if (typeof _scheduleLocalPersist==='function') _scheduleLocalPersist(); } catch(e) {}   // r363: one coalesced, off-thread persist
     }
     // Push settings to company_settings (single row, id=1)
     if (typeof _settingsMerge==='function' && _settingsMerge()) {

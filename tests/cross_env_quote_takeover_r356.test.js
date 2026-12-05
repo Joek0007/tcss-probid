@@ -40,7 +40,7 @@ ok('same-env cache loads', _cacheEnvVerdict({ _env:'staging' }, 'staging') === '
 ok('a prod-stamped cache in a staging tab is foreign', _cacheEnvVerdict({ _env:'prod' }, 'staging') === 'foreign');
 ok('a staging-stamped cache in a prod tab is foreign', _cacheEnvVerdict({ _env:'staging' }, 'prod') === 'foreign');
 ok('an unstamped (pre-r356) cache is kept as legacy — real unsynced prod edits are never thrown away on a guess', _cacheEnvVerdict({ quotes:[] }, 'prod') === 'legacy');
-ok('both pack paths stamp the environment', /function _dbPack\(obj\)\{ _stampEnv\(obj\);/.test(core) && /function _dbPackAsync\(obj\)\{\s*\n\s*_stampEnv\(obj\);/.test(core));
+ok('both pack paths stamp the environment', /function _dbPack\(obj\)\{ _stampEnv\(obj\);/.test(core) && /function _dbPackAsync\(obj(, kind)?\)\{\s*\n\s*_stampEnv\(obj\);/.test(core));
 ok('loadDB quarantines a foreign cache to IndexedDB and removes it before loading', /_verdict === 'foreign'/.test(core) && /idbSet\(_qk, raw\)/.test(core) && /localStorage\.removeItem\(DB_KEY\)/.test(core) && /parsed = \{\};/.test(core));
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);
