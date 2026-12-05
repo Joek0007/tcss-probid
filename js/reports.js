@@ -299,6 +299,14 @@ function getQData(id) {
     // The old form fell back to existing.brand whenever the picker read TCSS, so a DCC quote could never be
     // switched back to TCSS (Q-2073). Only fall back to the saved brand if the picker element is absent.
     brand: (function(){ var _bs=document.getElementById('qq-brand'); if(_bs && (_bs.value==='DCC'||_bs.value==='TCSS')) return _bs.value; return (existing && existing.brand==='DCC') ? 'DCC' : 'TCSS'; })(),   // r186 DCC brand
+    // r373 (rule 67): a person in several companies → the quote's company follows its letterhead on every editor save;
+    // everyone else keeps the saved company (a brand-new quote is stamped by coStamp when it is first sent).
+    ownerCo: (function(){
+      var _m = (typeof coMine==='function') ? coMine() : null;
+      if (_m && _m.multi && typeof coFromBrand==='function') { var _bs=document.getElementById('qq-brand'); return coFromBrand(_bs ? _bs.value : (existing && existing.brand)); }
+      return (existing && existing.ownerCo) || null;
+    })(),
+    _coExisting: (existing && existing._synced === true) ? true : undefined,   // r373: a cloud-confirmed quote is never re-stamped (see coStamp)
     followupDate: (document.getElementById('qq-followup')||{}).value || calcFollowupDate((document.getElementById('qq-dt')||{}).value || ''),
     createdDate: createdVal,
     laborRate: getLaborRate(),

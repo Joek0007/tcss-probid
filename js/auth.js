@@ -365,7 +365,7 @@ function _recHash(rec){
 // cured). Hash ONLY the fields that round-trip through the cloud (exactly what _pushWOToCloud sends),
 // with falsy values collapsed to '' to mirror the push's `|| null` coercions, so a value and its
 // cloud round-tripped form hash identically and only a real content change flips the hash.
-var _WO_HASH_KEYS = ['woNumber','customerId','customerName','vehicleId','contactId','description','workPerformed','status','serviceType','priority','serviceRep','refNum','siteAddr','siteCity','siteState','siteZip','laborRate','taxRate','dateRequested','scheduledDate','scheduledTime','scheduledDuration','wtProjectId','jobId','quoteId','dateFollowup','dateOpened','dateClosed','internalNotes','invoiceId','assignedTechs','createdBy','createdByName','parentWoId','isChangeOrder','changeOrderReason','brand'];
+var _WO_HASH_KEYS = ['woNumber','customerId','customerName','vehicleId','contactId','description','workPerformed','status','serviceType','priority','serviceRep','refNum','siteAddr','siteCity','siteState','siteZip','laborRate','taxRate','dateRequested','scheduledDate','scheduledTime','scheduledDuration','wtProjectId','jobId','quoteId','dateFollowup','dateOpened','dateClosed','internalNotes','invoiceId','assignedTechs','createdBy','createdByName','parentWoId','isChangeOrder','changeOrderReason','brand','ownerCo'];   // r373: + ownerCo (a company change alone must be pushed)
 function _woHash(wo){
   if (!wo || typeof wo !== 'object') return '';
   var parts = [];
@@ -803,7 +803,7 @@ function _mapPORow(p){
     approvalRequired:!!p.approval_required, approved:(p.approved!==false), approvedByName:p.approved_by_name, approvedAt:p.approved_at,
     vendorInvNum:p.vendor_invoice_num, vendorInvAmt:p.vendor_invoice_amount,
     readyToPay:!!p.ready_to_pay, rfqId:p.rfq_id||null, createdBy:p.created_by, createdByName:p.created_by_name,
-    createdAt:p.created_at, updatedAt:p.updated_at, brand:p.brand||null,
+    createdAt:p.created_at, updatedAt:p.updated_at, brand:p.brand||null, ownerCo:p.owner_co||null,   // r373
     items:(p.po_line_items||[]).sort(function(a,b){return (a.sort_order||0)-(b.sort_order||0);}).map(function(li){
       return { id:li.id, desc:li.description, partNum:li.part_num, qtyOrdered:li.qty_ordered, qtyReceived:li.qty_received, unitCost:li.unit_cost, _woPartId:li.wo_part_id||null };
     })
@@ -850,7 +850,7 @@ async function fetchInvoicesCloud(opts){
     var r = await q;
     if (r.error) return { data: [], error: r.error };
     var del = (DB.deletedIds && DB.deletedIds.invoices) || [];
-    var rows = (r.data||[]).filter(function(x){ return del.indexOf(x.id)===-1; }).map(function(x){ var d=x.data||{}; d._synced=true; return d; });
+    var rows = (r.data||[]).filter(function(x){ return del.indexOf(x.id)===-1; }).map(function(x){ var d=x.data||{}; d._synced=true; if (!d.ownerCo && x.owner_co) d.ownerCo = x.owner_co; return d; });   // r373: + company
     return { data: rows, error: null };
   } catch(e){ return { data: [], error: e.message||e }; }
 }
@@ -902,7 +902,7 @@ async function fetchInvoiceById(id){
   try {
     var r = await _sb.from('app_invoices').select('*').eq('id', id).limit(1);
     if (r.error || !r.data || !r.data.length) return null;
-    var d = r.data[0].data || {}; d._synced=true;
+    var d = r.data[0].data || {}; d._synced=true; if (!d.ownerCo && r.data[0].owner_co) d.ownerCo = r.data[0].owner_co;   // r373
     // cache into memory so downstream reprint/print/pay lookups by id succeed
     if (d.id && !(DB.invoices||[]).some(function(i){return i.id===d.id;})) { (DB.invoices=DB.invoices||[]).push(d); }
     return d;
@@ -912,7 +912,7 @@ async function fetchInvoiceById(id){
 // Map a work_orders DB row -> the in-memory WO object shape. Shared by the sync pull
 // and the on-demand fetchers so all three stay identical.
 function _mapWORow(w){
-  return { id:w.id, woNumber:w.wo_number, customerId:w.customer_id, customerName:w.customer_name, vehicleId:w.vehicle_id||null, contactId:w.contact_id, description:w.description, workPerformed:w.work_performed, status:w.status, serviceType:w.service_type, priority:w.priority, serviceRep:w.service_rep, refNum:w.reference_num, siteId:w.site_id||'', siteAddr:w.site_address, siteCity:w.site_city, siteState:w.site_state, siteZip:w.site_zip, laborRate:w.labor_rate, taxRate:w.tax_rate, dateRequested:w.date_requested, dateFollowup:w.date_followup, dateOpened:w.date_opened, dateClosed:w.date_closed, internalNotes:w.internal_notes, invoiceId:w.invoice_id, jobId:w.job_id, quoteId:w.quote_id, assignedTechs:w.assigned_techs||[], assignedTechIds:w.assigned_tech_ids||[], scheduledDate:w.scheduled_date||'', scheduledTime:w.scheduled_time||'', scheduledDuration:(w.scheduled_duration!=null?w.scheduled_duration:null), wtProjectId:w.wt_project_id||null, parentWoId:w.parent_wo_id||null, isChangeOrder:w.is_change_order||false, changeOrderReason:w.change_order_reason||null, createdBy:w.created_by, createdByName:w.created_by_name, createdAt:w.created_at, updatedAt:w.updated_at, brand:w.brand||null, legacyStatus:w.legacy_status||null };
+  return { id:w.id, woNumber:w.wo_number, customerId:w.customer_id, customerName:w.customer_name, vehicleId:w.vehicle_id||null, contactId:w.contact_id, description:w.description, workPerformed:w.work_performed, status:w.status, serviceType:w.service_type, priority:w.priority, serviceRep:w.service_rep, refNum:w.reference_num, siteId:w.site_id||'', siteAddr:w.site_address, siteCity:w.site_city, siteState:w.site_state, siteZip:w.site_zip, laborRate:w.labor_rate, taxRate:w.tax_rate, dateRequested:w.date_requested, dateFollowup:w.date_followup, dateOpened:w.date_opened, dateClosed:w.date_closed, internalNotes:w.internal_notes, invoiceId:w.invoice_id, jobId:w.job_id, quoteId:w.quote_id, assignedTechs:w.assigned_techs||[], assignedTechIds:w.assigned_tech_ids||[], scheduledDate:w.scheduled_date||'', scheduledTime:w.scheduled_time||'', scheduledDuration:(w.scheduled_duration!=null?w.scheduled_duration:null), wtProjectId:w.wt_project_id||null, parentWoId:w.parent_wo_id||null, isChangeOrder:w.is_change_order||false, changeOrderReason:w.change_order_reason||null, createdBy:w.created_by, createdByName:w.created_by_name, createdAt:w.created_at, updatedAt:w.updated_at, brand:w.brand||null, ownerCo:w.owner_co||null, legacyStatus:w.legacy_status||null };   // r373: + ownerCo
 }
 
 // On-demand work-order fetch (Phase-2 load-on-demand). The sync keeps only a bounded
@@ -1223,6 +1223,7 @@ async function loadCurrentUserProfile() {
   }
   if (res.data) {
     _currentUser = res.data;
+    try { if (typeof coLoadRegistry === 'function') coLoadRegistry(); } catch(e){}   // r373: companies registry (cached for offline)
     // r17: cache the profile so identity + role + permissions survive going offline (field techs
     // with no signal). Restored below when the profiles network call can't be reached.
     try { localStorage.setItem('probid_profileCache', JSON.stringify({ uid: uid, profile: res.data, at: Date.now() })); } catch(e){}
@@ -1725,6 +1726,7 @@ async function _syncAllFromCloudImpl(silent) {
             ph: q.phone || null,
             em: q.email || null,
             portalView: q.portal_view || null,   // r339: what the approval page shows (copied from the client proposal)
+            ownerCo: q.owner_co || null,          // r373: owning company
             siteId: q.site_id || '',   // r341: saved job site link
             adStreet: q.site_address || null,
             adCity: q.site_city || null,
@@ -1808,7 +1810,7 @@ async function _syncAllFromCloudImpl(silent) {
         // (deleted) was kept whenever the cached copy lacked _synced, and re-sent as active (deleted-but-active zombie).
         var localOnlyCusts = (DB.customers||[]).filter(function(c){ return c.id && !cloudCustIds.has(String(c.id)) && delC.indexOf(String(c.id)) < 0 && (!cCloudComplete || _keepCloudMissing('customers', c)); });
         var cloudCusts = custs.map(function(c) {
-          return { id:c.id, name:c.name, company:c.company, email:c.email, phone:c.phone, phone2:c.phone_alt, address:c.address, street:c.street||null, city:c.city, state:c.state, zip:c.zip, defaultTerms:c.default_terms||null, taxExempt:!!c.tax_exempt, defaultTaxRate:(c.default_tax_rate!=null?c.default_tax_rate:null), hotNoteTech:c.hot_note_tech||null, hotNoteOffice:c.hot_note_office||null, officeAlertScope:c.office_alert_scope||null, invoicingContact:c.invoicing_contact||null, invoicingEmail:c.invoicing_email||null, defaultContactId:c.default_contact_id||null, partsMarkupPct:(c.parts_markup_pct!=null?c.parts_markup_pct:null), moduleAlerts:c.module_alerts||null, accountNumber:(c.account_number!=null?c.account_number:null), notes:c.notes, active:c.is_active, createdAt:c.created_at, updatedAt:c.updated_at };
+          return { id:c.id, name:c.name, company:c.company, email:c.email, phone:c.phone, phone2:c.phone_alt, address:c.address, street:c.street||null, city:c.city, state:c.state, zip:c.zip, defaultTerms:c.default_terms||null, taxExempt:!!c.tax_exempt, defaultTaxRate:(c.default_tax_rate!=null?c.default_tax_rate:null), hotNoteTech:c.hot_note_tech||null, hotNoteOffice:c.hot_note_office||null, officeAlertScope:c.office_alert_scope||null, invoicingContact:c.invoicing_contact||null, invoicingEmail:c.invoicing_email||null, defaultContactId:c.default_contact_id||null, partsMarkupPct:(c.parts_markup_pct!=null?c.parts_markup_pct:null), moduleAlerts:c.module_alerts||null, accountNumber:(c.account_number!=null?c.account_number:null), notes:c.notes, active:c.is_active, ownerCo:c.owner_co||null, assignedTo:c.assigned_to||null, createdAt:c.created_at, updatedAt:c.updated_at };   // r373: + ownerCo / assignedTo
         });
         cloudCusts.forEach(function(cc){ _markConfirmed('customers', cc); }); // r32 content snapshot + r372 persisted baseline
         DB.customers = _lwwMerge(cloudCusts, DB.customers, localOnlyCusts);  // r26: LWW (keep newer local edits)
@@ -1886,6 +1888,7 @@ async function _syncAllFromCloudImpl(silent) {
             contactType: c.contact_type,
             contactPref: c.contact_pref,
             notes:       c.notes,
+            ownerCo:     c.owner_co || null,   // r373
             createdAt:   c.created_at,
             updatedAt:   c.updated_at
           };
@@ -2018,7 +2021,7 @@ async function _syncAllFromCloudImpl(silent) {
         // keep only genuinely local-only (never pushed) invoices; a synced invoice that
         // isn't in the working set lives in the cloud and is dropped from memory.
         var cloudInvs = invRows.filter(function(r){ return delInvoices.indexOf(r.id) === -1; })
-          .map(function(r){ var d=r.data||{}; d.id=d.id||r.id; d._synced=true; return d; });
+          .map(function(r){ var d=r.data||{}; d.id=d.id||r.id; d._synced=true; if (!d.ownerCo && r.owner_co) d.ownerCo = r.owner_co; return d; });   // r373: + company
         // r38 INV1/INV2: keep never-synced OR synced-but-dirty local invoices (an offline edit to an
         // invoice outside the working window); a synced, untouched invoice outside the window is still
         // dropped from memory (load-on-demand), exactly as before.
@@ -2700,6 +2703,7 @@ async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
   if (!_sb || !_currentUser || !c) return;
   try {
     var cId = (typeof ensureUUID === 'function') ? ensureUUID(c) : c.id;
+    if (typeof coStamp === 'function') coStamp('customer', c);   // r373: company + assigned person on a brand-new customer
     var _cSentH = _officeHashFor('customers', c);   // r372: the version being sent
     var { error } = await _sb.from('customers').upsert({
       id: cId,
@@ -2727,6 +2731,8 @@ async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
       module_alerts: c.moduleAlerts || null,
       notes: c.notes || null,
       is_active: c.active !== false,
+      ...(c.ownerCo ? { owner_co: c.ownerCo } : {}),          /* r373: omit-on-absent — an old cached copy can't null it */
+      ...(c.assignedTo ? { assigned_to: c.assignedTo } : {}),
       created_by: _currentUser.id
     });
     if (error) console.warn('[Customer Push]', error.message);
@@ -2738,6 +2744,7 @@ async function _pushContactToCloud(ct) { if (_writesBlocked()) return;
   if (!_sb || !_currentUser || !ct) return;
   try {
     var ctId = (typeof ensureUUID === 'function') ? ensureUUID(ct) : ct.id;
+    if (typeof coStamp === 'function') coStamp('contact', ct);   // r373: a new contact takes its customer's company
     var _isUUID = function(v){ return v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v); };
     var ctBase = {
       id:          ctId,
@@ -2747,7 +2754,8 @@ async function _pushContactToCloud(ct) { if (_writesBlocked()) return;
       email:       ct.email || null,
       title:       ct.role || ct.title || null,
       notes:       ct.notes || null,
-      is_active:   true
+      is_active:   true,
+      ...(ct.ownerCo ? { owner_co: ct.ownerCo } : {})   // r373 omit-on-absent
     };
     var ctFull = Object.assign({}, ctBase, {
       company:      ct.company || null,
@@ -2770,6 +2778,7 @@ async function _pushContactToCloud(ct) { if (_writesBlocked()) return;
 async function _pushInvoiceToCloud(inv0) { if (_writesBlocked()) return;
   if (!_sb || !_currentUser || !inv0 || !inv0.id) return;
   try {
+    if (typeof coStamp === 'function') coStamp('invoice', inv0);   // r373: a new invoice takes its work order's company
     var _invRow = {
       id:            inv0.id,
       num:           inv0.num || null,
@@ -2779,6 +2788,7 @@ async function _pushInvoiceToCloud(inv0) { if (_writesBlocked()) return;
       total:         (inv0.total != null) ? inv0.total : ((inv0.amount != null) ? inv0.amount : null),
       invoice_date:  inv0.invoiceDate || inv0.date || null,
       data:          inv0,
+      ...(inv0.ownerCo ? { owner_co: inv0.ownerCo } : {}),   // r373 omit-on-absent
       updated_at:    new Date().toISOString()
     };
     var { error } = await _sb.from('app_invoices').upsert(_invRow, { onConflict: 'id' });
@@ -3010,6 +3020,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       'declined':'Lost','lost':'Lost','Lost':'Lost','rejected':'Rejected','Rejected':'Rejected',
       'expired':'Expired','Expired':'Expired'
     };
+    if (typeof coStamp === 'function') coStamp('quote', q);   // r373: a brand-new quote follows its letterhead
     var { error } = await _sb.from('quotes').upsert({
       id: qId,
       quote_number: q.num || null,      customer_name: q.cn || null,
@@ -3065,6 +3076,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       payment_terms: q.pt || 'Net 30',
       followup_date: q.followupDate || null,
       quote_extras: _quoteExtras(q),
+      ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
       created_by: _currentUser.id
     });
     if (error) { console.warn('[Quote Push]', error.message); return; }
@@ -3698,6 +3710,7 @@ async function pushAllToCloud() {
           'rejected': 'Rejected', 'Rejected': 'Rejected',
           'expired': 'Expired', 'Expired': 'Expired'
         };
+        coStamp('quote', q);   // r373
         var _qUp = await _sb.from('quotes').upsert({
           id: qId,
           quote_number: q.num || null,          customer_name: q.cn || null,
@@ -3753,6 +3766,7 @@ async function pushAllToCloud() {
           payment_terms: q.pt || 'Net 30',
           followup_date: q.followupDate || null,
           quote_extras: _quoteExtras(q),
+          ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
           created_by: _currentUser.id
         });
         _pushErr('quote '+(q.num||qId), _qUp);
@@ -3865,6 +3879,7 @@ async function pushAllToCloud() {
       if (!_officeDirty('customers', c)) continue;   // r32: unchanged since last sync → skip
       try {
         var cId = ensureUUID(c);
+        coStamp('customer', c);   // r373
         var _cSentH2 = _officeHashFor('customers', c);   // r372: the version being sent
         var _cUp = await _sb.from('customers').upsert({
           id: cId,
@@ -3892,6 +3907,8 @@ async function pushAllToCloud() {
           module_alerts:     c.moduleAlerts || null,
           notes: c.notes || null,
           is_active: c.active !== false,
+          ...(c.ownerCo ? { owner_co: c.ownerCo } : {}),          /* r373 omit-on-absent */
+          ...(c.assignedTo ? { assigned_to: c.assignedTo } : {}),
           created_by: _currentUser.id
         });
         _pushErr('customer '+(c.name||cId), _cUp);
@@ -3937,6 +3954,7 @@ async function pushAllToCloud() {
       if (!_officeDirty('contacts', ct)) continue;   // r32: unchanged since last sync → skip
       try {
         var ctId = ensureUUID(ct);
+        coStamp('contact', ct);   // r373
         // Try with extended columns first; fall back to base schema if columns not yet added
         // Only send customer_id if it looks like a UUID — legacy 'cust-XXXX' IDs are not valid uuid type
         var _isUUID = function(v){ return v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v); };
@@ -3948,7 +3966,8 @@ async function pushAllToCloud() {
           email:       ct.email || null,
           title:       ct.role || ct.title || null,
           notes:       ct.notes || null,
-          is_active:   true
+          is_active:   true,
+          ...(ct.ownerCo ? { owner_co: ct.ownerCo } : {})   // r373 omit-on-absent
         };
         var ctFull = Object.assign({}, ctBase, {
           company:      ct.company || null,
@@ -4034,6 +4053,7 @@ async function pushAllToCloud() {
       if (_invTomb.indexOf(String(inv0.id)) >= 0) continue;    // being deleted → don't re-create via upsert
       if (!_officeDirty('invoices', inv0)) continue;           // unchanged since last sync → skip (prevents stale whole-invoice revert)
       try {
+        coStamp('invoice', inv0);   // r373
         var _invRow = {
           id:            inv0.id,
           num:           inv0.num || null,
@@ -4043,6 +4063,7 @@ async function pushAllToCloud() {
           total:         (inv0.total != null) ? inv0.total : ((inv0.amount != null) ? inv0.amount : null),
           invoice_date:  inv0.invoiceDate || inv0.date || null,
           data:          inv0,
+          ...(inv0.ownerCo ? { owner_co: inv0.ownerCo } : {}),   // r373 omit-on-absent
           updated_at:    new Date().toISOString()
         };
         var { error: invErr } = await _sb.from('app_invoices').upsert(_invRow, {onConflict:'id'});

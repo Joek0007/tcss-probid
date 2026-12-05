@@ -14,12 +14,14 @@ var _sitesLoaded = false, _sitesLoading = null;
 function _siteRowToObj(r){
   return { id:r.id, customerId:r.customer_id, name:r.name||'', street:r.street||'', city:r.city||'', state:r.state||'',
            zip:r.zip||'', contactId:r.contact_id||'', accessNotes:r.access_notes||'', active:r.active!==false,
-           dismissed:!!r.dismissed, updatedAt:r.updated_at };
+           dismissed:!!r.dismissed, ownerCo:r.owner_co||null, updatedAt:r.updated_at };   // r373: + ownerCo
 }
 function _siteObjToRow(s){
   return { id:s.id, customer_id:s.customerId, name:(s.name||'').trim(), street:s.street||null, city:s.city||null,
            state:s.state||null, zip:s.zip||null, contact_id:s.contactId||null, access_notes:s.accessNotes||null,
-           active:s.active!==false, dismissed:!!s.dismissed, updated_at:new Date().toISOString() };
+           active:s.active!==false, dismissed:!!s.dismissed,
+           ...(s.ownerCo ? { owner_co: s.ownerCo } : {}),   // r373 omit-on-absent
+           updated_at:new Date().toISOString() };
 }
 function sitesLoad(force){
   if (_sitesLoaded && !force) return Promise.resolve(DB.customerSites||[]);
@@ -50,6 +52,7 @@ async function sitesSave(site){
   if (!site || !site.customerId) throw new Error('No customer');
   if (!String(site.name||'').trim()) throw new Error('Give the site a name');
   if (!site.id) site.id = (typeof makeUUID==='function') ? makeUUID() : ('site-'+Date.now());
+  if (typeof coStamp === 'function') coStamp('site', site);   // r373: a new site takes its customer's company
   var r = await _sb.from('customer_sites').upsert(_siteObjToRow(site), {onConflict:'id'}).select('*');
   if (r.error) throw new Error(r.error.message);
   var saved = _siteRowToObj((r.data&&r.data[0]) || _siteObjToRow(site));

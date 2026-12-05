@@ -1162,6 +1162,8 @@ function openNewWorkOrder() {
 
   // r214: brand picker — default a NEW WO to the creator's default brand, gated by permission.
   if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('wo', (typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS');
+  // r373 (rule 67): a new WO belongs to the installing company by default; people in more than one company can change it.
+  if(typeof coMountPicker==='function') coMountPicker('wo-co-wrap','wo-co', coInstaller());
 
   // Reset contact field
   var ctNameEl=document.getElementById('wo-contact-name'); if(ctNameEl){ ctNameEl.value=''; ctNameEl.placeholder='— Select customer first —'; ctNameEl._woContacts=null; }
@@ -1369,6 +1371,7 @@ function openWorkOrder(id) {
   sv('wo-internal-notes', wo.internalNotes||'');
   // r214: brand picker — show the WO's saved brand (or the user's default if never set), gated by permission.
   if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('wo', (wo.brand==='DCC'||wo.brand==='TCSS') ? wo.brand : ((typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS'));
+  if(typeof coMountPicker==='function') coMountPicker('wo-co-wrap','wo-co', wo.ownerCo || coInstaller());   // r373
 
   // Populate contacts for this customer
   _populateWOContacts(wo.customerId, wo.contactId);
@@ -1574,6 +1577,10 @@ async function saveWorkOrder() {
     else if(isNew) data.brand=(typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS';
     else data.brand=(_existingWO.brand)||null;
   })();
+  // r373: owning (installing) company — the Company choice (multi-company people), else the saved one. A new WO with
+  // neither is stamped with the installer by coStamp when it is sent.
+  data.ownerCo = ((typeof coPickerVal==='function') && coPickerVal('wo-co')) || (!isNew && _existingWO && _existingWO.ownerCo) || null;
+  if (!isNew && _existingWO && _existingWO._synced === true) data._coExisting = true;   // a cloud-confirmed WO is never re-stamped (the rebuilt object has no _synced)
 
   // r23 defense in depth: a user without wo.edit can READ the description / resolution / site fields
   // but never change them. The UI locks these on open; this also blocks a forced or scripted save by
@@ -3707,6 +3714,7 @@ function saveWOSettings() {
 async function _pushWOToCloud(wo) {
   if(!_sb||!_currentUser) return null;
   try {
+    if (typeof coStamp === 'function') coStamp('wo', wo);   // r373: a brand-new WO belongs to the installing company
     var _woPayload = {
       id:            wo.id,
       wo_number:     wo.woNumber,
@@ -3752,6 +3760,7 @@ async function _pushWOToCloud(wo) {
       is_change_order:wo.isChangeOrder||false,
       change_order_reason: wo.changeOrderReason||null,
       brand:          wo.brand||null,   // r214: DCC/TCSS the invoice inherits (new work_orders.brand column)
+      ...(wo.ownerCo ? { owner_co: wo.ownerCo } : {}),   // r373: owning (installing) company — omit-on-absent
     };
     var { error } = await _sb.from('work_orders').upsert(_woPayload);
     // r69: a WO whose created_by points at someone who never logged in (not in auth.users) fails the

@@ -153,6 +153,74 @@ function _probidEnvKeySuffix(){
 // Append the env suffix to a base localStorage key (prod → unchanged base; staging → base+'_staging').
 function _envKey(base){ return base + _probidEnvKeySuffix(); }
 const DB_KEY = _envKey('tcssv8');
+
+// ── r373 company separation: which company owns a new record (Addendum 3 rules 56, 66, 67) ──
+// The companies are DATA (public.companies); nothing here names a company. A person's companies come from their
+// profile (home_company + companies, owner-only at the DB). One-company people never see a choice.
+var _CO_REG = null;
+function coRegistry(){
+  if (_CO_REG) return _CO_REG;
+  try { var s = localStorage.getItem(_envKey('probid_companies')); if (s) { _CO_REG = JSON.parse(s) || []; return _CO_REG; } } catch(e){}
+  return [];
+}
+async function coLoadRegistry(){
+  try {
+    if (typeof _sb === 'undefined' || !_sb) return;
+    var r = await _sb.from('companies').select('code,name,short_name,is_active,sort_order,default_installer').eq('is_active', true).order('sort_order');
+    if (!r.error && Array.isArray(r.data)) { _CO_REG = r.data; try { localStorage.setItem(_envKey('probid_companies'), JSON.stringify(r.data)); } catch(e){} }
+  } catch(e){}
+}
+function coIsCompany(code){ return !!code && coRegistry().some(function(c){ return c.code === code; }); }
+function coLabel(code){ var c = coRegistry().find(function(x){ return x.code === code; }); return c ? (c.short_name || c.name || c.code) : (code || ''); }
+// { home, list, multi } for the signed-in person. Companies the registry doesn't know are ignored.
+function coMine(){
+  var u = (typeof _currentUser !== 'undefined' && _currentUser) || {};
+  var reg = coRegistry();
+  var known = function(c){ return !reg.length || reg.some(function(x){ return x.code === c; }); };
+  var list = (Array.isArray(u.companies) ? u.companies : []).filter(known);
+  var home = (u.home_company && known(u.home_company)) ? u.home_company : (list[0] || (reg[0] && reg[0].code) || null);
+  if (home && list.indexOf(home) < 0) list.unshift(home);
+  return { home: home, list: list, multi: list.length > 1 };
+}
+// A letterhead code counts as a company only if it is a registered company the person belongs to.
+function coFromBrand(brand){ var m = coMine(); return (brand && m.list.indexOf(brand) >= 0) ? brand : m.home; }
+// Work orders belong to the installing company: the registry's default installer when the person belongs to it.
+function coInstaller(){
+  var m = coMine(); var d = coRegistry().find(function(c){ return c.default_installer; });
+  return (d && m.list.indexOf(d.code) >= 0) ? d.code : m.home;
+}
+function _coCustomerOf(id){ return id ? (DB.customers||[]).find(function(c){ return String(c.id) === String(id); }) : null; }
+function _coWOOf(id){ return id ? (DB.workOrders||[]).find(function(w){ return String(w.id) === String(id); }) : null; }
+// Stamp the owning company (and, for customers, the assigned person) on a BRAND-NEW record only — one the cloud has
+// never confirmed and that has no company yet. Called by every push builder; an old cached copy is never re-stamped.
+function coStamp(kind, rec){
+  if (!rec) return null;
+  // `_coExisting` = an editor rebuilt an EXISTING record (the rebuild drops `_synced`) — never stamp it either.
+  if (rec._coExisting) return rec.ownerCo || null;
+  if (kind === 'customer' && !rec.assignedTo && rec._synced !== true && typeof _currentUser !== 'undefined' && _currentUser && _currentUser.id) rec.assignedTo = _currentUser.id;
+  if (rec.ownerCo || rec._synced === true) return rec.ownerCo || null;
+  var m = coMine(), co = null;
+  if (kind === 'quote') co = coFromBrand(rec.brand);
+  else if (kind === 'wo') co = coInstaller();
+  else if (kind === 'customer') co = m.home;
+  else if (kind === 'contact' || kind === 'site') { var c = _coCustomerOf(rec.customerId); co = (c && c.ownerCo) || m.home; }
+  else if (kind === 'po' || kind === 'invoice') { var w = _coWOOf(rec.woId); co = (w && w.ownerCo) || m.home; }
+  else co = m.home;
+  if (co) rec.ownerCo = co;
+  return co;
+}
+// A compact "Company" choice — rendered ONLY for people who belong to more than one company.
+function coPickerHTML(id, value, onchange){
+  var m = coMine(); if (!m.multi) return '';
+  var v = (value && m.list.indexOf(value) >= 0) ? value : m.home;
+  return '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#455a64">Company '+
+    '<select id="'+id+'" data-co-picker="1"'+(onchange ? ' onchange="'+onchange+'"' : '')+' style="padding:6px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px">'+
+    m.list.map(function(c){ return '<option value="'+c+'"'+(c===v?' selected':'')+'>'+coLabel(c)+'</option>'; }).join('')+
+    '</select></label>';
+}
+function coPickerVal(id){ var el = document.getElementById(id); return (el && el.value) ? el.value : null; }
+// Fill a placeholder element with the picker (empty for one-company people).
+function coMountPicker(wrapId, pickerId, value, onchange){ var w = document.getElementById(wrapId); if (w) w.innerHTML = coPickerHTML(pickerId, value, onchange); }
 const ENV_PRESETS = {
   office:   { label:'Office',          margin:35, laborMult:1.00, riskLevel:'Low' },
   mixed:    { label:'Mixed',           margin:38, laborMult:1.10, riskLevel:'Medium' },

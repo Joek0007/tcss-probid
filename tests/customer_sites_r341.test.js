@@ -79,7 +79,7 @@ ok('work order: picker, save-as-site, link saved/loaded/pushed/pulled, change or
 ok('work order shows the site name + access notes (tech view and form)', /🏢 '\+esc\(st\.name\)/.test(wo) && /id="wo-site-access"/.test(html));
 ok('quote → work order carries the site', /siteId:\s*q\.siteId\|\|''/.test(crm));
 ok('customer profile has a Job Sites tab', /id="cpt-sites"/.test(html) && /tab==='sites'\)\s*content\.innerHTML = \(typeof renderCPSites==='function'\)/.test(crm));
-ok('sites load once per page at start-up', /window\._sitesLoadScheduled = true; setTimeout\(function\(\)\{ try \{ sitesLoad\(\); \}/.test(auth) && /<script src="js\/sites\.js\?v=r34[0-9]"><\/script>/.test(html));
+ok('sites load once per page at start-up', /window\._sitesLoadScheduled = true; setTimeout\(function\(\)\{ try \{ sitesLoad\(\); \}/.test(auth) && /<script src="js\/sites\.js\?v=r[0-9]+"><\/script>/.test(html));
 ok('rendered text is escaped', /var e = \(typeof escHtml==='function'\) \? escHtml/.test(sites));
 
 console.log('  '+pass+' passed, '+fail+' failed');

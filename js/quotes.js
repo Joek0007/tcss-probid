@@ -1137,6 +1137,11 @@ async function saveQQ() {
       var custIdEl = document.getElementById('qq-customer-id');
       if (custIdEl) custIdEl.value = cust.id;
     }
+    // r373 (rule 67): a customer CREATED from this quote belongs to the quote's company (never re-stamps an existing one).
+    if (cust && !cust.ownerCo && cust._synced !== true) {
+      var _qCo = q.ownerCo || ((typeof coFromBrand === 'function') ? coFromBrand(q.brand) : null);
+      if (_qCo) cust.ownerCo = _qCo;
+    }
     if (cust && typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(cust);
   }
 
@@ -4068,7 +4073,13 @@ async function saveAndPrintInvoice() {
   var existingId = (document.getElementById('inv-existing-id')||{}).value||'';
   if (existingId) {
     var idx = DB.invoices.findIndex(function(i){ return i.id===existingId; });
-    if (idx>=0) { invData.id=existingId; DB.invoices[idx]=invData; }
+    if (idx>=0) {
+      // r373: the rebuilt invoice keeps its company; a cloud-confirmed one is never re-stamped (the rebuild drops _synced)
+      var _invPrior = DB.invoices[idx];
+      if (_invPrior && _invPrior.ownerCo && !invData.ownerCo) invData.ownerCo = _invPrior.ownerCo;
+      if (_invPrior && _invPrior._synced === true) invData._coExisting = true;
+      invData.id=existingId; DB.invoices[idx]=invData;
+    }
     else DB.invoices.push(invData);
   } else {
     // NEW invoice — allocate the authoritative number now (atomic, server-side),
@@ -5318,6 +5329,7 @@ function newCustomer() {
   var sel=document.getElementById('m-cterms'); if(sel) sel.value='Due on Receipt';
   var _taxEl=document.getElementById('m-ctax-taxable'); if(_taxEl) _taxEl.checked=true;
   _renderContactSection('new', '', '');
+  if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', coMine().home);   // r373: defaults to the person's home company
   openModal('modal-customer');
 }
 // Launched from the quote's customer dropdown (✏️ Edit): opens the customer editor and
@@ -5436,6 +5448,7 @@ function editCustomer(id) {
     var cb=document.getElementById('m-calert-'+k); if(cb) cb.checked=!!scopes[k];
   });
   _renderContactSection('edit', c.id, c.name);
+  if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', c.ownerCo || coMine().home);   // r373
   openModal('modal-customer');
 }
 async function _allocCustomerNumber(){
@@ -5480,6 +5493,9 @@ function _buildCustomerData(id) {
       customers:   !!((document.getElementById('m-calert-customers')||{}).checked),
       dispatch:    !!((document.getElementById('m-calert-dispatch')||{}).checked),
     },
+    // r373: the Company choice (multi-company people only). Nobody else sends a company here: an existing customer keeps
+    // its own, a brand-new one is stamped with the person's home company by coStamp when it is sent.
+    ownerCo:      ((typeof coPickerVal === 'function') && coPickerVal('m-cco')) || (_existing && _existing.ownerCo) || null,
     updatedAt:    new Date().toISOString()   // r26: stamp every edit for last-writer-wins sync
   });
 }

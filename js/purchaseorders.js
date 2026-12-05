@@ -289,8 +289,25 @@ function _applyPOBrandGate(){
   if(poId||woId){ brand=(typeof _resolvePOBrand==='function')?_resolvePOBrand({poId:poId,woId:woId}):'TCSS'; }
   else { brand=(typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS'; }
   if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('po', brand);
+  // r373 (rule 67): the paying company. A saved PO keeps its own; a new PO defaults to its work order's company
+  // (or the person's home company when there is no WO). Only people in more than one company see the choice.
+  if (typeof coMountPicker==='function') {
+    var _prior = poId ? (DB.purchaseOrders||[]).find(function(p){ return p.id===poId; }) : null;
+    var _wo = woId ? (DB.workOrders||[]).find(function(w){ return String(w.id)===String(woId); }) : null;
+    var _co = (_prior && _prior.ownerCo) || (_wo && _wo.ownerCo) || coMine().home;
+    coMountPicker('po-co-wrap', 'po-co', _co, 'onPOCompanyChange()');
+  }
 }
 window._applyPOBrandGate=_applyPOBrandGate;
+// r373: changing the PO's company moves its letterhead to match (when that company has a letterhead option).
+function onPOCompanyChange(){
+  var co = (typeof coPickerVal==='function') ? coPickerVal('po-co') : null;
+  var sel = document.getElementById('po-brand');
+  if (!co || !sel) return;
+  var has = Array.prototype.some.call(sel.options, function(o){ return o.value===co; });
+  if (has) sel.value = co;   // saved only for people allowed to switch the letterhead (quote.switch_brand), as before
+}
+window.onPOCompanyChange=onPOCompanyChange;
 
 function openNewPO() {
   if(typeof _canEditPO==='function' && !_canEditPO()){ showToast('You have view-only access to purchase orders','info'); return; }
@@ -897,8 +914,12 @@ async function savePO() {
       if(_cs && (_picked==='DCC'||_picked==='TCSS')) return _picked;
       var _inh=(typeof _resolvePOBrand==='function')?_resolvePOBrand({ poId:isNew?null:id, woId:(document.getElementById('po-wo-id-hidden')||{}).value||null }):'TCSS';
       return isNew ? _inh : ((_poPrior&&_poPrior.brand)||_inh);
-    })()
+    })(),
+    // r373: paying company — the Company choice (multi-company people), else the saved one; a new PO with neither is
+    // stamped from its work order by coStamp when it is sent.
+    ownerCo:     ((typeof coPickerVal==='function') && coPickerVal('po-co')) || (_poPrior && _poPrior.ownerCo) || null
   };
+  if (_poPrior && _poPrior._synced === true) po._coExisting = true;   // r373: a cloud-confirmed PO is never re-stamped
 
   if(!DB.purchaseOrders) DB.purchaseOrders=[];
   if(isNew){DB.purchaseOrders.unshift(po);_poCurrentId=id;}
@@ -953,6 +974,7 @@ async function savePO() {
 async function _pushPOToCloud(po) {
   if(!_sb||!_currentUser) return;
   try {
+    if (typeof coStamp === 'function') coStamp('po', po);   // r373: a new PO takes its work order's company (paying company)
     var {error:poErr}=await _sb.from('purchase_orders').upsert({
       id:po.id,po_number:po.poNumber,vendor_id:po.vendorId||null,vendor_name:po.vendorName||null,
       job_id:po.jobId||null,wo_id:po.woId||null,status:po.status||'Draft',
@@ -965,6 +987,7 @@ async function _pushPOToCloud(po) {
       rfq_id:po.rfqId||null,   // (r155) two-way link when a PO was converted from an awarded RFQ
       created_by:po.createdBy||_currentUser.id,created_by_name:po.createdByName||null,
       brand:po.brand||null,   // r216: DCC/TCSS the PO is issued under
+      ...(po.ownerCo ? { owner_co: po.ownerCo } : {}),   // r373: paying company — omit-on-absent
       updated_at:new Date().toISOString()
     });
     if(poErr){console.warn('[PO Push]',poErr.message);return;}
