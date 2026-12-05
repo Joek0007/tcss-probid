@@ -1542,7 +1542,25 @@ function runPermissionsSelfTest(role) {
   return results;
 }
 
-async function syncAllFromCloud(silent) {
+// r362 — ONE full sync at a time. Measured on prod 2026-12-04: returning to the tab started a new full pull every ~30 s
+// while the previous one was still merging (≈17 full pulls in 8 min, 150–500 req/min), stacking main-thread work until
+// the page froze for minutes. A call while a sync runs gets the same promise and queues at most ONE follow-up.
+// finally() always clears the flags, so a crash mid-sync can't leave _syncInProgress on (saveDB skips cloud pushes then).
+var _syncInFlight = null, _syncAgain = false, _lastSyncDoneAt = 0;
+function syncAllFromCloud(silent) {
+  if (_syncInFlight) { _syncAgain = true; return _syncInFlight; }
+  _syncInFlight = (async function(){
+    try { return await _syncAllFromCloudImpl(silent); }
+    finally {
+      window._syncInProgress = false;
+      _lastSyncDoneAt = Date.now();
+      _syncInFlight = null;
+      if (_syncAgain) { _syncAgain = false; setTimeout(function(){ syncAllFromCloud(true); }, 1000); }
+    }
+  })();
+  return _syncInFlight;
+}
+async function _syncAllFromCloudImpl(silent) {
   // Always re-enforce role permissions when sync completes
   var _syncRole = _currentUser ? _currentUser.role : null;
   if (!_sb || !_currentUser) return;
@@ -1564,7 +1582,8 @@ async function syncAllFromCloud(silent) {
   window._syncInProgress = true;
   // Rollback safety: snapshot the pre-sync local state so a bad pull can be undone
   // (restoreLastKnownGood()). Cheap, quota-guarded, one write per pull.
-  try { if (typeof _saveRestorePoint === 'function') _saveRestorePoint('pre-sync'); } catch(e){}
+  // r362: a restore point is a full-DB pack (17.5 MB on prod) — at most one every 10 minutes, not one per pull
+  try { if (typeof _saveRestorePoint === 'function' && Date.now() - (window._lastRestorePointAt||0) > 600000) { window._lastRestorePointAt = Date.now(); _saveRestorePoint('pre-sync'); } } catch(e){}
   // Background/auto syncs run silently — a small dashboard indicator, no blocking
   // overlay — so they never freeze you mid-quote. Only the initial login sync blocks.
   if (silent) { var _syncInd = document.getElementById('dash-last-updated'); if (_syncInd) _syncInd.textContent = 'Syncing…'; }
@@ -4948,6 +4967,9 @@ function _syncDataOnReturn() {
   if (typeof _anyModalVisible==='function' ? _anyModalVisible() : document.querySelector('.modal-overlay')) return;
   var now = Date.now();
   if (now - _lastReturnSyncAt < 8000) return;
+  // r362: never start a pull while one runs, and not again within 60 s of the last one finishing
+  if (typeof _syncInFlight !== 'undefined' && _syncInFlight) return;
+  if (typeof _lastSyncDoneAt !== 'undefined' && now - _lastSyncDoneAt < 60000) return;
   _lastReturnSyncAt = now;
   try { syncAllFromCloud(true); } catch(e){}
   try { if (typeof wtLoadNotifications==='function') wtLoadNotifications(); } catch(e){}

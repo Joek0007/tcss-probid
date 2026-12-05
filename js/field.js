@@ -2137,13 +2137,15 @@ async function deleteTimeEntry() {
   if(!DB.deletedIds)DB.deletedIds={};
   if(!DB.deletedIds.timeEntries)DB.deletedIds.timeEntries=[];
   if(DB.deletedIds.timeEntries.indexOf(editId)<0)DB.deletedIds.timeEntries.push(editId);
-  saveDB();
+  // r362: send the cloud soft-delete FIRST — on prod a busy page (local save + payroll rebuild + re-render) swallowed a
+  // confirmed delete before the request left. The tombstone above still covers an offline/failed write.
   if (_sb && _currentUser) {
     _sb.from('time_entries').update({deleted:true, deleted_by:adder, deleted_at:now}).eq('id',editId).select('id').then(function(r){
       if(r&&r.error)console.warn('[Delete] time_entry:',r.error.message);
       if(typeof pushAllToCloud==='function')setTimeout(pushAllToCloud,300);
     });
   }
+  saveDB();
   closeModal('modal-time-entry');
   if (entry) _rebuildDaySummary(entry.techName, entry.date); // recompute payroll day totals without the deleted entry
   loadTimesheets();
