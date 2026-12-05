@@ -3949,6 +3949,7 @@ function _submitWOPOReview(woId, modalId) {
   }
   // Ensure the WO link is set LAST (onPOJobChange may have cleared it when no job matched).
   var woHid=document.getElementById('po-wo-id-hidden'); if (woHid) woHid.value=woId;
+  if (typeof _applyPOBrandGate==='function') _applyPOBrandGate();   // r374: company + letterhead follow this WO (link set above)
   var chainEl=document.getElementById('po-source-chain');
   if (chainEl) chainEl.innerHTML = '📎 From WO: '+escHtml(wo.woNumber||'');
 

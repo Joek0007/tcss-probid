@@ -92,6 +92,7 @@ echo "── r349 delete of gone row stops retrying ──"; node tests/delete_t
 echo "── r355 no resurrection of cloud-missing rows ──"; node tests/no_resurrection_cloud_missing_r355.test.js
 echo "── r372 customers/contacts no resurrection ──"; node tests/customers_contacts_no_resurrect_r372.test.js
 echo "── r373 owning company stamped on create ──"; node tests/owner_company_stamp_r373.test.js
+echo "── r374 PO linked to a picked work order ──"; node tests/po_link_picked_wo_r374.test.js
 echo "── r356 no cross-environment quote takeover ──"; node tests/cross_env_quote_takeover_r356.test.js
 echo "── r357 changed-only app_collections + margin_floors ──"; node tests/changed_only_collections_floors_r357.test.js
 echo "── r358 email lookup + send-time typo check ──"; node tests/email_lookup_typo_check_r358.test.js

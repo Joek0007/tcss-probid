@@ -464,7 +464,10 @@ function _renderPOSourceChain(jobId, woId){
 function onPOJobChange(jobId) {
   var jIdEl=document.getElementById('po-job-id-hidden'); if(jIdEl) jIdEl.value=jobId||'';
   var job=(jobId && (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id===jobId;}))) || null;
-  var wo = job ? (DB.workOrders||[]).find(function(w){return w.jobId===jobId;}) : null;
+  // r374: the list offers work orders directly (value = the WO's own id) as well as jobs. Before, only a job's WO was
+  // looked for, so picking a WO left the PO with no WO link (3 prod POs, 2026-12-05) and its company/letterhead
+  // could not follow the WO.
+  var wo = job ? ((DB.workOrders||[]).find(function(w){return w.id===jobId;}) || (DB.workOrders||[]).find(function(w){return w.jobId===jobId;})) : null;
   var woEl=document.getElementById('po-wo-id-hidden'); if(woEl) woEl.value=wo?wo.id:'';
   if(job){
     // Auto-fill ship-to with job site address (only when blank)
