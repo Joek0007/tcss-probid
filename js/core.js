@@ -748,6 +748,27 @@ if (typeof document !== 'undefined') {
   else document.addEventListener('DOMContentLoaded', _initSignedMediaObserver);
 }
 
+// r364 — the `jobs` table was purged + insert-locked and its pull retired (r22); the push loop that minted a duplicate
+// jobs row from every active WO on every save was disabled 2026-10-27. Browsers that cached jobs before r22 still carry
+// that junk (prod, Joe 2026-12-04: 10,549 rows ≈ 6.9 MB of a 17.5 MB cache; prod jobs table = 0 rows), re-packed on
+// every save. Move junk-era rows (created on/before 2026-10-27) into IndexedDB once — nothing destroyed — keep anything newer.
+var JOBS_JUNK_UNTIL = '2026-10-28';
+function _retireJunkJobs(){
+  try {
+    var all = Array.isArray(DB.jobs) ? DB.jobs : [];
+    if (!all.length) return 0;
+    var junk = [], keep = [];
+    all.forEach(function(j){ var c = String((j && (j.createdAt || j.created_at || j.created)) || ''); (c && c < JOBS_JUNK_UNTIL ? junk : keep).push(j); });
+    if (!junk.length) return 0;
+    var key = 'retired_jobs_' + (typeof _probidEnvName==='function' ? _probidEnvName() : 'env') + '_' + Date.now();
+    try { if (typeof idbSet==='function') idbSet(key, JSON.stringify(junk)).catch(function(){}); } catch(e){}
+    DB.jobs = keep;
+    try { window._probidJobsRetired = { key: key, moved: junk.length, kept: keep.length }; } catch(e){}
+    console.warn('[r364] moved ' + junk.length + ' retired junk jobs to IndexedDB (' + key + '); kept ' + keep.length);
+    try { if (typeof _scheduleLocalPersist==='function') setTimeout(_scheduleLocalPersist, 0); } catch(e){}
+    return junk.length;
+  } catch(e){ return 0; }
+}
 function loadDB() {
   try {
     const raw = localStorage.getItem(DB_KEY);
@@ -771,6 +792,7 @@ function loadDB() {
       if (!DB.deletedIds.customers) DB.deletedIds.customers = [];
       if (!DB.deletedIds.contacts)  DB.deletedIds.contacts  = [];
       if (!DB.deletedIds.jobs)      DB.deletedIds.jobs      = [];
+      _retireJunkJobs();
     } else {
       // WS-2: only migrate from the legacy prod keys when we ARE prod — otherwise a fresh staging
       // store would wrongly import the prod browser's old data.
