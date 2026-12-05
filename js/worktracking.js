@@ -8460,7 +8460,7 @@ function loadSettings() {
   // Managed Services — automatic billing controls (settings tab)
   var mAB=document.getElementById('set-ms-autobill'); if(mAB) mAB.checked = !!s.msAutobillOn;
   var mSB=document.getElementById('set-ms-sandbox');  if(mSB) mSB.checked = (s.msSendSandbox !== false);   // default ON
-  var mST=document.getElementById('set-ms-sandboxto');if(mST) mST.value   = s.msSandboxTo || s.notifSandboxTo || 'joek@tcss.com';
+  var mST=document.getElementById('set-ms-sandboxto');if(mST) mST.value   = s.msSandboxTo || s.notifSandboxTo || '';   // r360
   sv('s-followup-days', s.followupDays||7);
   sv('s-perdiem-markup', s.perDiemMarkup!==undefined ? s.perDiemMarkup : 15);
   sv('s-parts-markup', s.partsMarkupPct!==undefined ? s.partsMarkupPct : 0); // Wave 1c: WO-invoice parts markup default
@@ -8486,7 +8486,12 @@ function loadSettings() {
   sv('s-csuser', s.csUser||'');
   var csKeyEl = document.getElementById('s-cskey');
   if (csKeyEl) csKeyEl.placeholder = s.csKey ? '••••• (key saved)' : 'API key from ClickSend dashboard';
-  sv('s-csfrom', s.csFrom||'TCSS');
+  sv('s-csfrom', s.csFrom||'');   // r360: no hard-coded tenant
+  // r360: Email sending card
+  sv('s-mg-domain', s.mgDomain||''); sv('s-mg-from', s.mgFrom||''); sv('s-mg-qfrom', s.mgQuoteFrom||'');
+  var mgKeyEl = document.getElementById('s-mg-key');
+  if (mgKeyEl) { mgKeyEl.value=''; mgKeyEl.placeholder = s.mgKey ? '••••• (key saved)' : 'key-xxxxxxxxxxxx'; }
+  if (typeof _renderMailStatus==='function') _renderMailStatus();
   var csBadge = document.getElementById('clicksend-status-badge');
   if (csBadge) {
     if (s.csUser && s.csKey) { csBadge.textContent='✅ Connected'; csBadge.style.background='#e8f5e9'; csBadge.style.color='#2e7d32'; }
@@ -8497,7 +8502,7 @@ function loadSettings() {
   sv('s-sgbody',     s.sgBody||'Please find attached your proposal for {job_name}. We appreciate the opportunity to earn your business.');
   sv('s-po-replyto', s.poReplyTo||'');
   sv('s-po-approval-threshold', (s.poApprovalThreshold!=null?s.poApprovalThreshold:0));   // (r138)
-  const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'TCSS').substring(0,12);
+  const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'').substring(0,12);
   // (r186) DCC brand profile (pass-through)
   var _d = s.dccBrand || {};
   sv('s-dcc-cname',_d.cname);sv('s-dcc-cabbr',_d.cabbr);sv('s-dcc-cphone',_d.cphone);sv('s-dcc-cemail',_d.cemail);sv('s-dcc-cweb',_d.cweb);sv('s-dcc-caddr',_d.caddr);sv('s-dcc-clic',_d.clic);sv('s-dcc-ctag',_d.ctag);
@@ -8525,7 +8530,7 @@ function _pushSettingsToSupabase() {
     _sb.from('company_settings').upsert({
       id: 1,
       settings_json: settingsPayload,
-      company_name: DB.settings.cname || 'TCSS',
+      company_name: DB.settings.cname || '',   // r360: no hard-coded tenant
     }).then(function(r){
       if (r && r.error) console.warn('[Settings] Supabase push error:', r.error.message);
     });
@@ -8569,7 +8574,7 @@ function saveSettings() {
     msSandboxTo: gv('set-ms-sandboxto').trim()
   });
   saveDB();
-  const cb=document.getElementById('company-badge');if(cb)cb.textContent=(DB.settings.cname||'TCSS').substring(0,12);
+  const cb=document.getElementById('company-badge');if(cb)cb.textContent=(DB.settings.cname||'').substring(0,12);
   _pushSettingsToSupabase();
   // Audit any change to the billing-critical flags (first-class auditability).
   var _nowMsAutobill = !!DB.settings.msAutobillOn, _nowMsSandbox = (DB.settings.msSendSandbox !== false);
@@ -8689,7 +8694,7 @@ async function sendSMS(toPhone, message) {
           source: 'probid',
           body: message,
           to: e164,
-          from: s.csFrom || 'TCSS'
+          from: s.csFrom || (typeof coLabel==='function' ? coLabel().slice(0,11) : '')
         }]
       })
     });
@@ -8734,11 +8739,37 @@ function saveClickSendSettings() {
   var newKey = gv('s-cskey');
   if (newKey) DB.settings.csKey = newKey;
   DB.settings.csUser = gv('s-csuser');
-  DB.settings.csFrom = gv('s-csfrom') || 'TCSS';
+  DB.settings.csFrom = gv('s-csfrom') || (typeof coLabel==='function' ? coLabel().slice(0,11) : '');   // r360: no hard-coded tenant
   saveDB();
   _pushSettingsToSupabase();
   loadSettings();
   showToast('SMS settings saved','success');
+}
+
+// r360: outbound email identity (sending domain, default From, Mailgun key) — the values the send code reads via mailCfg().
+function _renderMailStatus(){
+  var s = DB.settings || {}, mc = (typeof mailCfg==='function') ? mailCfg() : {};
+  var badge = document.getElementById('mail-status-badge'), eff = document.getElementById('mail-effective');
+  var ok = !!(s.mgKey && mc.domain && mc.from);
+  if (badge){ badge.textContent = ok ? '✅ Ready' : '⏳ Not configured'; badge.style.background = ok ? '#e8f5e9' : '#fff3e0'; badge.style.color = ok ? '#2e7d32' : '#e65100'; }
+  if (eff){ eff.innerHTML = 'In use now: domain <b>'+escHtml(mc.domain||'—')+'</b> · from <b>'+escHtml(mc.from||'—')+'</b>' + (s.mgKey ? '' : ' · <span style="color:#c62828">no API key saved</span>'); }
+}
+function saveEmailSendSettings(){
+  function gv(id){ var el=document.getElementById(id); return el ? el.value.trim() : ''; }
+  DB.settings = DB.settings || {};
+  var dom = gv('s-mg-domain').toLowerCase().replace(/^@/,''), from = gv('s-mg-from'), qfrom = gv('s-mg-qfrom'), key = gv('s-mg-key');
+  if (dom && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dom)) { showToast('Sending domain looks wrong — e.g. yourcompany.com','error',5000); return; }
+  if (from && !(typeof isValidEmail==='function' ? isValidEmail(_mailAddrOf(from)) : /@/.test(from))) { showToast('Default From needs a valid address, e.g. Invoicing <invoicing@'+(dom||'yourcompany.com')+'>','error',6000); return; }
+  if (from && dom && _mailDomOf(from) !== dom) { showToast('The From address must be on the sending domain ('+dom+') or Mailgun will refuse it','error',6000); return; }
+  if (qfrom && (!/@/.test(qfrom) || (dom && _mailDomOf(qfrom) !== dom))) { showToast('Proposals From must be an address on the sending domain ('+(dom||'yourcompany.com')+')','error',6000); return; }
+  DB.settings.mgDomain = dom;
+  DB.settings.mgQuoteFrom = qfrom;
+  DB.settings.mgFrom = from;
+  if (key) DB.settings.mgKey = key;
+  saveDB();
+  if (typeof _pushSettingsToSupabase==='function') _pushSettingsToSupabase();
+  loadSettings();
+  showToast('Email settings saved','success');
 }
 
 async function testClickSendSMS() {

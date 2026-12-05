@@ -122,7 +122,7 @@ function _invEmailBuild() {
   // (r187) DCC brand: a DCC-flagged invoice emails as DCC (name/address/phone/remit email/sender).
   var co = _brandFor({ brand: _currentInvBrand() });
   // Emailed invoice remit/contact uses the Billing/Invoicing email (Settings) for TCSS; DCC keeps its own.
-  var _remitEmail = co._isDCC ? (co.cemail || 'invoicing@tcss.com') : ((DB.settings&&DB.settings.billingEmail) || co.cemail || 'invoicing@tcss.com');
+  var _remitEmail = co._isDCC ? (co.cemail || mailCfg().billing) : ((DB.settings&&DB.settings.billingEmail) || co.cemail || mailCfg().billing);   // r360
   function esc(x){ return (x||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
   var lineItems = _invItems||[];
@@ -232,8 +232,8 @@ function emailInvoiceDirect() {
   try { parts = _invEmailBuild(); } catch(e) { showToast('Could not build the invoice: '+e.message,'error',5000); return; }
   _invEmailParts = parts;
   var co = parts.co;
-  var _mgFromRaw = s.mgFrom || 'TCSS Invoicing <invoicing@tcss.com>';
-  var _mgAddr = ((_mgFromRaw.match(/<([^>]+)>/)||[])[1]) || 'invoicing@tcss.com';
+  var _mgFromRaw = mailCfg().from;   // r360: from Settings only
+  var _mgAddr = mailCfg().fromAddr;
   var fromShown = co._isDCC ? ((co.cname||'DCC')+' <'+_mgAddr+'>' + (parts.remitEmail ? '  ·  Reply-To: '+parts.remitEmail : '')) : _mgFromRaw;
   function sv(id,v){ var el=document.getElementById(id); if(el) el.value=v; }
   var fromEl=document.getElementById('ei-from'); if(fromEl) fromEl.textContent = fromShown;
@@ -317,15 +317,14 @@ async function sendInvoiceConfirmed() {
     var pdfName = parts.pdfName;   // r318: the same name the review screen showed
 
     // Send via Mailgun with PDF attachment.
-    // NOTE: the FROM address below is tied to the tcss.com Mailgun domain. Making this
-    // per-tenant is part of the email-infrastructure layer (each company needs its own
-    // verified sending domain + settings_json.mgFrom/mgDomain) — flagged, not string-swapped.
+    // r360: the sending domain + FROM address come from Settings → Integrations → Email sending (mailCfg()).
     var fd = new FormData();
     // (r187) DCC invoice: show DCC as the sender NAME + Reply-To DCC, but keep the verified Mailgun
     // sending ADDRESS (DCC has no verified sending domain yet — swapping the address would fail delivery).
-    var _mgFromRaw = ((DB.settings||{}).mgFrom) || 'TCSS Invoicing <invoicing@tcss.com>';
+    var _mcI = mailCfg(); if (_mcI.missing) { showToast(_mcI.missing,'error',6000); if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send Invoice'; } return; }   // r360
+    var _mgFromRaw = _mcI.from;
     if (co._isDCC) {
-      var _mgAddr = ((_mgFromRaw.match(/<([^>]+)>/)||[])[1]) || 'invoicing@tcss.com';
+      var _mgAddr = _mcI.fromAddr;
       fd.append('from', (co.cname||'DCC')+' <'+_mgAddr+'>');
       if (_remitEmail) fd.append('h:Reply-To', _remitEmail);
     } else {
@@ -358,7 +357,7 @@ async function sendInvoiceConfirmed() {
     var _invRecT = (DB.invoices||[]).find(function(i){ return i.num===invNum; });
     fd.append('v:probid_id', String((_invRecT&&_invRecT.id)||invNum));
 
-    var res = await fetch('https://api.mailgun.net/v3/tcss.com/messages', {
+    var res = await fetch('https://api.mailgun.net/v3/'+_mcI.domain+'/messages', {   // r360: was a hard-coded tcss.com URL
       method:'POST',
       headers:{ 'Authorization':'Basic '+btoa('api:'+s.mgKey) },
       body: fd
@@ -3002,12 +3001,12 @@ function openEmailQuoteModal(q){
   if (toEl) toEl.value = toEmail || '';
   if (ccEl) ccEl.value = '';
   if (subEl) subEl.value = subject;
-  var _mgAddr0 = (s.mgFrom||'').match(/<([^>]+)>/) ? (s.mgFrom||'').match(/<([^>]+)>/)[1] : (s.mgFrom || 'quotes@tcss.com');
+  var _mgAddr0 = mailCfg().quoteAddr;   // r360
   // DCC: keep the verified Mailgun sending address (DCC has no verified domain), show the DCC NAME,
   // and replies route to the DCC email (set as Reply-To at send). TCSS: logged-in user's @tcss.com.
   var fromAddr = _qb0._isDCC ? _mgAddr0
-               : ((s.uemail && /@tcss\.com$/i.test(s.uemail.trim())) ? s.uemail.trim() : (s.mgFrom || 'quotes@tcss.com'));
-  var fromName = _qb0._isDCC ? (_qb0.cname || 'DCC') : (s.uname || s.cname || 'TCSS');
+               : ((s.uemail && mailCfg().isCompanyAddress(s.uemail)) ? s.uemail.trim() : _mgAddr0);   // r360: company domain from Settings
+  var fromName = _qb0._isDCC ? (_qb0.cname || 'DCC') : (s.uname || s.cname || coLabel());   // r360
   var _replyShow = _qb0._isDCC ? (_qb0.cemail || fromAddr) : fromAddr;
   if (fromEl) fromEl.textContent = fromName + ' <' + fromAddr + '>' + (_qb0._isDCC ? '  ·  Reply-To: ' + _replyShow : '');
 
@@ -3091,10 +3090,11 @@ async function sendQuoteConfirmed(){
     // From = logged-in user's @tcss.com (falls back to mgFrom). (r188) For a DCC quote we keep the
     // VERIFIED Mailgun sending address (DCC has no verified domain — swapping the from-domain would fail
     // SPF/DKIM), but show the DCC NAME and route replies to the DCC email (Reply-To below).
-    var _mgAddrS = ((s.mgFrom||'').match(/<([^>]+)>/) ? (s.mgFrom||'').match(/<([^>]+)>/)[1] : (s.mgFrom||'quotes@tcss.com'));
+    var _mcQ = mailCfg(); if (_mcQ.missing) { showToast(_mcQ.missing,'error',6000); if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send Proposal'; } return; }   // r360
+    var _mgAddrS = _mcQ.quoteAddr;
     var fromAddr = _qb._isDCC ? _mgAddrS
-                 : ((s.uemail && /@tcss\.com$/i.test(s.uemail.trim())) ? s.uemail.trim() : _mgAddrS);
-    var fromName = _qb._isDCC ? (_qb.cname || 'DCC') : (s.uname || s.cname || 'TCSS');
+                 : ((s.uemail && _mcQ.isCompanyAddress(s.uemail)) ? s.uemail.trim() : _mgAddrS);   // r360
+    var fromName = _qb._isDCC ? (_qb.cname || 'DCC') : (s.uname || s.cname || coLabel());   // r360
     var fromHdr  = fromName + ' <' + fromAddr + '>';
     var _replyTo = _qb._isDCC ? (_qb.cemail || fromAddr) : fromAddr;
 
@@ -3143,7 +3143,7 @@ async function sendQuoteConfirmed(){
     fd.append('v:probid_type','quote');
     fd.append('v:probid_id', String(_canonId));   // r102: canonical id (uuid when saved) so delivery events key to THIS quote
 
-    var mgDomain = s.mgDomain || 'tcss.com';
+    var mgDomain = _mcQ.domain;   // r360
     var res = await fetch('https://api.mailgun.net/v3/'+mgDomain+'/messages', {
       method:'POST',
       headers:{ 'Authorization':'Basic '+btoa('api:'+s.mgKey) },
@@ -4504,7 +4504,7 @@ function buildInvoiceHTML(inv) {
   var b = _brandFor(inv);   // r187: DCC brand when inv.brand==='DCC', else TCSS
   var cphone = b.cphone || '(336) 629-7474';
   // Invoices show the Billing/Invoicing email (Settings) for the TCSS brand; DCC keeps its own.
-  var cemail = b._isDCC ? (b.cemail || 'info@tcss.com') : ((DB.settings&&DB.settings.billingEmail) || b.cemail || 'info@tcss.com');
+  var cemail = b._isDCC ? (b.cemail || mailCfg().info) : ((DB.settings&&DB.settings.billingEmail) || b.cemail || mailCfg().info);   // r360
   var caddr  = b.caddr  || '3203 US Hwy 220 Business S., Asheboro, NC 27205';
   var clic   = b.clic   || '';
   // r213: company-name block is logo-FIRST for BOTH brands. If the resolved brand has a logo graphic

@@ -20,6 +20,10 @@ var setTimeout=function(f){ try{f();}catch(e){} };
 var DB={ settings:{ mgKey:'k', mgFrom:'TCSS Invoicing <invoicing@tcss.com>' },
   customers:[{id:'c1',name:'Ridge Funeral Home',invoicingEmail:'',email:''},{id:'c2',name:'Acme',invoicingEmail:'ap@acme.com',email:'info@acme.com'}],
   invoices:[{id:'inv-9',num:'INV-9',customerId:'c2'}] };
+// r360: sending identity comes from core.js mailCfg() — load the real helpers into this scope (they read DB)
+var _core=fs.readFileSync(__dirname + '/../js/core.js','utf8');
+function _cs(n){ var i=_core.indexOf('function '+n+'('),d=0,j=_core.indexOf('{',i); for(;j<_core.length;j++){ if(_core[j]==='{')d++; else if(_core[j]==='}'&&--d===0)break; } return _core.slice(i,j+1); }
+eval(['_mailAddrOf','_mailDomOf','mailCfg'].map(_cs).join(';\n'));
 var built=0;
 function _invEmailBuild(){ built++; return { invoiceHTML:'<div id="INV-HTML">invoice body</div>', co:{cname:'Total Communications Systems & Solutions, Inc.',_isDCC:false},
   invNum:'INV-13010', billName:BILLNAME, billEmail:BILLEMAIL, remitEmail:'invoicing@tcss.com', grandTotal:222.99, pdfName:'TCSS-INV-13010.pdf' }; }

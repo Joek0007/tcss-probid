@@ -1647,7 +1647,7 @@ async function _sendPOEmailNow(modalId){
   var btn=document.querySelector('#'+modalId+' .btn-primary'); if(btn){ btn.disabled=true; btn.textContent='Sending…'; }
   if(s.mgKey){
     try{
-      var mgDomain=s.mgDomain||'tcss.com';
+      var _mc=mailCfg(); if(_mc.missing){ showToast(_mc.missing,'error',6000); if(btn){btn.disabled=false;btn.textContent='✉️ Send';} return; } var mgDomain=_mc.domain;   // r360: from Settings only
       var fd=new FormData();
       fd.append('from', s.mgFrom || ((s.cname||'Purchasing')+' Purchasing <purchasing@'+mgDomain+'>'));
       fd.append('to', toList.join(','));

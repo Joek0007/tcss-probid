@@ -364,7 +364,7 @@ var _rcSelected = {};               // invId -> true (tray checkboxes)
 var _rcSendInFlight = false;
 
 function _rcSandboxOn(){ return ((DB.settings||{}).msSendSandbox !== false); }      // default ON
-function _rcSandboxTo(){ return (DB.settings||{}).msSandboxTo || (DB.settings||{}).notifSandboxTo || 'joek@tcss.com'; }
+function _rcSandboxTo(){ return (DB.settings||{}).msSandboxTo || (DB.settings||{}).notifSandboxTo || ''; }   // r360: no hard-coded person; blank = sandbox sends refuse ('No recipient email'), never fall through to a customer
 function _rcAutobillOn(){ return !!((DB.settings||{}).msAutobillOn); }
 
 // ── Manual "generate now" — ONE billing path ────────────────────────────────
@@ -410,7 +410,7 @@ async function _rcRefreshDrafts(){
 function _rcBillingEmail(){
   var s=DB.settings||{};
   if(s.billingEmail) return s.billingEmail;
-  var from=s.mgFrom||'TCSS Invoicing <invoicing@tcss.com>';
+  var from=mailCfg().from;   // r360
   var m=from.match(/<([^>]+)>/)||from.match(/([^\s<>]+@[^\s<>]+)/);
   if(m&&m[1]) return m[1];
   return s.cemail||'';
@@ -470,8 +470,9 @@ async function _sendMSInvoice(inv, opts){
   if(!s.mgKey) return { ok:false, error:'Mailgun key not set (Settings → Email)' };
   var toAddr=opts && opts.to;
   if(!toAddr) return { ok:false, error:'No recipient email' };
-  var _mgFromRaw = s.mgFrom || 'TCSS Invoicing <invoicing@tcss.com>';
-  var domain = s.mgDomain || ((_mgFromRaw.match(/@([^>\s]+)/)||[])[1]) || 'tcss.com';
+  var _mc = mailCfg(); if(_mc.missing) return { ok:false, error:_mc.missing };   // r360: identity from Settings only
+  var _mgFromRaw = _mc.from;
+  var domain = _mc.domain;
   var billEmail = _rcBillingEmail();
   try{
     await _rcEnsurePdfLibs();

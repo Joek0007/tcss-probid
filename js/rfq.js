@@ -441,7 +441,7 @@ async function _rfqSendNow(modalId){
     var text='Request for Quote '+r.rfqNumber+(r.jobName?(' — '+r.jobName):'')+(r.needBy?('\nNeeded by: '+r.needBy):'')+'\n\n'+(msg.trim()?msg.trim()+'\n\n':'')+'Enter your quote online: '+vlink+'\n\n(Or reply to this email with your pricing.)\n\nItems requested:\n'+textLines+'\n\nThank you.';
     if(s.mgKey){
       try{
-        var mgDomain=s.mgDomain||'tcss.com';
+        var _mc=mailCfg(); if(_mc.missing){ failed.push(ven.name+': '+_mc.missing); continue; } var mgDomain=_mc.domain;   // r360: from Settings only
         var fd=new FormData();
         fd.append('from', s.mgFrom || ((s.cname||'Purchasing')+' Purchasing <purchasing@'+mgDomain+'>'));
         fd.append('to', ven.email);

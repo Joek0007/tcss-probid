@@ -3520,6 +3520,37 @@ function coFullName() {
   var s = (typeof DB !== 'undefined' && DB.settings) ? DB.settings : {};
   return String(s.cname || s.cabbr || s.csFrom || '').trim();
 }
+// r360 — OUTBOUND EMAIL IDENTITY comes ONLY from Settings (non-negotiable #7). Before r360 every send path fell back
+// to hard-coded 'tcss.com' / 'invoicing@tcss.com' / 'info@tcss.com' / 'joek@tcss.com' — prod Settings had mgDomain and
+// mgFrom EMPTY, so email worked only through those literals and no other company could ever configure it.
+// domain  = Settings mgDomain, else the domain of mgFrom / billingEmail / company email.
+// from    = Settings mgFrom, else "<short name> Invoicing <billing address>" built from the same settings.
+// Returns '' for anything not configured — callers refuse to send and say where to set it up.
+function _mailAddrOf(v){ v = String(v || ''); var m = v.match(/<([^>]+)>/); return (m ? m[1] : v).trim(); }
+function _mailDomOf(v){ var a = _mailAddrOf(v); var i = a.lastIndexOf('@'); return i > 0 ? a.slice(i + 1).toLowerCase() : ''; }
+function mailCfg(){
+  var s = (typeof DB !== 'undefined' && DB && DB.settings) ? DB.settings : {};
+  var domain = String(s.mgDomain || '').trim().toLowerCase() || _mailDomOf(s.mgFrom) || _mailDomOf(s.billingEmail) || _mailDomOf(s.cemail);
+  var billing = _mailAddrOf(s.billingEmail) || _mailAddrOf(s.cemail) || '';
+  var from = String(s.mgFrom || '').trim();
+  if (!from && domain && billing && _mailDomOf(billing) === domain) {
+    var nm = String(s.cabbr || s.cname || '').trim();
+    from = (nm ? nm + ' Invoicing ' : '') + '<' + billing + '>';
+  }
+  return {
+    domain: domain,
+    from: from,
+    fromAddr: _mailAddrOf(from),
+    // Proposals go from the signed-in user when their address is on the domain; otherwise this (Settings → Proposals From),
+    // else the default From. Kept separate because TCSS proposals fell back to a different mailbox than invoices.
+    quoteAddr: (_mailDomOf(s.mgQuoteFrom) === domain && domain) ? _mailAddrOf(s.mgQuoteFrom) : _mailAddrOf(from),
+    billing: billing,
+    info: _mailAddrOf(s.cemail) || '',
+    isCompanyAddress: function(a){ return !!domain && _mailDomOf(a) === domain; },
+    missing: !domain ? 'Email sending is not set up — add the sending domain in Settings → Integrations → Email sending.'
+            : (!from ? 'Email sending is not set up — add the From address in Settings → Integrations → Email sending.' : '')
+  };
+}
 
 // (r314) BILLABLE LABOR ROUNDING — the ONE place that turns actual worked hours into billed hours, for
 // every invoice path (WO "Invoice" button + the invoice editor's WO fill). Tenant config in
