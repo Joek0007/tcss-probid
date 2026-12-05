@@ -5443,6 +5443,27 @@ function recipientSuggestion(addr){
   return best ? (local + '@' + best) : null;
 }
 // Generic choice dialog (no native confirm()): buttons [{key,label,cls}] → resolves the key, or null on ✕/Esc.
+// r367 — in-app replacement for prompt(): resolves the typed text, or null on Cancel/Esc. (Native dialogs freeze the page,
+// can't be styled, and automation/test tools can't answer them — Addendum 2 rules 16/32.)
+function showPrompt(title, message, opts){
+  opts = opts || {};
+  return new Promise(function(resolve){
+    var id='app-prompt-modal', prev=document.getElementById(id); if(prev) prev.remove();
+    function esc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    var html='<div class="modal-overlay open" id="'+id+'" style="z-index:100000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:460px">'+
+      '<div class="modal-head"><h3>'+esc(title)+'</h3><button class="btn-icon" data-ac="cancel" aria-label="Close">&#x2715;</button></div>'+
+      '<div class="modal-body"><div style="font-size:14px;color:#334155;line-height:1.5;margin-bottom:10px">'+esc(message).replace(/\n/g,'<br>')+'</div>'+
+      '<input id="app-prompt-input" type="text" value="'+esc(opts.value||'')+'" placeholder="'+esc(opts.placeholder||'')+'" style="width:100%;padding:8px 10px;border:1px solid #cfd8dc;border-radius:8px;font-size:14px">'+
+      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn btn-outline" data-ac="cancel">Cancel</button><button class="btn btn-primary" data-ac="ok">'+esc(opts.okLabel||'OK')+'</button></div></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    var el=document.getElementById(id), inp=document.getElementById('app-prompt-input'), done=false;
+    function fin(ok){ if(done) return; done=true; var v=inp?inp.value:''; document.removeEventListener('keydown',onKey,true); el.remove(); resolve(ok ? v : null); }
+    function onKey(e){ if(e.key==='Escape'){ e.stopPropagation(); fin(false); } else if(e.key==='Enter'){ e.stopPropagation(); fin(true); } }
+    el.addEventListener('click', function(e){ var b=e.target.closest?e.target.closest('[data-ac]'):null; if(b) fin(b.getAttribute('data-ac')==='ok'); });
+    document.addEventListener('keydown', onKey, true);
+    setTimeout(function(){ try{ inp.focus(); inp.select(); }catch(e){} }, 30);
+  });
+}
 function showChoice(title, message, buttons){
   return new Promise(function(resolve){
     var id = 'app-choice-modal';

@@ -1694,9 +1694,9 @@ async function sendUrgentWOSMS(wo) {
   return anySent;
 }
 
-function deleteWorkOrder(id) {
+async function deleteWorkOrder(id) {
   if (typeof hasPermission==='function' && !hasPermission('wo.delete')) { showToast('You do not have permission to delete work orders','error'); return; }
-  if (!confirm('Delete this work order? This cannot be undone.')) return;
+  if (!(await showConfirm('Delete this work order? This cannot be undone.', { title:'Delete work order', okLabel:'Delete', danger:true }))) return;   // r367: in-app dialog
   DB.workOrders = (DB.workOrders||[]).filter(function(w){ return w.id!==id; });
   // Single-writer delete: only tombstone here, then hand off to pushAllToCloud, which
   // is the ONE place that performs the cloud delete and clears the tombstone on a
@@ -2813,11 +2813,9 @@ function addWOLaborEntry() {
     return;
   }
 
-  // Fallback if modal not available
-  var techName = prompt('Tech name:'); if (!techName||!techName.trim()) return;
-  var hoursStr = prompt('Hours worked (e.g. 1.5):'); if (!hoursStr) return;
-  var hours = parseFloat(hoursStr)||0; if (!hours) { showToast('Invalid hours','error'); return; }
-  var notes = prompt('Notes (optional):','') || '';
+  // r367: the old prompt() fallback is gone — the time entry form is part of the app; if it's missing, say so.
+  showToast('The time entry form is not available — refresh the page','error'); return;
+  var techName='', hours=0, notes='';
   if (!DB.woLabor) DB.woLabor=[];
   var newLabor = { id:'wol-'+Date.now(), woId:woId, techName:techName.trim(), entryType:'work', hours:hours, notes:notes, clockIn:new Date().toISOString(), createdAt:new Date().toISOString() };
   DB.woLabor.push(newLabor);
@@ -2837,9 +2835,9 @@ function addWOLaborEntry() {
   showToast('Labor entry added','success');
 }
 
-function deleteWOLabor(id) {
+async function deleteWOLabor(id) {
   if (_woChildWriteBlocked(_woCurrentId, 'labor')) return;   // r366
-  if(!confirm('Remove this labor entry?')) return;
+  if (!(await showConfirm('Remove this labor entry?', { title:'Remove labor entry', okLabel:'Remove', danger:true }))) return;   // r367: in-app dialog
   DB.woLabor=(DB.woLabor||[]).filter(function(l){return l.id!==id;});
   // Single-writer delete: tombstone so pushAllToCloud performs the cloud delete exactly
   // once (with the .select('id') RLS-block guard) and the pull filter suppresses the row
@@ -3070,9 +3068,9 @@ function editWOExpense(id){
   showToast('Editing expense — update fields or attach a receipt, then click Update','info',4500);
 }
 
-function deleteWOExpense(id) {
+async function deleteWOExpense(id) {
   if (_woChildWriteBlocked(_woCurrentId, 'expenses')) return;   // r366
-  if (!confirm('Remove this expense?')) return;
+  if (!(await showConfirm('Remove this expense?', { title:'Remove expense', okLabel:'Remove', danger:true }))) return;   // r367: in-app dialog
   DB.woExpenses = (DB.woExpenses||[]).filter(function(e){ return e.id!==id; });
   // Single-writer delete via tombstone (replaces the old unguarded fire-and-forget delete,
   // which removed locally even when the cloud delete silently failed/was RLS-blocked →
@@ -3355,9 +3353,9 @@ function updateWOPartQty(id,val) {
   }
 }
 
-function deleteWOPart(id) {
+async function deleteWOPart(id) {
   if (_woChildWriteBlocked(_woCurrentId, 'parts')) return;   // r366
-  if(!confirm('Remove this part request?'))return;
+  if (!(await showConfirm('Remove this part request?', { title:'Remove part request', okLabel:'Remove', danger:true }))) return;   // r367: in-app dialog
   DB.woParts=(DB.woParts||[]).filter(function(p){return p.id!==id;});
   // SC-3b: single-writer delete. Record a tombstone so the cloud delete is performed
   // exactly once by pushAllToCloud (with the RLS-silent-block .select('id') guard) and
@@ -3417,11 +3415,11 @@ function useReservedPart(id) {
   if(typeof showToast==='function') showToast((parseFloat(p.qty)||0)+' × '+p.name+' used — stock decremented','success');
 }
 
-function releaseReservedPart(id) {
+async function releaseReservedPart(id) {
   if (_woChildWriteBlocked(_woCurrentId, 'parts')) return;   // r366
   var p=(DB.woParts||[]).find(function(x){return x.id===id;});
   if(!p) return;
-  if(!confirm('Release this reservation? The stock stays on hand and becomes available again.')) return;
+  if (!(await showConfirm('Release this reservation? The stock stays on hand and becomes available again.', { title:'Release reservation', okLabel:'Release' }))) return;   // r367
   DB.woParts=(DB.woParts||[]).filter(function(x){return x.id!==id;});
   if(!DB.deletedIds)DB.deletedIds={};
   if(!DB.deletedIds.woParts)DB.deletedIds.woParts=[];
@@ -4597,7 +4595,7 @@ async function renameWODoc(docId){
   var d=(DB.woDocuments||[]).find(function(x){ return x.id===docId; }); if(!d) return;
   var ext=''; var m=(d.fileName||'').match(/\.[^.\/\\]+$/); if(m) ext=m[0];
   var base=(d.name||d.fileName||''); if(ext&&base.length>=ext.length&&base.slice(-ext.length).toLowerCase()===ext.toLowerCase()) base=base.slice(0,-ext.length);
-  var entered=prompt('Rename document (the file extension stays '+(ext||'the same')+'):', base); if(entered===null) return;
+  var entered=await showPrompt('Rename document', 'The file extension stays '+(ext||'the same')+'.', { value: base, okLabel:'Rename' }); if(entered===null) return;   // r367
   entered=entered.trim(); if(!entered) return;
   var finalName=(typeof _cpDocWithExt==='function')?_cpDocWithExt(entered, d.fileName):entered;
   d.name=finalName; saveDB();
@@ -4605,8 +4603,8 @@ async function renameWODoc(docId){
   switchWOTab('photos');
   if(typeof showToast==='function') showToast('Renamed ✓','success');
 }
-function deleteWODoc(docId) {
-  if (!confirm('Remove this document?')) return;
+async function deleteWODoc(docId) {
+  if (!(await showConfirm('Remove this document?', { title:'Remove document', okLabel:'Remove', danger:true }))) return;   // r367: in-app dialog
   var doc = (DB.woDocuments||[]).find(function(d){ return d.id===docId; });
   if (doc) {
     doc.deleted = true;
@@ -4803,7 +4801,7 @@ function renderWOChangeOrders(woId) {
 }
 
 // ─── WORK TRACKING TIE-IN ────────────────────────────────────────────────────
-function wtOpenFromWorkOrder() {
+async function wtOpenFromWorkOrder() {
   var wo = _woCurrentId ? (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; }) : null;
   if (!wo) { showToast('Save the work order first','warning'); return; }
 
@@ -4824,7 +4822,7 @@ function wtOpenFromWorkOrder() {
   }
 
   // No project yet — launch wizard pre-filled with WO data
-  if (!confirm('No Work Tracking project found for this work order.\nLaunch the wizard to create one?')) return;
+  if (!(await showConfirm('No Work Tracking project found for this work order.\nLaunch the wizard to create one?', { title:'Work Tracking', okLabel:'Launch wizard' }))) return;   // r367
   goPage('worktracking');
   setTimeout(function(){
     if (typeof openNewProjectWizard !== 'function') return;
