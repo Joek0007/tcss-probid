@@ -10,7 +10,7 @@ function ok(n, c){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++; c
 function grab(src, name){ const i = src.indexOf('function ' + name + '('); if (i < 0) return null; let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++){ if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) break; } return src.slice(i, j + 1); }
 console.log('── r373 owning company stamped on create ──');
 
-const FNS = ['coRegistry','coIsCompany','coLabel','coMine','coFromBrand','coInstaller','_coCustomerOf','_coWOOf','coStamp','coPickerHTML'];
+const FNS = ['coRegistry','coIsCompany','coShortName','coMine','coFromBrand','coInstaller','_coCustomerOf','_coWOOf','coStamp','coPickerHTML'];
 FNS.forEach(n => { const f = grab(core, n); ok('core.js has ' + n, !!f); if (f) eval('global.' + n + ' = ' + f.replace(/^function \w+/, 'function')); });
 global._CO_REG = [
   { code:'TCSS', name:'Total Communications', short_name:'TCSS', default_installer:true },
@@ -58,6 +58,15 @@ as(ERIC);   { const r = { _synced:true }; coStamp('customer', r); ok('a confirme
 as(TECH);   ok('one-company person: no Company choice rendered', coPickerHTML('x', 'TCSS') === '');
 as(JORDAN); { const h = coPickerHTML('x', 'DCC'); ok('two-company person: Company choice lists both, current one selected', /value="TCSS"/.test(h) && /value="DCC" selected/.test(h)); }
 
+// r375: no company helper may share a name with another global function (coLabel collided with the tenant-name helper)
+{
+  const all = fs.readdirSync(__dirname + '/../js').filter(f => f.endsWith('.js')).map(f => R(f)).join('\n');
+  const dup = FNS.concat(['coLoadRegistry','coPickerVal','coMountPicker','onPOCompanyChange']).filter(n => (all.match(new RegExp('function ' + n + '\\s*\\(', 'g')) || []).length !== 1);
+  ok('every company helper is declared exactly once across js/ (no name collisions)', dup.length === 0);
+  if (dup.length) console.log('    duplicates: ' + dup.join(', '));
+}
+ok('Company options show the company short name (DCC reads "DCC")', (() => { as(JORDAN); return />DCC<\/option>/.test(coPickerHTML('x','DCC')); })());
+ok('a new PO\'s letterhead starts out matching its company', /if \(!_prior && _co\)[^\n]*_bs\.value = _co/.test(po));
 // No company literals inside the stamping logic (rule 59 — multi-tenant)
 ok('coStamp / coMine / coInstaller / coFromBrand hold no company codes', ['coStamp','coMine','coInstaller','coFromBrand'].every(n => !/'(TCSS|DCC)'/.test(grab(core, n))));
 

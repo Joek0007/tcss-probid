@@ -296,6 +296,8 @@ function _applyPOBrandGate(){
     var _wo = woId ? (DB.workOrders||[]).find(function(w){ return String(w.id)===String(woId); }) : null;
     var _co = (_prior && _prior.ownerCo) || (_wo && _wo.ownerCo) || coMine().home;
     coMountPicker('po-co-wrap', 'po-co', _co, 'onPOCompanyChange()');
+    // r375 (rule 67): a NEW PO's letterhead starts out matching its company (the paying company), not the WO's letterhead.
+    if (!_prior && _co) { var _bs = document.getElementById('po-brand'); if (_bs && Array.prototype.some.call(_bs.options, function(o){ return o.value===_co; })) _bs.value = _co; }
   }
 }
 window._applyPOBrandGate=_applyPOBrandGate;

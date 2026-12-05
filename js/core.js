@@ -171,7 +171,9 @@ async function coLoadRegistry(){
   } catch(e){}
 }
 function coIsCompany(code){ return !!code && coRegistry().some(function(c){ return c.code === code; }); }
-function coLabel(code){ var c = coRegistry().find(function(x){ return x.code === code; }); return c ? (c.short_name || c.name || c.code) : (code || ''); }
+// r375: was named coLabel — that name already belongs to the tenant-name helper further down this file (coLabel(), from
+// Settings), whose later declaration won, so every Company option read the tenant name. Never reuse a global name.
+function coShortName(code){ var c = coRegistry().find(function(x){ return x.code === code; }); return c ? (c.short_name || c.name || c.code) : (code || ''); }
 // { home, list, multi } for the signed-in person. Companies the registry doesn't know are ignored.
 function coMine(){
   var u = (typeof _currentUser !== 'undefined' && _currentUser) || {};
@@ -215,7 +217,7 @@ function coPickerHTML(id, value, onchange){
   var v = (value && m.list.indexOf(value) >= 0) ? value : m.home;
   return '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#455a64">Company '+
     '<select id="'+id+'" data-co-picker="1"'+(onchange ? ' onchange="'+onchange+'"' : '')+' style="padding:6px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px">'+
-    m.list.map(function(c){ return '<option value="'+c+'"'+(c===v?' selected':'')+'>'+coLabel(c)+'</option>'; }).join('')+
+    m.list.map(function(c){ return '<option value="'+c+'"'+(c===v?' selected':'')+'>'+coShortName(c)+'</option>'; }).join('')+
     '</select></label>';
 }
 function coPickerVal(id){ var el = document.getElementById(id); return (el && el.value) ? el.value : null; }
