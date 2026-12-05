@@ -271,7 +271,8 @@ async function coReassignCustomers(ids, personId){
       if (clean && typeof _markConfirmed === 'function') { try { _markConfirmed('customers', c); } catch(e){} }
     }
     if (row.assigned_to === personId && from !== personId && typeof auditLog === 'function') {
-      try { auditLog('customer_reassigned', 'customer', row.id, { customer: c ? c.name : '', from: from, from_name: coPersonName(from), to: personId, to_name: coPersonName(personId) }); } catch(e){}
+      // r377: auditLog keeps only old / new / note — put the hand-over there (r376 sent other keys, which were dropped).
+      try { auditLog('customer_reassigned', 'customer', row.id, { old: { id: from, name: coPersonName(from) || null }, new: { id: personId, name: coPersonName(personId) || null }, note: 'Customer "'+(c ? c.name : row.id)+'" reassigned from '+(coPersonName(from) || 'nobody')+' to '+(coPersonName(personId) || personId) }); } catch(e){}
     }
   });
   out.failed += Math.max(0, ids.length - rows.length);   // not returned = not visible/updatable for this user

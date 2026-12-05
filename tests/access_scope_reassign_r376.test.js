@@ -53,7 +53,7 @@ eval('global.coReassignCustomers = ' + fn.replace(/^function \w+/, 'async functi
   ok('local copies updated', clean.assignedTo === 'p-tech' && dirty.assignedTo === 'p-tech');
   ok('a clean local copy is re-marked confirmed (no pointless re-send)', confirmed.indexOf('c1') >= 0);
   ok('a copy with unsent edits is NOT marked confirmed (its edits still go out)', confirmed.indexOf('c2') < 0);
-  ok('one audit row per hand-over, with from/to names', audits.length === 2 && audits[0].d.from_name === 'Owner' && audits[0].d.to_name === 'Tech');
+  ok('one audit row per hand-over, with from/to names in old/new + a readable note', audits.length === 2 && audits[0].d.old.name === 'Owner' && audits[0].d.new.name === 'Tech' && /from Owner to Tech/.test(audits[0].d.note));
   // database kept the old value (guard) for one row
   audits = []; dbReturns = (ids) => ids.map(id => ({ id, assigned_to: id === 'c1' ? 'p-owner' : 'p-owner' }));
   clean.assignedTo = 'p-owner'; dirty.assignedTo = 'p-owner';
@@ -81,6 +81,11 @@ eval('global.coReassignCustomers = ' + fn.replace(/^function \w+/, 'async functi
   ok('Companies column on User Login Access', /uapCompaniesCell\(u\)/.test(quotes) && />Companies<\/th>/.test(quotes));
   ok('no company codes hard-coded in the new helpers', ['coReassignCustomers','coLoadPeople','coPersonName','custMountAssign','uapOpenCompanies','uapSaveCompanies','custAssignSelected'].every(n => { const f = grab(core, n) || grab(quotes, n); return f && !/'(TCSS|DCC)'/.test(f); }));
   ok('each new global function declared once across js/ (rule 69)', (() => { const all = fs.readdirSync(__dirname + '/../js').filter(f => f.endsWith('.js')).map(f => R('js/' + f)).join('\n'); return ['coLoadPeople','coPersonName','coCanReassign','coReassignCustomers','custMountAssign','custAssignBarHTML','custToggleSel','custSelPage','custClearSel','custAssignSelected','uapCompaniesCell','uapOpenCompanies','uapCompaniesHomeSync','uapCloseCompanies','uapSaveCompanies'].every(n => (all.match(new RegExp('function ' + n + '\\s*\\(', 'g')) || []).length === 1); })());
+  // ── r377 fixes found in the live check ──
+  ok('r377: hand-over audit uses old/new/note (the only fields auditLog keeps)', audits.length === 0 && /auditLog\('customer_reassigned', 'customer', row\.id, \{ old: \{/.test(core) && /auditLog\('customer_reassigned','customer',id,\{ old:/.test(quotes));
+  ok('r377: company-change audit uses old/new/note', /auditLog\('user_companies_changed','profile',uid,\{ old:before, new:/.test(quotes));
+  ok('r377: tick boxes have fixed size incl. min-height:0 (app-wide input rules stretched them)', (quotes.match(/width:16px;height:16px;min-width:16px;min-height:0/g) || []).length >= 3);
+  ok('r377: narrowing switches read On (restricted) / Off in ⚙ Access', /On \(restricted\)<\/option>/.test(quotes) && /RESTRICTION_PERMS\.indexOf\(p\.key\) >= 0/.test(quotes));
   console.log('  ' + pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);
 })();

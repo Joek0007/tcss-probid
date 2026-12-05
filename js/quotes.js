@@ -4965,7 +4965,7 @@ function renderCustomers() {
     // r376 (rule 70): who the customer is assigned to (everyone sees it) + a tick box for people who may reassign.
     var _asgName = (c.assignedTo && typeof coPersonName==='function') ? coPersonName(c.assignedTo) : '';
     var asgHtml = c.assignedTo ? '<div class="cust-card-sub" title="Assigned to">👤 '+escHtml(_asgName || 'Assigned')+'</div>' : '';
-    var selBox = _canReassign ? '<input type="checkbox" class="cust-sel" data-cust-sel="'+c.id+'"'+(_custSel[c.id]?' checked':'')+' onclick="event.stopPropagation();custToggleSel(\''+c.id+'\',this.checked)" title="Select for Assign to…" style="margin-right:6px;vertical-align:middle;cursor:pointer">' : '';
+    var selBox = _canReassign ? '<input type="checkbox" class="cust-sel" data-cust-sel="'+c.id+'"'+(_custSel[c.id]?' checked':'')+' onclick="event.stopPropagation();custToggleSel(\''+c.id+'\',this.checked)" title="Select for Assign to…" style="width:16px;height:16px;min-width:16px;min-height:0;flex:0 0 auto;margin:0;padding:0;margin-right:6px;vertical-align:middle;cursor:pointer;display:inline-block">' : '';
 
     var n = escHtml(c.name||'');
     var actCol =
@@ -5004,9 +5004,9 @@ function custAssignBarHTML(pageItems){
   var pageIds = (pageItems||[]).map(function(c){ return c.id; });
   var allOnPage = pageIds.length && pageIds.every(function(id){ return _custSel[id]; });
   return '<div id="cust-assign-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border:1px solid #e0e7ef;border-radius:8px;background:#f8fafc;font-size:12px;color:#455a64">'+
-    '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox"'+(allOnPage?' checked':'')+' onclick="custSelPage(this.checked)"> Select this page</label>'+
+    '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;margin:0"><input type="checkbox"'+(allOnPage?' checked':'')+' onclick="custSelPage(this.checked)" style="width:16px;height:16px;min-width:16px;min-height:0;flex:0 0 auto;margin:0;padding:0"> Select this page</label>'+
     '<span style="font-weight:700;color:#0d1b2a">'+ids.length+' selected</span>'+
-    (ids.length ? '<span>Assign to</span><select id="cust-assign-to" style="padding:5px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:12px">'+
+    (ids.length ? '<span style="white-space:nowrap">Assign to</span><select id="cust-assign-to" style="width:auto;min-width:180px;max-width:260px;flex:0 0 auto;display:inline-block;padding:5px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:12px">'+
       '<option value="">— choose a person —</option>'+
       people.map(function(p){ return '<option value="'+escHtml(p.id)+'">'+escHtml(p.full_name||'')+'</option>'; }).join('')+
       '</select><button class="btn btn-primary btn-sm" onclick="custAssignSelected()">Assign</button>'+
@@ -5505,7 +5505,7 @@ function custMountAssign(c){
   var w = document.getElementById('m-casg-wrap'); if (!w) return;
   function draw(){
     var cur = (c && c.assignedTo) || '';
-    var lbl = '<span style="font-size:12px;font-weight:700;color:#455a64">Assigned to</span> ';
+    var lbl = '<span style="font-size:12px;font-weight:700;color:#455a64;white-space:nowrap">Assigned to</span> ';
     if (!(typeof coCanReassign==='function' && coCanReassign())) {
       var nm = cur && typeof coPersonName==='function' ? coPersonName(cur) : '';
       w.innerHTML = cur ? '<div>'+lbl+'<span style="font-size:13px;color:#37474f">'+escHtml(nm || 'Someone')+'</span></div>' : '';
@@ -5513,7 +5513,7 @@ function custMountAssign(c){
     }
     var people = (typeof _CO_PEOPLE !== 'undefined' && _CO_PEOPLE) || [];
     w.innerHTML = '<label style="display:inline-flex;align-items:center;gap:6px">'+lbl+
-      '<select id="m-casg" style="padding:6px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px">'+
+      '<select id="m-casg" style="width:auto;min-width:180px;display:inline-block;padding:6px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px">'+
       (cur ? '' : '<option value="" selected disabled>— not assigned yet —</option>')+
       people.map(function(p){ return '<option value="'+escHtml(p.id)+'"'+(p.id===cur?' selected':'')+'>'+escHtml(p.full_name||'')+'</option>'; }).join('')+
       '</select></label>';
@@ -5628,7 +5628,7 @@ async function saveCustomer() {
   if (id) { const idx=DB.customers.findIndex(function(c){return c.id==id}); if(idx>=0) DB.customers[idx]=data; else DB.customers.push(data); }
   else { DB.customers.push(data); _savePrimaryContact(data.id, data.name); }
   if (id && _custPrevAsg !== undefined && data.assignedTo && data.assignedTo !== _custPrevAsg && typeof auditLog === 'function') {   // r376: audit a hand-over
-    try { auditLog('customer_reassigned','customer',id,{ customer:data.name, from:_custPrevAsg, from_name:coPersonName(_custPrevAsg), to:data.assignedTo, to_name:coPersonName(data.assignedTo) }); } catch(e){}
+    try { auditLog('customer_reassigned','customer',id,{ old:{ id:_custPrevAsg, name:coPersonName(_custPrevAsg)||null }, new:{ id:data.assignedTo, name:coPersonName(data.assignedTo)||null }, note:'Customer "'+data.name+'" reassigned from '+(coPersonName(_custPrevAsg)||'nobody')+' to '+(coPersonName(data.assignedTo)||data.assignedTo) }); } catch(e){}   // r377: old/new/note are the fields auditLog keeps
   }
   if (typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(data);
   saveDB(); closeModal('modal-customer'); renderCustomers();
@@ -6403,8 +6403,8 @@ function uapOpenCompanies(uid){
   var cur = Array.isArray(u.companies) ? u.companies : [];
   var rowsHtml = reg.map(function(c){
     var on = cur.indexOf(c.code) >= 0;
-    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;color:#37474f">'+
-      '<input type="checkbox" data-uap-co="'+escHtml(c.code)+'"'+(on?' checked':'')+' onchange="uapCompaniesHomeSync()"> '+
+    return '<label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:6px 0;font-size:13px;color:#37474f;cursor:pointer">'+   // r377: fixed sizes (app-wide input styles stretched these)
+      '<input type="checkbox" data-uap-co="'+escHtml(c.code)+'"'+(on?' checked':'')+' onchange="uapCompaniesHomeSync()" style="width:16px;height:16px;min-width:16px;min-height:0;flex:0 0 auto;margin:0;padding:0"> '+
       '<strong>'+escHtml(c.short_name||c.code)+'</strong> <span style="color:#90a4ae">'+escHtml(c.name||'')+'</span></label>';
   }).join('');
   var o = document.getElementById('uap-co-overlay');
@@ -6414,7 +6414,7 @@ function uapOpenCompanies(uid){
     '<div style="padding:16px 20px;border-bottom:1px solid #eceff1"><div style="font-size:17px;font-weight:800;color:#0d1b2a">Companies — '+escHtml(u.full_name||'')+'</div>'+
     '<div style="font-size:12px;color:#607d8b;margin-top:3px">Tick every company this person works in. Their <strong>home company</strong> is where their new records go. People in more than one company get a small Company choice on the forms.</div></div>'+
     '<div style="padding:8px 20px">'+rowsHtml+
-    '<div style="margin-top:10px;font-size:12px;font-weight:700;color:#455a64">Home company <select id="uap-co-home" data-uid="'+escHtml(uid)+'" style="margin-left:6px;padding:5px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></select></div></div>'+
+    '<div style="margin-top:10px;font-size:12px;font-weight:700;color:#455a64">Home company <select id="uap-co-home" data-uid="'+escHtml(uid)+'" style="width:auto;min-width:120px;display:inline-block;margin-left:6px;padding:5px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></select></div></div>'+
     '<div style="padding:12px 20px;border-top:1px solid #eceff1;text-align:right"><button class="btn btn-ghost" onclick="uapCloseCompanies()">Cancel</button> '+
     '<button class="btn btn-primary" onclick="uapSaveCompanies(\''+uid+'\')">Save Companies</button></div></div>';
   o.addEventListener('click', function(e){ if (e.target === o) uapCloseCompanies(); });
@@ -6441,7 +6441,7 @@ async function uapSaveCompanies(uid){
   catch(e){ r = { error: { message: e.message || String(e) } }; }
   if (r && r.error) { showToast('Could not save companies: '+r.error.message,'error',6000); return; }
   if (!r || !r.data || !r.data.length) { showToast('Not saved — the database did not accept the change (owner only)','error',6000); return; }
-  if (typeof auditLog === 'function') { try { auditLog('user_companies_changed','profile',uid,{ person:u.full_name, from:before, to:{ companies:list, home_company:home } }); } catch(e){} }
+  if (typeof auditLog === 'function') { try { auditLog('user_companies_changed','profile',uid,{ old:before, new:{ companies:list, home_company:home }, note:(u.full_name||'Person')+': companies '+(before.companies||[]).join(',')+' (home '+(before.home_company||'-')+') → '+list.join(',')+' (home '+home+')' }); } catch(e){} }   // r377: old/new/note
   if (_currentUser && _currentUser.id === uid) { _currentUser.companies = list; _currentUser.home_company = home; }
   showToast('Companies saved for '+(u.full_name||'this person')+' ✓','success');
   uapCloseCompanies();
@@ -6533,14 +6533,20 @@ function openUserPermsEditor(uid){
     body += '<div style="font-size:11px;font-weight:800;color:#1565c0;text-transform:uppercase;letter-spacing:.4px;margin:14px 0 6px">'+escHtml(g)+'</div>';
     groups[g].forEach(function(p){
       var roleDef = !!(matrix[p.key] && matrix[p.key][u.role]);
+      var _isRestr = (typeof RESTRICTION_PERMS !== 'undefined') && RESTRICTION_PERMS.indexOf(p.key) >= 0;
       var cur = Object.prototype.hasOwnProperty.call(ov,p.key) ? (ov[p.key]===true?'allow':'deny') : 'default';
       var flag = (cur!=='default') ? ' <span style="color:#1565c0;font-weight:700">•</span>' : '';
       body += '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #f4f7fa">'+
         '<div style="font-size:13px;color:#37474f">'+escHtml(p.label)+flag+'</div>'+
         '<select data-perm="'+p.key+'" style="padding:4px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;min-width:150px">'+
-          '<option value="default"'+(cur==='default'?' selected':'')+'>Default ('+(roleDef?'Allow':'Deny')+')</option>'+
-          '<option value="allow"'+(cur==='allow'?' selected':'')+'>Allow</option>'+
-          '<option value="deny"'+(cur==='deny'?' selected':'')+'>Deny</option>'+
+          // r377: a narrowing switch (RESTRICTION_PERMS, e.g. own-only) reads On/Off — "Allow" there meant "restrict him".
+          (_isRestr
+            ? '<option value="default"'+(cur==='default'?' selected':'')+'>Default ('+(roleDef?'On':'Off')+')</option>'+
+              '<option value="allow"'+(cur==='allow'?' selected':'')+'>On (restricted)</option>'+
+              '<option value="deny"'+(cur==='deny'?' selected':'')+'>Off</option>'
+            : '<option value="default"'+(cur==='default'?' selected':'')+'>Default ('+(roleDef?'Allow':'Deny')+')</option>'+
+              '<option value="allow"'+(cur==='allow'?' selected':'')+'>Allow</option>'+
+              '<option value="deny"'+(cur==='deny'?' selected':'')+'>Deny</option>')+
         '</select></div>';
     });
   });
