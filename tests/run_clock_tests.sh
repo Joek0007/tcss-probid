@@ -92,6 +92,7 @@ echo "── r349 delete of gone row stops retrying ──"; node tests/delete_t
 echo "── r355 no resurrection of cloud-missing rows ──"; node tests/no_resurrection_cloud_missing_r355.test.js
 echo "── r356 no cross-environment quote takeover ──"; node tests/cross_env_quote_takeover_r356.test.js
 echo "── r357 changed-only app_collections + margin_floors ──"; node tests/changed_only_collections_floors_r357.test.js
+echo "── r358 email lookup + send-time typo check ──"; node tests/email_lookup_typo_check_r358.test.js
 echo "── r103 editor id-retention (durable active-quote id survives a QQ re-render → no dup-on-save; emailQuoteQQ saves+numbers first, no 'DRAFT' stub) ──"; node tests/quote_editor_id_retention.test.js
 echo "── r104 material+labor itemization (per-quote split/summary presentation + hours toggle; totals unchanged; legacy → combined; syncs via quote_extras) + r105 lump-sum/style mutual exclusion ──"; node tests/quote_itemization_style.test.js
 echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; margin pct unchanged) + fixed Save/Total action bar + r107 discount $/% labels ──"; node tests/quote_tax_and_footer.test.js

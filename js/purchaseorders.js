@@ -1573,8 +1573,9 @@ async function emailPO() {
 }
 
 function _poEmailField(label,id,val,ph){
+  var _lk = (id==='pe-to'||id==='pe-cc') ? ' data-email-lookup autocomplete="off"' : '';   // r358: address lookup on recipient boxes
   return '<div style="margin-bottom:10px"><label style="font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;display:block;margin-bottom:4px">'+escHtml(label)+'</label>'+
-    '<input type="text" id="'+id+'" value="'+(val||'')+'" placeholder="'+escHtml(ph||'')+'" style="width:100%;padding:9px;border:1px solid #e0e7ef;border-radius:6px;font-size:14px;box-sizing:border-box"></div>';
+    '<input type="text" id="'+id+'"'+_lk+' value="'+(val||'')+'" placeholder="'+escHtml(ph||'')+'" style="width:100%;padding:9px;border:1px solid #e0e7ef;border-radius:6px;font-size:14px;box-sizing:border-box"></div>';
 }
 
 // (r146) Compose + confirm before a PO is emailed.
@@ -1628,6 +1629,13 @@ async function _sendPOEmailNow(modalId){
   if(!toList.length){ showToast('Enter at least one recipient email','error'); return; }
   var bad=toList.concat(ccList).filter(function(e){ return !validEmail(e); });
   if(bad.length){ showToast('Check this email address: '+bad[0],'error',5000); return; }
+  if(typeof confirmRecipients==='function'){   // r358: typo check (e.g. tss.com vs tcss.com) before anything is sent
+    var _rc=await confirmRecipients(toList, ccList); if(!_rc) return;
+    toList=_rc.to; ccList=_rc.cc;
+    var _pt=document.getElementById('pe-to'), _pc=document.getElementById('pe-cc');
+    if(_pt) _pt.value=toList.join(', '); if(_pc) _pc.value=ccList.join(', ');
+    toRaw=toList.join(','); ccRaw=ccList.join(',');
+  }
   if(!subject){ subject='Purchase Order '+(po.poNumber||''); }
   var s=DB.settings||{};
   var _coPO=(typeof coFullName==='function'?coFullName():'')||'us';

@@ -261,6 +261,12 @@ async function sendInvoiceConfirmed() {
   var bad = toList.concat(ccList).filter(function(e){ return !_validEmail(e); });
   if (bad.length) { showToast('Invalid email: '+bad[0],'error',4000); return; }
   if (!subject) { showToast('Add a subject','error'); return; }
+  if (typeof confirmRecipients === 'function') {   // r358: typo check before sending
+    var _rcI = await confirmRecipients(toList, ccList); if (!_rcI) return;
+    toList = _rcI.to; ccList = _rcI.cc;
+    var _eiT = document.getElementById('ei-to'), _eiC = document.getElementById('ei-cc');
+    if (_eiT) _eiT.value = toList.join(', '); if (_eiC) _eiC.value = ccList.join(', ');
+  }
   var invoiceHTML = parts.invoiceHTML, co = parts.co, invNum = parts.invNum, _remitEmail = parts.remitEmail;
   var toEmail = toList.join(',');
   var sendBtn = document.getElementById('ei-send-btn');
@@ -3042,6 +3048,12 @@ async function sendQuoteConfirmed(){
   var bad = toList.concat(ccList).filter(function(e){ return !_validEmail(e); });
   if (bad.length) { showToast('Invalid email: '+bad[0],'error',4000); return; }
   if (!subject) { showToast('Add a subject','error'); return; }
+  if (typeof confirmRecipients === 'function') {   // r358: typo check before sending (Q-2044 went to lisal@tss.com)
+    var _rcQ = await confirmRecipients(toList, ccList); if (!_rcQ) return;
+    toList = _rcQ.to; ccList = _rcQ.cc;
+    var _eqT = document.getElementById('eq-to'), _eqC = document.getElementById('eq-cc');
+    if (_eqT) _eqT.value = toList.join(', '); if (_eqC) _eqC.value = ccList.join(', ');
+  }
 
   var sendBtn = document.getElementById('eq-send-btn');
   if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Sending...'; }

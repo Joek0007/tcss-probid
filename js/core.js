@@ -5149,7 +5149,7 @@ function _fmtEsc(s){ return (''+s).replace(/[&<>"']/g,function(c){return {'&':'&
 // address (valid + different from input) or null.
 var _EML_TLD_FIX = { con:'com', cmo:'com', ocm:'com', vom:'com', xom:'com', dcom:'com', ccom:'com',
   comm:'com', coom:'com', clm:'com', cpm:'com', cim:'com', xcom:'com', kom:'com', c0m:'com', dom:'com',
-  gom:'com', vcom:'com', ocom:'com', colm:'com', cok:'com',
+  gom:'com', vcom:'com', ocom:'com', colm:'com', cok:'com', clom:'com', comn:'com', coml:'com', cpom:'com', cmom:'com',
   nte:'net', ner:'net', nett:'net', ent:'net', met:'net',
   ogr:'org', orgg:'org', rog:'org', orh:'org', ord:'org',
   bizz:'biz', bis:'biz' };
@@ -5289,3 +5289,163 @@ function _wireInputFmt(){
 }
 if(document.readyState!=='loading') _wireInputFmt();
 else document.addEventListener('DOMContentLoaded', _wireInputFmt);
+
+// ============================================================
+// r358 — EMAIL ADDRESS BOOK + LOOKUP + SEND-TIME TYPO CHECK (one module for every send screen)
+// Joe 2026-12-04: "when I send an email in quotes and want to cc someone, I have no lookup — I type it by hand".
+// Measured 2026-12-04: Q-2044 went to lisal@tss.com (a REAL third-party domain — only an MX timeout kept it
+// from a stranger) and an invoice to joek@tcss.clom. Both are well-formed, so the old syntax check passed them.
+// The book is built ONLY from the tenant's own data (team, contacts, customers, vendors) — nothing hardwired.
+// ============================================================
+var _ebCache = { sig:'', list:[], domains:{} };
+function _emailBook(){
+  var D = (typeof DB !== 'undefined' && DB) ? DB : {};
+  var sig = [(D.team||[]).length,(D.contacts||[]).length,(D.customers||[]).length,(D.vendors||[]).length].join('/');
+  if (_ebCache.sig === sig && _ebCache.list.length) return _ebCache;
+  var byEmail = {}, domains = {};
+  function add(email, name, label){
+    var e = String(email||'').trim().toLowerCase();
+    if (!isValidEmail(e)) return;
+    domains[e.slice(e.lastIndexOf('@')+1)] = (domains[e.slice(e.lastIndexOf('@')+1)]||0) + 1;
+    if (byEmail[e]) return;
+    byEmail[e] = { email:e, name:String(name||'').trim(), label:String(label||'').trim() };
+  }
+  (D.team||[]).forEach(function(t){ if (t && t.active !== false) add(t.email, t.name, 'Team'); });
+  var custName = {}; (D.customers||[]).forEach(function(c){ if (c) custName[String(c.id)] = c.name || c.company || ''; });
+  (D.contacts||[]).forEach(function(c){ if (c) add(c.email, c.name, c.company || custName[String(c.customerId)] || 'Contact'); });
+  (D.customers||[]).forEach(function(c){ if (!c) return; add(c.invoicingEmail, c.invoicingContact || c.name, (c.name||'')+' · billing'); add(c.email, c.name, 'Customer'); });
+  (D.vendors||[]).forEach(function(v){ if (v && v.active !== false) add(v.email, v.contact || v.name, (v.name||'')+' · vendor'); });
+  _ebCache = { sig:sig, list:Object.keys(byEmail).map(function(k){ return byEmail[k]; }), domains:domains };
+  return _ebCache;
+}
+// Ranked matches for what was typed (name, email or company). Team first, then starts-with, then contains.
+function emailLookupMatches(q, limit){
+  q = String(q||'').trim().toLowerCase(); limit = limit || 8;
+  if (q.length < 2) return [];
+  var out = [];
+  _emailBook().list.forEach(function(r){
+    var hay = [r.email, r.name.toLowerCase(), r.label.toLowerCase()];
+    var score = -1;
+    for (var i=0;i<hay.length;i++){ var p = hay[i].indexOf(q); if (p === 0 || (p > 0 && /[\s@.\-_]/.test(hay[i].charAt(p-1)))) { score = Math.max(score, 2); } else if (p > 0) score = Math.max(score, 1); }
+    if (score < 0) return;
+    if (r.label === 'Team') score += 0.5;
+    out.push({ r:r, s:score });
+  });
+  out.sort(function(a,b){ return b.s - a.s || a.r.name.localeCompare(b.r.name); });
+  return out.slice(0, limit).map(function(x){ return x.r; });
+}
+// True when a and b differ by exactly one insert / delete / substitute / adjacent swap.
+function _oneEditApart(a, b){
+  if (a === b) return false;
+  var la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  if (la === lb){
+    var d = []; for (var i=0;i<la;i++) if (a[i] !== b[i]) d.push(i);
+    if (d.length === 1) return true;
+    return d.length === 2 && d[1] === d[0]+1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]];
+  }
+  var s = la < lb ? a : b, l = la < lb ? b : a, j = 0, k = 0, skipped = false;
+  while (j < s.length && k < l.length){ if (s[j] === l[k]) { j++; k++; } else { if (skipped) return false; skipped = true; k++; } }
+  return true;
+}
+// "Did you mean" for a recipient: the provider/TLD typo list first, then a near miss of a domain this
+// company actually emails (unknown domain one edit away from a known one, e.g. tss.com → tcss.com).
+function recipientSuggestion(addr){
+  var a = String(addr||'').trim().toLowerCase();
+  if (!a || a.indexOf('@') < 0) return null;
+  var fixed = (typeof _emailSuggestion === 'function') ? _emailSuggestion(a) : null;
+  if (fixed) return fixed;
+  var at = a.lastIndexOf('@'), local = a.slice(0, at), dom = a.slice(at+1);
+  var known = _emailBook().domains;
+  if (known[dom]) return null;
+  if (dom.replace(/\./g,'').length < 5) return null;                  // too short to judge (x.co)
+  var best = null, bestN = 0;
+  Object.keys(known).forEach(function(k){ if (_oneEditApart(dom, k) && known[k] > bestN) { best = k; bestN = known[k]; } });
+  return best ? (local + '@' + best) : null;
+}
+// Generic choice dialog (no native confirm()): buttons [{key,label,cls}] → resolves the key, or null on ✕/Esc.
+function showChoice(title, message, buttons){
+  return new Promise(function(resolve){
+    var id = 'app-choice-modal';
+    var prev = document.getElementById(id); if (prev) prev.remove();
+    var safe = String(message == null ? '' : message).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+    var btns = (buttons||[]).map(function(b){ return '<button class="btn '+(b.cls||'btn-outline')+'" data-ck="'+escHtml(b.key)+'">'+escHtml(b.label)+'</button>'; }).join('');
+    document.body.insertAdjacentHTML('beforeend',
+      '<div class="modal-overlay open" id="'+id+'" style="z-index:100001" data-no-backdrop-close="1"><div class="modal-box" style="max-width:520px">'+
+      '<div class="modal-head"><h3>'+escHtml(title||'Please choose')+'</h3><button class="btn-icon" data-ck="" aria-label="Close">&#x2715;</button></div>'+
+      '<div class="modal-body"><div style="font-size:14px;color:#334155;line-height:1.55">'+safe+'</div>'+
+      '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:22px">'+btns+'</div></div></div></div>');
+    var el = document.getElementById(id), settled = false;
+    function done(v){ if (settled) return; settled = true; document.removeEventListener('keydown', onKey, true); if (el) el.remove(); resolve(v); }
+    function onKey(e){ if (e.key === 'Escape') { e.stopPropagation(); done(null); } }
+    el.addEventListener('click', function(e){ var b = e.target.closest ? e.target.closest('[data-ck]') : null; if (b) done(b.getAttribute('data-ck') || null); });
+    document.addEventListener('keydown', onKey, true);
+    setTimeout(function(){ var f = el.querySelector('.btn-primary'); if (f) f.focus(); }, 40);
+  });
+}
+// Send-time check. Resolves {to, cc} (corrected or as typed) — or null when the user cancels.
+async function confirmRecipients(toList, ccList){
+  toList = (toList||[]).slice(); ccList = (ccList||[]).slice();
+  var hits = [];
+  toList.concat(ccList).forEach(function(a){ var s = recipientSuggestion(a); if (s && s !== String(a).trim().toLowerCase()) hits.push({ from:a, to:s }); });
+  if (!hits.length) return { to:toList, cc:ccList };
+  var msg = (hits.length === 1 ? 'This address looks like a typo:' : 'These addresses look like typos:') + '\n\n' +
+    hits.map(function(h){ return '• ' + h.from + '  →  did you mean ' + h.to + '?'; }).join('\n') +
+    '\n\nA typo in the domain can send this to a stranger.';
+  var k = await showChoice('Check the email address', msg, [
+    { key:'cancel', label:'Cancel', cls:'btn-outline' },
+    { key:'asis',   label:'Send as typed', cls:'btn-outline' },
+    { key:'fix',    label:(hits.length === 1 ? 'Use the correction' : 'Use the corrections'), cls:'btn-primary' } ]);
+  if (!k || k === 'cancel') return null;
+  if (k === 'asis') return { to:toList, cc:ccList };
+  var map = {}; hits.forEach(function(h){ map[h.from] = h.to; });
+  var fix = function(a){ return map[a] || a; };
+  return { to:toList.map(fix), cc:ccList.map(fix) };
+}
+// Lookup dropdown for any comma-separated recipient box marked data-email-lookup.
+var _elDrop = null, _elIdx = -1, _elFor = null;
+function _elToken(el){ var v = el.value, cut = Math.max(v.lastIndexOf(','), v.lastIndexOf(';')); return { head: cut >= 0 ? v.slice(0, cut+1) : '', tok: (cut >= 0 ? v.slice(cut+1) : v).trim() }; }
+function _elClose(){ if (_elDrop) _elDrop.remove(); _elDrop = null; _elIdx = -1; _elFor = null; }
+function _elPick(el, email){
+  var t = _elToken(el);
+  el.value = (t.head ? t.head.replace(/\s*$/,' ') : '') + email + ', ';
+  _elClose(); try { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } catch(_){}
+  try { el.dispatchEvent(new Event('change', { bubbles:true })); } catch(_){}
+}
+function _elRender(el){
+  var t = _elToken(el), list = emailLookupMatches(t.tok, 8);
+  var already = el.value.toLowerCase();
+  list = list.filter(function(r){ return already.indexOf(r.email + ',') < 0; });
+  if (!list.length){ _elClose(); return; }
+  if (!_elDrop){ _elDrop = document.createElement('div'); _elDrop.className = 'email-lookup-drop'; document.body.appendChild(_elDrop); }
+  _elFor = el; _elIdx = Math.min(Math.max(_elIdx, 0), list.length-1);
+  var r = el.getBoundingClientRect();
+  var z = parseFloat(getComputedStyle(document.body).zoom) || 1;   // the Text Size setting zooms <body>; fixed coords are in zoomed px
+  _elDrop.style.cssText = 'position:fixed;z-index:100002;left:'+(r.left/z)+'px;top:'+((r.bottom+2)/z)+'px;width:'+Math.max(r.width/z,280)+'px;max-height:300px;overflow:auto;background:#fff;border:1px solid #cfd8e3;border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);font-size:13px';
+  _elDrop.innerHTML = list.map(function(x, i){
+    return '<div class="email-lookup-opt" data-em="'+escHtml(x.email)+'" style="padding:8px 11px;cursor:pointer;'+(i===_elIdx?'background:#e8f0fe;':'')+'border-bottom:1px solid #f1f5f9">'+
+      '<div style="font-weight:600;color:#0f172a">'+escHtml(x.name || x.email)+(x.label?' <span style="font-weight:400;color:#64748b">· '+escHtml(x.label)+'</span>':'')+'</div>'+
+      '<div style="color:#475569">'+escHtml(x.email)+'</div></div>';
+  }).join('');
+}
+function _wireEmailLookup(){
+  var isBox = function(el){ return el && el.matches && el.matches('input[data-email-lookup]'); };
+  document.addEventListener('input', function(e){ if (isBox(e.target)) { _elIdx = 0; _elRender(e.target); } }, true);
+  document.addEventListener('keydown', function(e){
+    if (!_elDrop || e.target !== _elFor) return;
+    var n = _elDrop.querySelectorAll('.email-lookup-opt').length;
+    if (e.key === 'ArrowDown'){ e.preventDefault(); _elIdx = (_elIdx+1) % n; _elRender(e.target); }
+    else if (e.key === 'ArrowUp'){ e.preventDefault(); _elIdx = (_elIdx-1+n) % n; _elRender(e.target); }
+    else if (e.key === 'Enter' || e.key === 'Tab'){ var o = _elDrop.querySelectorAll('.email-lookup-opt')[_elIdx]; if (o){ e.preventDefault(); e.stopPropagation(); _elPick(e.target, o.getAttribute('data-em')); } }
+    else if (e.key === 'Escape'){ e.stopPropagation(); _elClose(); }
+  }, true);
+  document.addEventListener('mousedown', function(e){
+    var o = e.target.closest ? e.target.closest('.email-lookup-opt') : null;
+    if (o && _elFor){ e.preventDefault(); _elPick(_elFor, o.getAttribute('data-em')); return; }
+    if (_elDrop && !(e.target.closest && e.target.closest('.email-lookup-drop')) && e.target !== _elFor) _elClose();
+  }, true);
+  document.addEventListener('focusout', function(e){ if (e.target === _elFor) setTimeout(function(){ if (document.activeElement !== _elFor) _elClose(); }, 150); }, true);
+  window.addEventListener('scroll', function(){ if (_elFor) _elRender(_elFor); }, true);
+}
+if(document.readyState!=='loading') _wireEmailLookup();
+else document.addEventListener('DOMContentLoaded', _wireEmailLookup);

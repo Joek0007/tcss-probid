@@ -7023,10 +7023,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div id="eq-from" style="font-size:13px;color:#37474f;font-weight:700;margin-bottom:14px;padding:9px 11px;background:#f6f8fb;border-radius:8px;border:1px solid #eef1f6">&nbsp;</div>
 
         <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">To <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">(separate multiple with commas)</span></label>
-        <input id="eq-to" type="text" placeholder="customer@example.com, another@example.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
+        <input id="eq-to" type="text" data-email-lookup autocomplete="off" placeholder="customer@example.com, another@example.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
 
         <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">CC <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">(optional)</span></label>
-        <input id="eq-cc" type="text" placeholder="cc@example.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
+        <input id="eq-cc" type="text" data-email-lookup autocomplete="off" placeholder="cc@example.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
 
         <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">Subject</label>
         <input id="eq-subject" type="text" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
@@ -7060,10 +7060,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div id="ei-from" style="font-size:13px;color:#37474f;font-weight:700;margin-bottom:14px;padding:9px 11px;background:#f6f8fb;border-radius:8px;border:1px solid #eef1f6;word-break:break-word">&nbsp;</div>
 
         <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">To <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">(separate multiple with commas)</span></label>
-        <input id="ei-to" type="text" placeholder="billing@customer.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
+        <input id="ei-to" type="text" data-email-lookup autocomplete="off" placeholder="billing@customer.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
 
         <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">CC <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">(optional)</span></label>
-        <input id="ei-cc" type="text" placeholder="cc@example.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
+        <input id="ei-cc" type="text" data-email-lookup autocomplete="off" placeholder="cc@example.com" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
 
         <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">Subject</label>
         <input id="ei-subject" type="text" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
@@ -8177,8 +8177,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r356"></script>
-<script src="js/quotes.js?v=r344"></script>
+<script src="js/core.js?v=r358"></script>
+<script src="js/quotes.js?v=r358"></script>
 <script src="js/sites.js?v=r342"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -8198,7 +8198,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/workorders.js?v=r344"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
-<script src="js/purchaseorders.js?v=r342"></script>
+<script src="js/purchaseorders.js?v=r358"></script>
 <script src="js/rfq.js?v=20261120r180rfqfooter"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r342"></script>
@@ -9944,7 +9944,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r357';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r358';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-03';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
