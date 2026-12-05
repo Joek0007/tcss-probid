@@ -95,6 +95,7 @@ echo "── r373 owning company stamped on create ──"; node tests/owner_com
 echo "── r374 PO linked to a picked work order ──"; node tests/po_link_picked_wo_r374.test.js
 echo "── r376 companies per person, own-only, reassign ──"; node tests/access_scope_reassign_r376.test.js
 echo "── r380 leads permissions (matrix = database) + Settings → Leads ──"; node tests/leads_settings_r380.test.js
+echo "── r381 Leads page: board, list, form, timeline, assign, delete, menu follows the module ──"; node tests/leads_page_r381.test.js
 echo "── r356 no cross-environment quote takeover ──"; node tests/cross_env_quote_takeover_r356.test.js
 echo "── r357 changed-only app_collections + margin_floors ──"; node tests/changed_only_collections_floors_r357.test.js
 echo "── r358 email lookup + send-time typo check ──"; node tests/email_lookup_typo_check_r358.test.js

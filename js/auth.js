@@ -1403,6 +1403,7 @@ function enforceNavPermissions() {
     });
     if (typeof initMenuChrome === 'function') initMenuChrome();
     if (typeof applyUserMenuPrefs === 'function') applyUserMenuPrefs();
+    if (typeof ldApplyNav === 'function') ldApplyNav();   // r381: Leads shows only where the module is on
     return;
   }
 
@@ -1418,7 +1419,8 @@ function enforceNavPermissions() {
       'calendar':'page.calendar','inventory':'page.inventory','scanner':'page.scanner',
       'tools':'page.tools','field':'page.timeclock','timesheet':'page.timesheet',
       'worktracking':'page.worktracking','settings':'page.settings','contracts':'page.contracts','recurring':'page.recurring',
-      'expenses':'page.expenses','perdiem':'page.perdiem','notifrules':'notifications.manage','notiflog':'notifications.manage'
+      'expenses':'page.expenses','perdiem':'page.perdiem','notifrules':'notifications.manage','notiflog':'notifications.manage',
+      'leads':'page.leads'
     };
     Object.keys(pageMap).forEach(function(page){
       var key = pageMap[page];
@@ -1470,6 +1472,7 @@ function enforceNavPermissions() {
   // of the role visibility just computed above.
   if (typeof initMenuChrome === 'function') initMenuChrome();
   if (typeof applyUserMenuPrefs === 'function') applyUserMenuPrefs();
+  if (typeof ldApplyNav === 'function') ldApplyNav();   // r381: Leads shows only where the module is on
 }
 
 

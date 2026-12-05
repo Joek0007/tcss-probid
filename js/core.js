@@ -1225,7 +1225,8 @@ var _PAGE_PERM_MAP = {
   'scanner':'page.scanner','tools':'page.tools','field':'page.timeclock','timesheet':'page.timesheet',
   'worktracking':'page.worktracking','settings':'page.settings','contracts':'page.contracts','recurring':'page.recurring',
   'equipment':'page.recurring','voip':'page.recurring',
-  'expenses':'page.expenses','perdiem':'page.perdiem','notifrules':'notifications.manage','notiflog':'notifications.manage'
+  'expenses':'page.expenses','perdiem':'page.perdiem','notifrules':'notifications.manage','notiflog':'notifications.manage',
+  'leads':'page.leads'   // r381
 };
 function _canAccessPage(id) {
   if (id === 'dash') return true;                                   // dashboard always allowed
@@ -1392,6 +1393,7 @@ function goPage(id, _wtLeaveOk) {
     renderQuotes();
   }
   if (id==='customers')  renderCustomers();
+  if (id==='leads')      { if (typeof renderLeadsPage==='function') renderLeadsPage(); }   // r381
   if (id==='vehicles')   { if(typeof renderVehicles==='function') renderVehicles(); }
   if (id==='contracts')  renderContracts();
   if (id==='recurring')  renderRecurring();

@@ -119,7 +119,7 @@ eval(leads.replace(/^var (_ldc\w+) =/gm, 'global.$1 ='));
   // settings save validates stale days
   ok('settings save checks the untouched-days range and reads the row back', /stale >= 1 && stale <= 365/.test(leads) && /from\('lead_settings'\)\.update\(patch\)\.eq\('owner_co', _ldcCo\)\.select\('\*'\)/.test(leads));
   ok('a new pipeline copies stage names from an existing pipeline (no stage names written in code)', /ldcAddPipeline/.test(leads) && /label: x\.label, kind: x\.kind/.test(leads));
-  ok('the module switch tells the truth: the Leads page is not in this build', /The Leads page itself arrives in the next build/.test(leads));
+  ok('the module switch says what it does (r381: the menu entry follows it)', /Turn on the Leads module for/.test(leads) && /see Leads in the menu/.test(leads));
 
   console.log('  ' + pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);
