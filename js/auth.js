@@ -1766,7 +1766,7 @@ async function syncAllFromCloud(silent) {
 
     // 3. Customers
     try {
-      var { data: custs, error: ce } = await _sbSelectAll(function(){ return _sb.from('customers').select('*').eq('is_active', true).order('name'); });
+      var { data: custs, error: ce } = await _sbSelectAll(function(){ return _sb.from('customers').select('*').eq('is_active', true).is('deleted_at', null).order('name'); });
       if (ce) { errors.push('customers: '+ce.message); }
       else if (custs) {
         custs = custs.filter(function(c){ return delC.indexOf(String(c.id)) < 0; });
@@ -1831,9 +1831,9 @@ async function syncAllFromCloud(silent) {
       }
     } catch(e) { errors.push('margin_floors: '+e.message); }
 
-    // 7. Contacts
+    // 7. Contacts  (r359: a row with deleted_at is deleted whatever is_active says — 20 prod contacts had both)
     try {
-      var { data: conts, error: cone } = await _sbSelectAll(function(){ return _sb.from('contacts').select('*').eq('is_active', true).order('name'); });
+      var { data: conts, error: cone } = await _sbSelectAll(function(){ return _sb.from('contacts').select('*').eq('is_active', true).is('deleted_at', null).order('name'); });
       if (cone) { errors.push('contacts: '+cone.message); }
       else if (conts) {
         conts = conts.filter(function(c){ return delCt.indexOf(String(c.id)) < 0; });
@@ -1872,7 +1872,7 @@ async function syncAllFromCloud(silent) {
 
     // 9. Team — pull from team table (Supabase is authoritative — no local merge)
     try {
-      var { data: teamRows, error: te2 } = await _sbSelectAll(function(){ return _sb.from('team').select('*').eq('is_active', true).order('full_name'); });
+      var { data: teamRows, error: te2 } = await _sbSelectAll(function(){ return _sb.from('team').select('*').eq('is_active', true).is('deleted_at', null).order('full_name'); });
       if (te2) { errors.push('team: '+te2.message); }
       else if (teamRows) {
         teamRows = teamRows.filter(function(m){ return delT.indexOf(String(m.id)) < 0; });
