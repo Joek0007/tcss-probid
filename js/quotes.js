@@ -4743,6 +4743,7 @@ function _openEditForInvEmail(custId) {
 // counts by a single linear pass with lookup maps instead of nested scans.
 var LIST_PAGE_SIZE = 100;
 var _custPage = 1, _custKey = null, _custSearchTimer = null;
+var _custSel = {};   // r376: customers ticked for "Assign to…" (id → true)
 var _contPage = 1, _contKey = null, _contSearchTimer = null;
 function _custSearch(){ clearTimeout(_custSearchTimer); _custSearchTimer = setTimeout(function(){ try{ renderCustomers(); }catch(e){} }, 160); }
 function _contSearch(){ clearTimeout(_contSearchTimer); _contSearchTimer = setTimeout(function(){ try{ renderContacts(); }catch(e){} }, 160); }
@@ -4940,6 +4941,8 @@ function renderCustomers() {
   var _start = (_custPage - 1) * LIST_PAGE_SIZE;
   var _pageItems = customers.slice(_start, _start + LIST_PAGE_SIZE);
 
+  var _canReassign = (typeof coCanReassign==='function') && coCanReassign();
+  if (typeof coLoadPeople==='function' && !_CO_PEOPLE && !window._custPeopleTried) { window._custPeopleTried = true; coLoadPeople().then(function(p){ if (p && p.length && typeof renderCustomers==='function') renderCustomers(); }); }   // one try per page load — never a render loop
   var rows = _pageItems.map(function(c) {
     var phoneHtml = c.phone
       ? '<a href="tel:'+escHtml(c.phone)+'" class="cust-phone-link">'+escHtml(c.phone)+'</a>'
@@ -4959,6 +4962,10 @@ function renderCustomers() {
     var lastQ = c._lastQ;
     var lastActivity = lastQ ? 'Last quote: '+escHtml(lastQ.dt||'') : '';
     var matchHint = (sl && c._mfield) ? '<div class="cust-match-hint">🔎 matched in '+c._mfield+'</div>' : '';
+    // r376 (rule 70): who the customer is assigned to (everyone sees it) + a tick box for people who may reassign.
+    var _asgName = (c.assignedTo && typeof coPersonName==='function') ? coPersonName(c.assignedTo) : '';
+    var asgHtml = c.assignedTo ? '<div class="cust-card-sub" title="Assigned to">👤 '+escHtml(_asgName || 'Assigned')+'</div>' : '';
+    var selBox = _canReassign ? '<input type="checkbox" class="cust-sel" data-cust-sel="'+c.id+'"'+(_custSel[c.id]?' checked':'')+' onclick="event.stopPropagation();custToggleSel(\''+c.id+'\',this.checked)" title="Select for Assign to…" style="margin-right:6px;vertical-align:middle;cursor:pointer">' : '';
 
     var n = escHtml(c.name||'');
     var actCol =
@@ -4976,7 +4983,7 @@ function renderCustomers() {
       : '<span class="cust-won zero">$0</span>';
 
     return '<div class="cust-card">'+
-      '<div><div class="cust-card-name" onclick="openCustomerProfile(\''+c.id+'\')">'+n+(c.accountNumber?' <span style="font-size:11px;color:#546e7a;font-weight:700;background:#eceff1;border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap">#'+escHtml(c.accountNumber)+'</span>':'')+'</div>'+(lastActivity?'<div class="cust-card-sub">'+lastActivity+'</div>':'')+matchHint+alertPill+'</div>'+
+      '<div>'+selBox+'<div class="cust-card-name" style="display:inline" onclick="openCustomerProfile(\''+c.id+'\')">'+n+(c.accountNumber?' <span style="font-size:11px;color:#546e7a;font-weight:700;background:#eceff1;border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap">#'+escHtml(c.accountNumber)+'</span>':'')+'</div>'+(lastActivity?'<div class="cust-card-sub">'+lastActivity+'</div>':'')+asgHtml+matchHint+alertPill+'</div>'+
       '<div><div>'+phoneHtml+'</div>'+emailHtml+invEmailHtml+'</div>'+
       actCol+
       '<div>'+wonHtml+'</div>'+
@@ -4988,7 +4995,46 @@ function renderCustomers() {
     '</div>';
   }).join('');
 
-  el.innerHTML = header + rows + _listPager(_custPage, _pages, _total, _start, _pageItems.length, '_custGoPage');
+  el.innerHTML = (_canReassign ? custAssignBarHTML(_pageItems) : '') + header + rows + _listPager(_custPage, _pages, _total, _start, _pageItems.length, '_custGoPage');
+}
+// r376 (rule 70): batch hand-over. Only for people with cust.reassign (central matrix; the database enforces the same).
+function custAssignBarHTML(pageItems){
+  var ids = Object.keys(_custSel).filter(function(k){ return _custSel[k]; });
+  var people = (typeof _CO_PEOPLE !== 'undefined' && _CO_PEOPLE) || [];
+  var pageIds = (pageItems||[]).map(function(c){ return c.id; });
+  var allOnPage = pageIds.length && pageIds.every(function(id){ return _custSel[id]; });
+  return '<div id="cust-assign-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border:1px solid #e0e7ef;border-radius:8px;background:#f8fafc;font-size:12px;color:#455a64">'+
+    '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox"'+(allOnPage?' checked':'')+' onclick="custSelPage(this.checked)"> Select this page</label>'+
+    '<span style="font-weight:700;color:#0d1b2a">'+ids.length+' selected</span>'+
+    (ids.length ? '<span>Assign to</span><select id="cust-assign-to" style="padding:5px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:12px">'+
+      '<option value="">— choose a person —</option>'+
+      people.map(function(p){ return '<option value="'+escHtml(p.id)+'">'+escHtml(p.full_name||'')+'</option>'; }).join('')+
+      '</select><button class="btn btn-primary btn-sm" onclick="custAssignSelected()">Assign</button>'+
+      '<button class="btn btn-ghost btn-sm" onclick="custClearSel()">Clear</button>' : '<span style="color:#90a4ae">Tick customers to hand them over to someone.</span>')+
+  '</div>';
+}
+function custToggleSel(id, on){ if (on) _custSel[id] = true; else delete _custSel[id]; renderCustomers(); }
+function custSelPage(on){
+  var boxes = document.querySelectorAll('input[data-cust-sel]');
+  Array.prototype.forEach.call(boxes, function(b){ var id = b.getAttribute('data-cust-sel'); if (on) _custSel[id] = true; else delete _custSel[id]; });
+  renderCustomers();
+}
+function custClearSel(){ _custSel = {}; renderCustomers(); }
+async function custAssignSelected(){
+  var ids = Object.keys(_custSel).filter(function(k){ return _custSel[k]; });
+  var to = (document.getElementById('cust-assign-to')||{}).value || '';
+  if (!ids.length) { showToast('Tick at least one customer','error'); return; }
+  if (!to) { showToast('Choose who to assign them to','error'); return; }
+  var name = (typeof coPersonName==='function') ? coPersonName(to) : '';
+  if (!(await showConfirm('Assign '+ids.length+' customer'+(ids.length===1?'':'s')+' to '+(name||'this person')+'?', { title:'Assign customers', okLabel:'Assign' }))) return;
+  var res = await coReassignCustomers(ids, to);
+  if (res.error && !res.changed) { showToast('Not assigned: '+res.error,'error',6000); return; }
+  var msg = res.changed+' customer'+(res.changed===1?'':'s')+' assigned to '+(name||'them');
+  if (res.kept) msg += ' · '+res.kept+' not changed (no permission)';
+  if (res.failed) msg += ' · '+res.failed+' could not be saved';
+  showToast(msg+((res.kept||res.failed)?'':' ✓'), (res.kept||res.failed)?'error':'success', 5000);
+  _custSel = {};
+  renderCustomers();
 }
 function setCustSort(val) {
   var sel = document.getElementById('cust-sort');
@@ -5330,6 +5376,7 @@ function newCustomer() {
   var _taxEl=document.getElementById('m-ctax-taxable'); if(_taxEl) _taxEl.checked=true;
   _renderContactSection('new', '', '');
   if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', coMine().home);   // r373: defaults to the person's home company
+  var _asgW = document.getElementById('m-casg-wrap'); if (_asgW) _asgW.innerHTML = '';   // r376: a new customer is assigned to its creator silently (rule 62)
   openModal('modal-customer');
 }
 // Launched from the quote's customer dropdown (✏️ Edit): opens the customer editor and
@@ -5449,7 +5496,30 @@ function editCustomer(id) {
   });
   _renderContactSection('edit', c.id, c.name);
   if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', c.ownerCo || coMine().home);   // r373
+  custMountAssign(c);   // r376
   openModal('modal-customer');
+}
+// r376 (rule 70): "Assigned to" on the customer form. People with cust.reassign get a picker of active people (no
+// "Unassigned" — Joe 2026-12-05: a customer always belongs to a person); everyone else sees the name read-only.
+function custMountAssign(c){
+  var w = document.getElementById('m-casg-wrap'); if (!w) return;
+  function draw(){
+    var cur = (c && c.assignedTo) || '';
+    var lbl = '<span style="font-size:12px;font-weight:700;color:#455a64">Assigned to</span> ';
+    if (!(typeof coCanReassign==='function' && coCanReassign())) {
+      var nm = cur && typeof coPersonName==='function' ? coPersonName(cur) : '';
+      w.innerHTML = cur ? '<div>'+lbl+'<span style="font-size:13px;color:#37474f">'+escHtml(nm || 'Someone')+'</span></div>' : '';
+      return;
+    }
+    var people = (typeof _CO_PEOPLE !== 'undefined' && _CO_PEOPLE) || [];
+    w.innerHTML = '<label style="display:inline-flex;align-items:center;gap:6px">'+lbl+
+      '<select id="m-casg" style="padding:6px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px">'+
+      (cur ? '' : '<option value="" selected disabled>— not assigned yet —</option>')+
+      people.map(function(p){ return '<option value="'+escHtml(p.id)+'"'+(p.id===cur?' selected':'')+'>'+escHtml(p.full_name||'')+'</option>'; }).join('')+
+      '</select></label>';
+  }
+  draw();
+  if (typeof coLoadPeople==='function' && !_CO_PEOPLE) coLoadPeople().then(function(p){ if (p && p.length) draw(); });
 }
 async function _allocCustomerNumber(){
   var mx = 0;
@@ -5496,6 +5566,8 @@ function _buildCustomerData(id) {
     // r373: the Company choice (multi-company people only). Nobody else sends a company here: an existing customer keeps
     // its own, a brand-new one is stamped with the person's home company by coStamp when it is sent.
     ownerCo:      ((typeof coPickerVal === 'function') && coPickerVal('m-cco')) || (_existing && _existing.ownerCo) || null,
+    // r376: the Assigned-to choice (people with cust.reassign only); otherwise the saved person. Never back to nobody.
+    assignedTo:   ((typeof coPickerVal === 'function') && coPickerVal('m-casg')) || (_existing && _existing.assignedTo) || null,
     updatedAt:    new Date().toISOString()   // r26: stamp every edit for last-writer-wins sync
   });
 }
@@ -5550,10 +5622,14 @@ async function saveCustomer() {
       return;
     }
   }
+  var _custPrevAsg = id ? (((DB.customers||[]).find(function(c){return String(c.id)===String(id);})||{}).assignedTo || null) : undefined;   // r376
   const data = _buildCustomerData(id);
   if (!id && !data.accountNumber) { try { data.accountNumber = await _allocCustomerNumber(); } catch(e){} }
   if (id) { const idx=DB.customers.findIndex(function(c){return c.id==id}); if(idx>=0) DB.customers[idx]=data; else DB.customers.push(data); }
   else { DB.customers.push(data); _savePrimaryContact(data.id, data.name); }
+  if (id && _custPrevAsg !== undefined && data.assignedTo && data.assignedTo !== _custPrevAsg && typeof auditLog === 'function') {   // r376: audit a hand-over
+    try { auditLog('customer_reassigned','customer',id,{ customer:data.name, from:_custPrevAsg, from_name:coPersonName(_custPrevAsg), to:data.assignedTo, to_name:coPersonName(data.assignedTo) }); } catch(e){}
+  }
   if (typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(data);
   saveDB(); closeModal('modal-customer'); renderCustomers();
   // r222: if this customer's profile is open behind the modal, refresh it so the edit (e.g. a changed
@@ -5599,6 +5675,8 @@ async function saveCustomerAndAnother() {
   _custFieldIds().forEach(function(fid){var el=document.getElementById(fid);if(el)el.value='';});
   var sel=document.getElementById('m-cterms'); if(sel) sel.value='Due on Receipt'; var _taxEl=document.getElementById('m-ctax-taxable'); if(_taxEl) _taxEl.checked=true;
   const titleEl=document.getElementById('modal-cust-title'); if(titleEl) titleEl.textContent='New Customer';
+  var _asgW2=document.getElementById('m-casg-wrap'); if(_asgW2) _asgW2.innerHTML='';   // r376: the next customer is new — assigned to its creator, not the previous customer's person
+  if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', coMine().home);   // r376: and starts at the home company again
   const nameEl=document.getElementById('m-cname'); if(nameEl) nameEl.focus();
   showToast('"'+name+'" saved — ready for next customer','success');
 }
@@ -6260,11 +6338,16 @@ async function renderUserAccessPanel() {
   });
   if (!rows.length) { body.innerHTML = '<div style="color:#90a4ae">No pending or active logins. Deactivated people appear in the roster’s <strong>Inactive</strong> filter.</div>'; return; }
   var roles = (typeof getRoles==='function') ? getRoles() : ['owner','manager','back_office','lead_tech','helper_tech'];
+  // r376 (rule 70): each person's companies + home company. The owner can read every profile row directly (RLS), so
+  // no change to list_user_profiles is needed. Only an owner can change them (database guard, rule 66).
+  try { var _cr = await _sb.from('profiles').select('id,home_company,companies');
+        if (_cr && !_cr.error && _cr.data) _cr.data.forEach(function(p){ var r = rows.find(function(x){ return x.id===p.id; }); if (r) { r.home_company = p.home_company; r.companies = p.companies; } }); } catch(e){}
   var html = '<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f0f4f8">'+
     '<th style="text-align:left;padding:8px 10px;font-size:11px;color:#546e7a;text-transform:uppercase">Name</th>'+
     '<th style="text-align:left;padding:8px 10px;font-size:11px;color:#546e7a;text-transform:uppercase">Status</th>'+
     '<th style="text-align:left;padding:8px 10px;font-size:11px;color:#546e7a;text-transform:uppercase">Role</th>'+
     '<th style="text-align:left;padding:8px 10px;font-size:11px;color:#546e7a;text-transform:uppercase">Sees Pay</th>'+
+    '<th style="text-align:left;padding:8px 10px;font-size:11px;color:#546e7a;text-transform:uppercase">Companies</th>'+
     '<th style="padding:8px 10px"></th></tr></thead><tbody>';
   rows.forEach(function(u){
     var pending = !u.is_active;
@@ -6291,6 +6374,7 @@ async function renderUserAccessPanel() {
       '<td style="padding:6px 10px">'+badge+'</td>'+
       '<td style="padding:6px 10px">'+sel+'</td>'+
       '<td style="padding:6px 10px">'+payCell+'</td>'+
+      '<td style="padding:6px 10px">'+uapCompaniesCell(u)+'</td>'+
       '<td style="padding:6px 10px;white-space:nowrap;text-align:right">'+
         '<button class="btn btn-primary btn-sm" onclick="uapSetRole(\''+u.id+'\')">'+(pending?'Approve &amp; Set Role':'Save Role')+'</button> '+
         custBtn+
@@ -6301,6 +6385,67 @@ async function renderUserAccessPanel() {
   });
   html += '</tbody></table>';
   body.innerHTML = html;
+}
+// r376 (rule 70): Companies per person — which companies they may work in, and their home company (where their new
+// records go). Edited by an owner only (the database guard refuses anyone else). Companies come from the registry.
+function uapCompaniesCell(u){
+  var list = Array.isArray(u.companies) ? u.companies : [];
+  var label = list.length ? list.map(function(c){ return (typeof coShortName==='function') ? coShortName(c) : c; }).join(' · ') : '—';
+  var home = u.home_company ? ((typeof coShortName==='function') ? coShortName(u.home_company) : u.home_company) : '';
+  return '<button class="btn btn-sm" onclick="uapOpenCompanies(\''+u.id+'\')" title="Choose which companies this person works in and their home company" '+
+    'style="border:1px solid #e0e7ef;background:#fff;color:#37474f;font-size:11px;font-weight:700;border-radius:10px;padding:3px 10px;cursor:pointer">'+
+    escHtml(label)+(home && list.length > 1 ? ' <span style="color:#90a4ae;font-weight:600">(home '+escHtml(home)+')</span>' : '')+' ✎</button>';
+}
+function uapOpenCompanies(uid){
+  var u = (_uapRows||[]).find(function(r){ return r.id===uid; }); if (!u) { showToast('Reopen the panel and try again','error'); return; }
+  var reg = (typeof coRegistry==='function') ? coRegistry() : [];
+  if (!reg.length) { showToast('Company list not loaded yet — try again in a moment','error'); return; }
+  var cur = Array.isArray(u.companies) ? u.companies : [];
+  var rowsHtml = reg.map(function(c){
+    var on = cur.indexOf(c.code) >= 0;
+    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;color:#37474f">'+
+      '<input type="checkbox" data-uap-co="'+escHtml(c.code)+'"'+(on?' checked':'')+' onchange="uapCompaniesHomeSync()"> '+
+      '<strong>'+escHtml(c.short_name||c.code)+'</strong> <span style="color:#90a4ae">'+escHtml(c.name||'')+'</span></label>';
+  }).join('');
+  var o = document.getElementById('uap-co-overlay');
+  if (!o) { o = document.createElement('div'); o.id = 'uap-co-overlay'; document.body.appendChild(o); }
+  o.style.cssText = 'position:fixed;inset:0;z-index:2000000;background:rgba(13,27,42,.5);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,Arial,sans-serif';
+  o.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:440px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)">'+
+    '<div style="padding:16px 20px;border-bottom:1px solid #eceff1"><div style="font-size:17px;font-weight:800;color:#0d1b2a">Companies — '+escHtml(u.full_name||'')+'</div>'+
+    '<div style="font-size:12px;color:#607d8b;margin-top:3px">Tick every company this person works in. Their <strong>home company</strong> is where their new records go. People in more than one company get a small Company choice on the forms.</div></div>'+
+    '<div style="padding:8px 20px">'+rowsHtml+
+    '<div style="margin-top:10px;font-size:12px;font-weight:700;color:#455a64">Home company <select id="uap-co-home" data-uid="'+escHtml(uid)+'" style="margin-left:6px;padding:5px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></select></div></div>'+
+    '<div style="padding:12px 20px;border-top:1px solid #eceff1;text-align:right"><button class="btn btn-ghost" onclick="uapCloseCompanies()">Cancel</button> '+
+    '<button class="btn btn-primary" onclick="uapSaveCompanies(\''+uid+'\')">Save Companies</button></div></div>';
+  o.addEventListener('click', function(e){ if (e.target === o) uapCloseCompanies(); });
+  uapCompaniesHomeSync(u.home_company);
+}
+function uapCompaniesHomeSync(pref){
+  var sel = document.getElementById('uap-co-home'); if (!sel) return;
+  var keep = pref || sel.value;
+  var ticked = Array.prototype.slice.call(document.querySelectorAll('#uap-co-overlay input[data-uap-co]')).filter(function(b){ return b.checked; }).map(function(b){ return b.getAttribute('data-uap-co'); });
+  sel.innerHTML = ticked.map(function(c){ return '<option value="'+escHtml(c)+'"'+(c===keep?' selected':'')+'>'+escHtml((typeof coShortName==='function')?coShortName(c):c)+'</option>'; }).join('');
+  if (ticked.indexOf(keep) < 0 && ticked.length) sel.value = ticked[0];
+}
+function uapCloseCompanies(){ var o = document.getElementById('uap-co-overlay'); if (o && o.parentNode) o.parentNode.removeChild(o); }
+async function uapSaveCompanies(uid){
+  if (!(_currentUser && _currentUser.role === 'owner')) { showToast('Only the owner can do this','error'); return; }
+  var u = (_uapRows||[]).find(function(r){ return r.id===uid; }); if (!u) return;
+  var list = Array.prototype.slice.call(document.querySelectorAll('#uap-co-overlay input[data-uap-co]')).filter(function(b){ return b.checked; }).map(function(b){ return b.getAttribute('data-uap-co'); });
+  var home = (document.getElementById('uap-co-home')||{}).value || '';
+  if (!list.length) { showToast('Tick at least one company','error'); return; }
+  if (list.indexOf(home) < 0) { showToast('Pick a home company from the ticked ones','error'); return; }
+  var before = { companies: u.companies || [], home_company: u.home_company || null };
+  var r;
+  try { r = await _sb.from('profiles').update({ companies: list, home_company: home }).eq('id', uid).select('id,companies,home_company'); }
+  catch(e){ r = { error: { message: e.message || String(e) } }; }
+  if (r && r.error) { showToast('Could not save companies: '+r.error.message,'error',6000); return; }
+  if (!r || !r.data || !r.data.length) { showToast('Not saved — the database did not accept the change (owner only)','error',6000); return; }
+  if (typeof auditLog === 'function') { try { auditLog('user_companies_changed','profile',uid,{ person:u.full_name, from:before, to:{ companies:list, home_company:home } }); } catch(e){} }
+  if (_currentUser && _currentUser.id === uid) { _currentUser.companies = list; _currentUser.home_company = home; }
+  showToast('Companies saved for '+(u.full_name||'this person')+' ✓','success');
+  uapCloseCompanies();
+  renderUserAccessPanel();
 }
 // Owner-triggered password reset: email any login user a link to set a new password.
 // Works for both pending and active users (the recovery link lands them on the

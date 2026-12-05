@@ -1395,6 +1395,11 @@ var PERM_DEFS = [
   {key:'cust.view',       label:'View Customers & Contacts',  group:'CRM',            fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'cust.edit',       label:'Add / Edit Customers',       group:'CRM',            fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'cust.delete',     label:'Delete Customers',           group:'CRM',            fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  // r376 (rule 70): hand a customer over to another person. Database-enforced by trg_b_guard_assigned_to (same default roles).
+  {key:'cust.reassign',   label:'Reassign Customers to Another Person', group:'CRM', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  // r376 (rule 70): a narrowing switch (restriction) — set per person under ⚙ Access. Takes effect when company filtering is
+  // switched on (step 5); owners are never restricted.
+  {key:'scope.own_only',  label:'Sees Only Customers, Contacts & Quotes Assigned to Them', group:'Data Scope', fixed:false, defaults:{owner:0,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'contact.edit',    label:'Add / Edit Contacts',        group:'CRM',            fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'job.create',      label:'Create / Edit Jobs',         group:'Jobs',           fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'job.delete',      label:'Delete Jobs',                group:'Jobs',           fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
@@ -1559,7 +1564,7 @@ function getPermMatrix() {
 }
 
 // Restriction permissions — owner follows the matrix for these (defaults to OFF)
-var RESTRICTION_PERMS = ['wo.view_assigned_only'];
+var RESTRICTION_PERMS = ['wo.view_assigned_only', 'scope.own_only'];   // r376: + own-only data scope
 
 function hasPermission(permKey) {
   if (!_currentUser) return false;

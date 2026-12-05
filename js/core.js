@@ -223,6 +223,61 @@ function coPickerHTML(id, value, onchange){
 function coPickerVal(id){ var el = document.getElementById(id); return (el && el.value) ? el.value : null; }
 // Fill a placeholder element with the picker (empty for one-company people).
 function coMountPicker(wrapId, pickerId, value, onchange){ var w = document.getElementById(wrapId); if (w) w.innerHTML = coPickerHTML(pickerId, value, onchange); }
+
+// ── r376 (rule 70): assigned person ──────────────────────────────────────────────────────────────────────────────────
+// Active people (id + name) from list_assignable_people() — readable by any signed-in active user, so the picker and the
+// read-only "Assigned to" name work for every role. Reassigning needs cust.reassign (central matrix; the database guard
+// trg_b_guard_assigned_to enforces the same permission and never lets an assigned customer go back to nobody).
+var _CO_PEOPLE = null, _CO_PEOPLE_LOADING = null;
+function coLoadPeople(force){
+  if (_CO_PEOPLE && !force) return Promise.resolve(_CO_PEOPLE);
+  if (_CO_PEOPLE_LOADING && !force) return _CO_PEOPLE_LOADING;
+  if (typeof _sb === 'undefined' || !_sb) return Promise.resolve(_CO_PEOPLE || []);
+  _CO_PEOPLE_LOADING = _sb.rpc('list_assignable_people').then(function(r){
+    _CO_PEOPLE_LOADING = null;
+    if (r && !r.error && Array.isArray(r.data)) _CO_PEOPLE = r.data;
+    return _CO_PEOPLE || [];
+  }, function(){ _CO_PEOPLE_LOADING = null; return _CO_PEOPLE || []; });
+  return _CO_PEOPLE_LOADING;
+}
+function coPersonName(id){
+  if (!id) return '';
+  var p = (_CO_PEOPLE || []).find(function(x){ return x.id === id; });
+  if (p) return p.full_name || '';
+  return (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.id === id) ? (_currentUser.full_name || 'Me') : '';
+}
+function coCanReassign(){ return typeof hasPermission === 'function' && hasPermission('cust.reassign'); }
+// Hand customers over to a person in ONE update of just assigned_to (never the full record, so an old cached copy can't
+// undo it). Returns { changed, kept, failed }: "kept" = the database kept the old value (no permission / unknown person).
+async function coReassignCustomers(ids, personId){
+  var out = { changed: 0, kept: 0, failed: 0, error: null };
+  ids = (ids || []).filter(Boolean);
+  if (!ids.length || !personId) return out;
+  if (!coCanReassign()) { out.kept = ids.length; out.error = 'You do not have permission to reassign customers'; return out; }
+  var r;
+  try { r = await _sb.from('customers').update({ assigned_to: personId }).in('id', ids).select('id,assigned_to'); }
+  catch(e){ r = { error: { message: e.message || String(e) } }; }
+  if (r && r.error) { out.failed = ids.length; out.error = r.error.message; return out; }
+  var rows = (r && r.data) || [];
+  rows.forEach(function(row){
+    var c = (DB.customers || []).find(function(x){ return String(x.id) === String(row.id); });
+    var from = c ? (c.assignedTo || null) : null;
+    if (row.assigned_to === personId) out.changed++; else out.kept++;
+    if (c) {
+      // Keep the local copy in step. If it had no unsent edits, re-mark it confirmed so the sync doesn't re-send it.
+      var clean = false;
+      try { clean = (typeof _officeHashFor === 'function') && c._sh && c._sh === _officeHashFor('customers', c); } catch(e){}
+      c.assignedTo = row.assigned_to || null;
+      if (clean && typeof _markConfirmed === 'function') { try { _markConfirmed('customers', c); } catch(e){} }
+    }
+    if (row.assigned_to === personId && from !== personId && typeof auditLog === 'function') {
+      try { auditLog('customer_reassigned', 'customer', row.id, { customer: c ? c.name : '', from: from, from_name: coPersonName(from), to: personId, to_name: coPersonName(personId) }); } catch(e){}
+    }
+  });
+  out.failed += Math.max(0, ids.length - rows.length);   // not returned = not visible/updatable for this user
+  if (typeof saveDB === 'function') { try { saveDB(); } catch(e){} }
+  return out;
+}
 const ENV_PRESETS = {
   office:   { label:'Office',          margin:35, laborMult:1.00, riskLevel:'Low' },
   mixed:    { label:'Mixed',           margin:38, laborMult:1.10, riskLevel:'Medium' },
