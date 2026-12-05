@@ -379,7 +379,7 @@ function _woHash(wo){
 // EXACT row the push would send, taken when the cloud confirms it (built from the freshly pulled object, or after a
 // successful upsert). No baseline → push (new / offline-edited rows are never skipped), so the worst case is the old
 // behaviour. Per-user fields that differ by sender (created_by, created_at) are not part of the comparison.
-var _rowSnap = { catalog:{}, inventory:{}, templates:{}, team:{}, contracts:{} };
+var _rowSnap = { catalog:{}, inventory:{}, templates:{}, team:{}, contracts:{}, margin_floors:{} };   // r357: + margin_floors
 var _ROW_HASH_SKIP = { created_by:1, created_at:1 };
 function _rowHash(row){
   if (!row || typeof row !== 'object') return '';
@@ -393,6 +393,7 @@ function _rowDirty(table, id, row){
   return prev === undefined || prev !== _rowHash(row);
 }
 // The row each loop sends — one builder per table, used by BOTH the push and the pull baseline.
+function _marginFloorRow(mf){ return { job_type: mf.jobType, floor_pct: mf.floor !== undefined ? mf.floor : 35, notes: mf.notes || '' }; }   // r357
 function _catalogRow(item, itemId){
   return {
     id: itemId, name: item.name || '', description: item.desc || null, category: item.cat || null, unit: item.unit || 'ea',
@@ -1825,6 +1826,8 @@ async function syncAllFromCloud(silent) {
         // showing them (and, if the owner saved from that stale device, could push them back). Guard: we
         // only reach here when cloud returned ≥1 row, so this never wipes the list to empty.
         DB.marginFloors = floors.map(function(f){ return { jobType:f.job_type, floor:parseFloat(f.floor_pct)||35, notes:f.notes||'' }; });
+        _rowSnap.margin_floors = {};   // r357: the cloud set IS the baseline (replace, so a floor deleted elsewhere leaves no stale key)
+        DB.marginFloors.forEach(function(m){ if (m && m.jobType) _rowSynced('margin_floors', m.jobType, _marginFloorRow(m)); });
       }
     } catch(e) { errors.push('margin_floors: '+e.message); }
 
@@ -3433,7 +3436,7 @@ async function _pushBlobsToCloud() { if (_writesBlocked()) return;
     if (_bk==='tools' && typeof _toolsPerRow==='function' && _toolsPerRow()) continue; // (hc) tools are per-row now
     if (_bk==='toolCheckouts' && typeof _checkoutsPerRow==='function' && _checkoutsPerRow()) continue; // (ib) checkouts are per-row now
     if (_bk==='invLocations' && typeof _invLocPerRow==='function' && _invLocPerRow()) continue; // (ie) inventory locations are per-row now
-    if (_isCollKey(_bk)) { try { await CollectionsDB.syncArray(_bk, DB[_bk]||[], window.__collBaselines[_bk]||[]); window.__collBaselines[_bk] = (DB[_bk]||[]).map(function(x){ return String(x && x.id); }); } catch(e){ console.warn('[coll sync]', _bk, e && e.message); } continue; } // (ii) per-row generic store
+    if (_isCollKey(_bk)) { try { var _csr2 = await CollectionsDB.syncArray(_bk, DB[_bk]||[], window.__collBaselines[_bk]||[]); if (_csr2 && _csr2.error) { console.warn('[coll sync]', _bk, _csr2.error); try { localStorage.setItem(_envKey('probid_pendingPush'),'1'); } catch(_){} } else { window.__collBaselines[_bk] = (DB[_bk]||[]).map(function(x){ return String(x && x.id); }); } } catch(e){ console.warn('[coll sync]', _bk, e && e.message); } continue; } // (ii) per-row generic store; r357: on a refusal keep the baseline + flag a retry (full pass reports it)
     try { await _sb.from('app_state').upsert({ key: _bk, data: DB[_bk] || [], updated_at: new Date().toISOString() }, { onConflict: 'key' }); }
     catch(e) { console.warn('[BlobFlush]', _bk, e && e.message); }
   }
@@ -3600,23 +3603,28 @@ async function pushAllToCloud() {
       var mfList = _getMFList();
       for (var mf of mfList) {
         if (!mf || !mf.jobType) continue;
+        var _mfRow = _marginFloorRow(mf);
+        if (!_rowDirty('margin_floors', mf.jobType, _mfRow)) continue;   // r357: changed-only (was 9 upserts on every save)
         try {
-          _pushErr('margin_floors', await _sb.from('margin_floors').upsert({
-            job_type: mf.jobType,
-            floor_pct: mf.floor !== undefined ? mf.floor : 35,
-            notes: mf.notes || ''
-          }, { onConflict: 'job_type' }));
+          var _mfRes = _pushErr('margin_floors', await _sb.from('margin_floors').upsert(_mfRow, { onConflict: 'job_type' }));
+          if (_mfRes && !_mfRes.error) _rowSynced('margin_floors', mf.jobType, _mfRow);
         } catch(mfErr) { console.warn('[Push] Margin floor:', mfErr.message||mfErr); }
       }
       // r217: RECONCILE — delete cloud margin_floors rows no longer in the local list (handles deletes
       // AND renames), so the additive pull can't resurrect a removed floor. Owner-only (same gate above).
-      try {
+      // r357: only when a floor the cloud confirmed is gone from the local list (or there is no baseline yet) —
+      // it used to SELECT every save.
+      var _mfKeys = Object.keys(_rowSnap.margin_floors || {});
+      var _mfLocal = {}; mfList.forEach(function(m){ if (m && m.jobType) _mfLocal[m.jobType] = 1; });
+      var _mfNeedRec = !_mfKeys.length || _mfKeys.some(function(k){ return !_mfLocal[k]; });
+      if (_mfNeedRec) try {
         var _mfCloud = await _sb.from('margin_floors').select('job_type');
         if (_mfCloud && !_mfCloud.error && _mfCloud.data) {
           var _mfKeep = {}; mfList.forEach(function(m){ if(m&&m.jobType) _mfKeep[m.jobType]=1; });
           for (var _cf of _mfCloud.data) {
             if (_cf && _cf.job_type && !_mfKeep[_cf.job_type]) {
-              await _sb.from('margin_floors').delete().eq('job_type', _cf.job_type);
+              var _mfDel = _pushErr('margin_floors delete', await _sb.from('margin_floors').delete().eq('job_type', _cf.job_type));
+              if (_mfDel && !_mfDel.error && _rowSnap.margin_floors) delete _rowSnap.margin_floors[_cf.job_type];
             }
           }
         }
@@ -4275,7 +4283,7 @@ async function pushAllToCloud() {
       if (_bk==='tools' && typeof _toolsPerRow==='function' && _toolsPerRow()) continue; // (hc) tools are per-row now
       if (_bk==='toolCheckouts' && typeof _checkoutsPerRow==='function' && _checkoutsPerRow()) continue; // (ib) checkouts are per-row now
       if (_bk==='invLocations' && typeof _invLocPerRow==='function' && _invLocPerRow()) continue; // (ie) inventory locations are per-row now
-      if (_isCollKey(_bk)) { try { await CollectionsDB.syncArray(_bk, DB[_bk]||[], window.__collBaselines[_bk]||[]); window.__collBaselines[_bk] = (DB[_bk]||[]).map(function(x){ return String(x && x.id); }); } catch(_ce){ console.warn('[Push] coll sync', _bk, _ce && _ce.message); } continue; } // (ii) per-row generic store
+      if (_isCollKey(_bk)) { try { var _csr = await CollectionsDB.syncArray(_bk, DB[_bk]||[], window.__collBaselines[_bk]||[]); if (_csr && _csr.error) { _pushErr('app_collections '+_bk, { error:_csr.error }); } else { window.__collBaselines[_bk] = (DB[_bk]||[]).map(function(x){ return String(x && x.id); }); } } catch(_ce){ _pushErr('app_collections '+_bk, { error:(_ce && _ce.message) || String(_ce) }); } continue; } // (ii) per-row generic store; r357: changed-only + a refused write reaches the r348 unsent list
       try { await _sb.from('app_state').upsert({ key: _bk, data: DB[_bk] || [], updated_at: new Date().toISOString() }, { onConflict: 'key' }); }
       catch(_be) { console.warn('[Push] app_state', _bk, _be && _be.message); }
     }
