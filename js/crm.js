@@ -572,8 +572,8 @@ function renderCPContacts(contacts, customer) {
 // once when the profile opened and never recomputed, so it showed a stale count (8 when the list was
 // 7) after a delete. delContact() handles the confirm, tombstone, soft-delete and cloud push; if the
 // user cancels or lacks permission it is a no-op and the harmless re-render just shows the same data.
-function _cpDeleteContact(id){
-  if (typeof delContact === 'function') delContact(id);
+async function _cpDeleteContact(id){
+  if (typeof delContact === 'function') await delContact(id);   // r368: delContact asks in-app now (async) — redraw after it finishes
   if (_cpCustomerId && typeof openCustomerProfile === 'function') {
     openCustomerProfile(_cpCustomerId);                               // recompute the stat bubbles from current DB
     if (typeof switchCPTab === 'function') switchCPTab('contacts');   // keep the user on the Contacts tab

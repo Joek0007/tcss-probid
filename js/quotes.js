@@ -1409,8 +1409,8 @@ function qtAddPick(card, sel){
   QT.items[card].push({ text:l.text, source:'library', libId:l.id, sys:l.sys });
   QT.editing=null; qtMarkDirty(); qtRender();
 }
-function qtResetTemplate(){
-  if (!confirm('Reset all three sections to the '+QT.jobType+' template and re-apply the ticked systems? Manual edits and custom clauses on this quote will be lost.')) return;
+async function qtResetTemplate(){
+  if (!(await showConfirm('Reset all three sections to the '+QT.jobType+' template and re-apply the ticked systems? Manual edits and custom clauses on this quote will be lost.', { title:'Reset to template', okLabel:'Reset', danger:true }))) return;   // r368: in-app dialog
   QT.items = assembleQuoteClauses(QT.jobType, Object.keys(QT.systemsOn), null);
   QT.editing=null; qtMarkDirty(); qtRender();
 }
@@ -2517,8 +2517,8 @@ function cancelEditSummary() {
   if (editor) editor.style.display = 'none';
 }
 
-function resetSummary() {
-  if (!confirm('Reset to the auto-generated summary? Your custom edits will be lost.')) return;
+async function resetSummary() {
+  if (!(await showConfirm('Reset to the auto-generated summary? Your custom edits will be lost.', { title:'Reset summary', okLabel:'Reset', danger:true }))) return;   // r368: in-app dialog
   if (_previewQuoteData) {
     _previewQuoteData.execSummary = '';
     if (_previewQuoteData.id) {
@@ -3556,7 +3556,7 @@ function saveSectionEditor() {
   _sectionEditorKind = null;
 }
 
-function deleteQuote(id) {
+async function deleteQuote(id) {
   // Layer 1 (UX): only offer deletion to roles the permission matrix allows.
   // The database (soft_delete_quote RPC) is the real lock — this just keeps the
   // UI honest and gives a clear message if a disallowed path is reached.
@@ -3564,7 +3564,7 @@ function deleteQuote(id) {
     showToast('Your role is not permitted to delete quotes.', 'error', 5000);
     return;
   }
-  if (!confirm('Delete this quote?\n\nIt moves to the recycle bin — an owner or manager can restore it.')) return;
+  if (!(await showConfirm('Delete this quote?\n\nIt moves to the recycle bin — an owner or manager can restore it.', { title:'Delete quote', okLabel:'Delete', danger:true }))) return;   // r368: in-app dialog
   if (!DB.deletedIds) DB.deletedIds = {quotes:[],team:[],customers:[],contacts:[],jobs:[]};
   if (DB.deletedIds.quotes.indexOf(id) < 0) DB.deletedIds.quotes.push(id);
   DB.quotes = DB.quotes.filter(function(q){ return q.id != id; });
@@ -3591,7 +3591,7 @@ function deleteQuote(id) {
 // orphaned in the DB (customer + job name saved with no line items, $0 total). Routes
 // through the SAME tombstone + Supabase delete path as deleteQuote() so the rows are
 // removed locally AND in the cloud and can't be resurrected by the next pushAllToCloud.
-function cleanupEmptyDraftQuotes() {
+async function cleanupEmptyDraftQuotes() {
   var openId = (document.getElementById('qq-id')||{}).value || '';
   function isEmptyStub(q) {
     if (!q || !q.id) return false;
@@ -3606,8 +3606,8 @@ function cleanupEmptyDraftQuotes() {
   }
   var victims = (DB.quotes || []).filter(isEmptyStub);
   if (!victims.length) { showToast('No empty draft quotes to clean up ✓', 'success'); return; }
-  if (!confirm('Found ' + victims.length + ' empty draft quote' + (victims.length===1?'':'s') +
-               ' (no line items, $0 total). Delete permanently? This cannot be undone.')) return;
+  if (!(await showConfirm('Found ' + victims.length + ' empty draft quote' + (victims.length===1?'':'s') +
+               ' (no line items, $0 total). Delete permanently? This cannot be undone.', { title:'Remove empty drafts', okLabel:'Remove', danger:true }))) return;   // r368: in-app dialog
   if (!DB.deletedIds) DB.deletedIds = {quotes:[],team:[],customers:[],contacts:[],jobs:[]};
   var ids = victims.map(function(q){ return q.id; });
   ids.forEach(function(id){ if (DB.deletedIds.quotes.indexOf(id) < 0) DB.deletedIds.quotes.push(id); });
@@ -3757,7 +3757,7 @@ async function copyPortalLink(id) {
 
   if (!toEmail) {                                      // no email → keep the old copy behavior
     try { await navigator.clipboard.writeText(portalUrl); showToast('No email on file — approval link copied to clipboard', 'info', 5000); }
-    catch (e) { prompt('Approval link for your customer:', portalUrl); }
+    catch (e) { await showPrompt('Approval link', 'Copy this link for your customer:', { value: portalUrl, okLabel:'Done' }); }   // r368
     return;
   }
   showToast('Opening your email with the approval link…', 'info', 3000);
@@ -4121,10 +4121,10 @@ function markInvoicePaid(invId) {
   showToast('Invoice '+inv.num+' marked as paid ✓','success');
 }
 
-function voidInvoice(invId) {
+async function voidInvoice(invId) {
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) { if (typeof fetchInvoiceById==='function') { fetchInvoiceById(invId).then(function(f){ if(f) voidInvoice(invId); }); } return; }
-  if (!confirm('Void invoice '+(inv.num||'')+'? It stays on record (marked Void) instead of being deleted.')) return;
+  if (!(await showConfirm('Void invoice '+(inv.num||'')+'? It stays on record (marked Void) instead of being deleted.', { title:'Void invoice', okLabel:'Void', danger:true }))) return;   // r368: in-app dialog
   inv.status = 'void';
   inv.voidedDate = getTodayISO();
   inv.voidedBy = (typeof _currentUser!=='undefined' && _currentUser) ? (_currentUser.email||_currentUser.id) : null;
@@ -5283,12 +5283,12 @@ function _editInlineContact(contactId, customerId) {
   if (nameEl) nameEl.focus();
 }
 
-function _deleteInlineContact(contactId) {
+async function _deleteInlineContact(contactId) {
   if (typeof hasPermission === 'function' && !hasPermission('cust.delete')) {
     showToast('Your role is not permitted to delete contacts.', 'error', 5000);
     return;
   }
-  if (!confirm('Remove this contact?\n\nIt is hidden and can be restored by an owner or manager.')) return;
+  if (!(await showConfirm('Remove this contact?\n\nIt is hidden and can be restored by an owner or manager.', { title:'Remove contact', okLabel:'Remove', danger:true }))) return;   // r368: in-app dialog
   var isReal = String(contactId).length > 10;
   if (isReal) {
     if (!DB.deletedIds) DB.deletedIds = {quotes:[],team:[],customers:[],contacts:[],jobs:[]};
@@ -5586,13 +5586,13 @@ async function saveCustomerAndAnother() {
   const nameEl=document.getElementById('m-cname'); if(nameEl) nameEl.focus();
   showToast('"'+name+'" saved — ready for next customer','success');
 }
-function delCustomer(id) {
+async function delCustomer(id) {
   // UI-layer authorization; the database (soft_delete_customer RPC) is the real lock.
   if (typeof hasPermission === 'function' && !hasPermission('cust.delete')) {
     showToast('Your role is not permitted to delete customers.', 'error', 5000);
     return;
   }
-  if (!confirm('Delete customer?\n\nIt is hidden and can be restored by an owner or manager.')) return;
+  if (!(await showConfirm('Delete customer?\n\nIt is hidden and can be restored by an owner or manager.', { title:'Delete customer', okLabel:'Delete', danger:true }))) return;   // r368: in-app dialog
   var isReal = String(id).length > 10;
   if (isReal) {
     if (!DB.deletedIds) DB.deletedIds = {quotes:[],team:[],customers:[],contacts:[],jobs:[]};
@@ -5854,12 +5854,12 @@ function newQuoteForContact(contactId) {
   }, 300);
   showToast('New quote for '+(c.name||''), 'info');
 }
-function delContact(id) {
+async function delContact(id) {
   if (typeof hasPermission === 'function' && !hasPermission('cust.delete')) {
     showToast('Your role is not permitted to delete contacts.', 'error', 5000);
     return;
   }
-  if (!confirm('Delete contact?\n\nIt is hidden and can be restored by an owner or manager.')) return;
+  if (!(await showConfirm('Delete contact?\n\nIt is hidden and can be restored by an owner or manager.', { title:'Delete contact', okLabel:'Delete', danger:true }))) return;   // r368: in-app dialog
   var isReal = String(id).length > 10;
   if (isReal) {
     if (!DB.deletedIds) DB.deletedIds = {quotes:[],team:[],customers:[],contacts:[],jobs:[]};
@@ -5927,7 +5927,7 @@ function saveJob(){
   if (typeof _pushJobToCloud === 'function') _pushJobToCloud(data);
   saveDB();closeModal('modal-job');renderJobs();renderDash();
 }
-function delJob(id) {
+async function delJob(id) {
   // r13: Active Jobs rows are Work Orders now. If this id is a WO, void/delete the WO
   // (the old path filtered DB.jobs, which is retired/empty, and silently no-op'd).
   if ((DB.workOrders||[]).some(function(w){ return w.id===id; })) {
@@ -5937,7 +5937,7 @@ function delJob(id) {
     showToast('Your role is not permitted to delete jobs.', 'error', 5000);
     return;
   }
-  if (!confirm('Delete job?\n\nIt is hidden and can be restored by an owner or manager.')) return;
+  if (!(await showConfirm('Delete job?\n\nIt is hidden and can be restored by an owner or manager.', { title:'Delete job', okLabel:'Delete', danger:true }))) return;   // r368: in-app dialog
   var isReal = String(id).length > 10;
   if (isReal) {
     if (!DB.deletedIds) DB.deletedIds = {quotes:[],team:[],customers:[],contacts:[],jobs:[]};
@@ -6065,7 +6065,7 @@ function _lookupLoginUid(email){
 async function deactivateTeamMember(id){
   if(!(_currentUser && _currentUser.role==='owner')){ showToast('Only the owner can deactivate team members','error'); return; }
   var m=(DB.team||[]).find(function(t){return t.id==id;}); if(!m) return;
-  if(!confirm('Deactivate '+(m.name||'this member')+'?\n\nThey drop off the active team and can no longer sign in. ALL their history is kept, and you can Reactivate them anytime.')) return;
+  if(!(await showConfirm('Deactivate '+(m.name||'this member')+'?\n\nThey drop off the active team and can no longer sign in. ALL their history is kept, and you can Reactivate them anytime.', { title:'Deactivate team member', okLabel:'Deactivate', danger:true }))) return;   // r368: in-app dialog
   var tr = await _sb.from('team').update({ is_active:false }).eq('id', id);
   if(tr && tr.error){ showToast('Could not deactivate: '+tr.error.message,'error',6000); return; }
   var uid = await _lookupLoginUid(m.email);
@@ -6086,7 +6086,7 @@ async function reactivateTeamMember(id){
   if(!email || !role){
     try{ var tr = await _sb.from('team').select('email,role,full_name').eq('id',id).single(); if(tr && tr.data){ email=email||tr.data.email||''; role=role||tr.data.role||''; name=name||tr.data.full_name||''; } }catch(e){}
   }
-  if(!confirm('Reactivate '+(name||'this member')+'?\n\nThey return to the active team and can sign in again.')) return;
+  if(!(await showConfirm('Reactivate '+(name||'this member')+'?\n\nThey return to the active team and can sign in again.', { title:'Reactivate team member', okLabel:'Reactivate' }))) return;   // r368: in-app dialog
   var rr = await _sb.rpc('restore_team', { p_id: id });
   if(rr && rr.error){ showToast('Could not reactivate: '+rr.error.message,'error',6000); return; }
   if(email){
@@ -6107,7 +6107,7 @@ async function reactivateTeamMember(id){
 // purged_at so the row stops showing in the list. Owner-only, reversible server-side.
 async function purgeTeamFromList(id, name){
   if(!(_currentUser && _currentUser.role==='owner')){ showToast('Only the owner can do this','error'); return; }
-  if(!confirm('Remove '+(name||'this entry')+' from the Inactive list?\n\nUse this only for leftover or test rows. The record is kept (not destroyed) and no history is deleted — it just stops showing in the list.')) return;
+  if(!(await showConfirm('Remove '+(name||'this entry')+' from the Inactive list?\n\nUse this only for leftover or test rows. The record is kept (not destroyed) and no history is deleted — it just stops showing in the list.', { title:'Remove from Inactive list', okLabel:'Remove', danger:true }))) return;   // r368: in-app dialog
   var r;
   try { r = await _sb.rpc('purge_team_from_list', { p_id: id }); }
   catch(e){ r = {error:{message:e.message||String(e)}}; }
@@ -6294,7 +6294,7 @@ async function uapSendReset(uid){
   var u = (_uapRows||[]).find(function(r){ return r.id===uid; });
   var email = u && u.email;
   if (!email) { showToast('No email on file for this user','error'); return; }
-  if (typeof confirm==='function' && !confirm('Send a password-reset link to '+email+'?\n\nTell them to check their Junk/Spam folder — reset emails can land there.')) return;
+  if (!(await showConfirm('Send a password-reset link to '+email+'?\n\nTell them to check their Junk/Spam folder — reset emails can land there.', { title:'Send password reset', okLabel:'Send' }))) return;   // r368: in-app dialog
   var redirectTo = window.location.origin + window.location.pathname;
   var res;
   try { res = await _sb.auth.resetPasswordForEmail(email, { redirectTo: redirectTo }); }
@@ -6309,7 +6309,7 @@ async function uapSendReset(uid){
 async function uapRemoveLogin(uid, name){
   if (!(_currentUser && _currentUser.role==='owner')) { showToast('Only the owner can remove a login','error'); return; }
   if (uid === (_currentUser && _currentUser.id)) { showToast('You cannot remove your own login','error'); return; }
-  if (typeof confirm==='function' && !confirm('Permanently remove the login for '+(name||'this user')+'?\n\nThis deletes their ProBid sign-in account for good. Their team roster entry (if any) is NOT touched — remove that separately on the Team page. To restore access later, re-invite them.')) return;
+  if (!(await showConfirm('Permanently remove the login for '+(name||'this user')+'?\n\nThis deletes their ProBid sign-in account for good. Their team roster entry (if any) is NOT touched — remove that separately on the Team page. To restore access later, re-invite them.', { title:'Remove login', okLabel:'Remove', danger:true }))) return;   // r368: in-app dialog
   var res;
   try { res = await _sb.functions.invoke('admin-delete-login', { body: { user_id: uid } }); }
   catch(e){ res = { error: { message: e.message||String(e) } }; }
@@ -6428,7 +6428,7 @@ async function saveUserPermsEditor(uid){
 // screen entirely and lives only in the roster's Inactive view. Fully reversible there.
 async function uapDeactivate(uid, name){
   if(!(_currentUser && _currentUser.role==='owner')){ showToast('Only the owner can do this','error'); return; }
-  if (!confirm('Deactivate '+(name||'this user')+'?\n\nThey drop off the active team and can no longer sign in. ALL their history is kept, and you can Reactivate them anytime from the roster’s Inactive filter.')) return;
+  if (!(await showConfirm('Deactivate '+(name||'this user')+'?\n\nThey drop off the active team and can no longer sign in. ALL their history is kept, and you can Reactivate them anytime from the roster’s Inactive filter.', { title:'Deactivate user', okLabel:'Deactivate', danger:true }))) return;   // r368: in-app dialog
   // 1) Cut the login
   var res;
   try { res = await _sb.rpc('deactivate_user', { p_user_id: uid }); }
@@ -6687,7 +6687,7 @@ function _upsertTeamMember(data) {
     }).then(function(r){ if(r.error) console.warn('[Team Push]',r.error.message); });
   }
 }
-function delTeamMember(id){
+async function delTeamMember(id){
   // Removing a staff record is high-privilege: owner/manager only, enforced at the DB
   // by soft_delete_team. This client check just keeps the UI honest.
   var _role = _currentUser && _currentUser.role;
@@ -6695,7 +6695,7 @@ function delTeamMember(id){
     showToast('Only an owner or manager can remove team members.', 'error', 5000);
     return;
   }
-  if(!confirm('Remove team member?\n\nTheir ProBid login (if they have one) is removed too, so no stray login is left behind. The roster entry is hidden and can be restored by an owner or manager — but a restored person would be re-invited for a new login.')) return;
+  if(!(await showConfirm('Remove team member?\n\nTheir ProBid login (if they have one) is removed too, so no stray login is left behind. The roster entry is hidden and can be restored by an owner or manager — but a restored person would be re-invited for a new login.', { title:'Remove team member', okLabel:'Remove', danger:true }))) return;   // r368: in-app dialog
   var _delMember = (DB.team||[]).find(function(t){ return t.id==id; });
   var _delEmail  = _delMember && _delMember.email;
   if (!DB.deletedIds) DB.deletedIds = {quotes:[],team:[],customers:[],contacts:[],jobs:[]};
@@ -7106,9 +7106,9 @@ function saveCatalogItem(){
   if(id){const idx=DB.catalog.findIndex(function(i){return i.id==id});if(idx>=0)DB.catalog[idx]=data;else DB.catalog.push(data);}else DB.catalog.push(data);
   saveDB();closeModal('modal-catalog-item');renderCatalog();
 }
-function delCatalogItem(id){
+async function delCatalogItem(id){
   if(typeof hasPermission==='function'&&!hasPermission('settings.catalog')){showToast('You do not have permission to edit the price catalog','error');return;}
-  if(!confirm('Delete catalog item?'))return;
+  if(!(await showConfirm('Delete catalog item?', { title:'Delete catalog item', okLabel:'Delete', danger:true })))return;   // r368: in-app dialog
   DB.catalog=DB.catalog.filter(function(i){return i.id!=id});
   if(!DB.deletedIds)DB.deletedIds={};
   if(!DB.deletedIds.catalog)DB.deletedIds.catalog=[];
@@ -7786,8 +7786,8 @@ function saveTemplate(){
   if(id){const idx=DB.templates.findIndex(function(t){return t.id==id});if(idx>=0)DB.templates[idx]=data;else DB.templates.push(data);}else DB.templates.push(data);
   saveDB();closeModal('modal-template');renderTemplates();renderTplLibrary();
 }
-function delTemplate(id){
-  if(!confirm('Delete this template?'))return;
+async function delTemplate(id){
+  if(!(await showConfirm('Delete this template?', { title:'Delete template', okLabel:'Delete', danger:true })))return;   // r368: in-app dialog
   DB.templates=DB.templates.filter(function(t){return t.id!=id});
   if(!DB.deletedIds)DB.deletedIds={};
   if(!DB.deletedIds.templates)DB.deletedIds.templates=[];
@@ -8663,10 +8663,10 @@ function saveInventoryItem() {
   if (typeof saveInventoryItemV2 === 'function') return saveInventoryItemV2();
 }
 
-function delInventoryItem(id) {
+async function delInventoryItem(id) {
   // Unified item master (Step 0): removing an item from inventory UNTRACKS it (stops stock
   // tracking) but keeps it in the price book — it's the same master row. Checkout history preserved.
-  if (!confirm('Remove this item from inventory tracking? It stays in your price book — only stock tracking is turned off.')) return;
+  if (!(await showConfirm('Remove this item from inventory tracking? It stays in your price book — only stock tracking is turned off.', { title:'Stop tracking item', okLabel:'Remove', danger:true }))) return;   // r368: in-app dialog
   var m = (DB.catalog||[]).find(function(c){ return String(c.id)==String(id); });
   if (m) { m.tracked = false; }
   saveDB();
@@ -8750,12 +8750,12 @@ function confirmCheckout() {
   renderInventory();
 }
 
-function checkinItem(logId) {
+async function checkinItem(logId) {
   const log  = DB.checkoutLog.find(function(c){ return c.id==logId; });
   if (!log) return;
   const item = DB.inventory.find(function(i){ return i.id===log.itemId; });
   const name = item ? item.name : 'item';
-  if (!confirm('Return '+log.qty+' × '+name+' from '+log.to+'?')) return;
+  if (!(await showConfirm('Return '+log.qty+' × '+name+' from '+log.to+'?', { title:'Return item', okLabel:'Return' }))) return;   // r368: in-app dialog
 
   log.returnDate = getTodayISO();
   if (item) item.qty += log.qty;
