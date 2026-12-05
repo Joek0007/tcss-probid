@@ -447,7 +447,7 @@ function _restorableCount(backupDB) {
 }
 
 // Apply a parsed backup payload (safe additive merge). Shared by json + zip restore.
-function _applyRestoreObject(parsed) {
+async function _applyRestoreObject(parsed) {
   var bdb = parsed && parsed.db ? parsed.db : parsed; // accept {db:...} or a raw DB dump
   if (!bdb || !Array.isArray(bdb.quotes)) {
     if (typeof showToast === 'function') showToast('That file is not a ProBid backup.', 'error');
@@ -460,7 +460,7 @@ function _applyRestoreObject(parsed) {
     if (typeof showToast === 'function') showToast('Nothing to restore — this backup has no records you are missing.', 'info');
     return;
   }
-  if (!confirm('Restore from backup dated ' + when + '?\n\nThis is SAFE: it ONLY ADDS the ' + addN + ' record(s) from the backup that are missing now. It never deletes or overwrites your current data.\n\nA snapshot of your current data is saved first.')) return;
+  if (!(await showConfirm('Restore from backup dated ' + when + '?\n\nThis is SAFE: it ONLY ADDS the ' + addN + ' record(s) from the backup that are missing now. It never deletes or overwrites your current data.\n\nA snapshot of your current data is saved first.', { title:'Restore', okLabel:'Restore' }))) return;   // r370: in-app dialog
   _saveRestorePoint('before-restore');
   var added = _mergeBackupDB(bdb);
   saveDB();
@@ -522,15 +522,15 @@ function _saveDailySnapshot() {
 }
 
 // Emergency: restore from the most recent local snapshot (additive merge).
-function restoreLastKnownGood() {
+async function restoreLastKnownGood() {
   // r31: snapshots live in IndexedDB now (read is async).
-  Promise.all([idbGet(BACKUP_LASTGOOD_KEY), idbGet(BACKUP_DAILY_KEY)]).then(function(res){
+  Promise.all([idbGet(BACKUP_LASTGOOD_KEY), idbGet(BACKUP_DAILY_KEY)]).then(async function(res){
     try {
       var raw = res[0] || res[1];
       if (!raw) { if (typeof showToast==='function') showToast('No local snapshot found.', 'error'); return; }
       var snap = _dbUnpack(raw); var bdb = snap.db || snap;
       var addN = _restorableCount(bdb);
-      if (!confirm('Restore local snapshot from ' + (snap.at ? new Date(snap.at).toLocaleString() : 'unknown') + '?\n\nAdds ' + addN + ' missing record(s). Never deletes anything.')) return;
+      if (!(await showConfirm('Restore local snapshot from ' + (snap.at ? new Date(snap.at).toLocaleString() : 'unknown') + '?\n\nAdds ' + addN + ' missing record(s). Never deletes anything.', { title:'Restore', okLabel:'Restore' }))) return;   // r370: in-app dialog
       var added = _mergeBackupDB(bdb); saveDB();
       if (typeof showToast==='function') showToast('Local snapshot restored — added ' + added + ' record(s).', 'success');
       if (typeof pushAllToCloud === 'function') setTimeout(pushAllToCloud, 600);
@@ -1064,12 +1064,12 @@ function _renderDocNav(){
              next.title = atLast?'Already at the last number':'Next number'; }
 }
 
-function docNavGo(dir){
+async function docNavGo(dir){
   if (!_docNav) return;
   var ni = _docNav.index + dir;
   if (ni < 0 || ni >= _docNav.ids.length) return;
   if (_docNav.isDirty && _docNav.isDirty()){
-    if (!confirm('This document has unsaved changes. Leave without saving?')) return;
+    if (!(await showConfirm('This document has unsaved changes. Leave without saving?', { title:'Unsaved changes', okLabel:'Leave', danger:true }))) return;   // r370
   }
   var targetId = _docNav.ids[ni];
   var openFn = _docNav.open;
@@ -1163,7 +1163,7 @@ function _rerenderActivePage(){
 }
 window._rerenderActivePage = _rerenderActivePage;
 
-function goPage(id) {
+function goPage(id, _wtLeaveOk) {
   // r15: "Active Jobs" is retired — the Work Order is the unit. Any navigation to the old
   // jobs page (dashboard tiles, #/jobs hash, Back/Forward, deep links, stray callers) lands
   // on Work Orders instead, so nothing dead-ends on the removed listing.
@@ -1183,10 +1183,13 @@ function goPage(id) {
   if (id !== 'worktracking' && wtActive) {
     var wizOpen = !!document.getElementById('wt-wizard-modal') || !!document.getElementById('wt-abw-modal');
     var inProject = typeof WT !== 'undefined' && WT.proj && WT.view !== 'list';
-    if (wizOpen) {
-      if (!confirm('You are in the middle of a wizard.\n\nYour progress has been saved as a draft — you can resume it next time.\n\nLeave anyway?')) { _routeRevert(); return; }
-    } else if (inProject) {
-      if (!confirm('Leave Work Tracking?\n\nAll your work is saved. You can come back any time.')) { _routeRevert(); return; }
+    // r370: in-app question; navigation stays synchronous for every caller — we stop here and re-enter only on Yes.
+    var _wtMsg = !_wtLeaveOk && (wizOpen ? 'You are in the middle of a wizard.\n\nYour progress has been saved as a draft — you can resume it next time.\n\nLeave anyway?'
+                               : (inProject ? 'Leave Work Tracking?\n\nAll your work is saved. You can come back any time.' : ''));
+    if (_wtMsg) {
+      _routeRevert();
+      showConfirm(_wtMsg, { title:'Leave Work Tracking', okLabel:'Leave' }).then(function(ok){ if (ok) goPage(id, true); });
+      return;
     }
   }
   // Warn if leaving Quick Quote with unsaved changes — use in-app modal not browser confirm
@@ -3955,10 +3958,10 @@ function mfUpdateRow(idx, field, value) {
   // Don't saveDB on every keystroke — save button handles final save
 }
 
-function mfDeleteRow(idx) {
+async function mfDeleteRow(idx) {
   var list = _getMFList();
   var name = list[idx] ? list[idx].jobType : 'this row';
-  if (!confirm('Remove "'+name+'" floor? Any quotes using this job type will fall back to the default 35% floor.')) return;
+  if (!(await showConfirm('Remove "'+name+'" floor? Any quotes using this job type will fall back to the default 35% floor.', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   list.splice(idx, 1);
   DB.marginFloors = list;
   saveDB();

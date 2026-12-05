@@ -131,13 +131,13 @@ function calDragStart(event, jobId) {
   event.target.style.opacity = '0.5';
 }
 
-function calDrop(event, dateStr) {
+async function calDrop(event, dateStr) {
   event.preventDefault();
   var jobId = _calDragJobId || event.dataTransfer.getData('text/plain');
   if (!jobId || !dateStr) return;
   var job = ((typeof _getActiveWOsAsJobs==="function"?_getActiveWOsAsJobs():(DB.jobs||[]))).find(function(j){ return j.id === jobId; });
   if (!job) return;
-  if (!confirm('Reschedule "' + (job.name||'this job') + '" to ' + dateStr + '?')) return;
+  if (!(await showConfirm('Reschedule "' + (job.name||'this job') + '" to ' + dateStr + '?', { title:'Reschedule', okLabel:'Reschedule' }))) return;   // r370: in-app dialog
   job.scheduledDate = dateStr;
   job.scheduledStart = dateStr;
   saveDB();
@@ -259,14 +259,14 @@ function renderJobCommsSection(jobId) {
 }
 
 // ---- PHOTO LOG ----
-function openPhotoUpload(jobId) {
+async function openPhotoUpload(jobId) {
   var input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
   input.multiple = true;
-  input.onchange = function() {
+  input.onchange = async function() {
     if (!input.files || !input.files.length) return;
-    var caption = prompt('Add a caption for these photos (optional):') || '';
+    var caption = (await showPrompt('Photo caption', 'Add a caption for these photos (optional):', {})) || '';   // r370: in-app dialog
     Array.from(input.files).forEach(function(file) {
       uploadJobPhoto(jobId, file, caption);
     });
@@ -358,10 +358,10 @@ function renderJobPhotosSection(jobId) {
 }
 
 // Edit a job photo's caption (what / where) — label it any time, not just at upload
-function editJobPhotoCaption(id) {
+async function editJobPhotoCaption(id) {
   var p = (DB.jobPhotos||[]).find(function(x){ return x.id===id; });
   if (!p) return;
-  var entered = prompt('Caption — what / where is this photo?', p.caption||'');
+  var entered = (await showPrompt('Photo caption', 'Caption — what / where is this photo?', { value: p.caption||'' }));   // r370: in-app dialog
   if (entered===null) return;
   entered = entered.trim();
   p.caption = entered;
@@ -385,8 +385,8 @@ async function downloadJobPhoto(id) {
 
 // Soft-delete a job photo → Recycle Bin (restorable). Cloud row flagged deleted=true;
 // pull filters it out and the tombstone stops it resurrecting before the flag lands.
-function deleteJobPhoto(id) {
-  if (!confirm('Delete this photo? It will move to the Recycle Bin.')) return;
+async function deleteJobPhoto(id) {
+  if (!(await showConfirm('Delete this photo? It will move to the Recycle Bin.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   var p = (DB.jobPhotos||[]).find(function(x){ return x.id===id; });
   if (!p) return;
   p.deleted = true;

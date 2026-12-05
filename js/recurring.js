@@ -374,7 +374,7 @@ function _rcAutobillOn(){ return !!((DB.settings||{}).msAutobillOn); }
 async function rcGenerateNow(){
   if (typeof _sb==='undefined' || !_sb){ if(typeof showToast==='function') showToast('Offline — can’t generate right now','warning',2800); return; }
   var today = (typeof getTodayISO==='function') ? getTodayISO() : new Date().toISOString().slice(0,10);
-  if (!confirm('Generate draft invoices for every contract due as of today?\n\nThey land in the Ready-to-Send tray for review — nothing is emailed to a client.')) return;
+  if (!(await showConfirm('Generate draft invoices for every contract due as of today?\n\nThey land in the Ready-to-Send tray for review — nothing is emailed to a client.', { title:'Generate invoices', okLabel:'Generate' }))) return;   // r370: in-app dialog
   if (typeof showToast==='function') showToast('Generating draft invoices…','info',3000);
   try {
     var rr = await _sb.rpc('run_managed_billing', { p_run_date: today, p_force: true });
@@ -1049,7 +1049,7 @@ function _rcUpdateTermBadge(){
   }
 }
 
-function saveRC() {
+async function saveRC() {
   var client = document.getElementById('rc-client').value.trim();
   var type   = document.getElementById('rc-type').value;
   if (!client || !type) { showToast('Client and Type are required','warning',2500); return; }
@@ -1087,7 +1087,7 @@ function saveRC() {
     sortOrder:      isNew ? (DB.recurringContracts||[]).length : ((DB.recurringContracts.find(function(c){return c.id===id;})||{}).sortOrder||0),
   };
   // Check for price change and log it
-  if (!isNew) { var _oldC = (DB.recurringContracts||[]).find(function(c){return c.id===id;}); _rcCheckPriceChange(_oldC, data); }
+  if (!isNew) { var _oldC = (DB.recurringContracts||[]).find(function(c){return c.id===id;}); await _rcCheckPriceChange(_oldC, data); }   // r370: reason is asked in-app — wait before saving
 
   if (isNew) { DB.recurringContracts.push(data); }
   else {
@@ -1103,11 +1103,11 @@ function saveRC() {
 }
 
 // ── Delete ─────────────────────────────────────────────────────────────────────
-function rcMenu(id) {
+async function rcMenu(id) {
   var c = (DB.recurringContracts||[]).find(function(x){return x.id===id;});
   if (!c) return;
   if (typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()) { showToast('Only owner, manager, or office staff can delete contracts','error'); return; }
-  if (!confirm('Delete managed service contract '+c.number+' for '+c.client+'?\nThis cannot be undone.')) return;
+  if (!(await showConfirm('Delete managed service contract '+c.number+' for '+c.client+'?\nThis cannot be undone.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.recurringContracts = (DB.recurringContracts||[]).filter(function(x){return x.id!==id;});
   // Single-writer delete: tombstone + hand off to pushAllToCloud (reliable .select('id')
   // delete, tombstone cleared only on confirm). Old fire-and-forget delete could be
@@ -1264,7 +1264,7 @@ async function executeBillingRun() {
   });
   if (noEmail.length) {
     var msg = noEmail.length+' contract(s) have no invoicing email: '+noEmail.map(function(c){return c.client+' ('+c.number+')'}).join(', ')+'. Continue anyway?';
-    if (!confirm(msg)) return;
+    if (!(await showConfirm(msg, { title:'Please confirm', okLabel:'OK' }))) return;   // r370: in-app dialog
   }
 
   // Only run contracts the user has checked
@@ -1322,7 +1322,7 @@ async function executeBillingRun() {
   _showRunResults(generated, runDate);
 }
 
-function _showRunResults(invoices, runDate) {
+async function _showRunResults(invoices, runDate) {
   var emailQueue = invoices.filter(function(i){ return i.deliveryMethod==='email' && i.clientEmail; });
   var mailQueue  = invoices.filter(function(i){ return i.deliveryMethod==='mail'; });
   var noEmail    = invoices.filter(function(i){ return i.deliveryMethod==='email' && !i.clientEmail; });
@@ -1337,8 +1337,8 @@ function _showRunResults(invoices, runDate) {
 
   // Open email delivery for email clients
   if (emailQueue.length) {
-    setTimeout(function(){
-      if (confirm(emailQueue.length+' invoice(s) ready to email. Open email queue now?')) {
+    setTimeout(async function(){
+      if ((await showConfirm(emailQueue.length+' invoice(s) ready to email. Open email queue now?', { title:'Please confirm', okLabel:'OK' }))) {   // r370: in-app dialog
         openRCEmailQueue(emailQueue);
       }
     }, 500);
@@ -2274,19 +2274,19 @@ function rcToggleDoNotBill(id) {
 }
 
 // ── Price change log ──────────────────────────────────────────────────────────
-function _rcCheckPriceChange(oldContract, newData) {
+async function _rcCheckPriceChange(oldContract, newData) {
   if (!oldContract) return;
   var oldTotal = _rcLineTotal2(oldContract);
   var newTotal = newData.lineItems.reduce(function(s,i){return s+(parseFloat(i.qty||1)*parseFloat(i.unitPrice||0));},0);
   if (Math.abs(oldTotal - newTotal) < 0.01) return; // no change
-  var reason = prompt('Price changed from $'+oldTotal.toFixed(2)+' to $'+newTotal.toFixed(2)+'.\nEnter reason for change (optional):','');
+  var reason = (await showPrompt('Price changed', 'Price changed from $'+oldTotal.toFixed(2)+' to $'+newTotal.toFixed(2)+'.\nEnter reason for change (optional):', { value: '' }));   // r370: in-app dialog
   if (!newData.priceHistory) newData.priceHistory = (oldContract.priceHistory||[]).slice();
   newData.priceHistory.unshift({
     date:   getTodayISO(),
     oldAmt: oldTotal,
     newAmt: newTotal,
     reason: reason||'',
-    changedBy: (_currentUser&&_currentUser.full_name)||'Joe'
+    changedBy: (_currentUser&&_currentUser.full_name)||''   // r370: no hard-coded person
   });
 }
 

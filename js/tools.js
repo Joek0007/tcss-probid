@@ -635,12 +635,12 @@ function saveToolItem() {
   showToast('Tool saved — '+data.tag, 'success');
 }
 
-function delTool(id) {
+async function delTool(id) {
   if (typeof hasPermission==='function' && !hasPermission('tool.edit')) { showToast('You do not have permission to delete tools','error'); return; }
   var t=(DB.tools||[]).find(function(x){return x.id==id}); if(!t) return;
   var active=(DB.toolCheckouts||[]).find(function(c){ return c.toolId===id && !c.returnedAt && !c.isGroupSplit; });
   if(active){showToast('Cannot delete — checked out to '+active.toName+'. Return it first.','error');return;}
-  if (!confirm('Delete '+t.name+' ('+t.tag+')? This cannot be undone.')) return;
+  if (!(await showConfirm('Delete '+t.name+' ('+t.tag+')? This cannot be undone.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.tools=DB.tools.filter(function(x){return x.id!=id});
   saveDB(); renderTools();
 }
@@ -756,7 +756,7 @@ function checkoutTool(toolId) {
   document.body.appendChild(div);
 }
 
-function saveCheckoutModal(toolId, modalId) {
+async function saveCheckoutModal(toolId, modalId) {
   var tool = (DB.tools||[]).find(function(t){ return t.id==toolId; }); if(!tool) return;
   // (fix hj, 2026-11-14) HARD RULE — a tool can NEVER be checked out to no one. It must be assigned
   // to a real person on the ACTIVE Team roster. Office picks from the roster (select value = roster
@@ -784,7 +784,7 @@ function saveCheckoutModal(toolId, modalId) {
     var _skip = _optG.filter(function(g){ var cb=document.getElementById('cog-'+g.id); return !(cb&&cb.checked); });
     if (_optG.length && _skip.length===_optG.length) {
       var _names = _skip.map(function(g){ return '\u2022 '+g.label; }).join('\n');
-      if (!confirm('Packing reminder \u2014 you didn\'t add any of the optional items for this tool:\n\n'+_names+'\n\nThese are just reminders, not required. Check out without them?')) return;
+      if (!(await showConfirm('Packing reminder \u2014 you didn\'t add any of the optional items for this tool:\n\n'+_names+'\n\nThese are just reminders, not required. Check out without them?', { title:'Please confirm', okLabel:'OK' }))) return;   // r370: in-app dialog
     }
   }
   // (feat hk) optional Work Order link resolved from the dropdown (job_id stays null in the DB — a
@@ -1759,15 +1759,15 @@ function renderLinkedGroupsEditor() {
   }).join('');
 }
 
-function addLinkedGroup() {
-  var label = prompt('Accessory / group name:',''); if(!label||!label.trim()) return;
-  var desc  = prompt('Description (optional, e.g. "Should contain 2 items"):','')||'';
+async function addLinkedGroup() {
+  var label = (await showPrompt('Accessory / group', 'Accessory / group name:', { value: '' })); if(!label||!label.trim()) return;   // r370: in-app dialog
+  var desc  = (await showPrompt('Accessory / group', 'Description (optional, e.g. "Should contain 2 items"):', { value: '' }))||'';   // r370: in-app dialog
   var newGroup = { id:'g'+Date.now(), label:label.trim(), description:desc.trim(), mode:'optional', photoUrl:'' };
   if (!window._editingToolGroups) window._editingToolGroups=[];
   window._editingToolGroups.push(newGroup);
   renderLinkedGroupsEditor();
   // Offer photo upload after adding
-  if (confirm('Add a photo for "'+label.trim()+'"? (Recommended — helps techs identify the item in the field)')) {
+  if ((await showConfirm('Add a photo for "'+label.trim()+'"? (Recommended — helps techs identify the item in the field)', { title:'Please confirm', okLabel:'OK' }))) {   // r370: in-app dialog
     var inp = document.createElement('input');
     inp.type='file'; inp.accept='image/*';
     inp.onchange = async function() {
@@ -2170,9 +2170,9 @@ function declineLoan(loanId) {
   });
 }
 
-function cancelLoan(loanId) {
+async function cancelLoan(loanId) {
   var loan = getToolLoans().find(function(l){ return l.id===loanId; }); if(!loan) return;
-  if (!confirm('Cancel this loan/need?')) return;
+  if (!(await showConfirm('Cancel this loan/need?', { title:'Cancel', okLabel:'Yes, cancel' }))) return;   // r370: in-app dialog
   loan.status='cancelled';
   _tlSave(loan).then(function(ok){ if(ok) renderToolLoansTab(); });
 }
@@ -2306,10 +2306,10 @@ function approveBorrowRequest(toolId, requestId) {
   showToast('Loan approved — '+req.requesterName+' can pick it up','success');
 }
 
-function denyBorrowRequest(toolId, requestId) {
+async function denyBorrowRequest(toolId, requestId) {
   var tool = (DB.tools||[]).find(function(t){ return t.id===toolId; }); if(!tool) return;
   var req  = (tool.personalShareRequests||[]).find(function(r){ return r.id===requestId; }); if(!req) return;
-  var reason = prompt('Reason for denying (optional):','')||'';
+  var reason = (await showPrompt('Deny request', 'Reason for denying (optional):', { value: '' }))||'';   // r370: in-app dialog
   req.status='denied'; req.denyReason=reason; req.deniedAt=getTodayISO();
   saveDB(); renderBorrowRequestsTab(); showToast('Request denied','info');
 }

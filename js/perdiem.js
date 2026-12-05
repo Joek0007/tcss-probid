@@ -348,7 +348,7 @@
     } catch(err){ if(typeof showToast==='function') showToast('Error: '+((err&&err.message)||err),'error'); console.warn('[PerDiem pay]',err); }
   }
   async function _pdDelPay(payId, entryId){
-    if (!confirm('Remove this payment?')) return;
+    if (!(await showConfirm('Remove this payment?', { title:'Remove payment', okLabel:'Remove', danger:true }))) return;   // r370
     try {
       var r=await window._sb.from('per_diem_payments').delete().eq('id',payId);
       if (r.error) throw r.error;
@@ -358,7 +358,7 @@
   }
   async function _pdDelEntry(id){
     var e=_find(id); if(!e) return;
-    if (!confirm('Delete this per-diem entry for '+(e.techName||'')+'? This also removes its payments.')) return;
+    if (!(await showConfirm('Delete this per-diem entry for '+(e.techName||'')+'? This also removes its payments.', { title:'Delete per-diem entry', okLabel:'Delete', danger:true }))) return;   // r370
     try {
       var r=await window._sb.from('per_diem').delete().eq('id',id);
       if (r.error) throw r.error;

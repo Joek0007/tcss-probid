@@ -374,8 +374,8 @@ function qqFieldIds(){
   return ['qq-id','qq-customer-id','qq-contact-id','qq-cn','qq-contact-name','qq-ph','qq-em','qq-contact-title','qq-ad','qq-city','qq-state','qq-zip','qq-site-id','qq-jn','qq-jt','qq-env','qq-dt','qq-num','qq-rep','qq-vu','qq-followup','qq-created','qq-pt','qq-notes','qq-tc','qq-int','qq-status','qq-lr','qq-labor-class','qq-mk','qq-tx','qq-disc','lumpsum-label','pd-men','pd-days','pd-rate','pd-rooms','pd-nights','pd-lodging-rate','pd-travel-desc','pd-trips','pd-travel-rate','cqq-count','cqq-type','cqq-cable','cqq-nvr','cqq-labor','cqq-env','qq-item-style','qq-show-hours','eq-delivery','qq-eq-sepline'];
 }
 
-function clearQQ(skipConfirm) {
-  if (!skipConfirm && lineItems.length > 0 && !confirm('Clear the current quote form?')) return;
+async function clearQQ(skipConfirm) {
+  if (!skipConfirm && lineItems.length > 0 && !(await showConfirm('Clear the current quote form?', { title:'Please confirm', okLabel:'OK' }))) return;   // r370: in-app dialog
   // Reset auto-save protection so the NEXT quote can auto-save again. Without this the
   // stub only ever fired once per page load, because _autoSaveStubDone was only reset
   // in a duplicate clearQQ() in quotes.js that is shadowed by THIS definition (reports.js

@@ -36,7 +36,7 @@ function init() {
       } catch(err){}
     });
   }
-  if (qqHasRecoverableDraft()) { try { if (confirm('Recover the last unsaved Quick Quote draft from this browser?')) restoreQQDraft(); else clearQQDraft(); } catch(e){} }
+  if (qqHasRecoverableDraft()) { try { showConfirm('Recover the last unsaved Quick Quote draft from this browser?', { title:'Recover draft', okLabel:'Recover' }).then(function(ok){ try { if (ok) restoreQQDraft(); else clearQQDraft(); } catch(e){} }); } catch(e){} }   // r370: in-app
   updateQQStage3UI();
   renderTplLibrary();
   renderDash();
@@ -3536,9 +3536,13 @@ async function pushAllToCloud() {
       // the flag flip; keep the tombstone only if the update actually errored.
       var dcat = DB.deletedIds.catalog||[], dtmpl = DB.deletedIds.templates||[], dinv = DB.deletedIds.inventory||[];
       var keepCat=[], keepTmpl=[], keepInv=[];
-      for (var _ic of dcat)  { var _r1 = await _sb.from('catalog').update({is_active:false}).eq('id',_ic).select('id');   if (_r1 && _r1.error) keepCat.push(_ic); }
-      for (var _it of dtmpl) { var _r2 = await _sb.from('templates').update({is_active:false}).eq('id',_it).select('id'); if (_r2 && _r2.error) keepTmpl.push(_it); }
-      for (var _ii of dinv)  { var _r3 = await _sb.from('inventory').update({is_active:false}).eq('id',_ii).select('id'); if (_r3 && _r3.error) keepInv.push(_ii); }
+      // r370: these three tables have uuid ids. A tombstone that is NOT a uuid can never match a row (the DB answers
+      // 'invalid input syntax for type uuid' → 400) — prod 2026-12-04: Joe's PC re-sent inventory 'inv-1788642022481'
+      // on every push pass for weeks. Such a delete is already done: drop it instead of retrying forever.
+      var _uuidId = function(v){ return typeof isUUID === 'function' ? isUUID(String(v)) : /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v)); };
+      for (var _ic of dcat)  { if (!_uuidId(_ic)) continue; var _r1 = await _sb.from('catalog').update({is_active:false}).eq('id',_ic).select('id');   if (_r1 && _r1.error) keepCat.push(_ic); }
+      for (var _it of dtmpl) { if (!_uuidId(_it)) continue; var _r2 = await _sb.from('templates').update({is_active:false}).eq('id',_it).select('id'); if (_r2 && _r2.error) keepTmpl.push(_it); }
+      for (var _ii of dinv)  { if (!_uuidId(_ii)) continue; var _r3 = await _sb.from('inventory').update({is_active:false}).eq('id',_ii).select('id'); if (_r3 && _r3.error) keepInv.push(_ii); }
       // Work orders and purchase orders are HARD-delete tables (no soft-delete flag).
       // Same RLS-silent-block guard: append .select('id') so a blocked delete (no error,
       // 0 rows) keeps its tombstone instead of resurrecting the row on the next pull.
@@ -4671,7 +4675,7 @@ async function doSignIn() {
 
 async function doSignOut() {
   hideUserMenu();
-  if (confirm('Sign out of TCSS ProBid?')) await signOut();
+  if ((await showConfirm('Sign out of TCSS ProBid?', { title:'Sign out', okLabel:'Sign out' }))) await signOut();   // r370: in-app dialog
 }
 
 function showUserMenu() {

@@ -278,7 +278,7 @@ window._rfqAction=_rfqAction;
 
 async function closeRFQ(id){
   var r=_rfqById(id); if(!r) return;
-  if(!confirm('Close RFQ '+(r.rfqNumber||'')+'? It will drop off the open list.')) return;
+  if(!(await showConfirm('Close RFQ '+(r.rfqNumber||'')+'? It will drop off the open list.', { title:'Close', okLabel:'Close' }))) return;   // r370: in-app dialog
   r.status='Closed'; r.updatedAt=new Date().toISOString();
   _pushRFQToCloud(r); saveDB();
   if(typeof auditLog==='function') auditLog('rfq_close','rfq',id,{note:(r.rfqNumber||'')+' closed'});
@@ -589,7 +589,7 @@ async function deleteRFQ(id){
   var canDel=(typeof _canDeleteOfficeRecords==='function')?_canDeleteOfficeRecords():(typeof hasPermission==='function'?hasPermission('rfq.manage'):true);
   if(!canDel){ showToast('You do not have permission to delete RFQs','error'); return; }
   var r=_rfqById(id); if(!r) return;
-  if(!confirm('Delete RFQ '+(r.rfqNumber||'')+' permanently? This cannot be undone.')) return;
+  if(!(await showConfirm('Delete RFQ '+(r.rfqNumber||'')+' permanently? This cannot be undone.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   try{ if(_sb){ await _sb.from('wt_notifications').delete().eq('ref_id', id); await _sb.from('rfqs').delete().eq('id', id); } }
   catch(e){ console.warn('[RFQ delete]', e&&e.message); }
   if(DB.rfqs) DB.rfqs=DB.rfqs.filter(function(x){return x.id!==id;});

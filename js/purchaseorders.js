@@ -83,7 +83,7 @@ function editVendor(id) {
   openModal('modal-vendor');
 }
 
-function saveVendor() {
+async function saveVendor() {
   var name=(document.getElementById('v-name')||{}).value||'';
   if(!name.trim()){showToast('Vendor name required','error');return;}
   if (typeof probidCheckContactFields==='function' && !probidCheckContactFields('modal-vendor')) return;
@@ -93,7 +93,7 @@ function saveVendor() {
   // exists (case-insensitive), so the vendor list can't quietly accumulate duplicates.
   if(!id){
     var _dupV=(DB.vendors||[]).find(function(v){ return v.active!==false && (v.name||'').trim().toLowerCase()===name.trim().toLowerCase(); });
-    if(_dupV && !confirm('A vendor named "'+name.trim()+'" already exists in your list.\n\nAdd another one anyway?')) return;
+    if(_dupV && !(await showConfirm('A vendor named "'+name.trim()+'" already exists in your list.\n\nAdd another one anyway?', { title:'Please confirm', okLabel:'OK' }))) return;   // r370: in-app dialog
   }
   var data={
     id:       id||crypto.randomUUID(),
@@ -139,10 +139,10 @@ function saveVendor() {
 // the vendor name, and it's recoverable by flipping is_active back on. Mirrors
 // the direct-write pattern saveVendor already uses (vendor management is not
 // role-gated server-side today — a possible future hardening item, noted).
-function deleteVendor(id) {
+async function deleteVendor(id) {
   var v = (DB.vendors||[]).find(function(x){ return x.id===id; });
   if (!v) return;
-  if (!confirm('Delete vendor "'+(v.name||'')+'"?\n\nExisting purchase orders keep their record; the vendor is just removed from your active list.')) return;
+  if (!(await showConfirm('Delete vendor "'+(v.name||'')+'"?\n\nExisting purchase orders keep their record; the vendor is just removed from your active list.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   v.active = false;
   // Cloud: flip is_active off. The vendor pull only fetches is_active=true, so it
   // won't come back on any device; pushAllToCloud never re-pushes vendors, so it
@@ -655,8 +655,8 @@ function poCatalogFill(idx,val){
 
 // Kept for the "+ From Catalog" button — now a proper picker that carries desc + part # + cost (the
 // old version hardcoded partNum:'' and lost the number).
-function addPOFromCatalog() {
-  var name=prompt('Type part name / description to find in your catalog:','');
+async function addPOFromCatalog() {
+  var name=(await showPrompt('Find in catalog', 'Type part name / description to find in your catalog:', { value: '' }));   // r370: in-app dialog
   if(!name) return;
   var m=_poCatalogMatch(name);
   if(m){
@@ -664,7 +664,7 @@ function addPOFromCatalog() {
     renderPOItems(); refreshPOTotals();
     showToast('Added from catalog: '+escHtml(m.desc)+(m.partNum?' ('+escHtml(m.partNum)+')':''),'success');
   } else {
-    if(confirm('No catalog match for "'+name+'". Add it as a new line anyway?')){
+    if((await showConfirm('No catalog match for "'+name+'". Add it as a new line anyway?', { title:'Please confirm', okLabel:'OK' }))){   // r370: in-app dialog
       _poItems.push({_eid:_poItems.length,desc:name,partNum:'',qtyOrdered:1,qtyReceived:0,unitCost:0});
       renderPOItems(); refreshPOTotals();
     }
@@ -984,9 +984,9 @@ async function _pushPOToCloud(po) {
   } catch(e){console.warn('[PO Push]',e.message);}
 }
 
-function deletePO(id) {
+async function deletePO(id) {
   if (typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()) { showToast('Only owner, manager, or office staff can delete purchase orders','error'); return; }
-  if(!confirm('Delete this purchase order?')) return;
+  if(!(await showConfirm('Delete this purchase order?', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.purchaseOrders=(DB.purchaseOrders||[]).filter(function(p){return p.id!==id;});
   // Single-writer delete: only tombstone here. pushAllToCloud performs the cloud delete
   // (cascading po_line_items first, then the PO) and clears the tombstone on a confirmed
@@ -1112,7 +1112,7 @@ async function deletePOAttachment(id){
   if(typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()){ showToast('You cannot remove attachments','error'); return; }
   var a=(DB.poAttachments||[]).find(function(x){ return x.id===id; });
   if(!a) return;
-  if(!confirm('Remove "'+(a.name||a.fileName||'this file')+'" from the PO?')) return;
+  if(!(await showConfirm('Remove "'+(a.name||a.fileName||'this file')+'" from the PO?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   a.deleted=true;
   try{ if(_sb) await _sb.from('po_attachments').update({deleted:true}).eq('id',id); }catch(e){ console.warn('[PO attach del]',e&&e.message); }
   saveDB();
@@ -1372,7 +1372,7 @@ async function _reviewPackingSlip(id, action){
     chosenPo = sel ? sel.value : a.poId;
     if(!chosenPo){ showToast('Pick a PO to attach this slip to','error'); return; }
   }
-  if(action==='reject' && !confirm('Reject and discard this packing slip? (Use this only for a bad slip — a wrong PO can be fixed with the picker instead.)')) return;
+  if(action==='reject' && !(await showConfirm('Reject and discard this packing slip? (Use this only for a bad slip — a wrong PO can be fixed with the picker instead.)', { title:'Reject', okLabel:'Reject', danger:true }))) return;   // r370: in-app dialog
   try{ if(_sb && _sb.auth && _sb.auth.refreshSession) await _sb.auth.refreshSession(); }catch(e){}
   try{
     if(action==='attach'){
@@ -1566,7 +1566,7 @@ async function emailPO() {
   if((po.items||[]).length && !po.jobId && !po.woId){
     var _okUnlinked = (typeof showConfirm==='function')
       ? await showConfirm('This PO isn’t linked to a job or work order, so its materials won’t be billed to anyone.\n\nIf these parts are for a job, go back and set the Job on the PO first. If it’s a stock purchase, you can send it as is.', { title:'Not linked to a job', okLabel:'Send anyway (stock)', cancelLabel:'Go back & link a job' })
-      : confirm('This PO isn’t linked to a job — its materials won’t be billed to anyone. Send anyway?');
+      : (await showConfirm('This PO isn’t linked to a job — its materials won’t be billed to anyone. Send anyway?', { title:'Please confirm', okLabel:'OK' }));   // r370: in-app dialog
     if(!_okUnlinked) return;
   }
   openPOEmailDialog(po);

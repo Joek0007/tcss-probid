@@ -108,7 +108,7 @@ function linkLocationToVehicle(locId, assetId) {
 // Additive only — never deletes a location and never double-links a vehicle.
 function syncLocationsFromFleet() {
   var vehicles = _activeFleetVehicles();
-  if (!vehicles.length) { alert('No active fleet vehicles to sync. Add vehicles on the Vehicles page first.'); return; }
+  if (!vehicles.length) { showToast('No active fleet vehicles to sync. Add vehicles on the Vehicles page first.','info',5000); return; }   // r370: no native alert
   var locs = getLocations();
   var linked = {};
   locs.forEach(function(l){ if (l.assetId) linked[String(l.assetId)] = true; });
@@ -123,7 +123,7 @@ function syncLocationsFromFleet() {
   DB.invLocations = locs;
   saveDB(); _locPersistAll();
   renderLocationSettings();
-  alert('Fleet sync complete: '+adopted+' existing location(s) linked, '+created+' new location(s) created.');
+  showToast('Fleet sync complete: '+adopted+' existing location(s) linked, '+created+' new location(s) created.','success',5000);   // r370
 }
 
 // ---- INVENTORY ITEM QTY BY LOCATION ----
@@ -1115,8 +1115,8 @@ function addLocation() {
   renderLocationSettings();
 }
 
-function deleteLocation(id) {
-  if (!confirm('Delete this location? Items assigned here will remain but show no location.')) return;
+async function deleteLocation(id) {
+  if (!(await showConfirm('Delete this location? Items assigned here will remain but show no location.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   var _gone = getLocations().find(function(l){ return l.id===id; });
   DB.invLocations = getLocations().filter(function(l){ return l.id!==id; });
   saveDB(); _locRetire(_gone);
@@ -1512,8 +1512,8 @@ function assignSerialWO(id, woId) {
   saveDB();
   renderSerialsList();
 }
-function removeSerial(id) {
-  if (!confirm('Remove this unit from the registry?')) return;
+async function removeSerial(id) {
+  if (!(await showConfirm('Remove this unit from the registry?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   var s = _serialById(id); if (!s) return;
   DB.itemSerials = (DB.itemSerials || []).filter(function(x){ return String(x.id) !== String(id); });
   // tombstone so the delete propagates and the row can't resurrect on next pull
@@ -1842,9 +1842,9 @@ async function postCount(id) {
   showToast('Posted '+posted+' correction(s)'+(failed?' · '+failed+' failed (kept local)':'')+' ✓', failed?'warning':'success');
 }
 
-function deleteCount(id) {
+async function deleteCount(id) {
   var s = _countById(id); if (!s) return;
-  if (!confirm('Delete this cycle count? '+(s.status==='posted'?'':'Any entered counts will be lost.'))) return;
+  if (!(await showConfirm('Delete this cycle count? '+(s.status==='posted'?'':'Any entered counts will be lost.'), { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.countSessions = (DB.countSessions||[]).filter(function(c){ return String(c.id) !== String(id); });
   if (!DB.deletedIds) DB.deletedIds = {};
   if (!DB.deletedIds.countSessions) DB.deletedIds.countSessions = [];

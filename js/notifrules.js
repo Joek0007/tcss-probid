@@ -560,7 +560,7 @@
   };
   window.nrDeleteFromBuilder=async function(){
     var ru=editing; if(!ru||!ru.id) return;
-    if(typeof confirm==='function' && !confirm('Delete this notification rule?')) return;
+    if (!(await showConfirm('Delete this notification rule?', { title:'Delete rule', okLabel:'Delete', danger:true }))) return;   // r370
     await nrDeleteRule(ru.id); toast('Rule deleted','info',2000); nrCloseBuilder(); renderList();
   };
   window.nrTest=function(){ toast('(Phase 1) A test of this alert will go to you — the logged-in user — once live sending is on in the next build.','info',4500); };

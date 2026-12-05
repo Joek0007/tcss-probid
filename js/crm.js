@@ -260,7 +260,7 @@ async function uploadCustomerDocument(file, customerId, label) {
 async function deleteCustomerDocument(docId) {
   if (typeof _sb==='undefined' || !_sb) return;
   if (typeof hasPermission==='function' && !hasPermission('cust.edit')) { showToast('You do not have permission to remove customer documents','error'); return; }
-  if (!confirm('Remove this document from the customer?')) return;
+  if (!(await showConfirm('Remove this document from the customer?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   try {
     var res = await _sb.from('customer_documents').update({ deleted:true }).eq('id', docId);
     if (res.error) throw res.error;
@@ -290,7 +290,7 @@ async function renameCustomerDocument(docId) {
   var cur = (window._cpDocNames && window._cpDocNames[docId]) || '';
   // Show the base name (without the extension) in the prompt — the type is re-added on save.
   var base = (ext && cur.length>=ext.length && cur.slice(-ext.length).toLowerCase()===ext.toLowerCase()) ? cur.slice(0, cur.length-ext.length) : cur;
-  var entered = prompt(ext ? ('New name for this document — the '+ext+' file type is kept on automatically:') : 'New name for this document:', base);
+  var entered = (await showPrompt('Rename document', ext ? ('New name for this document — the '+ext+' file type is kept on automatically:') : 'New name for this document:', { value: base }));   // r370: in-app dialog
   if (entered===null) return;               // cancelled
   entered = entered.trim();
   if (!entered) { showToast('Name cannot be blank','error'); return; }
@@ -774,7 +774,7 @@ function openQuoteForCustomer(customerName) {
   goPage('qq');
   setTimeout(function(){
     // Clear again after navigation (in case goPage re-renders with stale data)
-    if (typeof clearQQ === 'function') clearQQ(false);
+    if (typeof clearQQ === 'function') clearQQ(true);   // r370: already cleared before navigating — never ask here (an in-app ask would wipe the customer filled in below)
     var cnEl = document.getElementById('qq-cn');
     if (cnEl) {
       cnEl.value = customerName;

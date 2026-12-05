@@ -1027,9 +1027,9 @@ function saveDispatchCrewPicker(){
   showToast('Crew updated — '+n+' member'+(n===1?'':'s')+' on this job','success');
 }
 
-function dispatchRemoveCrew(jobId,techName){
+async function dispatchRemoveCrew(jobId,techName){
   var job=(typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id===jobId;})); if(!job) return;
-  if(!confirm('Remove '+techName+' from this job?')) return;
+  if(!(await showConfirm('Remove '+techName+' from this job?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   removeCrewMember(job,techName);
   _saveJobToWO(job);
   saveDB();renderDispatchBoard();openDispatchDetail(jobId);
@@ -1309,7 +1309,7 @@ function buildDispatchSMS(f){
   return lines.join('\n');
 }
 
-function dispatchSendSMS(techName, jobId) {
+async function dispatchSendSMS(techName, jobId) {
   var job = (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id===jobId;}));
   var tech = (DB.team||[]).find(function(m){return m.name===techName;});
   if (!job||!tech||!tech.phone) {
@@ -1336,7 +1336,7 @@ function dispatchSendSMS(techName, jobId) {
     note:     job.dispatchNotes
   });
 
-  if (!confirm('Send dispatch SMS to '+techName+' ('+tech.phone+')?\n\n"'+msg+'"')) return;
+  if (!(await showConfirm('Send dispatch SMS to '+techName+' ('+tech.phone+')?\n\n"'+msg+'"', { title:'Send', okLabel:'Send' }))) return;   // r370: in-app dialog
 
   // Send via ClickSend (same working path as assignment alerts)
   showToast('Sending SMS to '+techName+'…','info',2000);
@@ -1673,9 +1673,9 @@ function _denyPermEdit() {
 }
 
 // ---- ADD CUSTOM ROLE ----
-function openAddRoleModal() {
+async function openAddRoleModal() {
   if (!_canEditPermissions()) return _denyPermEdit();
-  var name = prompt('New role name (e.g. "Field Supervisor"):');
+  var name = (await showPrompt('New role', 'New role name (e.g. "Field Supervisor"):', {}));   // r370: in-app dialog
   if (!name || !name.trim()) return;
   var id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'_');
   if (getRoles().indexOf(id) >= 0) {
@@ -1695,13 +1695,13 @@ function openAddRoleModal() {
   showToast('"'+name.trim()+'" role created — set permissions below','success');
 }
 
-function deleteCustomRole(roleId) {
+async function deleteCustomRole(roleId) {
   if (!_canEditPermissions()) return _denyPermEdit();
   if (BUILT_IN_ROLES.indexOf(roleId) >= 0) {
     showToast('Built-in roles cannot be deleted','error'); return;
   }
   var labels = getRoleLabels();
-  if (!confirm('Delete role "'+labels[roleId]+'"? Team members assigned this role will need to be reassigned.')) return;
+  if (!(await showConfirm('Delete role "'+labels[roleId]+'"? Team members assigned this role will need to be reassigned.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   if (!DB.settings || !DB.settings.customRoles) return;
   DB.settings.customRoles = DB.settings.customRoles.filter(function(r){ return r.id !== roleId; });
   saveDB();
@@ -1721,9 +1721,9 @@ function savePermChange(permKey, role, value) {
   showToast((ROLE_LABELS[role]||role)+': '+(value?'✓ Granted':'✗ Revoked'),'info',2000);
 }
 
-function resetPermissionsToDefault() {
+async function resetPermissionsToDefault() {
   if (!_canEditPermissions()) return _denyPermEdit();
-  if (!confirm('Reset ALL permissions to factory defaults? This cannot be undone.')) return;
+  if (!(await showConfirm('Reset ALL permissions to factory defaults? This cannot be undone.', { title:'Reset', okLabel:'Reset', danger:true }))) return;   // r370: in-app dialog
   if (!DB.settings) DB.settings={};
   DB.settings.rolePermissions = {};
   saveDB();
@@ -2292,15 +2292,15 @@ function updateWOHideTechDone(val) {
   saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase();
   if (typeof renderWorkOrders === 'function') { try { renderWorkOrders(); } catch(e){} }
 }
-function addMsWOStatus() {
-  var name = prompt('New status name:'); if (!name||!name.trim()) return;
+async function addMsWOStatus() {
+  var name = (await showPrompt('New status', 'New status name:', {})); if (!name||!name.trim()) return;   // r370: in-app dialog
   var s = _getMsStatuses();
   s.push({ id:name.trim(), color:'#ddd8d8', open:true, mobile:false });
   saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase(); renderMsWOStatuses();
 }
-function deleteMsWOStatus(idx) {
+async function deleteMsWOStatus(idx) {
   var s = _getMsStatuses();
-  if (!confirm('Delete status "'+s[idx].id+'"?')) return;
+  if (!(await showConfirm('Delete status "'+s[idx].id+'"?', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   s.splice(idx,1); saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase(); renderMsWOStatuses();
 }
 
@@ -2324,8 +2324,8 @@ function renderMsWOTypes() {
       }).join('')+
     '</div></div>';
 }
-function addMsWOType() {
-  var v = prompt('New service type:'); if(!v||!v.trim()) return;
+async function addMsWOType() {
+  var v = (await showPrompt('New service type', 'New service type:', {})); if(!v||!v.trim()) return;   // r370: in-app dialog
   if (!DB.woSettings) DB.woSettings={};
   if (!DB.woSettings.serviceTypes) DB.woSettings.serviceTypes = (WO_SERVICE_TYPES||[]).slice();
   DB.woSettings.serviceTypes.push(v.trim()); saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase(); renderMsWOTypes();
@@ -2540,9 +2540,9 @@ function addPaymentTerm() {
   var rows = document.querySelectorAll('#pt-tbody tr');
   if (rows.length) { var inp=rows[rows.length-1].querySelector('input'); if(inp){inp.focus();inp.select();} }
 }
-function deletePaymentTerm(idx) {
+async function deletePaymentTerm(idx) {
   var terms = getPaymentTermsList();
-  if (!confirm('Remove "'+terms[idx]+'"?')) return;
+  if (!(await showConfirm('Remove "'+terms[idx]+'"?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   terms.splice(idx,1);
   if (!DB.settings) DB.settings={};
   DB.settings.paymentTerms = terms;

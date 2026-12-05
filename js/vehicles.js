@@ -241,10 +241,10 @@ function _pushVehicleToCloud(v){
     }).then(function(){}).catch(function(){});
   } catch(e){}
 }
-function delVehicle(id){
+async function delVehicle(id){
   var v=(DB.vehicles||[]).find(function(x){ return x.id===id; });
   if(!v) return;
-  if (typeof confirm==='function' && !confirm('Retire "'+(v.number||v.name||'this vehicle')+'"? It will be hidden from the fleet list.')) return;
+  if (!(await showConfirm('Retire "'+(v.number||v.name||'this vehicle')+'"? It will be hidden from the fleet list.', { title:'Retire', okLabel:'Retire', danger:true }))) return;   // r370: in-app dialog
   v.isActive=false; v.status='inactive';
   if (typeof saveDB==='function') saveDB();
   if (typeof _sb!=='undefined' && _sb) { try { _sb.from('assets').update({is_active:false, status:'inactive', updated_at:new Date().toISOString()}).eq('id',id).then(function(){}); } catch(e){} }
@@ -545,7 +545,7 @@ async function renameAssetDoc(id){
   var d=(_vpDocs||[]).find(function(x){ return x.id===id; }); if(!d) return;
   var ext=''; var m=(d.fileName||'').match(/\.[^.\/\\]+$/); if(m) ext=m[0];
   var base=(d.name||d.fileName||''); if(ext&&base.length>=ext.length&&base.slice(-ext.length).toLowerCase()===ext.toLowerCase()) base=base.slice(0,-ext.length);
-  var entered=prompt('Rename document (the file extension stays '+(ext||'the same')+'):', base); if(entered===null) return;
+  var entered=(await showPrompt('Rename document', 'Rename document (the file extension stays '+(ext||'the same')+'):', { value: base })); if(entered===null) return;   // r370: in-app dialog
   entered=entered.trim(); if(!entered) return;
   var finalName=(typeof _cpDocWithExt==='function')?_cpDocWithExt(entered, d.fileName):entered;
   d.name=finalName;
@@ -650,8 +650,8 @@ async function submitVehicleDoc(){
   var doc=await uploadAssetDocument(el.files[0], _vpId, label||el.files[0].name, dtype);
   if(doc){ showToast('Document added ✓','success'); if(cam)cam.value=''; if(fil)fil.value=''; var lb=document.getElementById('vdoc-label'); if(lb)lb.value=''; if(_vpTab==='documents'){ var c=document.getElementById('vp-content'); if(c) c.innerHTML=renderVPDocuments(); } }
 }
-function delAssetDoc(id){
-  if(typeof confirm==='function' && !confirm('Remove this file?')) return;
+async function delAssetDoc(id){
+  if(!(await showConfirm('Remove this file?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   if(typeof _sb!=='undefined' && _sb){ try{ _sb.from('asset_documents').update({deleted:true}).eq('id',id).then(function(){}); }catch(e){} }
   if(_vpDocs) _vpDocs=_vpDocs.filter(function(d){ return d.id!==id; });
   if(_vpTab==='photos'){ var c=document.getElementById('vp-content'); if(c) c.innerHTML=renderVPPhotos(); }
@@ -717,9 +717,9 @@ function ackVehicleIssue(id){
                       {status:'acknowledged', acknowledgedBy:who});
   if(typeof showToast==='function') showToast('Marked acknowledged','success',1500);
 }
-function resolveVehicleIssue(id){
+async function resolveVehicleIssue(id){
   var note='';
-  if(typeof prompt==='function'){ note=prompt('Resolution note (optional):','')||''; }
+  if(typeof prompt==='function'){ note=(await showPrompt('Resolve issue', 'Resolution note (optional):', { value: '' }))||''; }   // r370: in-app dialog
   var who=(_currentUser&&_currentUser.full_name)||'Office';
   _updateOneIssue(id, {status:'resolved', resolved_at:new Date().toISOString(), resolved_by:who, resolution_note:note, updated_at:new Date().toISOString()},
                       {status:'resolved', resolvedBy:who, resolutionNote:note});

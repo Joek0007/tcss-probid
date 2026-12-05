@@ -276,7 +276,7 @@ function contractTypeChanged() {
 }
 
 // ── Save contract ──────────────────────────────────────────────────────────────
-function saveContract() {
+async function saveContract() {
   var type   = document.getElementById('contract-type').value;
   var client = document.getElementById('contract-client').value.trim();
   if (!type || !client) { showToast('Type and Client are required','warning',2500); return; }
@@ -288,7 +288,7 @@ function saveContract() {
     var msg = keepTpl
       ? 'This is a TEMPLATE. Save changes to the template itself?\n\nTo build a contract FROM it instead, click Cancel, then "Save as New".'
       : 'You opened a TEMPLATE and are saving it as a real contract — this will OVERWRITE (consume) the template.\n\nClick Cancel, then "Save as New" to keep the template intact.\n\nOverwrite the template anyway?';
-    if (!confirm(msg)) return;
+    if (!(await showConfirm(msg, { title:'Please confirm', okLabel:'OK' }))) return;   // r370: in-app dialog
   }
 
   if (!DB.contracts) DB.contracts = [];
@@ -372,11 +372,11 @@ function duplicateContract() {
 }
 
 // ── Delete contract ───────────────────────────────────────────────────────────
-function contractMenu(id) {
+async function contractMenu(id) {
   var c = (DB.contracts||[]).find(function(x){return x.id===id;});
   if (!c) return;
   if (typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()) { showToast('Only owner, manager, or office staff can delete contracts','error'); return; }
-  if (!confirm('Delete contract '+c.number+'? This cannot be undone.')) return;
+  if (!(await showConfirm('Delete contract '+c.number+'? This cannot be undone.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.contracts = (DB.contracts||[]).filter(function(x){return x.id!==id;});
   // Single-writer delete: tombstone here, then hand off to pushAllToCloud, which performs
   // the cloud delete with .select('id') and clears the tombstone only on a confirmed delete.
