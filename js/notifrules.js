@@ -37,6 +37,7 @@
     {key:'tool', label:'Tool',           emoji:'🧰', statuses:['checked_out','pending_verification','closed_verified','closed_with_discrepancy','damaged','lost','available']},
     // r382: leads. Stages are per-company config (no fixed list here); leads fire 'date' reminders from fn_notif_lead_sweep.
     {key:'lead', label:'Lead',           emoji:'🎯', statuses:[]},
+    {key:'loan', label:'Tool loan',      emoji:'🤝', statuses:[]},   // r394: tool loans / needs ("right now" call-outs)
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
   ];
   var EVENTS = [
@@ -49,7 +50,7 @@
   ];
   var VARS = ['{number}','{module}','{status}','{old_status}','{customer}','{contact}','{address}','{phone}',
     '{assigned}','{rep}','{author}','{comment}','{amount}','{balance}','{due_date}','{date}','{job_name}','{priority}','{link}'];
-  var CATMETA = {team:'Team',role:'Role',ctx:'Contextual',cust:'Customer',ext:'Outside'};
+  var CATMETA = {team:'Team',role:'Role',ctx:'Contextual',cust:'Customer',ext:'Outside',perm:'Access'};   // r394: perm = everyone with a permission
 
   // ---------- state ----------
   var _rules=[], _loaded=false, _loading=false;
@@ -109,6 +110,9 @@
       {group:'Contextual — whoever it is on THIS record', cat:'ctx', items:[
         {id:'assigned',label:'Assigned tech'},{id:'owner_rec',label:'Record owner / creator'},
         {id:'rep',label:'Quote rep'},{id:'editor',label:'Last person who edited it'}]},
+      // r394: everyone who has access to a page (same rule as the app: role default + company setting + person's Allow/Deny),
+      // minus the person the record is about. Resolved by fn_notif_resolve 'perm'.
+      {group:'Everyone with access to…', cat:'perm', items:_permItems()},
       {group:'Customer side', cat:'cust', items:[
         {id:'customer',label:'Customer (primary)'},{id:'default_contact',label:'Default contact'},
         {id:'invoice_contact',label:'Invoicing contact'}]},
@@ -116,6 +120,15 @@
         {id:'ext_email',label:'Type an email address…',ext:'email'},
         {id:'ext_sms',label:'Type a phone number…',ext:'sms'}]}
     ];
+  }
+  function _permItems(){
+    var defs = (typeof PERM_DEFS !== 'undefined' && PERM_DEFS) || [];
+    return defs.filter(function(d){ return /^page\./.test(d.key); }).map(function(d){ return { id: d.key, label: 'Everyone with ' + d.label }; });
+  }
+  // The default roles for a permission, written into the recipient so the database uses the same defaults as the matrix (rule 70).
+  function _permDefaults(key){
+    var d = ((typeof PERM_DEFS !== 'undefined' && PERM_DEFS) || []).find(function(x){ return x.key === key; });
+    return d ? Object.keys(d.defaults || {}).filter(function(r){ return d.defaults[r]; }).join(',') : '';
   }
   function rcp(id,label,cat,ch,extval){ return {id:id,label:label,cat:cat,ch:Object.assign({email:0,sms:0,bell:0},ch||{}),extval:extval||''}; }
 
@@ -272,6 +285,11 @@
     { name:'New website lead → assigned person', module:'lead', event:'created', status:'',
       subject:'🌐 New website lead: {number}', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
+    // r394 — a tool need posted as "Right now" (trg_notif_tool_need_now). Everyone with Tools access except the person who
+    // needs it; bell + text, urgent (texts are not held for quiet hours). Joe 2026-12-05.
+    { name:'Tool needed right now → everyone with Tools', module:'loan', event:'created', status:'', urgent:true,
+      subject:'🚨 Tool needed now: {number}', body:'{comment}',
+      recipients:[ { cat:'perm', id:'page.tools', label:'Everyone with Tools Page', ch:{ bell:1, sms:1 }, extval:'@perm' } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -291,12 +309,13 @@
   // r300: bumped 6→7 so seeded tenants pick up the Contract renewal/expiry reminder rule.
   // r382: bumped 7→8 so seeded tenants pick up the Lead reminder rule.
   // r391: bumped 8→9 so seeded tenants pick up the New website lead rule.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=9); }catch(e){ return false; } }
+  // r394: bumped 9→10 so seeded tenants pick up the Tool needed right now rule.
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=10); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 9;
+      DB.settings.notifDefaultsSeededV = 10;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();
@@ -321,7 +340,7 @@
         var exists=_rules.some(function(r){ return r.module===d.module && r.event===d.event && (r.status||'')===(d.status||''); });
         if(exists) continue;
         _seedRows.push({ name:d.name, enabled:true, module:d.module, event:d.event, status:d.status||'',
-          conditions:[], recipients:d.recipients, subject:d.subject, body:d.body, simple:true, urgent:!!d.urgent, digest:false,
+          conditions:[], recipients:(d.recipients||[]).map(function(x){ return x.extval==='@perm' ? Object.assign({}, x, { extval:_permDefaults(x.id) }) : x; }), subject:d.subject, body:d.body, simple:true, urgent:!!d.urgent, digest:false,
           seed_key:'d:'+d.module+':'+d.event+':'+(d.status||''), created_by:_me(), updated_at:new Date().toISOString() });
       }
       if(_seedRows.length){
@@ -603,7 +622,7 @@
   window.nrPkToggle=function(cat,id,label,on){ var k=cat+':'+id; if(on) pickSel[k]={cat:cat,id:id,label:label}; else delete pickSel[k]; nrPkCount(); };
   function nrPkCount(){ var n=Object.keys(pickSel).length; var c=document.getElementById('nr-pkcount'); if(c) c.textContent=n?('· '+n+' selected'):''; var b=document.getElementById('nr-pkadd'); if(b) b.textContent=n?('Add '+n+' recipient'+(n>1?'s':'')):'Add selected'; }
   window.nrPkFilter=function(q){ q=(q||'').toLowerCase(); (document.querySelectorAll('#nr-pk .nr-pki')||[]).forEach(function(it){ it.style.display=(!q||(it.getAttribute('data-lbl')||'').indexOf(q)>=0)?'':'none'; }); (document.querySelectorAll('#nr-pk .nr-pkgrp')||[]).forEach(function(g){ var any=[].some.call(g.querySelectorAll('.nr-pki'),function(i){return i.style.display!=='none';}); g.style.display=any?'':'none'; }); };
-  window.nrApplyPicked=function(){ Object.keys(pickSel).forEach(function(k){ var s=pickSel[k]; if(!has(s.cat,s.id)) editing.recipients.push(rcp(s.id,s.label,s.cat,{email:1},'')); }); document.getElementById('nr-b-recips').innerHTML=editing.recipients.map(recipRow).join(''); updateSummary(); nrClosePicker(); };
+  window.nrApplyPicked=function(){ Object.keys(pickSel).forEach(function(k){ var s=pickSel[k]; if(!has(s.cat,s.id)) editing.recipients.push(rcp(s.id,s.label,s.cat,{email:1},s.cat==='perm'?_permDefaults(s.id):'')); }); document.getElementById('nr-b-recips').innerHTML=editing.recipients.map(recipRow).join(''); updateSummary(); nrClosePicker(); };
   window.nrAddExt=function(kind){ editing.recipients.push(rcp(kind==='sms'?'ext_sms':'ext_email','','ext',kind==='sms'?{sms:1}:{email:1},'')); document.getElementById('nr-b-recips').innerHTML=editing.recipients.map(recipRow).join(''); updateSummary(); nrClosePicker(); };
 
   // ---------- access (points at the central permission) ----------

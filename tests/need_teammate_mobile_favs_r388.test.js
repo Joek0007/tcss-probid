@@ -20,6 +20,7 @@ function escHtml(s){ return String(s); }
 function showToast(m){ toasts.push(m); }
 function openModal(id){ modalOpen = id; } function closeModal(){} function switchToolTab(){} function getTodayISO(){ return '2026-12-05'; }
 function _tlSave(l){ saved.push(JSON.parse(JSON.stringify(l))); return Promise.resolve(true); }
+var _needWhenKind = 'today'; function needSetWhen(k){ _needWhenKind = k; }   // r394: the When choice (own test covers it)
 ['_tlNorm','_tlMyName','_tlEmail','_tlIsForMe','_tlIsMine','_tlTeamByAny','openNeedPostModal','submitNeedPost']
   .forEach(n => eval(fn(tools, n).replace(/^(async )?function (\w+)/, (m, a, b) => b + ' = ' + (a || '') + 'function')));
 DB.team = [{ id: 't1', name: 'Dawn Brown', email: 'dawnb@tcss.com' }, { id: 't2', name: 'Joe Kucinski', email: 'joek@tcss.com' }, { id: 't3', name: 'Gone Guy', email: 'g@x.com', active: false }];

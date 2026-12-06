@@ -76,7 +76,7 @@ ok('field names: first + last / Email / Phone / Company / Comments / Address', p
 
 // ── the one notification engine ──
 ok('default rule "New website lead → assigned person" (lead · created → the record\'s owner, bell + email)', /name:'New website lead → assigned person', module:'lead', event:'created', status:''/.test(nr) && /🌐 New website lead: \{number\}/.test(nr));
-ok('seed version bumped 8 → 9 so existing companies get the new rule once', /notifDefaultsSeededV\)>=9/.test(nr) && /notifDefaultsSeededV = 9;/.test(nr));
+ok('seed version bumped to 9 or later so existing companies get the new rule once', /notifDefaultsSeededV\)>=(9|[1-9]\d)\)/.test(nr) && /notifDefaultsSeededV = (9|[1-9]\d);/.test(nr));
 
 // ── housekeeping ──
 var names = ['_ldcInboundUrl','_ldcWebHTML','_ldcWebSnippet','ldcNewWebKey','ldcCopyWebSnippet'];

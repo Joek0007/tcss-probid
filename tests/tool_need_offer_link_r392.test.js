@@ -59,8 +59,8 @@ var document = { getElementById: id => {
   acceptLoanOffer(); await new Promise(r => setTimeout(r, 5));
   ok('a plain offer (no need) is accepted exactly as before — one save', saved.length === 1 && rows[0].status === 'accepted');
   ok('Past Loans include filled needs; the badge reads "✓ Filled"', /l\.status==='returned'\|\|l\.status==='cancelled'\|\|l\.status==='filled'/.test(tools) && /filled:\s+'<span[^']*>✓ Filled<\/span>'/.test(tools));
-  ok('card dates use the readable reader and are escaped', /meta\.push\('📅 Needed '\+escHtml\(_tlDay\(l\.whenNeeded\)\)\)/.test(tools) && /meta\.push\('Return by '\+escHtml\(_tlDay\(l\.expectedReturn\)\)\)/.test(tools) && /meta\.push\('📍 '\+escHtml\(l\.jobName\)\)/.test(tools));
-  ok('"When do you need it?" is a calendar with no past days', /<input id="need-when" type="date">/.test(html) && /wn\.min = getTodayISO\(\)/.test(tools));
+  ok('card dates use the readable reader and are escaped', /meta\.push\('📅 Needed '\+escHtml\(l\.whenNeeded === getTodayISO\(\) \? 'today' : _tlDay\(l\.whenNeeded\)\)\)/.test(tools) && /meta\.push\('Return by '\+escHtml\(_tlDay\(l\.expectedReturn\)\)\)/.test(tools) && /meta\.push\('📍 '\+escHtml\(l\.jobName\)\)/.test(tools));
+  ok('"When do you need it?" has a calendar with no past days (r394: shown for "Pick a date")', /<input id="need-when" type="date"/.test(html) && /wn\.min = getTodayISO\(\)/.test(tools));
   var all = fs.readdirSync(__dirname + '/../js').filter(f => f.endsWith('.js')).map(f => R('js/' + f)).join('\n') + html;
   ok('new global functions declared exactly once (rule 69)', ['_tlDay','_tlPendingOffers'].every(n => (all.match(new RegExp('function ' + n + '\\(', 'g')) || []).length === 1));
   ok('build r392 or later: tools token r392+, APP_BUILD / SHELL_VERSION a build number', /js\/tools\.js\?v=r(39[2-9]|[4-9]\d\d)/.test(html) && /APP_BUILD = 'v9 · r\d+'/.test(html) && /SHELL_VERSION = 'r\d+'/.test(sw));

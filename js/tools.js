@@ -1906,6 +1906,17 @@ function _tlDay(v){
 function _tlPendingOffers(need){
   return getToolLoans().filter(function(o){ return o.type === 'offer' && o.needId === need.id && o.status === 'open'; });
 }
+function _tlIsNow(l){ return !!l && l.type === 'need' && l.status === 'open' && l.urgency === 'now'; }   // r394
+// r394: a "Tool needed right now" bell / text link opens Tool Loans on that need (rec id = the loan id).
+function openToolLoanFromNotif(id){
+  if (typeof switchToolTab === 'function') switchToolTab('borrows');
+  var tries = 0;
+  (function look(){
+    var el = document.querySelector('[data-loan-id="' + String(id).replace(/"/g, '') + '"]');
+    if (el) { el.scrollIntoView({ block: 'center' }); el.style.boxShadow = '0 0 0 3px #ffcc80'; setTimeout(function(){ el.style.boxShadow = ''; }, 4000); return; }
+    if (++tries < 20) setTimeout(look, 250);   // the list loads from the cloud on first open
+  })();
+}
 function _tlRefuse(){ if (typeof showToast === 'function') showToast('Only the people in this loan (or the office) can change it.', 'error', 4500); }
 function _tlTeamByAny(v){
   var vv=_tlNorm(v); if(!vv) return null;
@@ -1928,6 +1939,7 @@ function renderToolLoansTab() {
   }
 
   var active   = loans.filter(function(l){ return l.status==='open'||l.status==='offered'||l.status==='accepted'||l.status==='active'; });
+  active.sort(function(a, b){ return (_tlIsNow(b) ? 1 : 0) - (_tlIsNow(a) ? 1 : 0); });   // r394: right-now needs on top (stable sort keeps newest-first otherwise)
   var finished = loans.filter(function(l){ return l.status==='returned'||l.status==='cancelled'||l.status==='filled'; });   // r392: filled needs
 
   function renderLoan(l) {
@@ -1958,7 +1970,9 @@ function renderToolLoansTab() {
       : '<strong>'+escHtml(l.offeredBy||'')+'</strong> is offering to loan a <strong>'+escHtml(l.offeredToolName||l.itemDescription||'')+'</strong> to <strong>'+escHtml(l.recipientName||'')+'</strong>';
 
     var meta = [];
-    if (l.whenNeeded)    meta.push('📅 Needed '+escHtml(_tlDay(l.whenNeeded)));   // r392: escaped + readable date
+    if (_tlIsNow(l)) statusBadge += ' <span style="background:#c62828;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">🚨 Needed now</span>';   // r394
+    if (l.urgency === 'now') meta.push('🚨 Needed right now' + (l.postedAt && l.postedAt !== getTodayISO() ? ' (posted ' + escHtml(_tlDay(l.postedAt)) + ')' : ''));
+    else if (l.whenNeeded) meta.push('📅 Needed '+escHtml(l.whenNeeded === getTodayISO() ? 'today' : _tlDay(l.whenNeeded)));   // r392/r394: escaped + readable date
     if (l.jobName)       meta.push('📍 '+escHtml(l.jobName));
     if (l.expectedReturn) meta.push('Return by '+escHtml(_tlDay(l.expectedReturn)));
     if (isNeed && l.status==='open') {   // r392: offers waiting on this need
@@ -1996,7 +2010,7 @@ function renderToolLoansTab() {
     var who = _tlWho(l);   // r383: who accepted / picked up / returned
     if (who) meta.push(escHtml(who));
 
-    return '<div style="background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:14px;margin-bottom:10px">'+
+    return '<div data-loan-id="'+escHtml(l.id)+'" style="background:#fff;border:1px solid '+(_tlIsNow(l)?'#ef9a9a':'#e0e0e0')+';border-radius:10px;padding:14px;margin-bottom:10px">'+
       '<div style="display:flex;align-items:flex-start;gap:12px">'+
         (l.offeredPhotoUrl ? photoHtml : '<div style="width:48px;height:48px;background:#e8eaf6;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">🔧</div>')+
         '<div style="flex:1">'+
@@ -2032,7 +2046,21 @@ function openNeedPostModal() {
   }
   ['need-item','need-when','need-job'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
   var wn = document.getElementById('need-when'); if (wn && typeof getTodayISO === 'function') wn.min = getTodayISO();   // r392: calendar, no past days
+  needSetWhen('today');   // r394: Today unless they pick Right now or a date
   openModal('modal-post-need');
+}
+// r394 (Joe 2026-12-05): "I need it RIGHT NOW — anyone got one?" One tap; Right now alerts everyone with Tools access
+// through the notification engine (trg_notif_tool_need_now → rule "Tool needed right now").
+var _needWhenKind = 'today';
+function needSetWhen(kind){
+  _needWhenKind = (kind === 'now' || kind === 'date') ? kind : 'today';
+  var box = document.getElementById('need-when-kind');
+  if (box) Array.prototype.forEach.call(box.querySelectorAll('button[data-kind]'), function(b){
+    var on = b.getAttribute('data-kind') === _needWhenKind;
+    b.className = 'btn btn-sm ' + (on ? (_needWhenKind === 'now' ? 'btn-danger' : 'btn-primary') : 'btn-outline');
+  });
+  var d = document.getElementById('need-when'); if (d) d.style.display = _needWhenKind === 'date' ? '' : 'none';
+  var h = document.getElementById('need-when-help'); if (h) h.style.display = _needWhenKind === 'now' ? '' : 'none';
 }
 
 function submitNeedPost() {
@@ -2041,6 +2069,8 @@ function submitNeedPost() {
   var who = requester ? _tlTeamByAny(requester) : null;   // r388: must be a real teammate
   if (!item)      { showToast('Please describe what you need','error'); return; }
   if (!who)       { showToast('Pick who needs it from the team list','error'); return; }
+  var picked = ((document.getElementById('need-when')||{}).value||'').trim();
+  if (_needWhenKind === 'date' && !picked) { showToast('Pick the date you need it, or choose Right now / Today','error'); return; }   // r394
   var loan = {
     id:              'tl-'+Date.now(),
     type:            'need',
@@ -2053,13 +2083,14 @@ function submitNeedPost() {
     neededByEmail:   String(who.email||'').trim().toLowerCase(),
     postedAt:        getTodayISO(),
     itemDescription: item,
-    whenNeeded:      (document.getElementById('need-when')||{}).value||'',
+    urgency:         _needWhenKind,                        // r394: 'now' | 'today' | 'date' — 'now' alerts the team (DB trigger)
+    whenNeeded:      _needWhenKind === 'date' ? picked : getTodayISO(),
     jobName:         (document.getElementById('need-job')||{}).value||''
   };
   _tlSave(loan).then(function(ok){ if(!ok) return;
     closeModal('modal-post-need');
     switchToolTab('borrows');
-    showToast('Need posted — the team can now offer their tools','success');
+    showToast(loan.urgency === 'now' ? 'Need posted — the team is being alerted now' : 'Need posted — the team can now offer their tools','success');
   });
 }
 
