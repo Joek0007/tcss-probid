@@ -4076,10 +4076,15 @@ function checkMarginFloor(achievedMarginPct, jobType) {
   return belowFloor;
 }
 
+// r401: typing edits a WORKING COPY (_mfDraft); Save Settings stores it, Discard drops it. Before r401 typing wrote straight
+// into DB.marginFloors, so "Discard" could not undo it and any unrelated save could store an edit nobody saved.
+var _mfDraft = null;
+function _mfWork(){ if (!_mfDraft) _mfDraft = JSON.parse(JSON.stringify(_getMFList())); return _mfDraft; }
+function mfDiscardDraft(){ _mfDraft = null; renderMarginFloorsEditor(); }
 function renderMarginFloorsEditor() {
   var el = document.getElementById('ms-margin-floors-container');
   if (!el) return;
-  var list = _getMFList();
+  var list = _mfDraft || _getMFList();
 
   var html =
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">'+
@@ -4132,7 +4137,7 @@ function renderMarginFloorsEditor() {
 }
 
 function mfUpdateRow(idx, field, value) {
-  var list = _getMFList();
+  var list = _mfWork();   // r401: the working copy, never DB.marginFloors
   if (list[idx]) {
     if (field === 'floor') {
       var fv = parseFloat(value);
@@ -4141,16 +4146,15 @@ function mfUpdateRow(idx, field, value) {
       list[idx][field] = value;
     }
   }
-  DB.marginFloors = list;
-  // Don't saveDB on every keystroke — save button handles final save
+  // r401: nothing is stored here — 💾 Save Settings stores the working copy
 }
 
 async function mfDeleteRow(idx) {
-  var list = _getMFList();
+  var list = _mfWork();   // r401: removing a row stores right away (as before), with any typing in the table
   var name = list[idx] ? list[idx].jobType : 'this row';
   if (!(await showConfirm('Remove "'+name+'" floor? Any quotes using this job type will fall back to the default 35% floor.', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   list.splice(idx, 1);
-  DB.marginFloors = list;
+  DB.marginFloors = list; _mfDraft = null;
   saveDB();
   // r217: propagate the delete to the cloud. Without this the push was upsert-only and the pull was
   // additive, so a deleted floor stayed in margin_floors and got re-added on the next sync ("came back").
@@ -4164,9 +4168,9 @@ async function mfDeleteRow(idx) {
 
 function addMarginFloorRow() {
   if (typeof hasPermission==='function' && !hasPermission('settings.margin')) { showToast('You do not have permission to change margin floors','error'); return; }
-  var list = _getMFList();
+  var list = _mfWork();   // r401: adding a row stores right away (as before), with any typing in the table
   list.push({ jobType:'New Job Type', floor:35, notes:'' });
-  DB.marginFloors = list;
+  DB.marginFloors = list; _mfDraft = null;
   saveDB();
   renderMarginFloorsEditor();
   // Focus the new name input
@@ -4180,7 +4184,7 @@ function addMarginFloorRow() {
 function saveMarginFloors() {
   if (typeof hasPermission==='function' && !hasPermission('settings.margin')) { showToast('You do not have permission to change margin floors','error'); return; }
   // Read current values from DOM and save
-  var list = _getMFList();
+  var list = _mfWork();   // r401: the working copy (typing) + the boxes on screen
   var rows = document.querySelectorAll('#mf-tbody tr[data-mf-idx]');
   rows.forEach(function(row) {
     var idx = parseInt(row.getAttribute('data-mf-idx'));
@@ -4189,7 +4193,7 @@ function saveMarginFloors() {
     if (inputs[1] && list[idx]) { var fv = parseFloat(inputs[1].value); list[idx].floor = (!isNaN(fv)) ? fv : 35; }
     if (inputs[2] && list[idx]) list[idx].notes   = inputs[2].value.trim();
   });
-  DB.marginFloors = list;
+  DB.marginFloors = list; _mfDraft = null;
   saveDB();
   var note = document.getElementById('mf-saved-note');
   if (note) { note.style.display='inline'; setTimeout(function(){ note.style.display='none'; }, 2000); }

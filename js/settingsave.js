@@ -28,8 +28,8 @@ var _SG_GROUPS = [
   { key:'field',     label:'Field Operations',     match:_sgIds(['s-geofence-enforce','s-office-addr','s-clockin-reminder','s-office-lat','s-office-lng']), save:'saveFieldSettings', reload:_sgCall('loadSettings') },
   { key:'access',    label:'Access Policy',        match:_sgIds(['ms-access-joinpolicy']), save:'saveAccessPolicy', reload:_sgCall('loadAccessPolicy') },
   { key:'security',  label:'App Lock',             match:_sgPre('ms-sec-'),            save:'saveSecuritySettings', reload:_sgCall('loadSecuritySettings') },
-  { key:'margin',    label:'Margin Floors',        match:_sgIn('#mf-tbody'),           save:'saveMarginFloors',    reload:_sgCall('renderMarginFloorsEditor') },
-  { key:'terms',     label:'Payment Terms',        match:_sgIn('#pt-tbody'),           save:'savePaymentTerms',    reload:_sgCall('renderMsPaymentTerms') },
+  { key:'margin',    label:'Margin Floors',        match:_sgIn('#mf-tbody'),           save:'saveMarginFloors',    reload:_sgCall('mfDiscardDraft') },   // drops the typing working copy
+  { key:'terms',     label:'Payment Terms',        match:_sgIn('#pt-tbody'),           save:'savePaymentTerms',    reload:_sgCall('ptDiscardDraft') },   // drops the typing working copy
   { key:'clauses',   label:'Proposal Clause Library', match:_sgIn('#terms-admin-card'), clicks:true, save:'saveTermsAdmin', reload:_sgCall('loadTermsAdmin') },
   { key:'emailtpl',  label:'Email templates',      match:_sgIds(['s-sgsubject','s-sgbody','s-po-replyto']), save:'saveEmailTemplates', reload:_sgCall('loadSettings') },
   { key:'sms',       label:'SMS (ClickSend)',      match:_sgIds(['s-cskey','s-csuser','s-csfrom']), save:'saveClickSendSettings', reload:_sgCall('loadSettings') },
@@ -80,7 +80,7 @@ async function saveAllSettings(){
       var g = groups[i], before = msgs.length, fn = g.key === 'main' ? window._saveMainSettings : window[g.save];
       if (typeof fn !== 'function') { failed.push({ label: g.label, msg: 'Could not save ' + g.label + ' (screen not loaded) — open its tab and try again.' }); continue; }
       try { var r = fn(); if (r && typeof r.then === 'function') await r; }
-      catch (e) { msgs.push({ m: g.label + ': ' + (e && e.message || e), t: 'error' }); }
+      catch (e) { msgs.push({ m: String(e && e.message || e), t: 'error' }); }   // the label is added once, in the summary
       var err = msgs.slice(before).filter(function(x){ return x.t === 'error'; })[0];
       if (err) failed.push({ label: g.label, msg: err.m });
       else { saved.push(g.label); delete _sgDirty[g.key]; }
@@ -91,14 +91,23 @@ async function saveAllSettings(){
   }
   if (pushed && typeof window._pushSettingsToSupabase === 'function') window._pushSettingsToSupabase();   // ONE push with everything
   if (needRefill && !failed.length && typeof window.loadSettings === 'function') window.loadSettings();     // keep typing on screen if anything failed
-  // Leads (its own table, async) — r399 save, its own message
+  // Leads (its own table, async) — r399 save. Its messages are collected too: the app shows ONE message at a time, so a
+  // separate message would be covered by the summary (found in the r401 live check — the reason was hidden).
   var leadsOk = true;
-  if (typeof ldcSaveIfDirty === 'function') { var lr = await ldcSaveIfDirty(); if (lr === false) { leadsOk = false; failed.push({ label: 'Leads', msg: '' }); } else if (lr === true) saved.push('Leads'); }
-  var extra = saved.filter(function(l){ return l !== 'Company & defaults' && l !== 'Leads'; });
+  if (typeof ldcSaveIfDirty === 'function') {
+    var lmsgs = [], realToast = window.showToast;
+    window.showToast = function(m, t){ lmsgs.push({ m: String(m == null ? '' : m), t: t || 'info' }); };
+    var lr;
+    try { lr = await ldcSaveIfDirty(); } finally { window.showToast = realToast; }
+    if (lr === false) { leadsOk = false; var le = lmsgs.filter(function(x){ return x.t === 'error'; })[0]; failed.push({ label: 'Leads', msg: le ? le.m : 'not saved' }); }
+    else if (lr === true) saved.push('Leads');
+  }
+  var extra = saved.filter(function(l){ return l !== 'Company & defaults'; });
   if (failed.length) {
-    failed.filter(function(f){ return f.msg; }).forEach(function(f){ held.showToast(f.label + ': ' + f.msg, 'error', 7000); });
-    held.showToast('Saved ' + (saved.length ? saved.join(', ') : 'nothing') + '. Not saved: ' + failed.map(function(f){ return f.label; }).join(', ') + ' — fix it and press Save Settings again.', 'error', 8000);
-  } else if (!(saved.length === 1 && saved[0] === 'Leads')) {
+    // ONE message that says what saved, what didn't, and WHY (r402)
+    held.showToast((saved.length ? 'Saved: ' + saved.join(', ') + '. ' : '') + 'Not saved — ' +
+      failed.map(function(f){ return f.label + (f.msg ? ': ' + f.msg : ''); }).join(' · ') + '. Fix it and press 💾 Save Settings again.', 'error', 12000);
+  } else {
     held.showToast('Settings saved' + (extra.length ? ' — ' + extra.join(', ') : ''), 'success');
   }
   return { ok: !failed.length && leadsOk, saved: saved, failed: failed };

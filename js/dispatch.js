@@ -2491,10 +2491,16 @@ function getPaymentTermsList() {
   return (saved && saved.length) ? saved : PAYMENT_TERMS_DEFAULT.slice();
 }
 
+// r401: typing edits a WORKING COPY (_ptDraft); Save Settings stores it, Discard drops it (it used to write straight into
+// DB.settings.paymentTerms, so Discard could not undo it). Add / remove / reorder still store right away, as before.
+var _ptDraft = null;
+function _ptWork(){ if (!_ptDraft) _ptDraft = getPaymentTermsList().slice(); return _ptDraft; }
+function ptDiscardDraft(){ _ptDraft = null; renderMsPaymentTerms(); }
+function _ptCommit(terms){ if (!DB.settings) DB.settings = {}; DB.settings.paymentTerms = terms; _ptDraft = null; }
 function renderMsPaymentTerms() {
   var el = document.getElementById('ms-payment-terms-section');
   if (!el) return;
-  var terms = getPaymentTermsList();
+  var terms = _ptDraft || getPaymentTermsList();
 
   el.innerHTML =
     '<div class="card">'+
@@ -2545,11 +2551,10 @@ function _initPtDrag() {
     if (!tr) return;
     var targetIdx = parseInt(tr.getAttribute('data-pt-idx'));
     if (_ptDragSrcIdx===null || isNaN(targetIdx) || _ptDragSrcIdx===targetIdx) return;
-    var terms = getPaymentTermsList();
+    var terms = _ptWork();
     var moved = terms.splice(_ptDragSrcIdx,1)[0];
     terms.splice(targetIdx,0,moved);
-    if (!DB.settings) DB.settings={};
-    DB.settings.paymentTerms = terms;
+    _ptCommit(terms);
     saveDB(); renderMsPaymentTerms();
     showToast('Order saved ✓','success',1500);
   });
@@ -2569,38 +2574,33 @@ function ptDragEnd(e) {
   _ptDragSrcIdx=null;
 }
 function updatePaymentTerm(idx, val) {
-  var terms = getPaymentTermsList();
+  var terms = _ptWork();   // r401: the working copy, never DB.settings — Save Settings stores it
   if (terms[idx]!==undefined) terms[idx]=val;
-  if (!DB.settings) DB.settings={};
-  DB.settings.paymentTerms = terms;
 }
 function addPaymentTerm() {
-  var terms = getPaymentTermsList();
+  var terms = _ptWork();
   terms.push('New Term');
-  if (!DB.settings) DB.settings={};
-  DB.settings.paymentTerms = terms;
+  _ptCommit(terms);
   saveDB(); renderMsPaymentTerms();
   var rows = document.querySelectorAll('#pt-tbody tr');
   if (rows.length) { var inp=rows[rows.length-1].querySelector('input'); if(inp){inp.focus();inp.select();} }
 }
 async function deletePaymentTerm(idx) {
-  var terms = getPaymentTermsList();
+  var terms = _ptWork();
   if (!(await showConfirm('Remove "'+terms[idx]+'"?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
   terms.splice(idx,1);
-  if (!DB.settings) DB.settings={};
-  DB.settings.paymentTerms = terms;
+  _ptCommit(terms);
   saveDB(); renderMsPaymentTerms();
 }
 function savePaymentTerms() {
-  var terms = getPaymentTermsList();
+  var terms = _ptWork();   // r401: the working copy (typing) + the boxes on screen
   var rows = document.querySelectorAll('#pt-tbody tr[data-pt-idx]');
   rows.forEach(function(row){
     var idx = parseInt(row.getAttribute('data-pt-idx'));
     var inp = row.querySelector('input');
     if (inp && terms[idx]!==undefined) terms[idx]=inp.value.trim()||terms[idx];
   });
-  if (!DB.settings) DB.settings={};
-  DB.settings.paymentTerms = terms;
+  _ptCommit(terms);
   saveDB();
   // Refresh all payment terms dropdowns
   refreshAllPaymentTermsDropdowns();

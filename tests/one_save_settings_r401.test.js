@@ -29,6 +29,18 @@ ok('leaving a tab or the Settings page asks first', /settingsLeaveGuard\(functio
 ok('the question has Save / Discard / Keep editing; ✕ and Esc = keep editing', /data-ac="stay">Keep editing/.test(sg) && /data-ac="discard">Discard changes/.test(sg) && /aria-label="Close">&#x2715;/.test(sg) && /'Escape'\) \{ e\.stopPropagation\(\); done\('stay'\)/.test(sg));
 ok('the clause library reset (saves itself after asking) does not mark it changed', /resetTermsAdmin/.test(sg));
 
+
+// r402: Margin Floors + Payment Terms typing goes to a WORKING COPY — found live: Discard showed the typed 41 again because
+// typing wrote straight into DB.marginFloors / DB.settings.paymentTerms (and any later save could store it unasked)
+const nc = s => s.replace(/\/\/.*$/mg, '');
+const mfu = nc((core.match(/function mfUpdateRow\([\s\S]*?\n\}/) || [''])[0]), ptu = nc((disp.match(/function updatePaymentTerm\([\s\S]*?\n\}/) || [''])[0]);
+ok('typing a margin floor edits the working copy, never DB.marginFloors', /_mfWork\(\)/.test(mfu) && !/DB\.marginFloors\s*=/.test(mfu));
+ok('typing a payment term edits the working copy, never DB.settings', /_ptWork\(\)/.test(ptu) && !/DB\.settings/.test(ptu));
+ok('both editors draw the working copy while it exists', /var list = _mfDraft \|\| _getMFList\(\);/.test(core) && /var terms = _ptDraft \|\| getPaymentTermsList\(\);/.test(disp));
+ok('Save stores the working copy and clears it', /DB\.marginFloors = list; _mfDraft = null;\s*saveDB\(\);\s*var note/.test(core) && /_ptCommit\(terms\);\s*saveDB\(\);\s*\/\/ Refresh all payment terms/.test(disp));
+ok('Discard drops the working copy (both)', /reload:_sgCall\('mfDiscardDraft'\)/.test(sg) && /reload:_sgCall\('ptDiscardDraft'\)/.test(sg) && /function mfDiscardDraft\(\)\{ _mfDraft = null; renderMarginFloorsEditor\(\); \}/.test(core) && /function ptDiscardDraft\(\)\{ _ptDraft = null; renderMsPaymentTerms\(\); \}/.test(disp));
+ok('add / remove / reorder still store right away (as before)', /DB\.marginFloors = list; _mfDraft = null;\s*saveDB\(\);\s*renderMarginFloorsEditor/.test(core) && (disp.match(/_ptCommit\(terms\);\s*saveDB\(\); renderMsPaymentTerms\(\);/g) || []).length === 3);
+
 // ---- behaviour: run the real saveAllSettings ----
 (async function(){
   global.window = global;
@@ -69,8 +81,9 @@ ok('the clause library reset (saves itself after asking) does not mark it change
   r = await M.saveAllSettings();
   ok('a failing group does not stop the others', log.indexOf('emailtpl') >= 0 && log.indexOf('mail') >= 0 && r.saved.indexOf('Email templates') >= 0);
   ok('the failing group stays marked changed', M.settingsDirtyGroups().map(g => g.key).join() === 'mail' && !r.ok);
-  ok('its own message is shown with the group name', toasts.some(t => t.t === 'error' && /^Email sending \(Mailgun\): Sending domain looks wrong/.test(t.m)));
-  ok('a summary says what saved and what did not', toasts.some(t => t.t === 'error' && /Not saved: Email sending \(Mailgun\)/.test(t.m)));
+  // r402: the app shows ONE message at a time — the reason must be INSIDE the one summary, not a separate message it covers
+  ok('ONE message (the app shows one at a time)', toasts.length === 1);
+  ok('it says what saved, what did not, and WHY', toasts[0].t === 'error' && /^Saved: Company & defaults, Email templates\. Not saved — Email sending \(Mailgun\): Sending domain looks wrong/.test(toasts[0].m));
   ok('no refill when something failed (the typing stays)', refills === 0);
   ok('the push still happens once for what did save', pushes === 1);
 
@@ -81,7 +94,7 @@ ok('the clause library reset (saves itself after asking) does not mark it change
   delete M._sgDirty.mail; window.saveFieldSettings = () => { throw new Error('boom'); };
   M._sgMark(el('s-office-addr')); toasts.length = 0;
   r = await M.saveAllSettings();
-  ok('a save that throws is reported as not saved, and the run finishes', !r.ok && r.failed[0].label === 'Field Operations' && toasts.some(t => /Field Operations: boom/.test(t.m)));
+  ok('a save that throws is reported as not saved, and the run finishes', !r.ok && r.failed[0].label === 'Field Operations' && toasts.length === 1 && /Not saved — Field Operations: boom\./.test(toasts[0].m));
 
   console.log(pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);
