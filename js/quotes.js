@@ -4117,7 +4117,16 @@ function previewInvoice() {
 // r406 (Joe 3:24 PM "what is best practice of the 5 best apps … follow it"): saving is its own action, separate from
 // print and send (QuickBooks, FreshBooks, Jobber, Xero, Housecall Pro). ONE save step shared by 💾 Save and 🖨 Print.
 // Plan: claude/MAP-invoice-editor-plain-save-r406-2026-12-06.md
-async function _invSaveFromEditor() {
+// r407 (found in the r406 live check): the editor rebuilds the invoice from its form fields only (buildInvoiceData), so a
+// save/print DROPPED every field the form doesn't hold (customerId, woNum, labor/parts breakdown, paidAmount, paidDate,
+// sentAt, emailedAt, rcId, historical …) and always set status 'sent' — a plain Save turned a draft into 'sent', and
+// printing a paid or void invoice flipped it back to 'sent'. Now: the saved copy keeps every field it had, the form's
+// fields win; Save never changes the status (a new invoice starts as 'draft'); Print moves only a draft (or new) to 'sent'.
+function _invStatusAfter(prevStatus, mode) {
+  var p = prevStatus || 'draft';
+  return (p === 'draft' && mode === 'print') ? 'sent' : p;
+}
+async function _invSaveFromEditor(mode) {
   var jobId = (document.getElementById('inv-job-id')||{}).value||'';
   var job   = (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id===jobId;}))||{};
   var invData = buildInvoiceData(job);
@@ -4131,9 +4140,13 @@ async function _invSaveFromEditor() {
       var _invPrior = DB.invoices[idx];
       if (_invPrior && _invPrior.ownerCo && !invData.ownerCo) invData.ownerCo = _invPrior.ownerCo;
       if (_invPrior && _invPrior._synced === true) invData._coExisting = true;
+      var _keepCreated = _invPrior && _invPrior.createdAt;
+      invData = Object.assign({}, _invPrior, invData);   // r407: keep every field the form doesn't hold
+      if (_keepCreated) invData.createdAt = _keepCreated;
+      invData.status = _invStatusAfter(_invPrior && _invPrior.status, mode);   // r407
       invData.id=existingId; DB.invoices[idx]=invData;
     }
-    else DB.invoices.push(invData);
+    else { invData.status = _invStatusAfter('draft', mode); DB.invoices.push(invData); }   // r407
   } else {
     // NEW invoice — allocate the authoritative number now (atomic, server-side),
     // unless the user typed a custom one (blank field surfaces as 'INV-0001').
@@ -4144,6 +4157,7 @@ async function _invSaveFromEditor() {
       invData.num = 'INV-' + invN;
       var _nEl = document.getElementById('inv-num'); if (_nEl) _nEl.value = invData.num;
     }
+    invData.status = _invStatusAfter('draft', mode);   // r407: Save → draft, Print → sent (as before)
     DB.invoices.push(invData);
     if (job.id) {
       if (job._isWO && typeof setWOStatus==='function') {
@@ -4161,7 +4175,7 @@ async function _invSaveFromEditor() {
 
 // 💾 Save — keeps the editor open (Ctrl+S presses this; r404 rule 83)
 async function saveInvoiceOnly() {
-  var invData = await _invSaveFromEditor();
+  var invData = await _invSaveFromEditor('save');
   renderInvoicesPage();
   if (typeof renderJobs === 'function') renderJobs();
   showToast('Invoice '+invData.num+' saved ✓','success');
@@ -4169,7 +4183,7 @@ async function saveInvoiceOnly() {
 
 // 🖨 Print / Generate & Print — unchanged behaviour: save, close, print
 async function saveAndPrintInvoice() {
-  var invData = await _invSaveFromEditor();
+  var invData = await _invSaveFromEditor('print');
   closeModal('modal-invoice');
   renderInvoicesPage();
   if (typeof renderJobs === 'function') renderJobs();

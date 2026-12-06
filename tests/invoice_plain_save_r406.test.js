@@ -13,7 +13,7 @@ ok('💾 Save is the main (blue) button in the header AND the footer, marked for
 ok('Print / Generate & Print stay, as secondary (outline) buttons', /<button class="btn btn-outline btn-sm" onclick="saveAndPrintInvoice\(\)">🖨 Print<\/button>/.test(html) && /<button class="btn btn-outline" onclick="saveAndPrintInvoice\(\)">🖨 Generate & Print<\/button>/.test(html));
 
 // run the real functions
-const src = qs.match(/async function _invSaveFromEditor\(\) \{[\s\S]*?\n\}\n\n\/\/ 💾 Save[\s\S]*?\nasync function saveAndPrintInvoice\(\) \{[\s\S]*?\n\}/);
+const src = qs.match(/function _invStatusAfter\(prevStatus, mode\) \{[\s\S]*?\nasync function _invSaveFromEditor\(mode\) \{[\s\S]*?\n\}\n\n\/\/ 💾 Save[\s\S]*?\nasync function saveAndPrintInvoice\(\) \{[\s\S]*?\n\}/);
 ok('one shared save step + the two buttons\' functions found', !!src);
 (async function(){
   const els = { 'inv-job-id': { value: '' }, 'inv-existing-id': { value: '' }, 'inv-num': { value: '' } };

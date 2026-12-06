@@ -135,4 +135,5 @@ echo "── r403 open-tab changes + proposal subject ──"; node tests/settin
 echo "── r404 Ctrl+S saves the window in front ──"; node tests/ctrl_s_save_shortcut_r404.test.js
 echo "── r404 proposal email message ──"; node tests/proposal_email_message_r404.test.js
 echo "── r406 Invoice Editor plain Save ──"; node tests/invoice_plain_save_r406.test.js
+echo "── r407 invoice save keeps its fields and status ──"; node tests/invoice_save_keeps_fields_status_r407.test.js
 echo "✅ all tests passed"
