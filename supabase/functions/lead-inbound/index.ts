@@ -24,7 +24,7 @@ const PICK: Record<string, RegExp[]> = {
   phone:   [/^(your[-_ ]?)?(phone|tel|telephone|mobile)([-_ ]?(number|no))?$/i],
   company: [/^(your[-_ ]?)?(company|company[-_ ]?name|business|organization|organisation)$/i],
   site:    [/^(your[-_ ]?)?(address|street|city|location|site|job[-_ ]?site|project[-_ ]?address)$/i],
-  service: [/^(your[-_ ]?)?(service|services|service[-_ ]?interest|interest|subject|project[-_ ]?type)$/i],
+  service: [/^(your[-_ ]?)?(service|services|service[-_ ]?interest|interest|subject|project[-_ ]?type|inquiry[-_ ]?type|enquiry[-_ ]?type|inquiry|enquiry|topic|reason)$/i],   // r396: e.g. a contact form whose dropdown is named inquiry_type
   message: [/^(your[-_ ]?)?(message|comments?|details|description|project[-_ ]?details|notes?)$/i],
 };
 function pick(f: Record<string, unknown>, key: string): string {
@@ -54,6 +54,11 @@ Deno.serve(async (req: Request) => {
   const first = pick(fields, "first"), last = pick(fields, "last");
   const name = pick(fields, "name") || [first, last].filter(Boolean).join(" ");
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || null;
+  // r396 (Joe 2026-12-05): a job application is not a sales lead — the site's own form still delivers it as before.
+  // General wording, not one company's list (rule 58): careers / employment / job application / resume / hiring.
+  if (/\b(career|careers|employment|job application|job seeker|resume|hiring|apply for a job)\b/i.test(pick(fields, "service"))) {
+    console.log("[lead-inbound] skipped: job application"); return THANKS();
+  }
   const args = {
     p_key: key, p_name: name, p_company: pick(fields, "company"), p_email: pick(fields, "email"), p_phone: pick(fields, "phone"),
     p_site: pick(fields, "site"), p_service: pick(fields, "service"), p_message: pick(fields, "message"),

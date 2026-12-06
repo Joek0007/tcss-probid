@@ -172,6 +172,7 @@ async function ldcSaveSettings(){
 // ── r391 (4g part 2): website contact form → a lead. Plan: claude/MAP-step4g2-website-form-to-leads-2026-12-05.md ──
 // The company's own website keeps its form; a small add-on script also sends each submission to the lead-inbound
 // function with this company's key. The key decides the company; who it goes to is this setting (data, never code).
+var _LDC_SETTING_IDS = ['ldc-on','ldc-rem','ldc-hour','ldc-tz','ldc-stale','ldc-dup','ldc-web-on','ldc-web-who'];   // every field Save reads
 function _ldcInboundUrl(){ return (typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '') + '/functions/v1/lead-inbound'; }
 function _ldcWebHTML(s, inp){
   var key = s.inbound_key || '';
@@ -213,8 +214,9 @@ async function ldcNewWebKey(){
   _ldcAudit(_ldcCo, s.inbound_key ? 'old key' : null, 'new key', 'Website lead key ' + (s.inbound_key ? 'replaced' : 'made') + ' for ' + coShortName(_ldcCo));
   _ldcData.settings = r.data[0];
   _ldcToast(s.inbound_key ? 'New key made — replace the snippet on the website' : 'Key made — copy the snippet below');
-  // r393: the redraw must not throw away choices the person made but hasn't saved yet (switch + person)
-  var keep = {}; ['ldc-web-on','ldc-web-who'].forEach(function(id){ var e = document.getElementById(id); if (e) keep[id] = e.type === 'checkbox' ? e.checked : e.value; });
+  // r393/r396: the redraw must not throw away ANY choice on this screen that isn't saved yet — r393 kept only the website
+  // switch + person, and Joe's "Turn on the Leads module" tick was lost on prod (2026-12-05 11 PM).
+  var keep = {}; _LDC_SETTING_IDS.forEach(function(id){ var e = document.getElementById(id); if (e) keep[id] = e.type === 'checkbox' ? e.checked : e.value; });
   _ldcRedraw();
   Object.keys(keep).forEach(function(id){ var e = document.getElementById(id); if (!e) return; if (e.type === 'checkbox') e.checked = keep[id]; else e.value = keep[id]; });
 }
