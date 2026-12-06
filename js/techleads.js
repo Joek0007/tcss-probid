@@ -19,9 +19,9 @@ function _tlkSetOutbox(a){ try { localStorage.setItem(_TLK_OUTBOX, JSON.stringif
 async function tlkCompanies(force){
   if (_tlk.cos && !force) return _tlk.cos;
   if (typeof _sb === 'undefined' || !_sb) return [];
-  var r = await _sb.from('lead_settings').select('owner_co,module_enabled,tech_assignee');
+  var r = await _sb.from('lead_settings').select('owner_co,module_enabled,tech_enabled,tech_assignee');
   if (r.error || !Array.isArray(r.data)) return _tlk.cos || [];
-  _tlk.cos = r.data.filter(function(s){ return s.module_enabled && s.tech_assignee; }).map(function(s){ return s.owner_co; });
+  _tlk.cos = r.data.filter(function(s){ return s.module_enabled && s.tech_enabled && s.tech_assignee; })   // r399: the explicit switch.map(function(s){ return s.owner_co; });
   return _tlk.cos;
 }
 
@@ -91,7 +91,7 @@ function _tlkFormHTML(){
     '<label style="font-size:12px;font-weight:700;color:#5d4037">How hot is it?</label>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px">' +
       [['idea','Just an idea'],['price','They asked for a price'],['soon','They want it soon']].map(function(h, i){
-        return '<label style="font-size:13px;background:#fff;border:1px solid #e0e0e0;border-radius:16px;padding:5px 10px;cursor:pointer"><input type="radio" name="tlk-heat" value="' + h[0] + '"' + (i === 0 ? ' checked' : '') + '> ' + h[1] + '</label>';
+        return '<label style="font-size:13px;background:#fff;border:1px solid #e0e0e0;border-radius:16px;padding:5px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px"><input type="radio" name="tlk-heat" value="' + h[0] + '"' + (i === 0 ? ' checked' : '') + ' style="width:16px!important;height:16px!important;min-width:0!important;min-height:0!important;margin:0;flex:0 0 auto">' + h[1] + '</label>';   // r399: app-wide input CSS made these huge (rule 70)
       }).join('') + '</div>' +
     '<label style="font-size:12px;font-weight:700;color:#5d4037">Photo (optional)</label><input id="tlk-photo" type="file" accept="image/*" capture="environment" style="display:block;margin:4px 0 10px;font-size:13px">' +
     '<button class="btn btn-primary" id="tlk-send" onclick="tlkSubmit()">💡 Send lead</button>' +

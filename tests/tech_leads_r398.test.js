@@ -34,8 +34,8 @@ ok('page → permission map (core) myleads = lead.submit', /'myleads':'lead\.sub
 ok('page → permission map (auth menu) myleads = lead.submit', /'myleads':'lead\.submit'/.test(auth));
 ok('goPage draws the My Leads page', /if \(id==='myleads'\)\s*\{ if \(typeof renderMyLeadsPage==='function'\) renderMyLeadsPage\(\); \}/.test(core));
 ok('menu item + page shell exist, hidden until set up', /data-page="myleads"[^>]*style="display:none"/.test(html) && /id="page-myleads"/.test(html) && /id="myleads-body"/.test(html));
-ok('the menu follows the Leads switch (ldApplyNav → tlkApplyNav) and needs a tech-leads person', /tlkApplyNav\(force\)/.test(leads) && /s\.module_enabled && s\.tech_assignee/.test(tl));
-ok('script loaded with a ?v= token', /<script src="js\/techleads\.js\?v=r398"><\/script>/.test(html));
+ok('the menu follows the Leads switch (ldApplyNav → tlkApplyNav) and needs a tech-leads person', /tlkApplyNav\(force\)/.test(leads) && /s\.module_enabled && (s\.tech_enabled && )?s\.tech_assignee/.test(tl));
+ok('script loaded with a ?v= token', /<script src="js\/techleads\.js\?v=r\d+"><\/script>/.test(html));
 ok('WO header button, shown per WO', /id="wo-btn-techlead"[^>]*onclick="tlkFromWO\(\)"[^>]*display:none/.test(html) && /tlkWOButton\(id\)/.test(wo));
 ok('WO button goes through the WO\'s own close (unsaved edits are asked about)', /await woTryClose\(\)/.test(fn(tl, 'tlkFromWO')));
 
@@ -89,8 +89,8 @@ ok('lost bell is kind and gives no reason', /didn''t move forward this time\. Th
 ok('no TCSS value hardwired in the new code', !/tcss|asheboro|Victoria|Dawn/i.test(tl + sql.replace(/-- .*$/mg, '')));
 
 // Build bumps
-ok('build r398 everywhere', /APP_BUILD = 'v9 · r398'/.test(html) && /SHELL_VERSION = 'r398'/.test(sw));
-['core','dispatch','worktracking','payroll','workorders','notifrules','auth','leads','techleads'].forEach(f => ok(f + '.js ?v=r398', new RegExp('js/' + f + '\\.js\\?v=r398').test(html)));
+ok('build r398 everywhere', /APP_BUILD = 'v9 · r(39[89]|[4-9]\d\d)'/.test(html) && /SHELL_VERSION = 'r(39[89]|[4-9]\d\d)'/.test(sw));
+['core','dispatch','worktracking','payroll','workorders','notifrules','auth','leads','techleads'].forEach(f => ok(f + '.js ?v=r398', new RegExp('js/' + f + '\\.js\\?v=r(39[89]|[4-9]\\d\\d)').test(html)));
 
 console.log(pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

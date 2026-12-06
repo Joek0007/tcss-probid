@@ -8586,6 +8586,7 @@ function saveSettings() {
     if (_nowMsSandbox !== _wasMsSandbox) auditLog('ms_sandbox_'+(_nowMsSandbox?'on':'off'),'setting','msSendSandbox',{old:{sandbox:_wasMsSandbox},new:{sandbox:_nowMsSandbox},note:'Email sandbox turned '+(_nowMsSandbox?'ON (office inbox)':'OFF (LIVE to clients)')});
   }
   showToast('Settings saved','success');
+  if (typeof ldcSaveIfDirty === 'function') ldcSaveIfDirty();   // r399: the Leads tab saves with this one button (Joe 2026-12-06)
 }
 
 // (r186) DCC brand profile — logo picker + save. Logo stored as a data URL on DB.settings.dccBrand.

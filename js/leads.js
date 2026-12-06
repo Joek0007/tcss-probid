@@ -76,7 +76,8 @@ function _ldcHTML(m){
       '<div class="ldc-row"><label style="font-size:13px"><input type="checkbox" id="ldc-dup"'+(s.dup_check_enabled?' checked':'')+'> Warn before creating a lead for a customer or contact that already exists</label></div>'+
       _ldcWebHTML(s, inp) +
       _ldcTechHTML(s, inp) +
-      '<button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="ldcSaveSettings()">💾 Save Leads settings</button>';
+      // r399 (Joe): ONE save for the whole Settings page — the Leads choices above are saved by 💾 Save Settings (top or bottom)
+      '<div style="font-size:12px;color:#546e7a;margin-top:10px;background:#f5f7fa;border-radius:6px;padding:6px 10px">Save the choices above with <b>💾 Save Settings</b> at the top or bottom of the page. Pipelines, stages, sources and lost reasons below save as you change them.</div>';
   }
   var pipes = d.pipelines.filter(function(p){ return _ldcShowRetired || p.is_active; });
   var pipeHTML = pipes.map(function(p){
@@ -134,9 +135,19 @@ function _ldcHTML(m){
     '<div style="margin-top:16px"><label style="font-size:13px"><input type="checkbox"'+(_ldcShowRetired?' checked':'')+' onchange="ldcToggleRetired(this.checked)"> Show retired items</label></div>';
 }
 
-function ldcPickCo(co){ _ldcCo = co; renderMsLeadsSettings(); }
-function ldcToggleRetired(on){ _ldcShowRetired = !!on; var el = document.getElementById('ms-leads-content'); if (el && _ldcData) el.innerHTML = _ldcHTML(coMine()); }
-function _ldcRedraw(){ var el = document.getElementById('ms-leads-content'); if (el && _ldcData) el.innerHTML = _ldcHTML(coMine()); }
+function ldcPickCo(co){
+  if (typeof ldcLeaveGuard === 'function' && !ldcLeaveGuard(function(){ ldcPickCo(co); })) { var sel = document.getElementById('ldc-co'); if (sel) sel.value = _ldcCo; return; }   // r399
+  _ldcCo = co; renderMsLeadsSettings();
+}
+function ldcToggleRetired(on){ _ldcShowRetired = !!on; _ldcRedraw(); }
+// r399: every redraw (a stage rename, ↑↓, retire, a new key…) keeps the unsaved choices at the top — only Save or Discard ends them
+function _ldcRedraw(){
+  var el = document.getElementById('ms-leads-content'); if (!el || !_ldcData) return;
+  var keep = {}; _LDC_SETTING_IDS.forEach(function(id){ var e = document.getElementById(id); if (e) keep[id] = e.type === 'checkbox' ? e.checked : e.value; });
+  el.innerHTML = _ldcHTML(coMine());
+  Object.keys(keep).forEach(function(id){ var e = document.getElementById(id); if (!e) return; if (e.type === 'checkbox') e.checked = keep[id]; else e.value = keep[id]; });
+  if (typeof ldcTechTypeHint === 'function') ldcTechTypeHint();
+}
 function _ldcAudit(id, oldV, newV, note){ if (typeof auditLog === 'function') auditLog('leads_config_changed', 'lead_config', id, { old: oldV, new: newV, note: note }); }
 
 // One write path for every config change: update, read back, report a refused write honestly.
@@ -149,37 +160,86 @@ async function _ldcWrite(table, id, patch){
 function _ldcReplace(kind, row){ var a = _ldcData[kind]; for (var i = 0; i < a.length; i++) if (a[i].id === row.id) { a[i] = row; return; } }
 
 async function ldcSaveSettings(){
-  var s = _ldcData && _ldcData.settings; if (!s) return;
+  var s = _ldcData && _ldcData.settings; if (!s) return false;
   var g = function(id){ return document.getElementById(id); };
   var stale = parseInt(g('ldc-stale').value, 10);
-  if (!(stale >= 1 && stale <= 365)) { _ldcToast('Untouched days must be between 1 and 365.', 'error'); return; }
+  if (!(stale >= 1 && stale <= 365)) { _ldcToast('Untouched days must be between 1 and 365.', 'error'); return false; }
   var patch = { module_enabled: g('ldc-on').checked, reminders_enabled: g('ldc-rem').checked, reminder_hour: parseInt(g('ldc-hour').value, 10),
                 time_zone: g('ldc-tz').value, stale_days: stale, dup_check_enabled: g('ldc-dup').checked,
                 inbound_enabled: g('ldc-web-on').checked, inbound_assignee: g('ldc-web-who').value || null,
-                tech_assignee: g('ldc-tech-who').value || null, tech_bonus_type: g('ldc-tech-type').value === 'percent' ? 'percent' : 'flat',
+                tech_enabled: g('ldc-tech-on').checked, tech_assignee: g('ldc-tech-who').value || null, tech_bonus_type: g('ldc-tech-type').value === 'percent' ? 'percent' : 'flat',
                 tech_bonus_value: parseFloat(g('ldc-tech-val').value || '0') };
   // r398: a bonus is a dollar amount (flat) or a percent of the invoiced job (0–100); 0 = no bonus
   if (!(patch.tech_bonus_value >= 0) || (patch.tech_bonus_type === 'percent' && patch.tech_bonus_value > 100)) {
-    _ldcToast(patch.tech_bonus_type === 'percent' ? 'The bonus percent must be between 0 and 100.' : 'The bonus amount can\'t be negative.', 'error'); return; }
+    _ldcToast(patch.tech_bonus_type === 'percent' ? 'The bonus percent must be between 0 and 100.' : 'The bonus amount can\'t be negative.', 'error'); return false; }
   patch.tech_bonus_value = Math.round(patch.tech_bonus_value * 100) / 100;
   // r391: website leads need someone to go to and a key, or every post would be refused
-  if (patch.inbound_enabled && !patch.inbound_assignee) { _ldcToast('Pick who new website leads go to, or turn the website form off.', 'error'); return; }
-  if (patch.inbound_enabled && !s.inbound_key) { _ldcToast('Make a website key first (the 🔑 button), then save.', 'error'); return; }
+  if (patch.inbound_enabled && !patch.inbound_assignee) { _ldcToast('Pick who new website leads go to, or turn the website form off.', 'error'); return false; }
+  if (patch.inbound_enabled && !s.inbound_key) { _ldcToast('Make a website key first (the 🔑 button), then save.', 'error'); return false; }
+  if (patch.tech_enabled && !patch.tech_assignee) { _ldcToast('Pick who tech leads go to, or turn tech referrals off.', 'error'); return false; }
   var r = await _sb.from('lead_settings').update(patch).eq('owner_co', _ldcCo).select('*');
-  if (r.error) { _ldcToast('Not saved: ' + (r.error.message || 'error'), 'error'); return; }
-  if (!r.data || !r.data.length) { _ldcToast('Not saved — you may not have permission to change this company\'s Leads settings.', 'error'); return; }
+  if (r.error) { _ldcToast('Not saved: ' + (r.error.message || 'error'), 'error'); return false; }
+  if (!r.data || !r.data.length) { _ldcToast('Not saved — you may not have permission to change this company\'s Leads settings.', 'error'); return false; }
   var old = {}; Object.keys(patch).forEach(function(k){ old[k] = s[k]; });
   _ldcData.settings = r.data[0];
   _ldcAudit(_ldcCo, old, patch, 'Leads settings saved for ' + coShortName(_ldcCo));
   _ldcToast('Leads settings saved');
   _ldcRedraw();
   if (typeof ldApplyNav === 'function') ldApplyNav(true);   // r381: the menu entry follows the module switch
+  return true;
 }
+
+// r399 (Joe 2026-12-06 11:52 AM: "why is there a Save Leads settings when there's a settings save button at the top?")
+// The Leads choices are saved by the page's 💾 Save Settings (top or bottom) when they changed, and leaving the tab or
+// switching its company with unsaved changes asks first — nothing is silently thrown away.
+var _ldcSkipGuard = false;
+function _ldcDirty(){
+  if (_ldcSkipGuard) return false;
+  var s = _ldcData && _ldcData.settings, g = function(id){ return document.getElementById(id); };
+  if (!s || !g('ldc-on') || !document.getElementById('ms-leads-content') || !document.getElementById('ms-leads-content').contains(g('ldc-on'))) return false;
+  var chk = function(id, v){ return g(id) ? g(id).checked !== !!v : false; };
+  var val = function(id, v){ return g(id) ? String(g(id).value) !== String(v == null ? '' : v) : false; };
+  return chk('ldc-on', s.module_enabled) || chk('ldc-rem', s.reminders_enabled) || val('ldc-hour', s.reminder_hour) || val('ldc-tz', s.time_zone) ||
+         val('ldc-stale', s.stale_days) || chk('ldc-dup', s.dup_check_enabled) || chk('ldc-web-on', s.inbound_enabled) || val('ldc-web-who', s.inbound_assignee) ||
+         chk('ldc-tech-on', s.tech_enabled) || val('ldc-tech-who', s.tech_assignee) || val('ldc-tech-type', s.tech_bonus_type || 'flat') ||
+         (g('ldc-tech-val') ? Number(g('ldc-tech-val').value || 0) !== Number(s.tech_bonus_value || 0) : false);
+}
+// Called by the page's 💾 Save Settings: saves the Leads tab only when it has unsaved changes.
+async function ldcSaveIfDirty(){ return _ldcDirty() ? await ldcSaveSettings() : null; }
+// Save / Discard / Keep editing — resolves 'save' | 'discard' | 'stay' (✕ and Esc = stay, never a silent loss).
+function _ldcAskUnsaved(){
+  return new Promise(function(resolve){
+    var id = 'ldc-unsaved-modal', prev = document.getElementById(id); if (prev) prev.remove();
+    document.body.insertAdjacentHTML('beforeend',
+      '<div class="modal-overlay open" id="' + id + '" style="z-index:100000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:460px">' +
+      '<div class="modal-head"><h3>Unsaved Leads settings</h3><button class="btn-icon" data-ac="stay" aria-label="Close">&#x2715;</button></div>' +
+      '<div class="modal-body"><div style="font-size:14px;color:#334155;line-height:1.5">You changed Leads settings that are not saved yet. Save them now?</div>' +
+      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px">' +
+      '<button class="btn btn-outline" data-ac="stay">Keep editing</button><button class="btn btn-outline" data-ac="discard">Discard changes</button>' +
+      '<button class="btn btn-primary" data-ac="save">💾 Save</button></div></div></div></div>');
+    var el = document.getElementById(id);
+    var done = function(v){ document.removeEventListener('keydown', esc, true); if (el) el.remove(); resolve(v); };
+    var esc = function(e){ if (e.key === 'Escape') { e.stopPropagation(); done('stay'); } };
+    document.addEventListener('keydown', esc, true);
+    el.addEventListener('click', function(e){ var b = e.target.closest('[data-ac]'); if (b) done(b.getAttribute('data-ac')); });
+  });
+}
+// Returns true when it is fine to go on now; otherwise asks, and on Save (saved OK) or Discard runs retry() once.
+function ldcLeaveGuard(retry){
+  if (!_ldcDirty()) return true;
+  _ldcAskUnsaved().then(async function(choice){
+    if (choice === 'stay') return;
+    if (choice === 'save' && !(await ldcSaveSettings())) return;   // a refused save keeps them on the tab with the message
+    _ldcSkipGuard = true; try { retry(); } finally { _ldcSkipGuard = false; }
+  });
+  return false;
+}
+if (typeof window !== 'undefined') { window.ldcSaveIfDirty = ldcSaveIfDirty; window.ldcLeaveGuard = ldcLeaveGuard; }
 
 // ── r391 (4g part 2): website contact form → a lead. Plan: claude/MAP-step4g2-website-form-to-leads-2026-12-05.md ──
 // The company's own website keeps its form; a small add-on script also sends each submission to the lead-inbound
 // function with this company's key. The key decides the company; who it goes to is this setting (data, never code).
-var _LDC_SETTING_IDS = ['ldc-on','ldc-rem','ldc-hour','ldc-tz','ldc-stale','ldc-dup','ldc-web-on','ldc-web-who','ldc-tech-who','ldc-tech-type','ldc-tech-val'];   // every field Save reads
+var _LDC_SETTING_IDS = ['ldc-on','ldc-rem','ldc-hour','ldc-tz','ldc-stale','ldc-dup','ldc-web-on','ldc-web-who','ldc-tech-on','ldc-tech-who','ldc-tech-type','ldc-tech-val'];   // every field Save reads
 function _ldcInboundUrl(){ return (typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '') + '/functions/v1/lead-inbound'; }
 function _ldcWebHTML(s, inp){
   var key = s.inbound_key || '';
@@ -207,9 +267,11 @@ function _ldcTechHTML(s, inp){
   var people = (typeof _ldPeopleOptions === 'function') ? _ldPeopleOptions(s.tech_assignee || '', _ldcCo) : '';
   var pct = s.tech_bonus_type === 'percent';
   return '<div class="ldc-sec">Tech referrals (💡 My Leads)</div>'+
-    '<div style="font-size:11px;color:#78909c;margin-bottom:4px">Anyone with the “Give Us a Lead” permission can send a lead from 💡 My Leads or from a work order (“💡 Spotted more work”). It lands in the first open stage with source “Tech referral”, a call-back next action for today, and a bell to the person below. The tech gets a bell when it is quoted, won or closed, and sees status only — never prices. Leave the person empty to keep tech leads off.</div>'+
+    '<div style="font-size:11px;color:#78909c;margin-bottom:4px">Anyone with the “Give Us a Lead” permission can send a lead from 💡 My Leads or from a work order (“💡 Spotted more work”). It lands in the first open stage with source “Tech referral”, a call-back next action for today, and a bell to the person below. The tech gets a bell when it is quoted, won or closed, and sees status only — never prices. Turning it off keeps the person and bonus below for when you turn it back on.</div>'+
+    // r399 (Joe 11:52 AM): an explicit on/off switch, like the website form — off no longer means "blank the person"
+    '<div class="ldc-row"><label style="font-size:13px"><input type="checkbox" id="ldc-tech-on"'+(s.tech_enabled?' checked':'')+'> Turn tech referrals on</label></div>'+
     '<div class="ldc-row"><span style="font-size:13px;min-width:230px">Tech leads go to</span>'+
-      '<select id="ldc-tech-who" style="'+inp+'"><option value="">— nobody (tech leads off) —</option>'+people+'</select></div>'+
+      '<select id="ldc-tech-who" style="'+inp+'"><option value="">— pick a person —</option>'+people+'</select></div>'+
     '<div class="ldc-row" style="flex-wrap:wrap"><span style="font-size:13px;min-width:230px">Referral bonus</span>'+
       '<select id="ldc-tech-type" style="'+inp+'" onchange="ldcTechTypeHint()">'+
         '<option value="flat"'+(pct?'':' selected')+'>A fixed amount — earned when the job starts</option>'+
@@ -247,9 +309,7 @@ async function ldcNewWebKey(){
   _ldcToast(s.inbound_key ? 'New key made — replace the snippet on the website' : 'Key made — copy the snippet below');
   // r393/r396: the redraw must not throw away ANY choice on this screen that isn't saved yet — r393 kept only the website
   // switch + person, and Joe's "Turn on the Leads module" tick was lost on prod (2026-12-05 11 PM).
-  var keep = {}; _LDC_SETTING_IDS.forEach(function(id){ var e = document.getElementById(id); if (e) keep[id] = e.type === 'checkbox' ? e.checked : e.value; });
-  _ldcRedraw();
-  Object.keys(keep).forEach(function(id){ var e = document.getElementById(id); if (!e) return; if (e.type === 'checkbox') e.checked = keep[id]; else e.value = keep[id]; });
+  _ldcRedraw();   // r399: _ldcRedraw itself keeps every unsaved choice (_LDC_SETTING_IDS)
 }
 function ldcCopyWebSnippet(){
   var t = document.getElementById('ldc-web-snip'); if (!t) return;

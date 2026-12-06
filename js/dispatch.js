@@ -1812,6 +1812,8 @@ function _applyMsTabPerms() {
 }
 
 function switchMsTab(tab) {
+  // r399: leaving the Leads tab with unsaved choices asks Save / Discard / Keep editing first
+  if (tab !== 'leads' && typeof ldcLeaveGuard === 'function' && !ldcLeaveGuard(function(){ switchMsTab(tab); })) return;
   // Guard: block switching to a settings section this user can't access.
   var _perm = _MS_TAB_PERM[tab];
   if (_perm && typeof hasPermission==='function' && !hasPermission(_perm)) {

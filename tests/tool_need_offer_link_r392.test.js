@@ -70,7 +70,9 @@ var document = { getElementById: id => {
   var nk = fn(R('js/leads.js'), 'ldcNewWebKey');
   var ids = (R('js/leads.js').match(/var _LDC_SETTING_IDS = \[([^\]]+)\]/) || [])[1] || '';
   var saveFn = fn(R('js/leads.js'), 'ldcSaveSettings'), saveIds = (saveFn.match(/g\('(ldc-[a-z-]+)'\)/g) || []).map(x => x.slice(3, -2));
-  ok('r393/r396: making a website key keeps EVERY unsaved field Save reads through the redraw (module tick included)', /_LDC_SETTING_IDS\.forEach/.test(nk) && nk.indexOf('_ldcRedraw()') < nk.lastIndexOf('e.checked = keep[id]') && saveIds.length >= 8 && saveIds.every(id => ids.indexOf("'" + id + "'") >= 0));
+  ok('r393/r396: making a website key keeps EVERY unsaved field Save reads through the redraw (module tick included)', (function(){ var rd = fn(R('js/leads.js'), '_ldcRedraw'), keeps = function(f){ return /_LDC_SETTING_IDS\.forEach/.test(f) && f.indexOf('innerHTML') < f.lastIndexOf('e.checked = keep[id]'); };
+      // r399: the keeping moved into _ldcRedraw itself (every redraw keeps unsaved choices), which the key button calls
+      return (/_LDC_SETTING_IDS\.forEach/.test(nk) && nk.indexOf('_ldcRedraw()') < nk.lastIndexOf('e.checked = keep[id]')) || (/_ldcRedraw\(\)/.test(nk) && keeps(rd)); })() && saveIds.length >= 8 && saveIds.every(id => ids.indexOf("'" + id + "'") >= 0));
   console.log('  ' + pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);
 })();
