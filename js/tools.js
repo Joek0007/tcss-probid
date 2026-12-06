@@ -2185,7 +2185,7 @@ function openAcceptLoanModal(loanId) {
       '<div>'+
         '<div style="font-weight:800;font-size:16px">'+escHtml(loan.offeredToolName||loan.itemDescription||'Tool')+'</div>'+
         '<div style="font-size:13px;color:#546e7a;margin-top:2px">Offered by <strong>'+escHtml(loan.offeredBy||'')+'</strong></div>'+
-        (loan.expectedReturn?'<div style="font-size:12px;color:#546e7a">Return by: '+escHtml(loan.expectedReturn)+'</div>':'')+
+        (loan.expectedReturn?'<div style="font-size:12px;color:#546e7a">Return by '+escHtml(_tlDay(loan.expectedReturn))+'</div>':'')+   // r393: readable date
         (loan.note?'<div style="font-size:12px;color:#546e7a;margin-top:2px;font-style:italic">'+escHtml(loan.note)+'</div>':'')+
       '</div>'+
     '</div>'+
@@ -2194,7 +2194,7 @@ function openAcceptLoanModal(loanId) {
       '<ul style="margin:6px 0 0 16px;padding:0;font-size:12px;color:#555">'+
         '<li>You are responsible for this tool while it\'s in your possession</li>'+
         '<li>Any damage or loss is your responsibility, not the company\'s</li>'+
-        '<li>You will return it by '+escHtml(loan.expectedReturn||'the agreed date')+'</li>'+
+        '<li>You will return it by '+escHtml(loan.expectedReturn ? _tlDay(loan.expectedReturn) : 'the agreed date')+'</li>'+
       '</ul>'+
     '</div>'+
     '<input type="hidden" id="accept-loan-id" value="'+escHtml(loanId)+'">';

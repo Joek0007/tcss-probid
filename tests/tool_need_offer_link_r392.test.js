@@ -63,7 +63,11 @@ var document = { getElementById: id => {
   ok('"When do you need it?" is a calendar with no past days', /<input id="need-when" type="date">/.test(html) && /wn\.min = getTodayISO\(\)/.test(tools));
   var all = fs.readdirSync(__dirname + '/../js').filter(f => f.endsWith('.js')).map(f => R('js/' + f)).join('\n') + html;
   ok('new global functions declared exactly once (rule 69)', ['_tlDay','_tlPendingOffers'].every(n => (all.match(new RegExp('function ' + n + '\\(', 'g')) || []).length === 1));
-  ok('build r392: tools token, APP_BUILD and SHELL_VERSION', /js\/tools\.js\?v=r392/.test(html) && /APP_BUILD = 'v9 · r392'/.test(html) && /SHELL_VERSION = 'r392'/.test(sw));
+  ok('build r392 or later: tools token r392+, APP_BUILD / SHELL_VERSION a build number', /js\/tools\.js\?v=r(39[2-9]|[4-9]\d\d)/.test(html) && /APP_BUILD = 'v9 · r\d+'/.test(html) && /SHELL_VERSION = 'r\d+'/.test(sw));
+  var am = fn(tools, 'openAcceptLoanModal');
+  ok('r393: the accept window shows the return date readable in both places', /Return by '\+escHtml\(_tlDay\(loan\.expectedReturn\)\)/.test(am) && /return it by '\+escHtml\(loan\.expectedReturn \? _tlDay\(loan\.expectedReturn\)/.test(am) && !/escHtml\(loan\.expectedReturn\)/.test(am));
+  var nk = fn(R('js/leads.js'), 'ldcNewWebKey');
+  ok('r393: making a website key keeps the unsaved switch + person through the redraw', /\['ldc-web-on','ldc-web-who'\]/.test(nk) && nk.indexOf('_ldcRedraw()') < nk.lastIndexOf('e.checked = keep[id]'));
   console.log('  ' + pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);
 })();

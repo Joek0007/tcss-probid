@@ -188,7 +188,7 @@ function _ldcWebHTML(s, inp){
     (key ? '<div style="font-size:11px;color:#78909c;margin:2px 0 4px">Making a new key stops the old one at once — the website snippet must then be replaced.</div>'+
            '<div style="font-size:13px;margin-top:6px">Snippet for the website (paste once, just before <code>&lt;/body&gt;</code> on the page with the contact form):</div>'+
            '<textarea id="ldc-web-snip" readonly style="width:100%;height:120px;font-family:monospace;font-size:11px;border:1px solid #e0e7ef;border-radius:6px;padding:6px;margin-top:4px">'+_ldcEsc(_ldcWebSnippet(key))+'</textarea>'+
-           '<button class="btn btn-outline btn-sm" style="margin-top:4px" onclick="ldcCopyWebSnippet()">📋 Copy snippet</button>'
+           '<button class="btn btn-outline btn-sm" style="margin-top:4px;margin-right:8px" onclick="ldcCopyWebSnippet()">📋 Copy snippet</button>'
          : '');
 }
 function _ldcWebSnippet(key){
@@ -213,7 +213,10 @@ async function ldcNewWebKey(){
   _ldcAudit(_ldcCo, s.inbound_key ? 'old key' : null, 'new key', 'Website lead key ' + (s.inbound_key ? 'replaced' : 'made') + ' for ' + coShortName(_ldcCo));
   _ldcData.settings = r.data[0];
   _ldcToast(s.inbound_key ? 'New key made — replace the snippet on the website' : 'Key made — copy the snippet below');
+  // r393: the redraw must not throw away choices the person made but hasn't saved yet (switch + person)
+  var keep = {}; ['ldc-web-on','ldc-web-who'].forEach(function(id){ var e = document.getElementById(id); if (e) keep[id] = e.type === 'checkbox' ? e.checked : e.value; });
   _ldcRedraw();
+  Object.keys(keep).forEach(function(id){ var e = document.getElementById(id); if (!e) return; if (e.type === 'checkbox') e.checked = keep[id]; else e.value = keep[id]; });
 }
 function ldcCopyWebSnippet(){
   var t = document.getElementById('ldc-web-snip'); if (!t) return;
