@@ -98,6 +98,13 @@ function _ldcHTML(m){
         '</div>';
       }).join('')+
       (p.is_active ? '<button class="btn btn-outline btn-sm" style="margin-top:6px" onclick="ldcAdd(\'stages\',\''+p.id+'\')">+ Add stage</button>' : '')+
+      // r384 (4e): which stage a lead moves to when a quote is made from it — a per-pipeline setting, never a stage name
+      '<div class="ldc-row" style="margin-top:8px;border-top:1px dashed #e0e7ef;padding-top:6px"><span style="font-size:12px;color:#546e7a">When a quote is created, move the lead to</span>'+
+        '<select onchange="ldcSetQuoteStage(\''+p.id+'\',this)" style="'+inp+';width:auto">'+
+          '<option value="">— don\'t move it —</option>'+
+          d.stages.filter(function(x){ return x.pipeline_id === p.id && x.kind === 'open' && (x.is_active || x.id === p.quote_stage_id); })
+            .map(function(x){ return '<option value="'+x.id+'"'+(x.id===p.quote_stage_id?' selected':'')+'>'+_ldcEsc(x.label)+'</option>'; }).join('')+
+        '</select></div>'+
     '</div>';
   }).join('') || '<div style="font-size:13px;color:#90a4ae">No pipelines.</div>';
   function list(kind, rows, title, help){
@@ -177,6 +184,7 @@ function _ldcStagesOk(pipelineId, stages){
 async function ldcSetKind(id, sel){
   var row = _ldcData.stages.find(function(x){ return x.id === id; }); if (!row) return;
   var k = sel.value; if (k === row.kind) return;
+  if (k !== 'open' && _ldcIsQuoteStage(id)) { _ldcToast('This is the pipeline\'s "when a quote is created" stage — pick a different one below first.', 'error'); sel.value = row.kind; return; }   // r384
   var trial = _ldcData.stages.map(function(x){ return x.id === id ? Object.assign({}, x, { kind: k }) : x; });
   if (row.is_active && !_ldcStagesOk(row.pipeline_id, trial)) { _ldcToast('A pipeline needs at least one open, one won and one lost stage.', 'error'); sel.value = row.kind; return; }
   var saved = await _ldcWrite('lead_stages', id, { kind: k });
@@ -189,6 +197,7 @@ async function ldcSetKind(id, sel){
 async function ldcRetire(kind, id, on){
   if (_ldcBusy) return;
   var row = _ldcData[kind].find(function(x){ return x.id === id; }); if (!row) return;
+  if (kind === 'stages' && !on && _ldcIsQuoteStage(id)) { _ldcToast('This is the pipeline\'s "when a quote is created" stage — pick a different one first.', 'error'); return; }   // r384
   if (kind === 'stages' && !on) {
     var trial = _ldcData.stages.map(function(x){ return x.id === id ? Object.assign({}, x, { is_active: false }) : x; });
     if (!_ldcStagesOk(row.pipeline_id, trial)) { _ldcToast('A pipeline needs at least one open, one won and one lost stage.', 'error'); return; }
@@ -260,6 +269,19 @@ async function _ldcRenumber(pipelineId, newId){
 
 // A new pipeline starts as a copy of this company's first active pipeline's stages (labels + meaning), so no stage
 // names are written into code; they are renamed here afterwards.
+// r384 (4e): the "move the lead here when a quote is created" stage of a pipeline (open stages only; the database checks too)
+function _ldcIsQuoteStage(stageId){ return !!(_ldcData && _ldcData.pipelines.some(function(p){ return p.quote_stage_id === stageId; })); }
+async function ldcSetQuoteStage(pipeId, sel){
+  var p = _ldcData.pipelines.find(function(x){ return x.id === pipeId; }); if (!p) return;
+  var v = sel.value || null; if (v === (p.quote_stage_id || null)) return;
+  var saved = await _ldcWrite('lead_pipelines', pipeId, { quote_stage_id: v });
+  if (!saved) { sel.value = p.quote_stage_id || ''; return; }
+  var lbl = function(id){ var x = _ldcData.stages.find(function(y){ return y.id === id; }); return x ? x.label : '(none)'; };
+  _ldcAudit(pipeId, lbl(p.quote_stage_id), lbl(v), 'Pipeline "' + p.label + '": when a quote is created, move the lead to ' + lbl(v) + ' (' + coShortName(_ldcCo) + ')');
+  _ldcReplace('pipelines', saved);
+  _ldcToast('Saved');
+}
+
 async function ldcAddPipeline(){
   var label = await showPrompt('Add pipeline', 'Name (e.g. a separate line of business)', { placeholder: '' });
   label = String(label || '').trim(); if (!label) return;
@@ -274,7 +296,13 @@ async function ldcAddPipeline(){
   var p = r.data[0]; _ldcData.pipelines.push(p);
   var ins = await _sb.from('lead_stages').insert(tmpl.map(function(x, i){ return { owner_co: _ldcCo, pipeline_id: p.id, label: x.label, kind: x.kind, sort_order: i + 1 }; })).select('*');
   if (ins.error || !ins.data || !ins.data.length) { _ldcToast('Pipeline added, but its stages could not be copied: ' + ((ins.error && ins.error.message) || 'not saved'), 'error'); }
-  else ins.data.forEach(function(x){ _ldcData.stages.push(x); });
+  else {
+    ins.data.forEach(function(x){ _ldcData.stages.push(x); });
+    // r384: carry the template's "when a quote is created" stage over (matched by position in the copied list)
+    var qi = src.quote_stage_id ? tmpl.findIndex(function(x){ return x.id === src.quote_stage_id; }) : -1;
+    var qs = qi >= 0 ? ins.data.find(function(x){ return x.sort_order === qi + 1; }) : null;
+    if (qs) { var sp = await _ldcWrite('lead_pipelines', p.id, { quote_stage_id: qs.id }); if (sp) _ldcReplace('pipelines', sp); }
+  }
   _ldcAudit(p.id, null, label, 'Added pipeline "' + label + '" (' + coShortName(_ldcCo) + ')');
   _ldcToast('Pipeline added');
   _ldcRedraw();
@@ -402,6 +430,8 @@ function _ldCardHTML(l){
     '<div style="display:flex;justify-content:space-between;gap:6px;margin-top:4px;font-size:11px;color:#607d8b">' +
       '<span>' + _ldcEsc(_ldMoney(l.est_value)) + '</span><span title="Assigned to">' + _ldcEsc(_ldPerson(l.assigned_to)) + '</span></div>' +
     (due ? '<div style="font-size:11px;margin-top:3px;color:' + (overdue ? '#c62828;font-weight:700' : '#5e35b1') + '">⏰ ' + _ldcEsc(_ldDateLbl(due)) + (l.next_action_time ? ' ' + _ldTimeLbl(l.next_action_time) : '') + (l.next_action_note ? ' — ' + _ldcEsc(l.next_action_note) : '') + '</div>' : '') +
+    (_ldLinks(l).length ? '<div style="margin-top:3px">' + _ldLinksHTML(l, true) + '</div>' : '') +   // r384: where the work went
+    (_ldNeedsReason(l) ? '<div style="margin-top:4px"><a href="javascript:void(0)" onclick="event.stopPropagation();ldPickLostReason(\'' + l.id + '\')" style="font-size:11px;font-weight:700;color:#e65100">⚠ Why lost? Pick a reason</a>' + (l.lost_note ? '<div style="font-size:11px;color:#8d6e63">' + _ldcEsc(l.lost_note) + '</div>' : '') + '</div>' : '') +
   '</div>';
 }
 
@@ -483,7 +513,7 @@ async function ldMoveStage(id, stageId){
   if (s.kind === 'lost') { var a = await ldAskLost(l); if (!a) return; patch.lost_reason_id = a.reasonId; patch.lost_note = a.note || null; }
   else { patch.lost_reason_id = null; patch.lost_note = null; }
   var saved = await _ldUpdate(id, patch); if (!saved) return;
-  _ldcToast(s.kind === 'won' ? 'Marked won 🎉 (turning it into a customer + quote comes in a later build)' : 'Moved to ' + s.label);
+  _ldcToast(s.kind === 'won' ? 'Marked won 🎉' : 'Moved to ' + s.label);
   _ldRedrawView();
 }
 
@@ -559,6 +589,15 @@ function ldOpen(id, stageId){
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input id="ld-f-nadate" type="date" value="' + _ldcEsc(v.next_action_date || '') + '" style="' + inp + '"' + dis + '>' +
         '<input id="ld-f-natime" type="time" value="' + _ldcEsc((v.next_action_time || '').slice(0, 5)) + '" style="' + inp + '"' + dis + ' title="Optional — without a time the reminder goes out at the company\'s reminder hour"></div>' +
         '<input id="ld-f-nanote" placeholder="What is the next step? (call back, site visit, send quote…)" value="' + _ldcEsc(v.next_action_note || '') + '" style="' + inp + ';margin-top:6px"' + dis + '></div>' +
+      // r384 (4e): where the work went + turn an OPEN lead into a customer / quote / work order
+      (l && _ldLinks(l).length ? '<div style="margin-top:10px"><label style="' + lab + ';margin-top:0">Linked</label>' + _ldLinksHTML(l, false) + '</div>' : '') +
+      (l && _ldNeedsReason(l) ? '<div style="margin-top:8px;font-size:12px;font-weight:700;color:#e65100">⚠ Lost automatically' + (l.lost_note ? ' (' + _ldcEsc(l.lost_note) + ')' : '') + ' — pick why it was lost above.</div>' : '') +
+      (l && canEdit && l.status === 'open' ? '<div style="background:#e8f5e9;border-radius:6px;padding:8px;margin-top:10px"><label style="' + lab + ';margin-top:0">Turn this lead into…</label>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+          '<button class="btn btn-primary btn-sm" onclick="ldCreateQuote(\'' + l.id + '\')">📄 Create quote</button>' +
+          '<button class="btn btn-outline btn-sm" onclick="ldCreateWO(\'' + l.id + '\')">🔧 Create work order</button>' +
+          (!l.customer_id ? '<button class="btn btn-outline btn-sm" onclick="ldMakeCustomer(\'' + l.id + '\')">🏢 Make customer</button>' : '') +
+        '</div><div style="font-size:11px;color:#558b2f;margin-top:4px">Uses this lead\'s customer (or makes one in ' + _ldcEsc(coShortName(l.owner_co)) + ', assigned to the lead\'s person). Save any changes to the lead first. The quote or work order links when you save it; after that the lead follows it.</div></div>' : '') +
       '<div><label style="' + lab + '">Assigned to</label>' + (canReassign
         ? '<select id="ld-f-asg" style="' + inp + '">' + _ldPeopleOptions(v.assigned_to, co) + '</select>'
         : '<div style="font-size:13px;padding:6px 0">' + _ldcEsc(_ldPerson(v.assigned_to) || (l ? '' : 'You')) + '</div>') + '</div>' +
@@ -696,4 +735,210 @@ async function ldOpenFromNotif(id){
   if (l.pipeline_id !== _ld.pipe) { _ld.pipe = l.pipeline_id; }
   _ldDraw();
   ldOpen(id);
+}
+
+// ============================================================
+// r384 (step 4e) — TURN A LEAD INTO WORK. Any OPEN lead offers Create quote / Create work order / Make customer
+// (Joe 2026-12-05: you quote before you win, and service work can skip the quote). The lead's outcome is then driven
+// by the DATABASE from its quote / work order (trg_quote_lead_sync / trg_wo_lead_sync): quote created → the pipeline's
+// quote stage; quote Won/Approved or a work order → Won; quote Lost or WO voided before invoicing → Lost with the reason
+// left blank ("⚠ Why lost?"); "No Charge" stays Won. Nothing links until the quote / work order is actually SAVED.
+// ============================================================
+function _ldNorm(s){ return String(s == null ? '' : s).trim().toLowerCase(); }
+function _ldCustName(l){ return (l.company_name || l.contact_name || l.title || '').trim(); }
+function _ldCustById(id){ return id ? (DB.customers || []).find(function(c){ return c.id === id; }) || null : null; }
+// "Street, City, ST 12345" → parts; anything that doesn't read that way stays in the street line for the person to fix.
+function _ldSplitAddr(a){
+  a = String(a || '').trim(); if (!a) return null;
+  var p = a.split(',').map(function(x){ return x.trim(); }).filter(Boolean);
+  var out = { street: a, city: '', state: '', zip: '' };
+  if (p.length >= 3) {
+    var m = p[p.length - 1].match(/^([A-Za-z]{2})\.?\s*(\d{5}(?:-\d{4})?)?$/);
+    if (m) { out.street = p.slice(0, p.length - 2).join(', '); out.city = p[p.length - 2]; out.state = m[1].toUpperCase(); out.zip = m[2] || ''; }
+  }
+  return out;
+}
+
+// Existing customers this lead could be: same company + same name, or a contact with the lead's email.
+function _ldCustMatches(l){
+  var name = _ldNorm(_ldCustName(l)), em = _ldNorm(l.contact_email);
+  var inCo = function(c){ return c && c.active !== false && (!c.ownerCo || c.ownerCo === l.owner_co); };
+  var hits = (DB.customers || []).filter(function(c){ return inCo(c) && name && _ldNorm(c.name) === name; });
+  if (em) (DB.contacts || []).forEach(function(ct){
+    if (_ldNorm(ct.email) !== em) return;
+    var c = _ldCustById(ct.customerId);
+    if (inCo(c) && hits.indexOf(c) < 0) hits.push(c);
+  });
+  return hits.slice(0, 6);
+}
+
+// Ask: use an existing customer, or create a new one. Resolves {id} | {create:true} | null (cancel).
+function _ldAskCustomer(l, hits){
+  return new Promise(function(resolve){
+    var old = document.getElementById('modal-ld-cust'); if (old) old.remove();
+    var w = document.createElement('div');
+    w.innerHTML = '<div class="modal-overlay open" id="modal-ld-cust" style="z-index:13000" data-no-backdrop-close="1"><div class="modal-box sm" style="max-width:460px">' +
+      '<div class="modal-head"><h3>Is this an existing customer?</h3></div><div class="modal-body">' +
+      '<div style="font-size:13px;color:#546e7a;margin-bottom:8px">These customers in ' + _ldcEsc(coShortName(l.owner_co)) + ' match the lead\'s name or email:</div>' +
+      hits.map(function(c){ return '<button class="btn btn-outline" style="display:block;width:100%;text-align:left;margin-bottom:6px" data-cid="' + _ldcEsc(c.id) + '">🏢 Use <strong>' + _ldcEsc(c.name) + '</strong>' +
+        (c.city ? ' <span style="color:#78909c">· ' + _ldcEsc(c.city) + '</span>' : '') + (c.accountNumber ? ' <span style="color:#78909c">· #' + _ldcEsc(c.accountNumber) + '</span>' : '') + '</button>'; }).join('') +
+      '<button class="btn btn-primary" style="display:block;width:100%;margin-top:6px" id="ld-cust-new">+ Create a new customer "' + _ldcEsc(_ldCustName(l)) + '"</button>' +
+      '<div style="text-align:right;margin-top:10px"><button class="btn btn-ghost" id="ld-cust-c">Cancel</button></div>' +
+      '</div></div></div>';
+    document.body.appendChild(w.firstChild);
+    var done = function(v){ var m = document.getElementById('modal-ld-cust'); if (m) m.remove(); resolve(v); };
+    document.getElementById('ld-cust-c').onclick = function(){ done(null); };
+    document.getElementById('ld-cust-new').onclick = function(){ done({ create: true }); };
+    Array.prototype.forEach.call(document.querySelectorAll('#modal-ld-cust [data-cid]'), function(b){ b.onclick = function(){ done({ id: b.getAttribute('data-cid') }); }; });
+  });
+}
+
+// The customer step shared by all three actions. Returns { cust, contact } or null. A NEW customer goes through the normal
+// cloud save (_pushCustomerToCloud: _markConfirmed, the keep-deleted guards) with the LEAD's company and assigned person;
+// it must be confirmed by the cloud before anything links to it (the quote / work order / lead all reference it).
+async function _ldEnsureCustomer(l){
+  if (!_ldCan('lead.edit')) { _ldcToast('You can view leads but not change them.', 'error'); return null; }
+  if (typeof hasPermission === 'function' && !hasPermission('cust.edit') && !_ldCustById(l.customer_id)) { _ldcToast('Making a customer needs permission to add customers.', 'error'); return null; }
+  var cust = _ldCustById(l.customer_id), created = false;
+  if (l.customer_id && !cust) { _ldcToast('The customer linked to this lead is not loaded on this device yet — wait for the sync and try again.', 'error'); return null; }
+  if (!cust) {
+    var name = _ldCustName(l);
+    if (!name) { _ldcToast('Give the lead a prospect company or contact name first.', 'error'); return null; }
+    var hits = _ldCustMatches(l), pick = { create: true };
+    if (hits.length) { pick = await _ldAskCustomer(l, hits); if (!pick) return null; }
+    if (pick.id) cust = _ldCustById(pick.id);
+    else {
+      cust = { id: (typeof makeUUID === 'function') ? makeUUID() : null, name: name, phone: l.contact_phone || '', email: _ldNorm(l.contact_email),
+               street: '', city: '', state: '', zip: '', address: '', notes: '', active: true,
+               ownerCo: l.owner_co, assignedTo: l.assigned_to || null,   // rule 67/62: the lead's company and the lead's person
+               createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      if (!cust.id) { _ldcToast('Could not create an id for the customer.', 'error'); return null; }
+      try { if (typeof _allocCustomerNumber === 'function') cust.accountNumber = await _allocCustomerNumber(); } catch(e){}
+      if (!DB.customers) DB.customers = [];
+      DB.customers.push(cust);
+      if (typeof _pushCustomerToCloud === 'function') await _pushCustomerToCloud(cust);
+      if (cust._synced !== true) { _ldcToast('The customer was saved on this device but the cloud has not confirmed it yet — try again in a moment.', 'error'); if (typeof saveDB === 'function') saveDB(); return null; }
+      created = true;
+    }
+  }
+  // the contact: reuse one under this customer with the same email or name, else make it from the lead
+  var contact = l.contact_id ? (DB.contacts || []).find(function(c){ return c.id === l.contact_id; }) : null;
+  if (!contact && l.contact_name) {
+    contact = (DB.contacts || []).find(function(c){ return c.customerId === cust.id && ((l.contact_email && _ldNorm(c.email) === _ldNorm(l.contact_email)) || _ldNorm(c.name) === _ldNorm(l.contact_name)); }) || null;
+    if (!contact) {
+      contact = { id: (typeof makeUUID === 'function') ? makeUUID() : null, name: l.contact_name, company: cust.name, phone: l.contact_phone || '', email: _ldNorm(l.contact_email),
+                  customerId: cust.id, ownerCo: cust.ownerCo || l.owner_co, notes: '' };
+      if (contact.id) {
+        if (!DB.contacts) DB.contacts = [];
+        DB.contacts.push(contact);
+        if (typeof _pushContactToCloud === 'function') await _pushContactToCloud(contact);
+        if (contact._synced !== true) contact = null;   // the customer is fine without it; the contact retries with the normal sync
+      } else contact = null;
+    }
+  }
+  if (typeof saveDB === 'function') saveDB();
+  var patch = {};
+  if (l.customer_id !== cust.id) patch.customer_id = cust.id;
+  if (created && !l.converted_customer_id) patch.converted_customer_id = cust.id;
+  if (contact && l.contact_id !== contact.id) patch.contact_id = contact.id;
+  if (created && contact && !l.converted_contact_id) patch.converted_contact_id = contact.id;
+  if (Object.keys(patch).length) { var row = await _ldUpdate(l.id, patch); if (!row) return null; }
+  if (created && typeof auditLog === 'function') auditLog('lead_customer_made', 'lead', l.id, { new: { id: cust.id, name: cust.name }, note: 'Customer "' + cust.name + '" made from lead "' + (l.title || l.company_name) + '" (' + coShortName(l.owner_co) + ')' });
+  return { cust: cust, contact: contact, created: created };
+}
+
+function _ldOpenLead(id){ return _ld.leads.find(function(x){ return x.id === id; }) || null; }
+
+async function ldMakeCustomer(id){
+  var l = _ldOpenLead(id); if (!l) return;
+  var r = await _ldEnsureCustomer(l); if (!r) return;
+  _ldcToast(r.created ? 'Customer "' + r.cust.name + '" created and linked' : 'Linked to customer "' + r.cust.name + '"');
+  ldClose(); _ldRedrawView(); ldOpen(id);
+}
+
+async function ldCreateQuote(id){
+  var l = _ldOpenLead(id); if (!l) return;
+  if (typeof hasPermission === 'function' && !hasPermission('quote.create')) { _ldcToast('Creating quotes needs quote permission.', 'error'); return; }
+  var r = await _ldEnsureCustomer(l); if (!r) return;
+  ldClose();
+  if (typeof clearQQ === 'function') await clearQQ(true);
+  if (typeof goPage === 'function') goPage('qq');
+  setTimeout(async function(){
+    if (typeof clearQQ === 'function') await clearQQ(true);
+    // the quote follows its letterhead (rule 67): start it on the lead's company letterhead when this person may use it
+    var bs = document.getElementById('qq-brand');
+    if (bs && Array.prototype.some.call(bs.options, function(o){ return o.value === l.owner_co; }) && typeof _applyBrandPickerGate === 'function') {
+      _applyBrandPickerGate(l.owner_co);
+      var lr = document.getElementById('qq-lr'); if (lr && typeof companyLaborRate === 'function') lr.value = companyLaborRate(l.owner_co, 'Standard');
+    }
+    if (typeof selectCustomer === 'function') selectCustomer(r.cust.id);
+    if (r.contact && typeof selectContact === 'function') selectContact(r.contact.id);
+    var site = _ldSplitAddr(l.site_address);
+    if (site) {
+      [['qq-ad', site.street], ['qq-city', site.city], ['qq-state', site.state], ['qq-zip', site.zip]].forEach(function(x){ var e = document.getElementById(x[0]); if (e) e.value = x[1]; });
+      if (typeof _qqSiteSetAuto === 'function') _qqSiteSetAuto(false);   // the lead's site is a typed site — a later pick won't overwrite it
+      var sid = document.getElementById('qq-site-id'); if (sid) sid.value = '';
+    }
+    var jn = document.getElementById('qq-jn'); if (jn && l.title) jn.value = l.title;
+    var lid = document.getElementById('qq-lead-id'); if (lid) lid.value = l.id;   // carried by getQData → links on SAVE only
+    _ldcToast('Quote started from the lead — it links to the lead when you save it.');
+  }, 250);
+}
+
+async function ldCreateWO(id){
+  var l = _ldOpenLead(id); if (!l) return;
+  if (typeof hasPermission === 'function' && !hasPermission('wo.create')) { _ldcToast('Creating work orders needs work-order permission.', 'error'); return; }
+  var r = await _ldEnsureCustomer(l); if (!r) return;
+  ldClose();
+  var req = [l.service_interest, l.next_action_note].filter(function(x){ return x && String(x).trim(); }).join(' — ');
+  if (typeof openNewWOForCustomer === 'function') openNewWOForCustomer(r.cust.id, r.cust.name, {
+    leadId: l.id, contactId: r.contact ? r.contact.id : null, site: _ldSplitAddr(l.site_address), description: req || l.title || ''
+  });
+}
+
+// Links shown on the card and in the form: where the lead's work went.
+function _ldLinks(l){
+  var out = [];
+  var c = _ldCustById(l.customer_id);
+  if (l.customer_id) out.push({ icon: '🏢', text: c ? c.name : 'Customer', fn: 'openCustomerProfile', id: l.customer_id });
+  if (l.converted_quote_id) { var q = (DB.quotes || []).find(function(x){ return x.id === l.converted_quote_id; }); out.push({ icon: '📄', text: q ? (q.num || 'Quote') + (q.status ? ' · ' + q.status : '') : 'Quote', fn: 'editQuote', id: l.converted_quote_id, page: 'qq' }); }
+  if (l.converted_wo_id) { var w = (DB.workOrders || []).find(function(x){ return x.id === l.converted_wo_id; }); out.push({ icon: '🔧', text: w ? (w.woNumber || 'Work order') + (w.status ? ' · ' + w.status : '') : 'Work order', fn: 'openWorkOrder', id: l.converted_wo_id, page: 'workorders' }); }
+  return out;
+}
+function ldGoLink(fn, id, page){
+  ldClose();
+  if (page && typeof goPage === 'function') goPage(page);
+  setTimeout(function(){ var f = window[fn]; if (typeof f === 'function') f(id); else _ldcToast('That record is not loaded on this device.', 'error'); }, page ? 200 : 0);
+}
+function _ldLinksHTML(l, small){
+  return _ldLinks(l).map(function(k){
+    return '<a href="javascript:void(0)" onclick="event.stopPropagation();ldGoLink(\'' + k.fn + '\',\'' + _ldcEsc(k.id) + '\',' + (k.page ? '\'' + k.page + '\'' : 'null') + ')" ' +
+      'style="display:inline-block;margin:2px 4px 0 0;padding:1px 6px;border-radius:10px;background:#eef3f8;color:#1565c0;text-decoration:none;font-size:' + (small ? '11' : '12') + 'px">' + k.icon + ' ' + _ldcEsc(k.text) + '</a>';
+  }).join('');
+}
+// "⚠ Why lost?" — an automatic Lost (quote lost / work order voided) leaves the reason blank for the person to pick.
+function _ldNeedsReason(l){ return l.status === 'lost' && !l.lost_reason_id; }
+async function ldPickLostReason(id){
+  var l = _ldOpenLead(id); if (!l) return;
+  if (!_ldCan('lead.edit')) { _ldcToast('You can view leads but not change them.', 'error'); return; }
+  var a = await ldAskLost(l); if (!a) return;
+  var saved = await _ldUpdate(id, { lost_reason_id: a.reasonId, lost_note: a.note || l.lost_note || null }); if (!saved) return;
+  _ldcToast('Lost reason saved'); _ldRedrawView();
+}
+
+// r384: on the customer profile, a small read-only line listing the leads that made or used this customer.
+// The database decides which leads the person may see (company scope, own-only); nothing shows when there are none.
+async function ldLoadCustomerLeads(customer){
+  var stats = document.getElementById('cp-stats'); if (!stats || !customer || typeof _sb === 'undefined' || !_sb) return;
+  var line = document.getElementById('cp-leads-line');
+  if (!line) { line = document.createElement('div'); line.id = 'cp-leads-line'; line.style.cssText = 'font-size:12px;color:#546e7a;margin:6px 0 2px'; stats.parentNode.insertBefore(line, stats.nextSibling); }
+  line.innerHTML = '';
+  if (!_ldCan('page.leads')) return;
+  var r = await _sb.from('leads').select('id,title,company_name,status').eq('customer_id', customer.id).is('deleted_at', null).order('created_at', { ascending: false }).limit(10);
+  if (typeof _cpCustomerId !== 'undefined' && _cpCustomerId !== customer.id) return;   // the person opened another customer meanwhile
+  if (r.error || !r.data || !r.data.length) return;
+  var badge = { open: '#1565c0', won: '#2e7d32', lost: '#c62828' };
+  line.innerHTML = '🎯 <strong>Leads:</strong> ' + r.data.map(function(x){
+    return '<a href="javascript:void(0)" onclick="if(typeof closeCustomerProfile===\'function\')closeCustomerProfile();goPage(\'leads\');ldOpenFromNotif(\'' + x.id + '\')" style="margin-right:8px;color:' + (badge[x.status] || '#546e7a') + '">' + _ldcEsc(x.title || x.company_name || 'Lead') + ' (' + _ldcEsc(x.status) + ')</a>';
+  }).join('');
 }

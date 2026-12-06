@@ -912,7 +912,7 @@ async function fetchInvoiceById(id){
 // Map a work_orders DB row -> the in-memory WO object shape. Shared by the sync pull
 // and the on-demand fetchers so all three stay identical.
 function _mapWORow(w){
-  return { id:w.id, woNumber:w.wo_number, customerId:w.customer_id, customerName:w.customer_name, vehicleId:w.vehicle_id||null, contactId:w.contact_id, description:w.description, workPerformed:w.work_performed, status:w.status, serviceType:w.service_type, priority:w.priority, serviceRep:w.service_rep, refNum:w.reference_num, siteId:w.site_id||'', siteAddr:w.site_address, siteCity:w.site_city, siteState:w.site_state, siteZip:w.site_zip, laborRate:w.labor_rate, taxRate:w.tax_rate, dateRequested:w.date_requested, dateFollowup:w.date_followup, dateOpened:w.date_opened, dateClosed:w.date_closed, internalNotes:w.internal_notes, invoiceId:w.invoice_id, jobId:w.job_id, quoteId:w.quote_id, assignedTechs:w.assigned_techs||[], assignedTechIds:w.assigned_tech_ids||[], scheduledDate:w.scheduled_date||'', scheduledTime:w.scheduled_time||'', scheduledDuration:(w.scheduled_duration!=null?w.scheduled_duration:null), wtProjectId:w.wt_project_id||null, parentWoId:w.parent_wo_id||null, isChangeOrder:w.is_change_order||false, changeOrderReason:w.change_order_reason||null, createdBy:w.created_by, createdByName:w.created_by_name, createdAt:w.created_at, updatedAt:w.updated_at, brand:w.brand||null, ownerCo:w.owner_co||null, legacyStatus:w.legacy_status||null };   // r373: + ownerCo
+  return { id:w.id, woNumber:w.wo_number, customerId:w.customer_id, customerName:w.customer_name, vehicleId:w.vehicle_id||null, contactId:w.contact_id, description:w.description, workPerformed:w.work_performed, status:w.status, serviceType:w.service_type, priority:w.priority, serviceRep:w.service_rep, refNum:w.reference_num, siteId:w.site_id||'', leadId:w.lead_id||'', siteAddr:w.site_address, siteCity:w.site_city, siteState:w.site_state, siteZip:w.site_zip, laborRate:w.labor_rate, taxRate:w.tax_rate, dateRequested:w.date_requested, dateFollowup:w.date_followup, dateOpened:w.date_opened, dateClosed:w.date_closed, internalNotes:w.internal_notes, invoiceId:w.invoice_id, jobId:w.job_id, quoteId:w.quote_id, assignedTechs:w.assigned_techs||[], assignedTechIds:w.assigned_tech_ids||[], scheduledDate:w.scheduled_date||'', scheduledTime:w.scheduled_time||'', scheduledDuration:(w.scheduled_duration!=null?w.scheduled_duration:null), wtProjectId:w.wt_project_id||null, parentWoId:w.parent_wo_id||null, isChangeOrder:w.is_change_order||false, changeOrderReason:w.change_order_reason||null, createdBy:w.created_by, createdByName:w.created_by_name, createdAt:w.created_at, updatedAt:w.updated_at, brand:w.brand||null, ownerCo:w.owner_co||null, legacyStatus:w.legacy_status||null };   // r373: + ownerCo
 }
 
 // On-demand work-order fetch (Phase-2 load-on-demand). The sync keeps only a bounded
@@ -1735,6 +1735,7 @@ async function _syncAllFromCloudImpl(silent) {
             portalView: q.portal_view || null,   // r339: what the approval page shows (copied from the client proposal)
             ownerCo: q.owner_co || null,          // r373: owning company
             siteId: q.site_id || '',   // r341: saved job site link
+            leadId: q.lead_id || '',   // r384: the lead this quote was made from
             adStreet: q.site_address || null,
             adCity: q.site_city || null,
             adState: q.site_state || null,
@@ -3044,6 +3045,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       email: q.em || null,
       portal_view: q.portalView || null,   // r339
       site_id: q.siteId || null,   // r341
+      ...(q.leadId ? { lead_id: q.leadId } : {}),   // r384: omit-on-absent — an old cached copy can't unlink the lead
       site_address: q.adStreet || null,
       site_city: q.adCity || null,
       site_state: q.adState || null,
@@ -3734,6 +3736,7 @@ async function pushAllToCloud() {
           email: q.em || null,
           portal_view: q.portalView || null,   // r339
       site_id: q.siteId || null,   // r341
+      ...(q.leadId ? { lead_id: q.leadId } : {}),   // r384: omit-on-absent — an old cached copy can't unlink the lead
       site_address: q.adStreet || null,
           site_city: q.adCity || null,
           site_state: q.adState || null,

@@ -44,6 +44,7 @@ function openCustomerProfile(customerId) {
   // customer's full history; the stat cards + tabs fill in when ready.
   _loadCPInvoices(customer);
   _loadCPWorkOrders(customer);
+  if (typeof ldLoadCustomerLeads === 'function') ldLoadCustomerLeads(customer);   // r384: "Leads" line — leads that made or used this customer
 
   // Show
   var overlay = document.getElementById('customer-profile-overlay');

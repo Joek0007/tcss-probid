@@ -1106,6 +1106,7 @@ function _woShowFleet(show){
 // ---- OPEN / NEW ----
 function openNewWorkOrder() {
   _woCurrentId = null;
+  window._newWOLeadId = null;   // r384: only Leads → Create work order sets this (after this reset)
   window._convertingIssueId = null; // clear any stale vehicle-issue conversion link
   _woClearLockUI();   // r343: never inherit a closed WO's view-only lock / banner
   // r343: same reset openWorkOrder has had since r56 — a locked rich-text box (contenteditable=false) was skipped by
@@ -1580,6 +1581,9 @@ async function saveWorkOrder() {
   // r373: owning (installing) company — the Company choice (multi-company people), else the saved one. A new WO with
   // neither is stamped with the installer by coStamp when it is sent.
   data.ownerCo = ((typeof coPickerVal==='function') && coPickerVal('wo-co')) || (!isNew && _existingWO && _existingWO.ownerCo) || null;
+  // r384: the lead this WO was made from (set by Leads → Create work order); an existing WO keeps its link
+  data.leadId = isNew ? (window._newWOLeadId || null) : ((_existingWO && _existingWO.leadId) || null);
+  if (isNew) window._newWOLeadId = null;
   if (!isNew && _existingWO && _existingWO._synced === true) data._coExisting = true;   // a cloud-confirmed WO is never re-stamped (the rebuilt object has no _synced)
 
   // r23 defense in depth: a user without wo.edit can READ the description / resolution / site fields
@@ -3731,6 +3735,7 @@ async function _pushWOToCloud(wo) {
       reference_num: wo.refNum||null,
       site_address:  wo.siteAddr||null,
       site_id:       wo.siteId||null,   // r341
+      ...(wo.leadId ? { lead_id: wo.leadId } : {}),   // r384: the lead this WO was made from — omit-on-absent
       site_city:     wo.siteCity||null,
       site_state:    wo.siteState||null,
       site_zip:      wo.siteZip||null,
@@ -3968,7 +3973,7 @@ function _submitWOPOReview(woId, modalId) {
   showToast('Review the PO and hit Save — parts flip to "Ordered" once it’s saved','info',4500);
 }
 
-function openNewWOForCustomer(customerId, customerName) {
+function openNewWOForCustomer(customerId, customerName, opts) {   // r384: opts {leadId, contactId, site, description} from Leads
   // Close customer panel + navigate to Work Orders FIRST, so the route change can't close the
   // just-opened modal (the old order opened the modal then navigated, leaving the WO list).
   if (typeof closeCustomerProfile === 'function') closeCustomerProfile();
@@ -3995,6 +4000,19 @@ function openNewWOForCustomer(customerId, customerName) {
       if (zipEl)  zipEl.value  = cust.zip||'';
     }
     if (typeof _checkHotNotes==='function') _checkHotNotes(customerId, 'new', true);
+    if (opts) {   // r384: a work order started from a lead
+      if (opts.contactId) _populateWOContacts(customerId, opts.contactId);
+      if (opts.site) {
+        [['wo-site-addr', opts.site.street], ['wo-site-city', opts.site.city], ['wo-site-state', opts.site.state], ['wo-site-zip', opts.site.zip]]
+          .forEach(function(x){ var e=document.getElementById(x[0]); if (e) e.value = x[1]||''; });
+      }
+      if (opts.description) {
+        var _dh = (typeof escHtml==='function') ? escHtml(opts.description) : String(opts.description);
+        if (typeof woRtfLoad==='function') woRtfLoad('wo-description', _dh, true); else { var _de=document.getElementById('wo-description'); if (_de) _de.innerHTML=_dh; }
+      }
+      window._newWOLeadId = opts.leadId || null;   // links on SAVE (saveWorkOrder) — closing without saving leaves the lead alone
+      if (opts.leadId && typeof showToast==='function') showToast('Work order started from the lead — it links to the lead when you save it.','info',4500);
+    }
   }, 140);
 }
 
