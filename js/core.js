@@ -2280,7 +2280,7 @@ function renderMobileNav(){
     d.setAttribute('onclick', "mobileNav('" + f.page.replace(/[^a-z0-9_-]/gi, '') + "')");
     d.innerHTML = '<span class="mob-icon"></span>';
     d.firstChild.textContent = f.icon;
-    d.appendChild(document.createTextNode(f.label.length > 10 ? f.label.split(/\s+/)[0] : f.label));
+    d.appendChild(document.createTextNode(f.label));   // full label (wraps) — cutting to the first word made "Work Orders" and "Work Tracking" both read "Work"
     nav.insertBefore(d, more || null);
   });
   if (more) more.style.display = '';   // ☰ More for everyone (helper techs had no way to the rest of the menu)

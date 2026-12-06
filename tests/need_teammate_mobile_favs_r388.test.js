@@ -61,6 +61,8 @@ effFavs = ['invoices', 'recurring', 'tools', 'field', 'worktracking', 'catalog']
 var got = _mobFavPages();
 ok('pages the person can\'t open or that are hidden are skipped; the first 4 usable ones in their order', got.map(x => x.page).join() === 'tools,field,worktracking,catalog');
 ok('icon + label come from the side-menu item', got[0].icon === '🔧' && got[0].label === 'Tools' && got[1].label === 'Time Clock');
+ok('labels are shown in full (no first-word cut that made two buttons read "Work")', /d\.appendChild\(document\.createTextNode\(f\.label\)\);/.test(core) && /\.mob-nav-item\.mob-fav\{text-align:center;line-height:1\.15;white-space:normal/.test(html));
+ok('the side menu uses the same check as opening a page (per-person grants and denies count)', /perms\[page\] = \(typeof hasPermission === 'function'\) \? hasPermission\(key\)/.test(auth));
 effFavs = []; ok('no favorites → empty (the role default bar shows)', _mobFavPages().length === 0);
 
 var names = ['_mobFavPages', 'renderMobileNav'];

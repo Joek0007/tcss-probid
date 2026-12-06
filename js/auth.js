@@ -1429,7 +1429,10 @@ function enforceNavPermissions() {
     };
     Object.keys(pageMap).forEach(function(page){
       var key = pageMap[page];
-      perms[page] = matrix[key] ? !!matrix[key][role] : false;
+      // r388: the SAME check that lets a person open the page (hasPermission = per-person Allow/Deny first, then the role
+      // default). Before r388 the menu read the role default only, so a person granted a page under ⚙ Access could open it
+      // but never saw it in the menu (Test Tech + Customers); a personal Deny still showed the item.
+      perms[page] = (typeof hasPermission === 'function') ? hasPermission(key) : (matrix[key] ? !!matrix[key][role] : false);
     });
   } else {
     // Fallback defaults if matrix not available yet

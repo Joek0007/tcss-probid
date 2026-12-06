@@ -426,6 +426,7 @@ body:has(#modal-work-order.open){overflow:hidden}
 .mob-nav-item.active{color:#1565c0}
 .mob-nav-item .mob-icon{font-size:20px;line-height:1}
 .mob-nav-more{position:relative}
+.mob-nav-item.mob-fav{text-align:center;line-height:1.15;white-space:normal;word-break:normal;min-width:0}   /* r388: favorites bar labels wrap to 2 lines */
 /* Mobile menu button in topbar */
 #mobile-menu-btn{
   display:none;background:none;border:none;
@@ -8235,7 +8236,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r388"></script>
+<script src="js/core.js?v=r389"></script>
 <script src="js/quotes.js?v=r378"></script>
 <script src="js/sites.js?v=r373"></script>
 <script src="js/leads.js?v=r388"></script>
@@ -8273,7 +8274,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r334"></script>
-  <script src="js/auth.js?v=r388"></script>
+  <script src="js/auth.js?v=r389"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -10003,7 +10004,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r388';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r389';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-05';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
