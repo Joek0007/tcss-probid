@@ -8501,7 +8501,7 @@ function loadSettings() {
     else { csBadge.textContent='⏳ Not configured'; csBadge.style.background='#fff3e0'; csBadge.style.color='#e65100'; }
   }
   // Proposal email templates (subject/body) + PO reply-to. Email itself sends via Mailgun — no key.
-  sv('s-sgsubject',  s.sgSubject||'Your Proposal from TCSS — {quote_num}');
+  sv('s-sgsubject',  (typeof proposalSubjectTpl==='function') ? (proposalSubjectTpl(s.sgSubject)===proposalSubjectTpl('') ? '' : s.sgSubject) : (s.sgSubject||''));   // r403: blank = the built-in default (no hardwired company)
   sv('s-sgbody',     s.sgBody||'Please find attached your proposal for {job_name}. We appreciate the opportunity to earn your business.');
   sv('s-po-replyto', s.poReplyTo||'');
   sv('s-po-approval-threshold', (s.poApprovalThreshold!=null?s.poApprovalThreshold:0));   // (r138)
@@ -8664,7 +8664,7 @@ window.onDCCLogoPick=onDCCLogoPick; window.saveDCCBrand=saveDCCBrand;
 function saveEmailTemplates() {
   function gv(id){var el=document.getElementById(id);return el?el.value.trim():'';}
   DB.settings = DB.settings || {};
-  DB.settings.sgSubject  = gv('s-sgsubject') || 'Your Proposal from TCSS — {quote_num}';
+  DB.settings.sgSubject  = gv('s-sgsubject');   // r403: blank = built-in default 'Your Proposal from {company} — {quote_num}' (was a hardwired TCSS)
   DB.settings.sgBody     = gv('s-sgbody');
   DB.settings.poReplyTo  = gv('s-po-replyto');   // (r137) PO reply-to / contact email
   saveDB();

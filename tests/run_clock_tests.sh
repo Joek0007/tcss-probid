@@ -131,4 +131,5 @@ echo "── r110 collapsible quote sections (every editor section but Line Item
 echo "── r398 techs give us leads + referral bonuses ──"; node tests/tech_leads_r398.test.js
 echo "── r399 one Save Settings + tech referrals switch ──"; node tests/leads_one_save_tech_switch_r399.test.js
 echo "── r401 one Save Settings for every tab ──"; node tests/one_save_settings_r401.test.js
+echo "── r403 open-tab changes + proposal subject ──"; node tests/settings_open_tab_subject_r403.test.js
 echo "✅ all tests passed"

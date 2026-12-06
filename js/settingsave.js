@@ -41,8 +41,18 @@ var _sgDirty = {};          // key -> settings tab id (ms-<tab>) where the chang
 var _sgSaving = false, _sgSkipGuard = false;
 
 function _sgTabOf(el){ var s = el && el.closest && el.closest('.ms-section'); return s ? s.id : ''; }
+// r403: a change only counts when it is made on the tab that is OPEN. Every tab but Company fills its boxes from the saved
+// settings only when it is opened (switchMsTab), so a box on a tab that was never opened still holds the page's blank
+// defaults — saving that group would write those blanks over the real settings (seen in the r402 check: a script changed a
+// hidden Notifications box → alerts switched off, numbers blanked). A person can only type on the open tab anyway.
+function _sgOnOpenTab(el){
+  var t = _sgTabOf(el);
+  if (!t || typeof document === 'undefined' || !document.querySelector) return true;
+  return t === _sgActiveTab();
+}
 function _sgMark(el, isClick){
   if (_sgSaving || !el) return;
+  if (!_sgOnOpenTab(el)) return;
   _SG_GROUPS.forEach(function(g){ if ((!isClick || g.clicks) && g.match(el)) _sgDirty[g.key] = _sgTabOf(el); });
 }
 function _sgListen(){

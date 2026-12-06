@@ -2985,6 +2985,17 @@ function fireEmailQuote(q) {
   openEmailQuoteModal(q);
 }
 
+// r403: the proposal email subject template. Blank — or the old built-in default that named TCSS, which older builds
+// wrote into settings on every save — means the built-in default, where {company} becomes the quote's own company
+// (DCC quotes say DCC). Never hardwire a company here (non-negotiable #7).
+var PROPOSAL_SUBJECT_DEFAULT = 'Your Proposal from {company} — {quote_num}';
+function proposalSubjectTpl(saved){
+  var t = String(saved == null ? '' : saved).trim();
+  if (!t || t === 'Your Proposal from TCSS — {quote_num}') return PROPOSAL_SUBJECT_DEFAULT;
+  return t;
+}
+if (typeof window !== 'undefined') window.proposalSubjectTpl = proposalSubjectTpl;
+
 function openEmailQuoteModal(q){
   var modal = document.getElementById('modal-email-quote');
   if (!modal) { showToast('Email dialog missing','error'); return; }
@@ -2996,8 +3007,8 @@ function openEmailQuoteModal(q){
   // (r188) DCC-flagged quote → subject + from line read under the DCC brand.
   var _qb0 = (typeof _brandFor==='function') ? _brandFor(q) : {_isDCC:false};
   var _co = _qb0._isDCC ? (_qb0.cname||'DCC') : (typeof coLabel==='function' ? coLabel() : (s.cname||'us'));
-  var subjectTpl = (s.sgSubject || ('Your Proposal from '+(_co||'us')+' - {quote_num}'));
-  var subject = subjectTpl.replace('{quote_num}',q.num||'').replace('{job_name}',q.jn||'Project Quote').replace('{customer}',q.cn||'');
+  var subjectTpl = proposalSubjectTpl(s.sgSubject);   // r403
+  var subject = subjectTpl.split('{company}').join(_co||'us').replace('{quote_num}',q.num||'').replace('{job_name}',q.jn||'Project Quote').replace('{customer}',q.cn||'');
 
   var toEl = document.getElementById('eq-to');
   var ccEl = document.getElementById('eq-cc');
