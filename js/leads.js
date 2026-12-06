@@ -1015,9 +1015,16 @@ function _ldReportHTML(d){
         return (d.lost_reasons || []).map(function(x){ return '<tr' + drill('reason', x.id, x.label) + '><td style="' + td + ';' + (x.id ? '' : 'color:#e65100;font-weight:700') + '">' + (x.id ? '' : '⚠ ') + _ldcEsc(x.label) + '</td><td style="' + td + '">' + x.count + '</td><td style="' + td + '">' + (tot ? Math.round(100 * x.count / tot) + '%' : '') + '</td></tr>'; }); })(),
       'Leads lost in the period. "Not picked yet" = lost automatically (quote lost / work order voided) and still waiting for a reason.');
 }
+// r386b: a timestamp's day in the COMPANY's time zone (Settings → Leads) — the same day the database report counts.
+function _ldLocalDay(ts){
+  if (!ts) return '';
+  var st = (_ld.settings || []).find(function(x){ return x.owner_co === _ld.co; }), tz = (st && st.time_zone) || undefined;
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ts)); }
+  catch(e){ return String(ts).slice(0, 10); }
+}
 // A report row → the List view showing just those leads (same company / pipeline; closed rows use the report's dates).
 function ldDrill(kind, id, label){
-  var r = _ldRepDefaults(), inRange = function(l){ var d = String(l.stage_changed_at || '').slice(0, 10); return d >= r.from && d <= r.to; };
+  var r = _ldRepDefaults(), inRange = function(l){ var d = _ldLocalDay(l.stage_changed_at); return d >= r.from && d <= r.to; };
   var person = r.person || null;
   var tests = {
     stage:  function(l){ return l.status === 'open' && l.stage_id === id; },

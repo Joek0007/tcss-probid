@@ -13,14 +13,14 @@ function fn(src, name){
   let d = 0; for (let k = src.indexOf('{', i); k < src.length; k++){ if (src[k] === '{') d++; else if (src[k] === '}'){ d--; if (!d) return src.slice(i, k + 1); } }
 }
 console.log('── r386 lead reports ──');
-var _ld = { co: 'TCSS', pipe: 'P', leads: [], view: 'reports', status: 'open', drill: null }, drawn = 0, csv = null;
+var _ld = { co: 'TCSS', pipe: 'P', settings: [{ owner_co: 'TCSS', time_zone: 'America/New_York' }], leads: [], view: 'reports', status: 'open', drill: null }, drawn = 0, csv = null;
 function _ldDraw(){ drawn++; }
 function _ldToday(){ return '2026-12-05'; }
 function _ldPerson(id){ return { p1: 'Ann', p2: 'Bo' }[id] || ''; }
 function coShortName(c){ return c; }
 function downloadCSV(name, rows){ csv = { name: name, rows: rows }; }
 function _ldcToast(){}
-['_ldcEsc','_ldRepDefaults','_ldUSD','_ldRate','_ldReportHTML','ldDrill','ldClearDrill','ldReportCsv']
+['_ldcEsc','_ldLocalDay','_ldRepDefaults','_ldUSD','_ldRate','_ldReportHTML','ldDrill','ldClearDrill','ldReportCsv']
   .forEach(n => eval(fn(leads, n).replace(/^(async )?function (\w+)/, (m, a, b) => b + ' = ' + (a || '') + 'function')));
 
 var r = _ldRepDefaults();
@@ -52,6 +52,7 @@ ok('"(no source)" row matches leads without a source', _ld.leads.filter(_ld.dril
 _ld.rep.person = 'p1'; ldDrill('stage', 's1', 'New');
 ok('the report\'s Person filter carries into the drill-down', _ld.leads.filter(_ld.drill.test).map(x => x.id).join() === 'a' && _ld.status === 'open');
 ldClearDrill(); ok('✕ clears the drill-down', _ld.drill === null);
+ok('days follow the company time zone: 8:51 PM New York on Dec 5 is Dec 5, not UTC Dec 6', _ldLocalDay('2026-12-06T01:51:00Z') === '2026-12-05');
 csv = null; _ld.repData = null; ldReportCsv(); ok('CSV before any report has run does nothing', csv === null);
 
 _ld.repData = D; ldReportCsv();
@@ -75,7 +76,8 @@ if (sql) {
   ok('security invoker (counts only what the caller may see) and read-only', /security invoker/.test(sql) && !/\b(insert|update|delete)\s+(into|from)?\s*public\./i.test(sql.replace(/--.*$/gm, '')));
   ok('money = pre-tax subtotal of NON-void invoices of the lead\'s quotes / work orders', /coalesce\(nullif\(i\.data->>'subtotal',''\)::numeric, nullif\(i\.data->>'total',''\)::numeric, 0\)/.test(sql) && /<> 'void'/.test(sql) && /i\.data->>'woId'/.test(sql) && /i\.data->>'quoteId'/.test(sql));
   ok('$ only for people with the Invoices page, with the matrix default roles', /app_perm_or_default\('page\.invoices', array\['owner','manager','back_office'\]\)/.test(sql));
-  ok('won / lost by the close date; money by invoice date', /stage_changed_at::date between p_from and p_to/.test(sql) && /where d between p_from and p_to/.test(sql));
+  ok('won / lost by the close date; money by invoice date', /\(stage_changed_at at time zone \(select z from tz\)\)::date between p_from and p_to/.test(sql) && /where d between p_from and p_to/.test(sql));
+  ok('days are counted in the company time zone from Settings → Leads, never UTC', /tz as \(select coalesce\(\(select time_zone from public\.lead_settings where owner_co = p_co limit 1\), 'UTC'\) as z\)/.test(sql) && !/created_at::date|stage_changed_at::date/.test(sql));
   ok('anonymous visitors cannot call it', /revoke all on function public\.lead_report\(text,date,date,uuid,uuid\) from public, anon;/.test(sql));
 } else console.log('  (SQL file not shipped here — database checks skipped)');
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
