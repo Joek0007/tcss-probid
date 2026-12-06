@@ -37,6 +37,7 @@ var document = { getElementById: id => {
   ok('while the offer waits, the need lists it as pending', _tlPendingOffers(rows[0]).map(o => o.offeredBy).join() === 'Pretend Tech');
   modalAttr['data-need-id'] = 'tl-gone';
   els['offer-tool-name'] = { value: 'Drill' }; var before = rows.length;
+  await new Promise(r => setTimeout(r, 3));   // ids are 'tl-'+Date.now(): two offers in the same millisecond would share one (test-only; a person can't click that fast)
   submitLoanOffer(); await new Promise(r => setTimeout(r, 0));
   ok('a need id that is not a real need is never attached', rows.length === before + 1 && !('needId' in rows[rows.length - 1]));
   rows.pop();

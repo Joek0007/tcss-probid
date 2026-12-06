@@ -125,6 +125,7 @@ eval(woFn('_statusesSettableByUser'));
 eval(woFn('_isWOLocked'));
 eval(woFn('_woStatusIsFinished'));
 eval(woFn('_inProgressStatusId'));
+eval(woFn('_woNotStartedIds')); eval(woFn('_woWorkStartedId'));   // r397: flags-driven helpers
 eval(woFn('autoPromoteWOStatus'));
 
 // act "as" a device: point the global DB at its data + perms, so real handlers operate on it

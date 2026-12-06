@@ -2074,6 +2074,7 @@ function renderMsWOStatuses() {
   var el = document.getElementById('ms-wo-statuses-section');
   if (!el) return;
   if (typeof _ensureWOHandoffSeed === 'function') _ensureWOHandoffSeed();   // r67: seed hand-off flag
+  if (typeof _ensureWOAutoOpenSeed === 'function') _ensureWOAutoOpenSeed();   // r397: seed not-started / work-started flags
   if (typeof _ensureWOStatusSeedExtras === 'function') _ensureWOStatusSeedExtras();   // r73: seed Scheduled + On Hold
   var settings = DB.woSettings || {};
   var statuses = settings.statuses && settings.statuses.length ? settings.statuses : WO_STATUSES;
@@ -2110,6 +2111,8 @@ function renderMsWOStatuses() {
       '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700">Open</th>'+
       '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700">Mobile</th>'+
       '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700" title="A WO here drops off field techs\' queues (hand-off to office)">Hand-off</th>'+
+      '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700" title="Nothing on it yet — the first minute of time logged moves it to the Work-started status">Not started</th>'+
+      '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700" title="Where a Not-started work order goes automatically when the first minute of time is logged">Work started</th>'+
       '<th style="padding:8px 10px;width:32px"></th>'+
     '</tr></thead>'+
     '<tbody id="wo-status-tbody">'+
@@ -2151,6 +2154,18 @@ function renderMsWOStatuses() {
         '<td style="padding:8px 10px;text-align:center">'+
           '<label class="perm-toggle" style="margin:0 auto">'+
             '<input type="checkbox" '+(s.techDone?'checked':'')+' onchange="updateWOStatusTechDone('+i+',this.checked)">'+
+            '<span class="perm-slider"></span>'+
+          '</label>'+
+        '</td>'+
+        '<td style="padding:8px 10px;text-align:center">'+
+          '<label class="perm-toggle" style="margin:0 auto">'+
+            '<input type="checkbox" '+(s.notStarted?'checked':'')+' onchange="updateWOStatusAutoOpen('+i+',\'notStarted\',this.checked)">'+
+            '<span class="perm-slider"></span>'+
+          '</label>'+
+        '</td>'+
+        '<td style="padding:8px 10px;text-align:center">'+
+          '<label class="perm-toggle" style="margin:0 auto">'+
+            '<input type="checkbox" '+(s.workStarted?'checked':'')+' onchange="updateWOStatusAutoOpen('+i+',\'workStarted\',this.checked)">'+
             '<span class="perm-slider"></span>'+
           '</label>'+
         '</td>'+
@@ -2296,6 +2311,17 @@ function updateWOStatusTechDone(idx, val) {
   DB.woSettings._handoffSeeded = true;
   saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase();
   if (typeof renderWorkOrders === 'function') { try { renderWorkOrders(); } catch(e){} }
+}
+// r397 — "Not started" (nothing on it yet) / "Work started" (where the first logged minute moves it). One Work-started
+// status: ticking one clears the others. The database rule reads these flags (fn_wo_auto_open). Stamps _autoOpenSeeded.
+function updateWOStatusAutoOpen(idx, flag, val) {
+  var s = _getMsStatuses(); if (!s[idx] || (flag !== 'notStarted' && flag !== 'workStarted')) return;
+  if (flag === 'workStarted' && val) s.forEach(function(x, j){ if (j !== idx && x) x.workStarted = false; });
+  s[idx][flag] = !!val;
+  if (!DB.woSettings) DB.woSettings = {};
+  DB.woSettings._autoOpenSeeded = true;
+  saveDB(); if (typeof _pushSettingsToSupabase === 'function') _pushSettingsToSupabase();
+  if (flag === 'workStarted' && typeof renderMsWOStatuses === 'function') { try { renderMsWOStatuses(); } catch(e){} }
 }
 // r67 — company master toggle: hide handed-off WOs from field techs (default on).
 function updateWOHideTechDone(val) {

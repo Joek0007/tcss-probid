@@ -111,6 +111,7 @@ echo "── r390 lead duplicates ──"; node tests/lead_duplicates_r390.test.
 echo "── r391 website form → leads ──"; node tests/lead_website_form_r391.test.js
 echo "── r392 need ↔ offer link + date picker ──"; node tests/tool_need_offer_link_r392.test.js
 echo "── r394 tool need right now ──"; node tests/tool_need_right_now_r394.test.js
+echo "── r397 work order opens on the first minute ──"; node tests/wo_first_minute_auto_open_r397.test.js
 echo "── r362 one full sync at a time (prod tab freeze) ──"; node tests/sync_single_flight_r362.test.js
 echo "── r363 never compress a big DB on the page ──"; node tests/pack_never_blocks_main_r363.test.js
 echo "── r364 retired junk jobs leave the local cache ──"; node tests/retire_junk_jobs_r364.test.js

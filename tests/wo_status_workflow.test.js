@@ -32,6 +32,7 @@ eval(fn('_statusesSettableByUser'));
 eval(fn('_isWOLocked'));
 eval(fn('_woStatusIsFinished'));
 eval(fn('_inProgressStatusId'));
+eval(fn('_woNotStartedIds')); eval(fn('_woWorkStartedId'));   // r397: the flags-driven helpers (no flags here → today's NEW → In-Progress)
 eval(fn('autoPromoteWOStatus'));
 
 let pass=0, fail=0;

@@ -4,10 +4,10 @@
 
 // ---- CONSTANTS ----
 var WO_STATUSES = [
-  {id:'NEW',                                         color:'#ddd8d8',open:true, mobile:true },
-  {id:'Scheduled',                                   color:'#2196f3',open:true, mobile:true },
+  {id:'NEW',                                         color:'#ddd8d8',open:true, mobile:true, notStarted:true },   // r397: nothing on it yet
+  {id:'Scheduled',                                   color:'#2196f3',open:true, mobile:true, notStarted:true },
   {id:'OPEN',                                        color:'#4a86e8',open:true, mobile:true },
-  {id:'Open- "In Progress"',                         color:'#4a86e8',open:true, mobile:true },
+  {id:'Open- "In Progress"',                         color:'#4a86e8',open:true, mobile:true, workStarted:true },   // r397: first minute of time → here
   {id:'Open -- Waiting on Customer',                 color:'#928b8b',open:true, mobile:true },
   {id:'Open -- Action Needed',                       color:'#ffff00',open:true, mobile:true },
   {id:'On Hold',                                     color:'#ff9800',open:true, mobile:true },
@@ -89,6 +89,7 @@ function _getMyWOsAsJobs(techName) {
   var name = (techName||'').toLowerCase().trim();
   _ensureWOHandoffSeed();
   if (typeof _ensureWOStatusSeedExtras === 'function') _ensureWOStatusSeedExtras();
+  _ensureWOAutoOpenSeed();   // r397
   return (DB.workOrders||[])
     .filter(function(w){
       // r14: authoritative open check (was w.status==='Billed'||'Void', which missed Invoiced/No Charge/etc.)
@@ -354,6 +355,33 @@ function _ensureWOHandoffSeed(){
   }
   DB.woSettings._handoffSeeded = true;
 }
+// r397 (Joe 2026-12-06): "from the minute time is put against it, show it as open — automatic". Two flags on the status
+// list say which statuses mean "nothing on it yet" (notStarted) and which one it jumps to (workStarted). The DATABASE
+// applies the rule however the time arrives (fn_wo_auto_open triggers); the app uses the same flags for the instant
+// on-screen change. One-time seed for saved lists that predate the flags (never overrides a choice already made).
+function _ensureWOAutoOpenSeed(){
+  if (!DB.woSettings || DB.woSettings._autoOpenSeeded) return;
+  var list = DB.woSettings.statuses;
+  if (!Array.isArray(list) || !list.length) return;
+  var any = list.some(function(s){ return s && (s.notStarted != null || s.workStarted != null); });
+  if (!any) {
+    var ip = _inProgressStatusId();
+    list.forEach(function(s){
+      if (!s) return;
+      if (/^(new|scheduled)$/i.test(String(s.id || '').trim())) s.notStarted = true;
+      if (ip && s.id === ip) s.workStarted = true;
+    });
+  }
+  DB.woSettings._autoOpenSeeded = true;
+}
+function _woNotStartedIds(){
+  var ids = _getWOStatuses().filter(function(s){ return s && s.notStarted; }).map(function(s){ return String(s.id).trim().toLowerCase(); });
+  return ids.length ? ids : ['new'];   // before any flag is set: today's behaviour (NEW only)
+}
+function _woWorkStartedId(){
+  var w = _getWOStatuses().find(function(s){ return s && s.workStarted; });
+  return w ? w.id : (_inProgressStatusId() || 'OPEN');
+}
 
 // The configured "In Progress" status id (mobile + still-open), for auto-advance. Matched by name so it
 // follows the user's own settings; null if they have none.
@@ -490,6 +518,7 @@ function _woContactPhone(wo){
 function renderWorkOrders() {
   if (!DB.workOrders) DB.workOrders = [];
   _ensureWOHandoffSeed();   // r67: seed the hand-off flag on first run for pre-existing installs
+  _ensureWOAutoOpenSeed();  // r397: seed the not-started / work-started flags
   if (typeof _ensureWOStatusSeedExtras === 'function') _ensureWOStatusSeedExtras();   // r73: seed Scheduled + On Hold
   if (typeof _woEnsureTechDefault === 'function') _woEnsureTechDefault();   // r239b: default = ALL techs selected
 
@@ -2831,8 +2860,7 @@ function addWOLaborEntry() {
   var newLabor = { id:'wol-'+Date.now(), woId:woId, techName:techName.trim(), entryType:'work', hours:hours, notes:notes, clockIn:new Date().toISOString(), createdAt:new Date().toISOString() };
   DB.woLabor.push(newLabor);
   var woRec=(DB.workOrders||[]).find(function(w){return w.id===woId;});
-  if (woRec&&String(woRec.status||'').toLowerCase()==='new'){setWOStatus(woRec,'Open- "In Progress"',{noPush:true});var sel=document.getElementById('wo-status');if(sel)sel.value=woRec.status;}
-  autoPromoteWOStatus(woId);
+  autoPromoteWOStatus(woId);   // r397: one rule (flags) — the old inline NEW-only copy with a hard-coded status name is gone
   saveDB();
   // Push to Supabase so hours persist across reloads
   if (typeof _sb!=='undefined' && _sb) {
@@ -2868,6 +2896,7 @@ async function woStartTimer(type) {
   if (!_woCurrentId) { await saveWorkOrder(); }
   _woTimerType  = type;
   _woTimerStart = Date.now();
+  if (_woCurrentId) autoPromoteWOStatus(_woCurrentId);   // r397: the first minute counts — open at START, not when stopped
   var workBtn=document.getElementById('wo-timer-work-btn');
   var travBtn=document.getElementById('wo-timer-travel-btn');
   if(workBtn) workBtn.textContent = type==='work' ? '⏹ Stop Work Timer' : '▶ Work Timer';
@@ -2898,7 +2927,7 @@ function woStopTimer() {
   });
   // Auto-set status to Open
   var wo=(DB.workOrders||[]).find(function(w){return w.id===_woCurrentId;});
-  if(wo&&String(wo.status||'').toLowerCase()==='new'){setWOStatus(wo,'Open- "In Progress"',{noPush:true});var sel=document.getElementById('wo-status');if(sel)sel.value=wo.status;}
+  if (wo) autoPromoteWOStatus(wo.id);   // r397: flags-driven (already promoted at timer START; harmless if so)
   var disp=document.getElementById('wo-timer-display'); if(disp) disp.textContent='';
   var workBtn=document.getElementById('wo-timer-work-btn'); if(workBtn) workBtn.textContent='▶ Work Timer';
   var travBtn=document.getElementById('wo-timer-travel-btn'); if(travBtn) travBtn.textContent='🚗 Travel Timer';
@@ -4368,9 +4397,9 @@ function autoPromoteWOStatus(woId) {
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
   if (!wo) return;
   var cur = (wo.status||'').trim();
-  if (cur && cur.toUpperCase() !== 'NEW') return;      // r54: promote ONLY from NEW, never backward
-  // r54: promote to the configured "In Progress" status (Joe's lifecycle), not a hardcoded OPEN.
-  var ip = (typeof _inProgressStatusId==='function' && _inProgressStatusId()) || 'OPEN';
+  // r397: promote only from a "nothing on it yet" status (flag notStarted — NEW + Scheduled), never backward
+  if (cur && _woNotStartedIds().indexOf(cur.toLowerCase()) < 0) return;
+  var ip = _woWorkStartedId();   // r397: the flagged work-started status (was: the first status named "in progress")
   if (wo.status === ip) return;
   var prev = wo.status;
   wo.status = ip;
