@@ -1,4 +1,5 @@
 // r404 — Ctrl+S (⌘+S on a Mac) saves wherever there is a Save button (Joe 2026-12-06 2:33 PM: "allow the Ctrl-S keyboard
+// r405: windows drawn as their own full-screen layer (not .modal-overlay) now count as the front window — found in the r404 live check.
 // shortcut to be usable anywhere there is a save button for robust power users" — 2:56 PM "yes" to the plan).
 // Plan: claude/MAP-ctrl-s-save-shortcut-everywhere-2026-12-06.md · Addendum 3 rule 83.
 //
@@ -34,8 +35,25 @@ function _ksBlocked(){
   return Array.prototype.some.call(document.querySelectorAll('[data-ac]'), _ksVisible);
 }
 function _ksZ(el){ var z = parseInt((window.getComputedStyle ? getComputedStyle(el).zIndex : el.style.zIndex), 10); return isNaN(z) ? 0 : z; }
+// A window drawn as its own full-screen layer (position:fixed covering the screen) — Review & Send, the invoice email window,
+// per diem, user access, notification-rule builder, recurring billing windows … — not every window uses .modal-overlay
+// (found in the r404 live check: Ctrl+S in Review & Send pressed the Settings page's Save behind it). Hidden subtrees
+// (closed windows, inactive pages) are skipped whole, so the walk stays fast.
+function _ksCoverLayers(){
+  var out = [], W = window.innerWidth || 0, H = window.innerHeight || 0;
+  if (!document.createTreeWalker || !document.body || !W || !H) return out;
+  var tw = document.createTreeWalker(document.body, 1, { acceptNode: function(el){
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return 2;   // FILTER_REJECT: skip it and everything inside
+    if (cs.position === 'fixed') { var r = el.getBoundingClientRect(); if (r.width >= W * 0.9 && r.height >= H * 0.9) return 1; }
+    return 3;   // FILTER_SKIP: look inside
+  } });
+  while (tw.nextNode()) out.push(tw.currentNode);
+  return out;
+}
 function _ksFrontScope(){
   var open = Array.prototype.filter.call(document.querySelectorAll('.modal-overlay, [data-save-scope]'), _ksScopeOpen);
+  _ksCoverLayers().forEach(function(el){ if (open.indexOf(el) < 0) open.push(el); });
   if (open.length){
     open.sort(function(a, b){
       var d = _ksZ(a) - _ksZ(b); if (d) return d;

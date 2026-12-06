@@ -48,9 +48,11 @@ ok('stands down for an in-app question, the PIN lock, or no one signed in', /app
 ok('it CLICKS the real button (same checks and messages as the mouse)', /btn\.click\(\);/.test(sk) && !/window\[[^\]]*save/i.test(sk));
 ok('focus leaves the box before the click (so its change is counted) and comes back after', /a\.blur\(\);\s*btn\.click\(\);\s*setTimeout\(function\(\)\{ if \(a && a\.isConnected/.test(sk));
 ok('front window = highest layer, then the later one in the page; otherwise the open page', /\.modal-overlay, \[data-save-scope\]/.test(sk) && /_ksZ\(a\) - _ksZ\(b\)/.test(sk) && /document\.querySelector\('\.page\.active'\)/.test(sk));
+ok('r405: windows drawn as their own full-screen layer count as the front window (Review & Send, per diem, user access …)', /function _ksCoverLayers\(\)/.test(sk) && /cs\.position === 'fixed'\) \{ var r = el\.getBoundingClientRect\(\); if \(r\.width >= W \* 0\.9 && r\.height >= H \* 0\.9\) return 1;/.test(sk) && /_ksCoverLayers\(\)\.forEach\(function\(el\)\{ if \(open\.indexOf\(el\) < 0\) open\.push\(el\); \}\);/.test(sk));
+ok('hidden windows and pages are skipped whole (fast)', /if \(cs\.display === 'none' \|\| cs\.visibility === 'hidden'\) return 2;/.test(sk));
 ok('nothing to press → a plain message, nothing else happens', /showToast\('Nothing to save on this screen', 'info'\)/.test(sk));
 ok('save buttons explain the shortcut on hover', /b\.title = 'Save \(' \+ _ksHint\(\) \+ '\)'/.test(sk));
-['_ksVisible','_ksScopeOpen','_ksBlocked','_ksFrontScope','_ksMainSave','_ksOnKey','_ksIsSaveKey'].forEach(n => {
+['_ksVisible','_ksCoverLayers','_ksScopeOpen','_ksBlocked','_ksFrontScope','_ksMainSave','_ksOnKey','_ksIsSaveKey'].forEach(n => {
   const c = files.reduce((t, f) => t + (R(f).match(new RegExp('function ' + n + '\\(', 'g')) || []).length, 0);
   ok(n + ' is declared exactly once (rule 69)', c === 1, String(c));
 });
