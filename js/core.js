@@ -1444,6 +1444,7 @@ qqStage4Init();
     var mob = document.getElementById('mob-'+id);
     if (mob) mob.classList.add('active');
   }
+  var mobf = document.getElementById('mobf-'+id); if (mobf) mobf.classList.add('active');   // r388: favorites bar
   // Close mobile sidebar after navigation
   if (document.body.classList.contains('is-mobile')) {
     var sidebar = document.getElementById('sidebar');
@@ -2247,10 +2248,51 @@ function initMenuChrome() {
 
 // Overlay the user's favorites / hidden / collapsed on top of the role-based
 // visibility that enforceNavPermissions() has just set.
+// r388 (Dawn 2026-12-05): the phone's bottom bar = the person's FIRST 4 STARRED pages they may open, plus ☰ More for
+// everyone. Same visibility rule as the Favorites menu group (a side-menu item hidden by role / module switch / the person
+// is never surfaced) + the page-access check that blocks navigation. No usable favorites → the role's default bar.
+var MOB_NAV_MAX = 4;
+function _mobFavPages(){
+  var eff = (typeof _effPrefs === 'function' && _uiPrefsLoaded) ? _effPrefs() : null;
+  var fav = (eff && eff.favorites) || [], out = [];
+  var sidebar = document.getElementById('sidebar');
+  for (var i = 0; i < fav.length && out.length < MOB_NAV_MAX; i++) {
+    var page = fav[i];
+    var src = sidebar ? Array.prototype.find.call(sidebar.querySelectorAll('.nav-item[data-page="' + page + '"]'), function(el){ return !el.closest('#nav-fav-items'); }) : null;
+    if (!src || src.style.display === 'none') continue;
+    if (typeof _canAccessPage === 'function' && !_canAccessPage(page)) continue;
+    var ic = src.querySelector('.nav-icon'), label = '';
+    Array.prototype.forEach.call(src.childNodes, function(n){ if (n.nodeType === 3) label += n.textContent; });
+    out.push({ page: page, icon: ic ? ic.textContent : '•', label: (label || page).trim() });
+  }
+  return out;
+}
+function renderMobileNav(){
+  var nav = document.getElementById('mobile-nav'); if (!nav) return;
+  Array.prototype.forEach.call(nav.querySelectorAll('.mob-fav'), function(el){ el.remove(); });
+  var favs = _mobFavPages(), more = document.getElementById('mob-more');
+  var isTech = (typeof _activeRole !== 'undefined' && _activeRole === 'helper_tech');   // role default only (pre-r388 behaviour)
+  Array.prototype.forEach.call(nav.querySelectorAll('.mob-role-default'), function(el){ el.style.display = (!favs.length && !isTech) ? '' : 'none'; });
+  Array.prototype.forEach.call(nav.querySelectorAll('.mob-role-tech'), function(el){ el.style.display = (!favs.length && isTech) ? '' : 'none'; });
+  favs.forEach(function(f){
+    var d = document.createElement('div');
+    d.className = 'mob-nav-item mob-fav'; d.id = 'mobf-' + f.page;
+    d.setAttribute('onclick', "mobileNav('" + f.page.replace(/[^a-z0-9_-]/gi, '') + "')");
+    d.innerHTML = '<span class="mob-icon"></span>';
+    d.firstChild.textContent = f.icon;
+    d.appendChild(document.createTextNode(f.label.length > 10 ? f.label.split(/\s+/)[0] : f.label));
+    nav.insertBefore(d, more || null);
+  });
+  if (more) more.style.display = '';   // ☰ More for everyone (helper techs had no way to the rest of the menu)
+  try { var cur = (location.hash.match(/^#\/([^/?]+)/) || [])[1]; var a = cur && document.getElementById('mobf-' + cur); if (a) a.classList.add('active'); } catch(e){}
+}
+window.renderMobileNav = renderMobileNav;
+
 function applyUserMenuPrefs() {
   if (!_uiPrefsLoaded) return;
   var sidebar = document.getElementById('sidebar');
   if (!sidebar) return;
+  setTimeout(function(){ try { renderMobileNav(); } catch(e){} }, 0);   // r388: the bottom bar follows the favorites
   var eff = _effPrefs();
   var fav = eff.favorites || [], hidden = eff.hidden || [], collapsed = eff.collapsed || [];
 

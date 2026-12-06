@@ -346,6 +346,7 @@ async function ldApplyNav(force){
   if (cos.length) el.style.removeProperty('display'); else el.style.setProperty('display', 'none', 'important');
   var g = el.closest('.nav-group');
   if (g) { var any = Array.prototype.some.call(g.querySelectorAll('.nav-item[data-page]'), function(x){ return x.style.display !== 'none'; }); g.style.display = any ? '' : 'none'; }
+  if (typeof renderMobileNav === 'function') renderMobileNav();   // r388: a starred Leads page follows the module switch on the phone bar too
 }
 
 async function renderLeadsPage(){

@@ -4522,8 +4522,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <label>What do you need? *</label>
       <input id="need-item" placeholder="e.g. Wire stripper, Fluke tester, 6ft ladder...">
       <div style="margin-top:10px"><label>Who needs it? *</label>
-      <input id="need-requester" list="need-team-list" placeholder="Your name">
-      <datalist id="need-team-list"></datalist></div>
+      <select id="need-requester"></select><!-- r388: a real teammate (pre-set to you) — never free text -->
+      <div style="font-size:11px;color:#78909c;margin-top:3px">Pick someone else if you're asking for a teammate — they become the borrower.</div></div>
       <div style="margin-top:10px"><label>When do you need it?</label>
       <input id="need-when" placeholder="e.g. Today, this afternoon, by 8am tomorrow"></div>
       <div style="margin-top:10px"><label>Job / Location (optional)</label>
@@ -8235,16 +8235,16 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r382"></script>
+<script src="js/core.js?v=r388"></script>
 <script src="js/quotes.js?v=r378"></script>
 <script src="js/sites.js?v=r373"></script>
-<script src="js/leads.js?v=r387"></script>
+<script src="js/leads.js?v=r388"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
 <script src="js/tools_db.js?v=20261111r125toolidstable"></script>
 <script src="js/checkouts_db.js?v=20261114r131wolink"></script>
 <script src="js/collections_db.js?v=r357"></script>
-<script src="js/tools.js?v=r383"></script>
+<script src="js/tools.js?v=r388"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
 <script src="js/field.js?v=r366"></script>
 <script src="js/crm.js?v=r384"></script>
@@ -8273,7 +8273,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r334"></script>
-  <script src="js/auth.js?v=r384"></script>
+  <script src="js/auth.js?v=r388"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -10003,7 +10003,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r387';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r388';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-05';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

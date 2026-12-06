@@ -1873,6 +1873,7 @@ function _tlIsForMe(l){
 }
 function _tlIsMine(l){
   var em=_tlEmail();
+  if (em && l.neededByEmail && _tlNorm(l.neededByEmail)===em) return true;   // r388: the teammate a need was posted for
   if (em && (l.postedByEmail || l.offeredByEmail)) return _tlNorm(l.postedByEmail)===em || _tlNorm(l.offeredByEmail)===em;
   return _tlNorm(l.postedBy)===_tlNorm(_tlMyName()) || _tlNorm(l.offeredBy)===_tlNorm(_tlMyName());
 }
@@ -1939,7 +1940,8 @@ function renderToolLoansTab() {
 
     // Main description
     var desc = isNeed
-      ? '<strong>'+escHtml(l.postedBy||'')+'</strong> needs a <strong>'+escHtml(l.itemDescription||'')+'</strong>'
+      ? '<strong>'+escHtml(l.neededBy||l.postedBy||'')+'</strong> needs a <strong>'+escHtml(l.itemDescription||'')+'</strong>'+
+        (l.neededBy && l.postedBy && _tlNorm(l.neededBy)!==_tlNorm(l.postedBy) ? ' <span style="color:#78909c;font-size:12px">(posted by '+escHtml(l.postedBy)+')</span>' : '')
       : '<strong>'+escHtml(l.offeredBy||'')+'</strong> is offering to loan a <strong>'+escHtml(l.offeredToolName||l.itemDescription||'')+'</strong> to <strong>'+escHtml(l.recipientName||'')+'</strong>';
 
     var meta = [];
@@ -2001,25 +2003,36 @@ function renderToolLoansTab() {
 
 // SCENARIO A — Post a Need
 function openNeedPostModal() {
-  var teamOpts = (DB.team||[]).map(function(m){ return '<option value="'+escHtml(m.name)+'">'+escHtml(m.name)+'</option>'; }).join('');
-  var el = document.getElementById('need-team-list');
-  if (el) el.innerHTML = teamOpts;
-  ['need-item','need-requester','need-when','need-job'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
+  // r388 (Dawn 2026-12-05): "Who needs it?" is a real teammate, pre-set to me — free text let a need say "Joe" while only
+  // the poster could manage it. The person picked becomes the borrower (see _tlIsMine / openOfferOnNeedModal).
+  var team = (DB.team||[]).filter(function(m){ return m && m.name && m.active !== false; })
+    .slice().sort(function(a,b){ return String(a.name).localeCompare(String(b.name)); });
+  var me = _tlTeamByAny(_tlEmail()) || _tlTeamByAny(_tlMyName());
+  var sel = document.getElementById('need-requester');
+  if (sel) {
+    sel.innerHTML = (me ? '' : '<option value="">— pick who needs it —</option>') + team.map(function(m){
+      return '<option value="'+escHtml(String(m.id))+'"'+(me && m.id===me.id ? ' selected' : '')+'>'+escHtml(m.name)+(me && m.id===me.id ? ' (me)' : '')+'</option>'; }).join('');
+  }
+  ['need-item','need-when','need-job'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
   openModal('modal-post-need');
 }
 
 function submitNeedPost() {
   var item      = ((document.getElementById('need-item')||{}).value||'').trim();
   var requester = ((document.getElementById('need-requester')||{}).value||'').trim();
+  var who = requester ? _tlTeamByAny(requester) : null;   // r388: must be a real teammate
   if (!item)      { showToast('Please describe what you need','error'); return; }
-  if (!requester) { showToast('Please enter your name','error'); return; }
+  if (!who)       { showToast('Pick who needs it from the team list','error'); return; }
   var loan = {
     id:              'tl-'+Date.now(),
     type:            'need',
     status:          'open',
-    postedBy:        requester,
+    postedBy:        _tlMyName(),                          // r388: the poster is always the signed-in person
     postedById:      (_currentUser&&_currentUser.id)||'',
     postedByEmail:   _tlEmail(),
+    neededBy:        who.name||'',                         // r388: who the tool is for (the borrower)
+    neededById:      who.id||'',
+    neededByEmail:   String(who.email||'').trim().toLowerCase(),
     postedAt:        getTodayISO(),
     itemDescription: item,
     whenNeeded:      (document.getElementById('need-when')||{}).value||'',
@@ -2128,7 +2141,7 @@ function openOfferOnNeedModal(loanId) {
   openInitiateLoanModal();
   setTimeout(function(){
     var recip = document.getElementById('offer-recipient');
-    var pm = _tlTeamByAny(loan.postedById||loan.postedByEmail||loan.postedBy);
+    var pm = _tlTeamByAny(loan.neededById||loan.neededByEmail||loan.neededBy||'') || _tlTeamByAny(loan.postedById||loan.postedByEmail||loan.postedBy);   // r388: the offer goes to whoever NEEDS it
     if (recip) recip.value = pm ? pm.id : '';
     var note = document.getElementById('offer-note');
     if (note) note.value = 'Responding to need: '+loan.itemDescription;

@@ -1388,6 +1388,7 @@ function applyRolePermissions(role) {
   });
   // Enforce immediately on login
   enforceNavPermissions();
+  if (typeof renderMobileNav === 'function') setTimeout(renderMobileNav, 0);   // r388: favorites + ☰ More (after the nav is enforced)
   if (role === 'owner') setTimeout(renderPermissionsEditor, 200);
 }
 
@@ -4691,7 +4692,7 @@ function mobileNav(page) {
   // Update bottom nav active state
   var items = document.querySelectorAll('.mob-nav-item');
   items.forEach(function(item){ item.classList.remove('active'); });
-  var active = document.getElementById('mob-' + page);
+  var active = document.getElementById('mobf-' + page) || document.getElementById('mob-' + page);   // r388: favorites bar first
   if (active) active.classList.add('active');
   // Navigate
   goPage(page);
