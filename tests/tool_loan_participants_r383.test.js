@@ -20,7 +20,7 @@ function getToolLoans(){ return rows; }
 function _tlSave(l){ saved.push(JSON.parse(JSON.stringify(l))); return Promise.resolve(true); }
 function renderToolLoansTab(){} function closeModal(){} async function showConfirm(){ return true; }
 var document = { getElementById: function(id){ return id==='accept-loan-id' ? { value: 'L1' } : null; } };
-['_tlNorm','_tlMyName','_tlEmail','_tlIsForMe','_tlIsMine','_tlInLoan','_tlCanMove','_tlStamp','_tlWho','_tlRefuse',
+['_tlNorm','_tlMyName','_tlEmail','_tlIsForMe','_tlIsMine','_tlInLoan','_tlCanMove','_tlStamp','_tlWho','_tlDay','_tlRefuse',
  'acceptLoanOffer','declineLoan','activateLoan','returnLoan','cancelLoan'].forEach(n => eval(fn(n).replace(/^(async )?function (\w+)/, (m,a,b) => b + ' = ' + (a||'') + 'function')));
 const LISA = { full_name:'Lisa Lammonds', email:'lisa@tcss.com' }, DAWN = { full_name:'Dawn Brown', email:'dawnb@tcss.com' },
       PT = { full_name:'Pretend Technician Dawn', email:'d_brown6972@yahoo.com' };
@@ -43,7 +43,7 @@ function loan(o){ return Object.assign({ id:'L1', type:'offer', offeredBy:'Lisa 
   acceptLoanOffer(); ok('Dawn accepts → acceptedBy Dawn + email', saved[0] && saved[0].status==='accepted' && saved[0].acceptedBy==='Dawn Brown' && saved[0].acceptedByEmail==='dawnb@tcss.com');
   activateLoan('L1'); ok('Dawn picks up → pickedUpBy Dawn', saved[1] && saved[1].status==='active' && saved[1].pickedUpBy==='Dawn Brown');
   _currentUser = LISA; returnLoan('L1'); ok('Lisa marks returned → returnedBy Lisa', saved[2] && saved[2].status==='returned' && saved[2].returnedBy==='Lisa Lammonds' && saved[2].returnedByEmail==='lisa@tcss.com');
-  ok('card line names who did each step', /Accepted by Dawn Brown \(2026-12-05\).*Picked up — marked by Dawn Brown.*Returned — marked by Lisa Lammonds/.test(_tlWho(rows[0])));
+  ok('card line names who did each step', /Accepted by Dawn Brown \(Sat, Dec 5\).*Picked up — marked by Dawn Brown.*Returned — marked by Lisa Lammonds/.test(_tlWho(rows[0])));
   // offer on a need: only the poster accepts; a declined offerer is no longer "in" the loan
   _currentUser = DAWN; rows = [{ id:'L1', type:'need', status:'offered', postedBy:'Dawn Brown', postedByEmail:'dawnb@tcss.com', offeredBy:'Pretend Technician Dawn', offeredByEmail:'d_brown6972@yahoo.com' }]; saved = [];
   declineLoan('L1'); ok('declining a need offer clears the offerer email', saved[0] && saved[0].offeredByEmail==='' && saved[0].status==='open');

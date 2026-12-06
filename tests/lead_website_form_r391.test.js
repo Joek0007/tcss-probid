@@ -84,7 +84,7 @@ var all = fs.readdirSync(__dirname + '/../js').filter(f => f.endsWith('.js')).ma
 ok('new global functions declared exactly once (rule 69)', names.every(n => (all.match(new RegExp('function ' + n + '\\(', 'g')) || []).length === 1));
 var mine = leads.slice(leads.indexOf('// ── r391 (4g part 2)'), leads.indexOf('function ldcCopyWebSnippet'));
 ok('no company, person or domain hardwired in the new code (rule 58)', !/['"](TCSS|DCC)['"]|tcss\.com|Kucinski/i.test(mine + fnSrc));
-ok('build r391: leads + notifrules tokens, APP_BUILD and SHELL_VERSION', /js\/leads\.js\?v=r391/.test(html) && /js\/notifrules\.js\?v=r391/.test(html) && /APP_BUILD = 'v9 · r391'/.test(html) && /SHELL_VERSION = 'r391'/.test(sw));
+ok('build r391 or later: leads + notifrules tokens r391+, APP_BUILD / SHELL_VERSION a build number', /js\/leads\.js\?v=r(39[1-9]|[4-9]\d\d)/.test(html) && /js\/notifrules\.js\?v=r(39[1-9]|[4-9]\d\d)/.test(html) && /APP_BUILD = 'v9 · r\d+'/.test(html) && /SHELL_VERSION = 'r\d+'/.test(sw));
 if (sql) {
   ok('SQL file says where to run it', /^-- RUN ON: PROD only — staging already applied by Claude/.test(sql));
   ok('only the server can call it: revoked from public, anon and signed-in users; granted to service_role', /revoke all on function public\.lead_inbound_create\([^)]*\) from public, anon, authenticated;/.test(sql) && /grant execute on function public\.lead_inbound_create\([^)]*\) to service_role;/.test(sql));

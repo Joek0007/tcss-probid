@@ -1889,10 +1889,22 @@ function _tlStamp(loan, step){   // record WHO did each step (name + login email
 }
 function _tlWho(l){
   var parts = [];
-  if (l.acceptedBy) parts.push('Accepted by ' + l.acceptedBy + (l.acceptedAt ? ' (' + l.acceptedAt + ')' : ''));
-  if (l.pickedUpBy) parts.push('Picked up — marked by ' + l.pickedUpBy + (l.pickedUpAt ? ' (' + l.pickedUpAt + ')' : ''));
-  if (l.returnedBy) parts.push('Returned — marked by ' + l.returnedBy + (l.returnedAt ? ' (' + l.returnedAt + ')' : ''));
+  if (l.acceptedBy) parts.push('Accepted by ' + l.acceptedBy + (l.acceptedAt ? ' (' + _tlDay(l.acceptedAt) + ')' : ''));
+  if (l.pickedUpBy) parts.push('Picked up — marked by ' + l.pickedUpBy + (l.pickedUpAt ? ' (' + _tlDay(l.pickedUpAt) + ')' : ''));
+  if (l.returnedBy) parts.push('Returned — marked by ' + l.returnedBy + (l.returnedAt ? ' (' + _tlDay(l.returnedAt) + ')' : ''));
+  if (l.filledBy)   parts.push('Filled by ' + l.filledBy + (l.filledAt ? ' (' + _tlDay(l.filledAt) + ')' : ''));   // r392
   return parts.join(' · ');
+}
+// r392 (Dawn 2026-12-05): a stored calendar date reads "Mon, Dec 7"; anything else (old typed text like "Monday") as written.
+function _tlDay(v){
+  var t = String(v == null ? '' : v).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  var d = (typeof calDate === 'function') ? calDate(t) : new Date(t + 'T00:00:00');
+  return isNaN(d) ? t : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+// r392: offers made with "Offer My Tool" on a need carry needId; these are that need's offers still waiting for an answer.
+function _tlPendingOffers(need){
+  return getToolLoans().filter(function(o){ return o.type === 'offer' && o.needId === need.id && o.status === 'open'; });
 }
 function _tlRefuse(){ if (typeof showToast === 'function') showToast('Only the people in this loan (or the office) can change it.', 'error', 4500); }
 function _tlTeamByAny(v){
@@ -1916,7 +1928,7 @@ function renderToolLoansTab() {
   }
 
   var active   = loans.filter(function(l){ return l.status==='open'||l.status==='offered'||l.status==='accepted'||l.status==='active'; });
-  var finished = loans.filter(function(l){ return l.status==='returned'||l.status==='cancelled'; });
+  var finished = loans.filter(function(l){ return l.status==='returned'||l.status==='cancelled'||l.status==='filled'; });   // r392: filled needs
 
   function renderLoan(l) {
     var isNeed  = l.type === 'need';
@@ -1930,7 +1942,8 @@ function renderToolLoansTab() {
       accepted:  '<span style="background:#2e7d32;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">Accepted</span>',
       active:    '<span style="background:#2e7d32;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">🔄 Out on Loan</span>',
       returned:  '<span style="background:#546e7a;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">Returned</span>',
-      cancelled: '<span style="background:#546e7a;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">Cancelled</span>'
+      cancelled: '<span style="background:#546e7a;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">Cancelled</span>',
+      filled:    '<span style="background:#2e7d32;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;font-weight:700">✓ Filled</span>'
     }[l.status] || '';
 
     // Photo
@@ -1945,9 +1958,13 @@ function renderToolLoansTab() {
       : '<strong>'+escHtml(l.offeredBy||'')+'</strong> is offering to loan a <strong>'+escHtml(l.offeredToolName||l.itemDescription||'')+'</strong> to <strong>'+escHtml(l.recipientName||'')+'</strong>';
 
     var meta = [];
-    if (l.whenNeeded)    meta.push('📅 '+l.whenNeeded);
-    if (l.jobName)       meta.push('📍 '+l.jobName);
-    if (l.expectedReturn) meta.push('Return by: '+l.expectedReturn);
+    if (l.whenNeeded)    meta.push('📅 Needed '+escHtml(_tlDay(l.whenNeeded)));   // r392: escaped + readable date
+    if (l.jobName)       meta.push('📍 '+escHtml(l.jobName));
+    if (l.expectedReturn) meta.push('Return by '+escHtml(_tlDay(l.expectedReturn)));
+    if (isNeed && l.status==='open') {   // r392: offers waiting on this need
+      var po = _tlPendingOffers(l);
+      if (po.length) meta.push('<strong style="color:#1565c0">Offer pending from '+po.map(function(o){ return escHtml(o.offeredBy||''); }).join(', ')+'</strong>');
+    }
     if (l.offeredBy && isNeed && l.status==='offered') meta.push('Offer from: '+l.offeredBy);
 
     // Actions
@@ -2014,6 +2031,7 @@ function openNeedPostModal() {
       return '<option value="'+escHtml(String(m.id))+'"'+(me && m.id===me.id ? ' selected' : '')+'>'+escHtml(m.name)+(me && m.id===me.id ? ' (me)' : '')+'</option>'; }).join('');
   }
   ['need-item','need-when','need-job'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
+  var wn = document.getElementById('need-when'); if (wn && typeof getTodayISO === 'function') wn.min = getTodayISO();   // r392: calendar, no past days
   openModal('modal-post-need');
 }
 
@@ -2054,6 +2072,7 @@ function openInitiateLoanModal() {
     ? '<optgroup label="Your Personal Tools">'+myTools.map(function(t){ return '<option value="'+escHtml(t.id)+'">'+escHtml(t.name)+(t.tag?' ('+t.tag+')':'')+'</option>'; }).join('')+'</optgroup>'
     : '';
 
+  document.getElementById('modal-offer-loan-body').removeAttribute('data-need-id');   // r392: a plain offer never inherits an old need
   document.getElementById('modal-offer-loan-body').innerHTML =
     '<p style="font-size:13px;color:#546e7a;margin-bottom:14px">You\'re offering to loan a tool to a colleague. They\'ll need to accept and take responsibility before it\'s official.</p>'+
     '<label>Who are you loaning to? *</label>'+
@@ -2127,6 +2146,9 @@ function submitLoanOffer() {
     expectedReturn:  (document.getElementById('offer-return')||{}).value||'',
     note:            (document.getElementById('offer-note')||{}).value||''
   };
+  // r392: "Offer My Tool" on a need links the offer to it (the id was stored but never read before r392)
+  var needId = (document.getElementById('modal-offer-loan-body')||{getAttribute:function(){return '';}}).getAttribute('data-need-id') || '';
+  if (needId && getToolLoans().some(function(n){ return n.id === needId && n.type === 'need'; })) loan.needId = needId;
   _tlSave(loan).then(function(ok){ if(!ok) return;
     closeModal('modal-offer-loan');
     switchToolTab('borrows');
@@ -2189,10 +2211,16 @@ function acceptLoanOffer() {
   loan.status     = 'accepted';
   loan.acceptedAt = getTodayISO();
   _tlStamp(loan, 'accepted');
-  _tlSave(loan).then(function(ok){ if(!ok) return;
+  _tlSave(loan).then(async function(ok){ if(!ok) return;
+    // r392: accepting an offer that answers a need closes that need ("Filled") — no second card to clean up
+    var need = loan.needId ? getToolLoans().find(function(n){ return n.id === loan.needId && n.type === 'need'; }) : null;
+    if (need && need.status === 'open') {
+      need.status = 'filled'; need.filledAt = getTodayISO(); need.filledBy = loan.offeredBy || ''; need.filledByOfferId = loan.id;
+      await _tlSave(need);
+    }
     closeModal('modal-accept-loan');
     renderToolLoansTab();
-    showToast('Loan accepted — click Mark as Picked Up when you have it','success');
+    showToast('Loan accepted — click Mark as Picked Up when you have it' + (need ? ' (your need is marked filled)' : ''),'success');
   });
 }
 
