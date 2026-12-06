@@ -137,4 +137,5 @@ echo "── r404 proposal email message ──"; node tests/proposal_email_mess
 echo "── r406 Invoice Editor plain Save ──"; node tests/invoice_plain_save_r406.test.js
 echo "── r407 invoice save keeps its fields and status ──"; node tests/invoice_save_keeps_fields_status_r407.test.js
 echo "── r408 a save during a sync still reaches the cloud ──"; node tests/save_during_sync_r408.test.js
+echo "── r409 step 5 client: refresh by permission, saved copy per person ──"; node tests/step5_client_cache_owner_r409.test.js
 echo "✅ all tests passed"

@@ -1152,7 +1152,9 @@ async function signOut() {
   clearTimeout(_sessionTimer);
   // Fire push in background but don't wait — reload immediately
   if (_sb) {
-    try { pushAllToCloud(); } catch(e) {}
+    // r409: wait (up to 10 s) for pending changes to reach the cloud — the saved copy is now per person, so changes left
+    // unsent here would be set aside when the next person signs in on this browser
+    try { await Promise.race([Promise.resolve(pushAllToCloud()), new Promise(function(r){ setTimeout(r, 10000); })]); } catch(e) {}
     try { await _sb.auth.signOut(); } catch(e) {}
   }
   window.location.reload();
@@ -1223,6 +1225,7 @@ async function loadCurrentUserProfile() {
   }
   if (res.data) {
     _currentUser = res.data;
+    try { if (typeof _cacheOwnerCheck === 'function') _cacheOwnerCheck(uid); } catch(e){}   // r409: this browser's saved copy is this person's
     // r383: profiles has no email column, so the signed-in person's email was never on _currentUser — every
     // email-based identity check (tool loans, the DCC-default letterhead list) silently fell back to names.
     // Carry the login email from the auth session (in memory + in the offline cache).
@@ -1274,6 +1277,7 @@ async function loadCurrentUserProfile() {
     } catch(e){}
     if (_cachedProfile) {
       _currentUser = _cachedProfile;
+      try { if (typeof _cacheOwnerCheck === 'function') _cacheOwnerCheck(uid); } catch(e){}   // r409
       if (_currentUser.role === 'office') _currentUser.role = 'back_office';
       applyRolePermissions(_currentUser.role);
       updateUserBadge(_currentUser);
@@ -1698,7 +1702,14 @@ async function _syncAllFromCloudImpl(silent) {
   // (ig) snapshot settings baseline so the field-level merge push can send only changed keys
   try { window.__settingsBaseline = (typeof _settingsSnapshot==='function') ? _settingsSnapshot() : null; } catch(e){ window.__settingsBaseline = null; }
 
-  if (_currentUser.role !== 'helper_tech' && _currentUser.role !== 'lead_tech') {
+  // r409 (step 5): customers + contacts are pulled for ANYONE allowed to view customers — decided by the one permission
+  // matrix (rule 75), not by role. With the database filter (company_scope, rule 87) the pull returns only the person's own
+  // customers, and the keep rule drops the rest from the screen. Before, technicians never pulled them, so their lists were
+  // whatever this browser had cached (measured 2026-12-06: Test Tech saw all 2,009 customers the API no longer gave him).
+  var _fullPull = (_currentUser.role !== 'helper_tech' && _currentUser.role !== 'lead_tech');
+  var _custPull = _fullPull || (typeof hasPermission === 'function' && hasPermission('cust.view'));
+  if (_custPull) {
+    if (_fullPull) { // r409: quotes stay office-only until the quotes table gets its own filter (rule 60)
 
     // 2. Quotes
     try {
@@ -1819,6 +1830,7 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('quotes: '+e.message); }
 
+    } // r409: end full-office pull (part 1)
     // 3. Customers
     try {
       var { data: custs, error: ce } = await _sbSelectAll(function(){ return _sb.from('customers').select('*').eq('is_active', true).is('deleted_at', null).order('name'); });
@@ -1840,6 +1852,7 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('customers: '+e.message); }
 
+    if (_fullPull) { // r409: catalog / templates / margin floors stay office-only, as before
     // 4. Catalog
     try {
       var { data: cat, error: cate } = await _sbSelectAll(function(){ return _sb.from('catalog').select('*').eq('is_active', true).order('name'); });
@@ -1888,6 +1901,7 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('margin_floors: '+e.message); }
 
+    } // r409: end full-office pull (part 2)
     // 7. Contacts  (r359: a row with deleted_at is deleted whatever is_active says — 20 prod contacts had both)
     try {
       var { data: conts, error: cone } = await _sbSelectAll(function(){ return _sb.from('contacts').select('*').eq('is_active', true).is('deleted_at', null).order('name'); });
@@ -1921,6 +1935,7 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('contacts: '+e.message); }
 
+    if (_fullPull) { // r409: everything below stays office-only, as before
     // 8. Jobs — RETIRED (r22). The jobs table was purged and is DB-insert-locked; the Work Order is
     // the unit now (see jobs-wo-integration-r13). Pulling it every sync was pure waste — it was part
     // of the old multi-second sync stall — so we no longer query it at all. DB.jobs stays an empty
@@ -2444,6 +2459,7 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('rfqs: '+e.message); }
 
+    } // r409: end full-office pull (part 3)
   }
 
   // r39 FIELD-TECH WORK ORDERS: helper_tech / lead_tech are intentionally excluded from the office

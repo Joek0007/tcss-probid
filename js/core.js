@@ -910,6 +910,31 @@ function _retireJunkJobs(){
     return junk.length;
   } catch(e){ return 0; }
 }
+// r409 (step 5): the saved copy on this browser belongs to ONE person. Measured 2026-12-06: after Test Owner used this
+// browser, Test Tech saw all 2,009 cached customers the database no longer gave him, and sign-out never cleared the copy.
+// Called once the signed-in person is known (loadCurrentUserProfile), before the first sync:
+//   • no owner stamp yet (older builds) → it becomes this person's copy;
+//   • stamped for this person → nothing to do;
+//   • stamped for SOMEONE ELSE → that copy is moved aside to IndexedDB (kept, never shown or sent — their unsent changes
+//     can't be sent as this person), and the app starts from an empty copy stamped for this person; the sync refills it.
+function _cacheOwnerCheck(uid){
+  try {
+    if (!uid) return 'none';
+    var owner = DB && DB._uid;
+    if (!owner) { DB._uid = uid; try { if (typeof _scheduleLocalPersist==='function') _scheduleLocalPersist(); } catch(e){} return 'adopted'; }
+    if (owner === uid) return 'ok';
+    var qk = 'quarantine_user_' + owner + '_' + _probidEnvName() + '_' + Date.now();
+    try { var raw = localStorage.getItem(DB_KEY); if (raw && typeof idbSet==='function') idbSet(qk, raw).catch(function(){}); } catch(e){}
+    try { localStorage.removeItem(_envKey('probid_unsent')); localStorage.removeItem(_envKey('probid_pendingPush')); localStorage.removeItem('probid_pendingPush'); } catch(e){}
+    try { localStorage.setItem(DB_KEY, _dbPack({ quotes: [], _uid: uid })); } catch(e){}
+    loadDB();
+    DB._uid = uid;
+    try { window._probidCacheQuarantined = { key: qk, fromUser: owner, toUser: uid }; } catch(e){}
+    console.warn('[r409] the saved copy on this browser belonged to another person — moved aside (' + qk + '); starting fresh from the cloud');
+    return 'quarantined';
+  } catch(e){ return 'error'; }
+}
+
 function loadDB() {
   try {
     const raw = localStorage.getItem(DB_KEY);
