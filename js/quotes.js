@@ -1152,6 +1152,8 @@ async function saveQQ() {
   // Upsert into DB.quotes — update if exists, insert if new
   if (!DB.quotes) DB.quotes = [];
   var idx = DB.quotes.findIndex(function(x){ return x.id === q.id; });
+  // r410: the editor rebuilds the quote from the form — carry the stored creator so a save never re-assigns who created it
+  if (idx >= 0 && DB.quotes[idx] && DB.quotes[idx].createdBy && !q.createdBy) q.createdBy = DB.quotes[idx].createdBy;
   if (idx >= 0) {
     DB.quotes[idx] = q;
   } else {

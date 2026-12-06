@@ -1793,6 +1793,7 @@ async function _syncAllFromCloudImpl(silent) {
             marginBypass: q.margin_bypass ? { enabled:true, by:q.margin_bypass_by||null, at:q.margin_bypass_at||null } : { enabled:false, by:null, at:null },
             notes: q.scope_notes,
             approvalToken: (q.approval_token || null),
+            createdBy: q.created_by || null,   // r410: keep the real creator (the push used to overwrite it with whoever saved)
             internalNotes: q.internal_notes,
             tc: q.quote_terms || null,
             priority: q.priority,
@@ -1845,7 +1846,7 @@ async function _syncAllFromCloudImpl(silent) {
         // (deleted) was kept whenever the cached copy lacked _synced, and re-sent as active (deleted-but-active zombie).
         var localOnlyCusts = (DB.customers||[]).filter(function(c){ return c.id && !cloudCustIds.has(String(c.id)) && delC.indexOf(String(c.id)) < 0 && (!cCloudComplete || _keepCloudMissing('customers', c)); });
         var cloudCusts = custs.map(function(c) {
-          return { id:c.id, name:c.name, company:c.company, email:c.email, phone:c.phone, phone2:c.phone_alt, address:c.address, street:c.street||null, city:c.city, state:c.state, zip:c.zip, defaultTerms:c.default_terms||null, taxExempt:!!c.tax_exempt, defaultTaxRate:(c.default_tax_rate!=null?c.default_tax_rate:null), hotNoteTech:c.hot_note_tech||null, hotNoteOffice:c.hot_note_office||null, officeAlertScope:c.office_alert_scope||null, invoicingContact:c.invoicing_contact||null, invoicingEmail:c.invoicing_email||null, defaultContactId:c.default_contact_id||null, partsMarkupPct:(c.parts_markup_pct!=null?c.parts_markup_pct:null), moduleAlerts:c.module_alerts||null, accountNumber:(c.account_number!=null?c.account_number:null), notes:c.notes, active:c.is_active, ownerCo:c.owner_co||null, assignedTo:c.assigned_to||null, createdAt:c.created_at, updatedAt:c.updated_at };   // r373: + ownerCo / assignedTo
+          return { id:c.id, name:c.name, company:c.company, email:c.email, phone:c.phone, phone2:c.phone_alt, address:c.address, street:c.street||null, city:c.city, state:c.state, zip:c.zip, defaultTerms:c.default_terms||null, taxExempt:!!c.tax_exempt, defaultTaxRate:(c.default_tax_rate!=null?c.default_tax_rate:null), hotNoteTech:c.hot_note_tech||null, hotNoteOffice:c.hot_note_office||null, officeAlertScope:c.office_alert_scope||null, invoicingContact:c.invoicing_contact||null, invoicingEmail:c.invoicing_email||null, defaultContactId:c.default_contact_id||null, partsMarkupPct:(c.parts_markup_pct!=null?c.parts_markup_pct:null), moduleAlerts:c.module_alerts||null, accountNumber:(c.account_number!=null?c.account_number:null), notes:c.notes, active:c.is_active, ownerCo:c.owner_co||null, assignedTo:c.assigned_to||null, createdBy: c.created_by || null /* r410 */, createdAt:c.created_at, updatedAt:c.updated_at };   // r373: + ownerCo / assignedTo
         });
         cloudCusts.forEach(function(cc){ _markConfirmed('customers', cc); }); // r32 content snapshot + r372 persisted baseline
         DB.customers = _lwwMerge(cloudCusts, DB.customers, localOnlyCusts);  // r26: LWW (keep newer local edits)
@@ -2772,7 +2773,7 @@ async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
       is_active: c.active !== false,
       ...(c.ownerCo ? { owner_co: c.ownerCo } : {}),          /* r373: omit-on-absent — an old cached copy can't null it */
       ...(c.assignedTo ? { assigned_to: c.assignedTo } : {}),
-      created_by: _currentUser.id
+      created_by: c.createdBy || _currentUser.id   // r410: the creator stays the creator
     });
     if (error) console.warn('[Customer Push]', error.message);
     else _markConfirmed('customers', c, _cSentH);   // r372: cloud confirmed THIS version (survives a reload)
@@ -3117,7 +3118,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       followup_date: q.followupDate || null,
       quote_extras: _quoteExtras(q),
       ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
-      created_by: _currentUser.id
+      created_by: q.createdBy || _currentUser.id   // r410: the creator stays the creator
     });
     if (error) { console.warn('[Quote Push]', error.message); return; }
     // Line items — atomic replace (same transaction guarantee as the full push).
@@ -3734,6 +3735,10 @@ async function pushAllToCloud() {
     // Push quotes
     for (var q of (DB.quotes || [])) {
       if (!q) continue;
+      // r410 (rule 88): a tab whose person lacks quote.create (central matrix — the same key the quotes/quote_line_items
+      // write policies enforce) never SENDS quotes: anything in its copy came from someone else (found 2026-12-06:
+      // Test Tech's tab re-sent 9 inherited quotes; one, Q-2028, was taken over through the approval-link policy)
+      if (typeof hasPermission === 'function' && !hasPermission('quote.create')) continue;
       if (!_officeSnapReady) continue;             // r34: no office push until the first pull rebuilt the snapshot (prevents the empty-snapshot reload clobber)
       if (!_officeDirty('quotes', q)) continue;   // r32: unchanged since last sync → skip (re-pushing could only clobber a newer copy)
       try {
@@ -3808,7 +3813,7 @@ async function pushAllToCloud() {
           followup_date: q.followupDate || null,
           quote_extras: _quoteExtras(q),
           ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
-          created_by: _currentUser.id
+          created_by: q.createdBy || _currentUser.id   // r410: the creator stays the creator
         });
         _pushErr('quote '+(q.num||qId), _qUp);
 
@@ -3950,7 +3955,7 @@ async function pushAllToCloud() {
           is_active: c.active !== false,
           ...(c.ownerCo ? { owner_co: c.ownerCo } : {}),          /* r373 omit-on-absent */
           ...(c.assignedTo ? { assigned_to: c.assignedTo } : {}),
-          created_by: _currentUser.id
+          created_by: c.createdBy || _currentUser.id   // r410: the creator stays the creator
         });
         _pushErr('customer '+(c.name||cId), _cUp);
         if (!(_cUp && _cUp.error)) _markConfirmed('customers', c, _cSentH2);   // r32 + r372 persisted baseline

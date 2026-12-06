@@ -776,6 +776,13 @@ function openQuoteForCustomer(customerName) {
   setTimeout(function(){
     // Clear again after navigation (in case goPage re-renders with stale data)
     if (typeof clearQQ === 'function') clearQQ(true);   // r370: already cleared before navigating — never ask here (an in-app ask would wipe the customer filled in below)
+    // r410 (rule 67): a new quote from a customer's profile starts on THAT customer's company letterhead (when the
+    // letterhead picker offers that company) — the same rule and check as a quote made from a lead (leads.js).
+    var _bs = document.getElementById('qq-brand');
+    if (cust && cust.ownerCo && _bs && Array.prototype.some.call(_bs.options, function(o){ return o.value === cust.ownerCo; }) && typeof _applyBrandPickerGate === 'function') {
+      _applyBrandPickerGate(cust.ownerCo);
+      var _lr = document.getElementById('qq-lr'); if (_lr && typeof companyLaborRate === 'function') _lr.value = companyLaborRate(cust.ownerCo, 'Standard');
+    }
     var cnEl = document.getElementById('qq-cn');
     if (cnEl) {
       cnEl.value = customerName;
@@ -1056,6 +1063,7 @@ async function confirmConvertJob() {
     notes:         woNotes,
     quoteId:       qid,
     quoteNumber:   q.num||'',
+    brand:         (q.brand==='DCC'||q.brand==='TCSS') ? q.brand : null,   // r410 (rule 67): the WO keeps the quote's letterhead
     invoiceId:     null,
     createdBy:     (_currentUser&&_currentUser.id)||null,
     createdByName: (_currentUser&&_currentUser.full_name)||'System',

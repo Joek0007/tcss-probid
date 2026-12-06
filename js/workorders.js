@@ -1401,7 +1401,13 @@ function openWorkOrder(id) {
   sv('wo-tax-rate',       wo.taxRate||'');
   sv('wo-internal-notes', wo.internalNotes||'');
   // r214: brand picker — show the WO's saved brand (or the user's default if never set), gated by permission.
-  if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('wo', (wo.brand==='DCC'||wo.brand==='TCSS') ? wo.brand : ((typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS'));
+  // r410: a WO with no saved brand shows its linked QUOTE's letterhead before the person's default (rule 67).
+  if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('wo', (function(){
+    if (wo.brand==='DCC'||wo.brand==='TCSS') return wo.brand;
+    var _lq = wo.quoteId ? (DB.quotes||[]).find(function(x){ return x.id===wo.quoteId; }) : null;
+    if (_lq && (_lq.brand==='DCC'||_lq.brand==='TCSS')) return _lq.brand;
+    return (typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS';
+  })());
   if(typeof coMountPicker==='function') coMountPicker('wo-co-wrap','wo-co', wo.ownerCo || coInstaller());   // r373
 
   // Populate contacts for this customer
@@ -3633,6 +3639,9 @@ async function createWOInvoice() {
     due:'',
     jobId:job?job.id:null,
     woId:woId,
+    // r410 (rule 67): carry the source quote + letterhead — without these the editor fell back to TCSS for a DCC quote's invoice.
+    quoteId:wo.quoteId||null,
+    brand:(typeof _resolveInvoiceBrand==='function') ? _resolveInvoiceBrand({ quoteId:wo.quoteId||'', woId:woId }) : (wo.brand||null),
     woNum:wo.woNumber||'',   // r343: printed on the invoice (Dawn: 'we don't know what WO it was')
     job:{ name:(typeof _invClean==='function'?_invClean(wo.description||''):(wo.description||'')), customer:wo.customerName||'' },
     billEmail:(function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return c?(c.invoicingEmail||c.email||''):''; })(),
