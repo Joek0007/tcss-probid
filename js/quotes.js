@@ -1289,7 +1289,7 @@ function qtRowHtml(card, it, i){
     return '<div class="qt-row"><div style="flex:1">'+
       '<textarea id="qt-edit-ta" class="qt-edit-ta" rows="3">'+escHtml(it.text||'')+'</textarea>'+
       '<div class="qt-edit-actions">'+
-        '<button type="button" class="qt-mini pri" onclick="qtSaveEdit('+qtQ(card)+','+i+')">Save</button>'+
+        '<button data-save-main type="button" class="qt-mini pri" onclick="qtSaveEdit('+qtQ(card)+','+i+')">Save</button>'+
         '<button type="button" class="qt-mini" onclick="qtCancelEdit()">Cancel</button>'+
       '</div></div></div>';
   }
@@ -2657,7 +2657,8 @@ function _notesToEmailText(notes, isHtml) {
     .trim();
 }
 
-function buildEmailBody(q) {
+function buildEmailBody(q, intro) {
+  if (intro == null) intro = proposalIntroText(q);   // r404
   const s      = DB.settings || {};
   // (r188) DCC-flagged quote → text body carries DCC name/phone/email/web/address. TCSS unchanged.
   const _tb    = (typeof _brandFor==='function') ? _brandFor(q) : { cname:s.cname, cphone:s.cphone, cemail:s.cemail, cweb:s.cweb, caddr:s.caddr, _isDCC:false };
@@ -2684,8 +2685,7 @@ function buildEmailBody(q) {
   const lines = [];
   lines.push('Dear ' + contactGreeting + ',');
   lines.push('');
-  lines.push('Thank you for the opportunity to work with ' + ((q.cn||'your organization').replace(/\.+$/,'')) + '. Attached to this email is our proposal for your review.');
-  lines.push('');
+  if (String(intro).trim()) { lines.push(String(intro).trim()); lines.push(''); }   // r404: same sentence as the HTML copy
   lines.push('PROPOSAL DETAILS');
   lines.push('─────────────────────────────────────────');
   lines.push('  Quote Number:   ' + (q.num||''));
@@ -2751,7 +2751,8 @@ function _emLocality(a){
 
 // Build the branded, email-safe HTML body (table layout + inline styles for Outlook/Gmail).
 // Logo is loaded from the app's own hosted /assets/email-logo.png (data URLs don't render in email).
-function buildEmailBodyHTML(q){
+function buildEmailBodyHTML(q, intro){
+  if (intro == null) intro = proposalIntroText(q);   // r404
   var s = DB.settings || {};
   // (r188) DCC brand: a quote flagged brand==='DCC' renders the proposal email under the DCC
   // identity (name/address/phone/web/logo + signature company). Legacy/TCSS quotes are byte-unchanged.
@@ -2884,7 +2885,7 @@ function buildEmailBodyHTML(q){
     +'<div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#C8102E;font-weight:bold;font-family:Arial,Helvetica,sans-serif">Proposal Enclosed</div>'
     +'<div style="margin:8px 0 16px;font-size:19px;color:#0D2B4E;font-weight:bold;line-height:1.3;font-family:Georgia,\'Times New Roman\',serif">'+_emEsc(q.jn||'Your Proposal')+'</div>'
     +'<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#1f2733;font-family:Arial,Helvetica,sans-serif">Hi '+_emEsc(greet)+',</p>'
-    +'<p style="margin:0 0 4px;font-size:15px;line-height:1.6;color:#1f2733;font-family:Arial,Helvetica,sans-serif">Thank you for the opportunity to work with '+_emEsc((q.cn||'your organization').replace(/\.+$/,''))+'. Your detailed proposal is attached as a PDF for your review &mdash; a summary is below.</p>'
+    +(String(intro).trim() ? '<p style="margin:0 0 4px;font-size:15px;line-height:1.6;color:#1f2733;font-family:Arial,Helvetica,sans-serif">'+_emEsc(String(intro).trim()).replace(/\n/g,'<br>')+'</p>' : '')
   +'</td></tr>'
   // proposal details
   +'<tr><td style="padding:16px 32px 0">'
@@ -2995,6 +2996,38 @@ function proposalSubjectTpl(saved){
   return t;
 }
 if (typeof window !== 'undefined') window.proposalSubjectTpl = proposalSubjectTpl;
+// r404: the email's opening sentence (Joe 3:03 PM: "make the Settings box drive the email's opening sentence, plus an editable
+// message box in Review & Send"). Blank — or the filler text older builds put in the box (never used by any email) — = the
+// sentence the email has always used, so nothing a customer receives changes until someone types new wording.
+var PROPOSAL_INTRO_DEFAULT = 'Thank you for the opportunity to work with {customer}. Your detailed proposal is attached as a PDF for your review — a summary is below.';
+var _PROPOSAL_INTRO_OLD_FILLER = 'Please find attached your proposal for {job_name}. We appreciate the opportunity to earn your business.';
+function proposalIntroTpl(saved){
+  var t = String(saved == null ? '' : saved).trim();
+  if (!t || t === _PROPOSAL_INTRO_OLD_FILLER) return PROPOSAL_INTRO_DEFAULT;
+  return t;
+}
+// The quote's own company for {company}: a DCC-letterhead quote speaks as DCC, anything else as the tenant (never hardwired).
+function _proposalCompany(q){
+  var s = (typeof DB !== 'undefined' && DB.settings) || {};
+  var b = (typeof _brandFor === 'function') ? _brandFor(q) : { _isDCC:false };
+  return b._isDCC ? (b.cname || 'DCC') : (typeof coLabel === 'function' ? coLabel() : (s.cname || ''));
+}
+function proposalIntroText(q, tpl){
+  var t = (tpl == null) ? proposalIntroTpl(((typeof DB !== 'undefined' && DB.settings) || {}).sgBody) : String(tpl);
+  var first = q.contactName ? String(q.contactName).split(' ')[0] : (q.cn || 'there');
+  return t.split('{customer}').join(String(q.cn || 'your organization').replace(/\.+$/, ''))
+          .split('{contact}').join(first)
+          .split('{job_name}').join(q.jn || 'your project')
+          .split('{quote_num}').join(q.num || '')
+          .split('{company}').join(_proposalCompany(q) || '');
+}
+// The message for THIS send: what is in Review & Send's Message box when it is open, else the Settings default.
+function _proposalIntroForSend(q){
+  var box = (typeof document !== 'undefined') ? document.getElementById('eq-message') : null;
+  if (box && _emailQuoteData === q) return box.value;
+  return proposalIntroText(q);
+}
+if (typeof window !== 'undefined') { window.proposalIntroTpl = proposalIntroTpl; window.proposalIntroText = proposalIntroText; }
 
 function openEmailQuoteModal(q){
   var modal = document.getElementById('modal-email-quote');
@@ -3006,7 +3039,7 @@ function openEmailQuoteModal(q){
   var toEmail = _quoteRecipientEmail(q);
   // (r188) DCC-flagged quote → subject + from line read under the DCC brand.
   var _qb0 = (typeof _brandFor==='function') ? _brandFor(q) : {_isDCC:false};
-  var _co = _qb0._isDCC ? (_qb0.cname||'DCC') : (typeof coLabel==='function' ? coLabel() : (s.cname||'us'));
+  var _co = _proposalCompany(q) || 'us';   // r404: one company helper for subject + message
   var subjectTpl = proposalSubjectTpl(s.sgSubject);   // r403
   var subject = subjectTpl.split('{company}').join(_co||'us').replace('{quote_num}',q.num||'').replace('{job_name}',q.jn||'Project Quote').replace('{customer}',q.cn||'');
 
@@ -3017,6 +3050,11 @@ function openEmailQuoteModal(q){
   if (toEl) toEl.value = toEmail || '';
   if (ccEl) ccEl.value = '';
   if (subEl) subEl.value = subject;
+  var msgEl = document.getElementById('eq-message');   // r404: this send's opening sentence, from the Settings default
+  if (msgEl) {
+    msgEl.value = proposalIntroText(q);
+    msgEl.oninput = function(){ var f = document.getElementById('eq-preview'); if (f) { try { f.srcdoc = buildEmailBodyHTML(q, msgEl.value); } catch(_){} } };
+  }
   var _mgAddr0 = mailCfg().quoteAddr;   // r360
   // DCC: keep the verified Mailgun sending address (DCC has no verified domain), show the DCC NAME,
   // and replies route to the DCC email (set as Reply-To at send). TCSS: logged-in user's @tcss.com.
@@ -3029,7 +3067,7 @@ function openEmailQuoteModal(q){
   // live preview
   var frame = document.getElementById('eq-preview');
   if (frame) {
-    try { frame.srcdoc = buildEmailBodyHTML(q); } catch(e){ frame.srcdoc = '<p style="font-family:sans-serif;padding:20px;color:#c00">Preview error: '+e.message+'</p>'; }
+    try { frame.srcdoc = buildEmailBodyHTML(q, msgEl ? msgEl.value : undefined); } catch(e){ frame.srcdoc = '<p style="font-family:sans-serif;padding:20px;color:#c00">Preview error: '+e.message+'</p>'; }
   }
   modal.style.display = 'flex';
 }
@@ -3114,8 +3152,9 @@ async function sendQuoteConfirmed(){
     var fromHdr  = fromName + ' <' + fromAddr + '>';
     var _replyTo = _qb._isDCC ? (_qb.cemail || fromAddr) : fromAddr;
 
-    var htmlBody = buildEmailBodyHTML(q);
-    var textBody = buildEmailBody(q);
+    var _intro = _proposalIntroForSend(q);   // r404: exactly what is in the Message box
+    var htmlBody = buildEmailBodyHTML(q, _intro);
+    var textBody = buildEmailBody(q, _intro);
 
     var fd = new FormData();
     fd.append('from', fromHdr);
@@ -5135,7 +5174,7 @@ function _contactAddForm(customerId) {
     '<div style="font-size:12px;font-weight:700;color:#1565c0;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px">New Contact</div>'+
     _contactFieldsHTML()+
     '<div style="display:flex;gap:8px;margin-top:14px">'+
-      '<button class="btn btn-primary btn-sm" onclick="_saveInlineContact(\''+customerId+'\')">💾 Save Contact</button>'+
+      '<button data-save-main class="btn btn-primary btn-sm" onclick="_saveInlineContact(\''+customerId+'\')">💾 Save Contact</button>'+
       '<button class="btn btn-ghost btn-sm" onclick="_hideInlineContactForm()">Cancel</button>'+
     '</div>'+
   '</div>';
@@ -6428,7 +6467,7 @@ function uapOpenCompanies(uid){
     '<div style="padding:8px 20px">'+rowsHtml+
     '<div style="margin-top:10px;font-size:12px;font-weight:700;color:#455a64">Home company <select id="uap-co-home" data-uid="'+escHtml(uid)+'" style="width:auto;min-width:120px;display:inline-block;margin-left:6px;padding:5px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></select></div></div>'+
     '<div style="padding:12px 20px;border-top:1px solid #eceff1;text-align:right"><button class="btn btn-ghost" onclick="uapCloseCompanies()">Cancel</button> '+
-    '<button class="btn btn-primary" onclick="uapSaveCompanies(\''+uid+'\')">Save Companies</button></div></div>';
+    '<button data-save-main class="btn btn-primary" onclick="uapSaveCompanies(\''+uid+'\')">Save Companies</button></div></div>';
   o.addEventListener('click', function(e){ if (e.target === o) uapCloseCompanies(); });
   uapCompaniesHomeSync(u.home_company);
 }
@@ -6573,7 +6612,7 @@ function openUserPermsEditor(uid){
       '<div id="user-perms-body" style="padding:4px 20px 12px;overflow:auto">'+body+'</div>'+
       '<div style="padding:12px 20px;border-top:1px solid #eceff1;text-align:right">'+
         '<button class="btn btn-ghost" onclick="closeUserPermsEditor()">Cancel</button> '+
-        '<button class="btn btn-primary" onclick="saveUserPermsEditor(\''+uid+'\')">Save Access</button>'+
+        '<button data-save-main class="btn btn-primary" onclick="saveUserPermsEditor(\''+uid+'\')">Save Access</button>'+
       '</div>'+
     '</div>';
   o.addEventListener('click', function(e){ if(e.target===o) closeUserPermsEditor(); });

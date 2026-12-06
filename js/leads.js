@@ -774,7 +774,7 @@ function ldOpen(id, stageId){
     '<div style="display:flex;justify-content:space-between;gap:8px;padding:12px 20px;border-top:1px solid #eceff1">' +
       '<div>' + (l && canDelete ? '<button class="btn btn-outline btn-sm" style="color:#c62828;border-color:#ef9a9a" onclick="ldDelete(\'' + l.id + '\')">🗑 Delete lead</button>' : '') + '</div>' +
       '<div style="display:flex;gap:8px"><button class="btn btn-ghost" onclick="ldClose()">' + (canEdit ? 'Cancel' : 'Close') + '</button>' +
-      (canEdit ? '<button class="btn btn-primary" id="ld-f-save" onclick="ldSave(' + (l ? '\'' + l.id + '\'' : 'null') + ')">💾 Save lead</button>' : '') + '</div></div>' +
+      (canEdit ? '<button data-save-main class="btn btn-primary" id="ld-f-save" onclick="ldSave(' + (l ? '\'' + l.id + '\'' : 'null') + ')">💾 Save lead</button>' : '') + '</div></div>' +
     '</div></div>';
   var w = document.createElement('div'); w.innerHTML = html; document.body.appendChild(w.firstChild);
   _ldFormFill(co, pipe, st0, v.source_id, v.lost_reason_id, l);

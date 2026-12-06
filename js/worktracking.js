@@ -2109,7 +2109,7 @@ function wtOpenReworkModal(itemId) {
         '</div>'+
         '<div style="margin-bottom:16px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">ASSIGN TO</label>'+
           '<select id="rw-assign" class="form-control"><option value="">— Unassigned —</option>'+teamOptions+'</select></div>'+
-        '<button class="btn btn-primary" style="width:100%" onclick="wtSaveRework()">Save Rework</button>'+
+        '<button data-save-main class="btn btn-primary" style="width:100%" onclick="wtSaveRework()">Save Rework</button>'+
       '</div>'+
     '</div>'+
   '</div>';
@@ -3327,7 +3327,7 @@ function wtOpenCatalogItemForm(itemId) {
         '</div>'+
         '<div style="margin-bottom:16px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">CABLE TYPES <span style="font-weight:400">(comma separated)</span></label>'+
           '<input id="ci-cables" class="form-control" placeholder="Cat6, RG6" value="'+escHtml(cableList)+'"></div>'+
-        '<button class="btn btn-primary" style="width:100%" onclick="wtSaveCatalogItem(\''+escHtml(itemId||'')+'\')">'+(item?'Save Changes':'Add to Catalog')+'</button>'+
+        '<button data-save-main class="btn btn-primary" style="width:100%" onclick="wtSaveCatalogItem(\''+escHtml(itemId||'')+'\')">'+(item?'Save Changes':'Add to Catalog')+'</button>'+
       '</div>'+
     '</div>'+
   '</div>';
@@ -3453,7 +3453,7 @@ function wtShowTemplateEditor() {
         '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:10px">AREAS & ITEMS</div>'+
         '<div id="te-areas-list">'+wtRenderTeAreas(catOptions)+'</div>'+
         '<button onclick="wtTeAddArea(\''+escHtml(catOptions)+'\')" style="font-size:13px;color:#1565c0;background:#e3f2fd;border:2px dashed #90caf9;border-radius:8px;cursor:pointer;padding:10px;width:100%;font-weight:700;margin-bottom:20px">+ Add Area</button>'+
-        '<button class="btn btn-primary" style="width:100%" onclick="wtSaveTemplate()">💾 Save Template</button>'+
+        '<button data-save-main class="btn btn-primary" style="width:100%" onclick="wtSaveTemplate()">💾 Save Template</button>'+
       '</div>'+
     '</div>'+
   '</div>';
@@ -4968,7 +4968,7 @@ function wtOpenAssignModal() {
       '<div class="modal-body">'+
         '<p style="font-size:13px;color:#546e7a;margin:0 0 14px">Select who is working on <strong>'+escHtml(WT.proj?WT.proj.name:'this project')+'</strong>. Assigned techs will see this project in their Field View.</p>'+
         '<div style="max-height:340px;overflow-y:auto">'+rows+'</div>'+
-        '<button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="wtSaveAssignments()">Save Assignments</button>'+
+        '<button data-save-main class="btn btn-primary" style="width:100%;margin-top:16px" onclick="wtSaveAssignments()">Save Assignments</button>'+
       '</div>'+
     '</div>'+
   '</div>';
@@ -5414,7 +5414,7 @@ function wtRenderBuildingView() {
           '<button class="btn btn-outline btn-sm" style="color:#c62828;border-color:#ffcdd2" onclick="wtDeleteBuilding(\''+b.id+'\')">🗑 Delete</button>'+
           '<button class="btn btn-outline btn-sm" onclick="wtAddFloor(\''+b.id+'\')">+ Floor</button>'+
           '<button class="btn btn-outline btn-sm" onclick="wtOpenDuplicateBuildingModal(\''+b.id+'\')" style="color:#1565c0;border-color:#1565c0">&#x2398; Duplicate</button>'+
-          '<button class="btn btn-primary btn-sm" onclick="wtSaveBuildingTemplate(\''+b.id+'\')">💾 Save Template</button>'+
+          '<button data-save-main class="btn btn-primary btn-sm" onclick="wtSaveBuildingTemplate(\''+b.id+'\')">💾 Save Template</button>'+
         '</div>'+
       '</div>'+
       '<div style="display:flex;gap:6px">'+
@@ -8502,7 +8502,7 @@ function loadSettings() {
   }
   // Proposal email templates (subject/body) + PO reply-to. Email itself sends via Mailgun — no key.
   sv('s-sgsubject',  (typeof proposalSubjectTpl==='function') ? (proposalSubjectTpl(s.sgSubject)===proposalSubjectTpl('') ? '' : s.sgSubject) : (s.sgSubject||''));   // r403: blank = the built-in default (no hardwired company)
-  sv('s-sgbody',     s.sgBody||'Please find attached your proposal for {job_name}. We appreciate the opportunity to earn your business.');
+  sv('s-sgbody',     (typeof proposalIntroTpl==='function') ? (proposalIntroTpl(s.sgBody)===proposalIntroTpl('') ? '' : s.sgBody) : (s.sgBody||''));   // r404: blank = the email's built-in opening sentence
   sv('s-po-replyto', s.poReplyTo||'');
   sv('s-po-approval-threshold', (s.poApprovalThreshold!=null?s.poApprovalThreshold:0));   // (r138)
   const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'').substring(0,12);

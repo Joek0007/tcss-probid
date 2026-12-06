@@ -132,4 +132,6 @@ echo "── r398 techs give us leads + referral bonuses ──"; node tests/tec
 echo "── r399 one Save Settings + tech referrals switch ──"; node tests/leads_one_save_tech_switch_r399.test.js
 echo "── r401 one Save Settings for every tab ──"; node tests/one_save_settings_r401.test.js
 echo "── r403 open-tab changes + proposal subject ──"; node tests/settings_open_tab_subject_r403.test.js
+echo "── r404 Ctrl+S saves the window in front ──"; node tests/ctrl_s_save_shortcut_r404.test.js
+echo "── r404 proposal email message ──"; node tests/proposal_email_message_r404.test.js
 echo "✅ all tests passed"

@@ -1617,7 +1617,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 
 <!-- ── SETTINGS DRAWER ──────────────────────────────────────────────────── -->
 <div id="settings-drawer-overlay" onclick="closeSettingsDrawer()"></div>
-<div id="settings-drawer">
+<div id="settings-drawer" data-save-scope>
   <div id="sd-header">
     <div id="sd-header-left">
       <div id="sd-header-icon">⚙️</div>
@@ -1643,7 +1643,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   </div>
   <div id="settings-drawer-footer">
     <button class="btn btn-outline btn-sm" onclick="closeSettingsDrawer()">Cancel</button>
-    <button class="btn btn-primary btn-sm" onclick="saveSettingsDrawer()">💾 Save settings</button>
+    <button data-save-main class="btn btn-primary btn-sm" onclick="saveSettingsDrawer()">💾 Save settings</button>
   </div>
 </div>
 
@@ -1973,7 +1973,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <button class="btn btn-outline btn-sm" data-action="previewQQ">👁 Preview</button>
       <button class="btn btn-outline btn-sm" data-action="emailQuoteQQ">📧 Email</button>
       <button class="btn btn-outline btn-sm" data-action="saveAsTemplate" title="Save current line items as a reusable template">📐 Save as Template</button>
-      <button class="btn btn-primary" data-action="saveQQ">💾 Save Quote</button>
+      <button data-save-main class="btn btn-primary" data-action="saveQQ">💾 Save Quote</button>
     </div>
   </div>
   <div class="qq-stage3-panel no-print" id="qq-stage3-panel">
@@ -2049,7 +2049,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
               <div><label style="font-size:11px">Address</label><input id="ncust-address" placeholder="Street address"></div>
             </div>
             <div style="display:flex;gap:8px;margin-top:8px">
-              <button type="button" class="btn btn-primary btn-sm" onclick="saveNewCustomerFromQuote()">✓ Save Customer</button>
+              <button data-save-main type="button" class="btn btn-primary btn-sm" onclick="saveNewCustomerFromQuote()">✓ Save Customer</button>
               <button type="button" class="btn btn-ghost btn-sm" onclick="cancelNewCustomerFromQuote()">Cancel</button>
             </div>
           </div>
@@ -2604,7 +2604,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
           <div class="section-title" style="margin-bottom:0">📦 Line Items</div>
-          <button class="btn btn-primary" data-action="saveQQ" style="flex-shrink:0">💾 Save Quote</button>
+          <button data-save-main class="btn btn-primary" data-action="saveQQ" style="flex-shrink:0">💾 Save Quote</button>
         </div>
         <div style="display:flex;gap:8px;margin-bottom:10px">
           <button class="btn btn-outline btn-sm" data-action="addRow">+ Add Row</button>
@@ -2717,7 +2717,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <button class="btn btn-warning btn-sm" id="qq-smart-action" type="button">Fix Issues</button>
       <button class="btn btn-outline btn-sm" data-action="clearQQ">🗑 Clear</button>
       <button class="btn btn-outline btn-sm" data-action="previewQQ">👁 Preview</button>
-      <button class="btn btn-primary btn-sm" data-action="saveQQ">💾 Save Quote</button>
+      <button data-save-main class="btn btn-primary btn-sm" data-action="saveQQ">💾 Save Quote</button>
     </div>
   </div>
 </div>
@@ -2966,7 +2966,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div><label>Default Labor Rate ($/hr)</label><input type="number" id="wo-default-labor" value="125" min="0"></div>
         <div><label>Default Tax Rate (%)</label><input type="number" id="wo-default-tax" value="0" min="0" step="0.01"></div>
       </div>
-      <button class="btn btn-primary" onclick="saveWOSettings()" style="margin-top:12px">Save Settings</button>
+      <button data-save-main class="btn btn-primary" onclick="saveWOSettings()" style="margin-top:12px">Save Settings</button>
     </div>
     <div class="card">
       <h3 style="margin-bottom:16px">Status List</h3>
@@ -3143,7 +3143,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div id="hotel-addr-wrap" style="display:none;margin-top:8px">
           <input id="clock-hotel-addr" class="clock-job-select" style="font-size:13px;margin-bottom:8px" placeholder="Hotel name or address..." onblur="saveHotelAddress()">
           <div style="display:flex;gap:8px">
-            <button type="button" class="btn btn-success btn-sm" style="flex:1;padding:10px" onclick="saveHotelAddress()">💾 Save Hotel Base</button>
+            <button data-save-main type="button" class="btn btn-success btn-sm" style="flex:1;padding:10px" onclick="saveHotelAddress()">💾 Save Hotel Base</button>
             <button type="button" class="btn btn-outline btn-sm" style="padding:10px" onclick="clearHotelBase()">✕ Clear</button>
           </div>
           <div style="font-size:11px;color:#546e7a;margin-top:6px">Hotel base persists across consecutive out-of-town days.</div>
@@ -3421,7 +3421,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-wt-building">Cancel</button>
-      <button class="btn btn-primary" onclick="saveWTBuilding()">Save Building</button>
+      <button data-save-main class="btn btn-primary" onclick="saveWTBuilding()">Save Building</button>
     </div>
   </div>
 </div>
@@ -3483,7 +3483,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-section-editor">Cancel</button>
-      <button class="btn btn-primary" onclick="saveSectionEditor()">💾 Save &amp; Return to Quote</button>
+      <button data-save-main class="btn btn-primary" onclick="saveSectionEditor()">💾 Save &amp; Return to Quote</button>
     </div>
   </div>
 </div>
@@ -3994,7 +3994,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <div id="catalog-import-result" style="display:none;margin-bottom:10px;padding:10px 14px;border-radius:8px;font-size:13px"></div>
   <div id="pum-banner" style="display:none" class="pum-badge">
     ✏️ Price Update Mode — click any price to edit inline &nbsp;
-    <button class="pum-save-btn" data-action="savePriceUpdates">💾 Save All Changes</button>
+    <button data-save-main class="pum-save-btn" data-action="savePriceUpdates">💾 Save All Changes</button>
     <button class="btn btn-ghost btn-sm" style="font-size:11px" data-action="togglePriceUpdateMode">✕ Cancel</button>
   </div>
   <div class="filter-bar" style="margin-bottom:14px">
@@ -4733,7 +4733,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-work-note">Cancel</button>
-      <button class="btn btn-primary" id="wn-save-btn" onclick="saveWorkNote()">Save Note</button>
+      <button data-save-main class="btn btn-primary" id="wn-save-btn" onclick="saveWorkNote()">Save Note</button>
     </div>
   </div>
 </div>
@@ -4836,7 +4836,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-time-entry">Cancel</button>
       <button id="te-delete-btn" class="btn btn-danger btn-sm" onclick="deleteTimeEntry()" style="display:none">Delete Entry</button>
-      <button class="btn btn-primary" onclick="saveManualTimeEntry()">Save Entry</button>
+      <button data-save-main class="btn btn-primary" onclick="saveManualTimeEntry()">Save Entry</button>
     </div>
   </div>
 </div>
@@ -4866,7 +4866,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-time-correction">Cancel</button>
-      <button class="btn btn-primary" onclick="saveTimeCorrection()">Save correction</button>
+      <button data-save-main class="btn btn-primary" onclick="saveTimeCorrection()">Save correction</button>
     </div>
   </div>
 </div>
@@ -4980,7 +4980,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-inv-item">Cancel</button>
-      <button class="btn btn-primary" onclick="saveInventoryItemV2()">Save Item</button>
+      <button data-save-main class="btn btn-primary" onclick="saveInventoryItemV2()">Save Item</button>
     </div>
   </div>
 </div>
@@ -5012,7 +5012,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-inv-adjust">Cancel</button>
-      <button class="btn btn-primary" onclick="saveAdjustQty()">Save Adjustment</button>
+      <button data-save-main class="btn btn-primary" onclick="saveAdjustQty()">Save Adjustment</button>
     </div>
   </div>
 </div>
@@ -5223,7 +5223,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-tool-item">Cancel</button>
-      <button class="btn btn-primary" data-action="saveToolItem">Save Tool</button>
+      <button data-save-main class="btn btn-primary" data-action="saveToolItem">Save Tool</button>
     </div>
   </div>
 </div>
@@ -5293,7 +5293,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <div class="page" id="page-settings" style="max-width:1400px">
   <div class="page-header">
     <h2>⚙️ Settings</h2>
-    <button class="btn btn-primary" onclick="saveSettings()">💾 Save Settings</button>
+    <button data-save-main class="btn btn-primary" onclick="saveSettings()">💾 Save Settings</button>
   </div>
 
   <!-- MASTER SETTINGS TAB NAV -->
@@ -6061,7 +6061,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="form-row">
       <div><label>Default Email Body (intro paragraph)</label>
-        <textarea id="s-sgbody" rows="3" placeholder="e.g. Please find attached your proposal for {job_name}. We appreciate the opportunity and look forward to working with you."></textarea>
+        <textarea id="s-sgbody" rows="3" placeholder="Thank you for the opportunity to work with {customer}. Your detailed proposal is attached as a PDF for your review — a summary is below."></textarea>
+        <div style="font-size:11px;color:#90a4ae;margin-top:4px">The opening sentence of every proposal email, after "Hi &lt;first name&gt;,". Leave blank for the default. You can use {customer}, {contact}, {job_name}, {quote_num}, {company}. It can still be changed for one email in Review &amp; Send.</div>
       </div>
     </div>
     <div class="form-row">
@@ -6255,7 +6256,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 
   <!-- r399 (Joe 2026-12-06): the same Save Settings at the bottom of the window, so a long tab doesn't need a scroll back up -->
   <div id="settings-save-bottom" style="display:flex;justify-content:flex-end;border-top:1px solid #e0e7ef;margin-top:18px;padding-top:12px">
-    <button class="btn btn-primary" onclick="saveSettings()">💾 Save Settings</button>
+    <button data-save-main class="btn btn-primary" onclick="saveSettings()">💾 Save Settings</button>
   </div>
 </div><!-- end page-settings -->
 
@@ -6515,7 +6516,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-footer" style="padding:14px 20px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid #eef2f6">
       <button class="btn btn-outline" onclick="closeModal(&apos;modal-eqled&apos;)">Cancel</button>
-      <button class="btn btn-primary" onclick="saveEqEntry()">Save entry</button>
+      <button data-save-main class="btn btn-primary" onclick="saveEqEntry()">Save entry</button>
     </div>
   </div>
 </div>
@@ -6638,7 +6639,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="closeModal(&apos;modal-rc&apos;)">Cancel</button>
-      <button class="btn btn-primary" onclick="saveRC()">&#128190; Save Contract</button>
+      <button data-save-main class="btn btn-primary" onclick="saveRC()">&#128190; Save Contract</button>
     </div>
   </div>
 </div>
@@ -6890,7 +6891,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <button class="btn btn-outline" onclick="closeModal(&apos;modal-contract&apos;)">Cancel</button>
       <button class="btn btn-outline" onclick="printContractTemplate()" id="contract-print-btn" style="display:none">&#128424; Print Template</button>
       <button class="btn btn-outline" onclick="duplicateContract()" id="contract-savenew-btn" style="display:none" title="Create a new contract from this one (use a template without overwriting it)">&#128196; Save as New</button>
-      <button class="btn btn-primary" onclick="saveContract()">&#128190; Save Contract</button>
+      <button data-save-main class="btn btn-primary" onclick="saveContract()">&#128190; Save Contract</button>
     </div>
   </div>
 </div>
@@ -6908,7 +6909,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <button class="btn btn-success btn-sm" onclick="receiveFromPOModal()" title="Open the receiving screen for this PO to record what arrived.">📥 Receive Items</button>
         <button class="btn btn-outline btn-sm" onclick="printPO()">🖨 Print</button>
         <button class="btn btn-outline btn-sm" onclick="emailPO()">✉️ Email</button>
-        <button class="btn btn-primary btn-sm" onclick="savePO()">💾 Save</button>
+        <button data-save-main class="btn btn-primary btn-sm" onclick="savePO()">💾 Save</button>
         <button class="close-btn" data-action="closeModal" data-modal="modal-po">×</button>
       </div>
     </div>
@@ -7070,7 +7071,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-vendor">Cancel</button>
-      <button class="btn btn-primary" onclick="saveVendor()">Save Vendor</button>
+      <button data-save-main class="btn btn-primary" onclick="saveVendor()">Save Vendor</button>
     </div>
   </div>
 </div>
@@ -7095,6 +7096,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 
         <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">Subject</label>
         <input id="eq-subject" type="text" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;margin-bottom:14px">
+        <label for="eq-message" style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px">Message <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">(this email only — the default is in Settings)</span></label>
+        <textarea id="eq-message" rows="4" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;line-height:1.5;margin-bottom:14px;resize:vertical"></textarea>
 
         <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#546e7a;background:#eef6ff;border:1px solid #cfe4ff;border-radius:8px;padding:10px 12px">
           <span style="font-size:15px">📎</span><span>The full proposal PDF is attached automatically.</span>
@@ -7225,7 +7228,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <button class="btn btn-outline btn-sm" id="wo-btn-techlead" onclick="tlkFromWO()" style="display:none;color:#f57f17;border-color:#fbc02d;font-weight:700" title="Saw more work this customer needs? Send it to the office as a lead">💡 Spotted more work</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-invoice-top" onclick="createWOInvoice()" style="color:#1565c0;border-color:#1565c0;font-weight:700">🧾 Create Invoice</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-print-top" onclick="printWorkOrder(_woCurrentId)" style="display:none">🖨 Print</button>
-        <button class="btn btn-primary btn-sm" onclick="saveWorkOrder()">💾 Save</button>
+        <button data-save-main class="btn btn-primary btn-sm" onclick="saveWorkOrder()">💾 Save</button>
         <button class="close-btn" onclick="woTryClose()">×</button>
       </div>
     </div>
@@ -7487,7 +7490,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <!-- Footer -->
       <div style="padding:16px;border-top:1px solid #e0e7ef;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#f8f9fa">
         <button class="btn btn-outline" onclick="printWorkOrder(_woCurrentId)" id="wo-btn-print" style="display:none">🖨 Print</button>
-        <button class="btn btn-primary" onclick="saveWorkOrder()">💾 Save Work Order</button>
+        <button data-save-main class="btn btn-primary" onclick="saveWorkOrder()">💾 Save Work Order</button>
         <button class="btn btn-outline" id="wo-btn-invoice" onclick="createWOInvoice()" style="display:none">🧾 Create Invoice</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-wt" onclick="wtOpenFromWorkOrder()" style="color:#7b1fa2;border-color:#ce93d8" title="Open or create Work Tracking project for this job">📋 Work Tracking</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-co" onclick="createChangeOrder(_woCurrentId)" style="color:#e65100;border-color:#ffb300" title="Create a linked change order for this work order">+ Change Order</button>
@@ -7523,7 +7526,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-wo-team">Cancel</button>
-      <button class="btn btn-primary" onclick="saveTeamModal()">✓ Save Team</button>
+      <button data-save-main class="btn btn-primary" onclick="saveTeamModal()">✓ Save Team</button>
     </div>
   </div>
 </div>
@@ -7551,7 +7554,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-dispatch-crew">Cancel</button>
-      <button class="btn btn-primary" onclick="saveDispatchCrewPicker()">✓ Save Crew</button>
+      <button data-save-main class="btn btn-primary" onclick="saveDispatchCrewPicker()">✓ Save Crew</button>
     </div>
   </div>
 </div>
@@ -7656,7 +7659,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-comms-log">Cancel</button>
-      <button class="btn btn-primary" onclick="saveCommsEntry()">Save Entry</button>
+      <button data-save-main class="btn btn-primary" onclick="saveCommsEntry()">Save Entry</button>
     </div>
   </div>
 </div>
@@ -7686,7 +7689,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-save-template">Cancel</button>
-      <button class="btn btn-primary" data-action="confirmSaveAsTemplate">💾 Save Template</button>
+      <button data-save-main class="btn btn-primary" data-action="confirmSaveAsTemplate">💾 Save Template</button>
     </div>
   </div>
 </div>
@@ -7748,7 +7751,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-closeout">Cancel</button>
-      <button class="btn btn-primary" data-action="saveCloseout">📋 Save Closeout</button>
+      <button data-save-main class="btn btn-primary" data-action="saveCloseout">📋 Save Closeout</button>
     </div>
   </div>
 </div>
@@ -7893,7 +7896,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div style="display:flex;align-items:center;gap:8px">
         <button id="m-vehicle-addwo" class="btn btn-outline btn-sm" style="display:none" title="Create a work order for this vehicle" onclick="(function(){var id=(document.getElementById('m-vid')||{}).value; if(!id)return; var v=(DB.vehicles||[]).find(function(x){return x.id===id;}); if(typeof closeModal==='function')closeModal('modal-vehicle'); if(typeof openNewWOForVehicle==='function')openNewWOForVehicle(id, v?(v.number||v.name||''):''); })()">🔨 ＋ Work Order</button>
         <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-vehicle">Cancel</button>
-        <button class="btn btn-primary btn-sm" onclick="saveVehicle()">Save</button>
+        <button data-save-main class="btn btn-primary btn-sm" onclick="saveVehicle()">Save</button>
         <button class="close-btn" data-action="closeModal" data-modal="modal-vehicle">×</button>
       </div>
     </div>
@@ -7910,7 +7913,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-vehicle">Cancel</button>
-      <button class="btn btn-primary" onclick="saveVehicle()">Save</button>
+      <button data-save-main class="btn btn-primary" onclick="saveVehicle()">Save</button>
     </div>
   </div>
 </div>
@@ -7978,7 +7981,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div style="display:flex;align-items:center;gap:8px">
         <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-customer">Cancel</button>
         <button class="btn btn-outline btn-sm" onclick="saveCustomerAndAnother()">Save + Add Another</button>
-        <button class="btn btn-primary btn-sm" data-action="saveCustomer">Save</button>
+        <button data-save-main class="btn btn-primary btn-sm" data-action="saveCustomer">Save</button>
         <button class="close-btn" data-action="closeModal" data-modal="modal-customer">×</button>
       </div>
     </div>
@@ -8030,7 +8033,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-customer">Cancel</button>
       <button class="btn btn-outline btn-sm" onclick="saveCustomerAndAnother()">Save + Add Another</button>
-      <button class="btn btn-primary" data-action="saveCustomer">Save</button>
+      <button data-save-main class="btn btn-primary" data-action="saveCustomer">Save</button>
     </div>
   </div>
 </div>
@@ -8118,7 +8121,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-contact">Cancel</button>
       <button class="btn btn-outline btn-sm" onclick="saveContactAndAnother()">Save + Add Another</button>
-      <button class="btn btn-primary" data-action="saveContact">Save</button>
+      <button data-save-main class="btn btn-primary" data-action="saveContact">Save</button>
     </div>
   </div>
 </div>
@@ -8171,7 +8174,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-team">Cancel</button>
       <button class="btn btn-outline" id="tm-resend-btn" onclick="resendTeamInvite()" style="display:none">↻ Resend Invite</button>
-      <button class="btn btn-primary" onclick="saveTeamMemberV2()">💾 Save</button>
+      <button data-save-main class="btn btn-primary" onclick="saveTeamMemberV2()">💾 Save</button>
       <button class="btn btn-success" id="tm-invite-btn" onclick="saveAndInviteTeamMember()">✉️ Save & Send Invite</button>
     </div>
   </div>
@@ -8189,7 +8192,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div class="form-row"><div><label>Notes</label><textarea id="m-canotes" rows="2"></textarea></div></div>
       <input type="hidden" id="m-caid">
     </div>
-    <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-catalog-item">Cancel</button><button class="btn btn-primary" data-action="saveCatalogItem">Save</button></div>
+    <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-catalog-item">Cancel</button><button data-save-main class="btn btn-primary" data-action="saveCatalogItem">Save</button></div>
   </div>
 </div>
 
@@ -8214,7 +8217,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div class="form-row"><div><label>Notes</label><textarea id="m-jnotes" rows="2"></textarea></div></div>
       <input type="hidden" id="m-jid">
     </div>
-    <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-job">Cancel</button><button class="btn btn-primary" data-action="saveJob">Save</button></div>
+    <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-job">Cancel</button><button data-save-main class="btn btn-primary" data-action="saveJob">Save</button></div>
   </div>
 </div>
 
@@ -8239,7 +8242,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <button class="btn btn-outline btn-sm" style="margin-top:8px" data-action="addTplRow">+ Add Row</button>
       <input type="hidden" id="m-tplid">
     </div>
-    <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-template">Cancel</button><button class="btn btn-primary" data-action="saveTemplate">Save Template</button></div>
+    <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-template">Cancel</button><button data-save-main class="btn btn-primary" data-action="saveTemplate">Save Template</button></div>
   </div>
 </div>
 
@@ -8248,11 +8251,12 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r402"></script>
-<script src="js/quotes.js?v=r403"></script>
+<script src="js/quotes.js?v=r404"></script>
 <script src="js/sites.js?v=r373"></script>
-<script src="js/leads.js?v=r399"></script>
+<script src="js/leads.js?v=r404"></script>
 <script src="js/techleads.js?v=r399"></script>
 <script src="js/settingsave.js?v=r403"></script>
+<script src="js/savekey.js?v=r404"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
 <script src="js/tools_db.js?v=20261111r125toolidstable"></script>
@@ -8261,28 +8265,28 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/tools.js?v=r394"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
 <script src="js/field.js?v=r366"></script>
-<script src="js/crm.js?v=r384"></script>
+<script src="js/crm.js?v=r404"></script>
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r402"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r403"></script>
+<script src="js/worktracking.js?v=r404"></script>
 <script src="js/payroll.js?v=r401"></script>
 <script src="js/calendar.js?v=r370"></script>
 <script src="js/workorders.js?v=r398"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r375"></script>
-<script src="js/rfq.js?v=r370"></script>
+<script src="js/rfq.js?v=r404"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r370"></script>
-<script src="js/reports.js?v=r384"></script>
+<script src="js/reports.js?v=r404"></script>
 <script src="js/expenses.js?v=r316"></script>
-<script src="js/perdiem.js?v=r370"></script>
-<script src="js/notifrules.js?v=r398"></script>
+<script src="js/perdiem.js?v=r404"></script>
+<script src="js/notifrules.js?v=r404"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=r382"></script>
 <script src="js/contracts.js?v=r370"></script>
-  <script src="js/recurring.js?v=r370"></script>
+  <script src="js/recurring.js?v=r404"></script>
   <script src="js/equipment.js?v=r313"></script>
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
@@ -10017,7 +10021,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r403';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r404';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-06';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

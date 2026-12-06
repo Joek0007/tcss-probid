@@ -564,7 +564,7 @@
         '<button class="nr-test" onclick="nrTest()">✈️ Send a test to me</button>'+
         (ru.id?'<button class="nr-btn danger" onclick="nrDeleteFromBuilder()">Delete</button>':'')+
         '<button class="nr-btn" onclick="nrCloseBuilder()">Cancel</button>'+
-        '<button class="nr-btn pri" id="nr-save-btn" onclick="nrSaveFromBuilder()">Save rule</button>'+
+        '<button data-save-main class="nr-btn pri" id="nr-save-btn" onclick="nrSaveFromBuilder()">Save rule</button>'+
       '</div>';
     document.getElementById('nr-b-module').addEventListener('change',function(){ editing.module=this.value; if(modStatuses(this.value).indexOf(editing.status)<0) editing.status=''; renderBuilder(); });
     document.getElementById('nr-b-event').addEventListener('change',function(){ editing.event=this.value; renderBuilder(); });

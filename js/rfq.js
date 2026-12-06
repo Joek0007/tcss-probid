@@ -130,7 +130,7 @@ function _openRFQEditor(r){
           (!isNew?'<button class="btn btn-danger btn-sm" title="Permanently delete this RFQ. This cannot be undone." onclick="deleteRFQ(\''+escHtml(_rfqCurrentId)+'\')">🗑 Delete</button>':'')+
           '<span style="flex:1"></span>'+
           '<button class="btn btn-outline" title="Close this window without saving your changes." onclick="document.getElementById(\''+modalId+'\').remove()">Cancel</button>'+
-          '<button class="btn btn-primary" title="Save this RFQ\'s title, items, vendor selections, and notes." onclick="saveRFQ()">💾 Save</button>'+
+          '<button data-save-main class="btn btn-primary" title="Save this RFQ\'s title, items, vendor selections, and notes." onclick="saveRFQ()">💾 Save</button>'+
         '</div>'+
       '</div>'+
     '</div>';

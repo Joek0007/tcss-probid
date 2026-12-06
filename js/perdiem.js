@@ -235,7 +235,7 @@
       '<textarea id="pdm-notes" rows="2" style="'+inpCss+';margin:4px 0 14px">'+_esc(e?e.notes:'')+'</textarea>'+
       '<div style="display:flex;justify-content:flex-end;gap:10px">'+
         '<button class="btn btn-outline" onclick="_pdCloseModal()">Cancel</button>'+
-        '<button class="btn btn-primary" onclick="_pdSaveEntry('+(e?'\''+e.id+'\'':'null')+')">Save</button>'+
+        '<button data-save-main class="btn btn-primary" onclick="_pdSaveEntry('+(e?'\''+e.id+'\'':'null')+')">Save</button>'+
       '</div></div>';
     document.body.appendChild(ov);
     _pdCalcPreview();

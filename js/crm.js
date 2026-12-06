@@ -326,7 +326,7 @@ function renderCPAlerts(customer) {
   html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">';
   html += '<div class="cp-section-title" style="margin:0">Module Alerts</div>';
   if (canEdit) {
-    html += '<button class="btn btn-primary btn-sm" onclick="saveCPAlerts()">💾 Save Alerts</button>';
+    html += '<button data-save-main class="btn btn-primary btn-sm" onclick="saveCPAlerts()">💾 Save Alerts</button>';
   }
   html += '</div>';
   html += '<p style="font-size:12px;color:#90a4ae;margin-bottom:16px">Each alert fires automatically when that module is accessed for this customer. Leave blank to disable.</p>';

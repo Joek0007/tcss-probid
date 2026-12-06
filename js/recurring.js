@@ -187,7 +187,7 @@ function _renderMSEditOverlay(){
       +'</div>'
       +'<div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px">'
         +'<button onclick="_closeMSEdit()" style="background:#eceff1;color:#546e7a;border:none;border-radius:6px;padding:10px 18px;font-size:13px;font-weight:700;cursor:pointer">Cancel</button>'
-        +'<button onclick="_msEditSave()" style="background:#1565c0;color:#fff;border:none;border-radius:6px;padding:10px 22px;font-size:13px;font-weight:700;cursor:pointer">&#10003; Save changes</button>'
+        +'<button data-save-main onclick="_msEditSave()" style="background:#1565c0;color:#fff;border:none;border-radius:6px;padding:10px 22px;font-size:13px;font-weight:700;cursor:pointer">&#10003; Save changes</button>'
       +'</div>'
     +'</div></div>';
   _msEditRecalc();

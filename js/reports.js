@@ -887,7 +887,7 @@ function openJournalEntry(techName, preType) {
           '</select>'+
         '</div>'+
 
-        '<button class="btn btn-primary" style="width:100%;padding:14px;font-size:15px" onclick="saveJournalEntry()">'+
+        '<button data-save-main class="btn btn-primary" style="width:100%;padding:14px;font-size:15px" onclick="saveJournalEntry()">'+
           '💾 Save Entry</button>'+
       '</div>'+
     '</div>'+
