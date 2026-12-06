@@ -128,4 +128,5 @@ echo "── r106 tax 2-decimal (quarter-point 6.00/6.25/6.50/6.75 via pctTax; m
 echo "── r108 equipment delivery/pickup charge (folds into equipment cost → quote total) + equipment shown on the client proposal (rental + delivery lines) ──"; node tests/quote_equipment_delivery.test.js
 echo "── r109 equipment summary-line toggle (per-quote: break equipment onto its own Pricing Summary line vs fold into Equipment & Materials; rows always re-sum to the same subtotal) ──"; node tests/quote_equip_sepline.test.js
 echo "── r110 collapsible quote sections (every editor section but Line Items + Pricing folds; new/dup open expanded; per-quote memory syncs; Proposal Terms unified) ──"; node tests/quote_section_collapse.test.js
+echo "── r398 techs give us leads + referral bonuses ──"; node tests/tech_leads_r398.test.js
 echo "✅ all tests passed"

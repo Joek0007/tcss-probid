@@ -1425,7 +1425,8 @@ function enforceNavPermissions() {
       'tools':'page.tools','field':'page.timeclock','timesheet':'page.timesheet',
       'worktracking':'page.worktracking','settings':'page.settings','contracts':'page.contracts','recurring':'page.recurring',
       'expenses':'page.expenses','perdiem':'page.perdiem','notifrules':'notifications.manage','notiflog':'notifications.manage',
-      'leads':'page.leads'
+      'leads':'page.leads',
+      'myleads':'lead.submit'   // r398
     };
     Object.keys(pageMap).forEach(function(page){
       var key = pageMap[page];

@@ -36,8 +36,8 @@ ok('subject says which reminder it is; body carries the full sentence', /subject
 ok('seed version bumped so tenants already seeded get the new rule (8 at r382; r391 raised it to 9 — at least 8)', /notifDefaultsSeededV\)>=(8|9|[1-9][0-9])\)/.test(nr) && /notifDefaultsSeededV = (8|9|[1-9][0-9]);/.test(nr));
 
 // ── bell / email link ──
-ok('a lead bell opens the Leads page, then that lead', /lead:\s+\{ page:'leads',\s+opener:F\('ldOpenFromNotif'\) \}/.test(wt));
-ok('#/leads is routable and titled "Leads"', /leads:'Leads'\};/.test(core));
+ok('a lead bell opens the Leads page, then that lead', /lead:\s+\{ page:'leads',\s+opener:F\('ldOpenFromNotif'\)[ ,}]/.test(wt));
+ok('#/leads is routable and titled "Leads"', /leads:'Leads'[,}]/.test(core));
 global.window = global; global._ldcToast = null;
 let toasts = []; global.showToast = (m, t) => toasts.push(m);
 global.document = { getElementById: () => null, querySelector: () => null };

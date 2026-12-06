@@ -1405,6 +1405,8 @@ var PERM_DEFS = [
   {key:'lead.edit',       label:'Create & Edit Leads',        group:'Leads',          fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'lead.delete',     label:'Delete Leads',               group:'Leads',          fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'lead.reassign',   label:'Reassign Leads to Another Person', group:'Leads',    fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  // r398 — techs give us leads (lead_submit_tech). Defaults MUST equal the database array in r398 (rule 70).
+  {key:'lead.submit',     label:'Give Us a Lead (💡 My Leads)', group:'Leads',     fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:1,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
   {key:'leads.config',    label:'Edit Lead Pipelines, Stages, Sources & Settings', group:'Leads', fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'job.create',      label:'Create / Edit Jobs',         group:'Jobs',           fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'job.delete',      label:'Delete Jobs',                group:'Jobs',           fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},

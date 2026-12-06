@@ -213,7 +213,7 @@ function _notifModuleMap(){
     customer: { page:'customers',      opener:F('openCustomerProfile') },
     tool:     { page:'tools',          opener:_openToolTarget },      // r316: checkout / 'accept:<checkout>' / tool id → that tool or the Accept screen
     expense:  { page:'expenses',       opener:F('_expFocus') },       // r316: scroll to + highlight that expense row
-    lead:     { page:'leads',          opener:F('ldOpenFromNotif') }, // r382: lead reminder → opens that lead once the board has loaded
+    lead:     { page:'leads',          opener:F('ldOpenFromNotif'), fallback:{ page:'myleads', opener:null } }, // r382; r398: a tech without Leads → 💡 My Leads
     loan:     { page:'tools',          opener:F('openToolLoanFromNotif') } // r394: "tool needed right now" → Tool Loans, that need highlighted
   };
 }
@@ -252,6 +252,7 @@ function wtOpenNotifTarget(mod, id){
     var canPage = (typeof _canAccessPage==='function') ? _canAccessPage : function(){ return true; };
     var m = _notifModuleMap()[mod];
     if (!m) return;                                   // unknown module → no-op (future module = one map entry)
+    if (!canPage(m.page) && m.fallback && canPage(m.fallback.page)) m = m.fallback;   // r398
     if (!canPage(m.page)) return;
     goPage(m.page);
     if ((id || m.openEmpty) && typeof m.opener==='function') setTimeout(function(){ try{ m.opener(id||''); }catch(e){} }, 300);

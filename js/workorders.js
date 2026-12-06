@@ -1325,6 +1325,7 @@ function openWorkOrder(id) {
     return;
   }
   _woCurrentId = id;
+  if (typeof tlkWOButton === 'function') tlkWOButton(id);   // r398: 💡 Spotted more work
   _woClearLockUI();   // r343: start from an unlocked form; _applyWOLockUI re-locks below if THIS order is closed
 
   document.getElementById('wo-modal-title').textContent='Work Order';

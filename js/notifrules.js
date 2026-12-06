@@ -285,6 +285,16 @@
     { name:'New website lead → assigned person', module:'lead', event:'created', status:'',
       subject:'🌐 New website lead: {number}', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
+    // r398 — a tech sent a lead from 💡 My Leads (lead_submit_tech). Goes to the person set in Settings → Leads → Tech
+    // referrals for THAT company (passed as the record owner). Event 'assigned' so it never collides with website leads.
+    { name:'New tech lead → assigned person', module:'lead', event:'assigned', status:'',
+      subject:'💡 New tech lead: {number}', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
+    // r398 — the referring tech hears how it went: quoted / won / lost (kindly worded, no reason) and bonus earned / taken
+    // back. The tech is passed as the record owner; {comment} carries the full sentence. Bell only.
+    { name:'Lead update → referring tech', module:'lead', event:'status', status:'',
+      subject:'💡 {number}', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'Referring tech', ch:{ bell:1 } } ] },
     // r394 — a tool need posted as "Right now" (trg_notif_tool_need_now). Everyone with Tools access except the person who
     // needs it; bell + text, urgent (texts are not held for quiet hours). Joe 2026-12-05.
     { name:'Tool needed right now → everyone with Tools', module:'loan', event:'created', status:'', urgent:true,
@@ -310,12 +320,13 @@
   // r382: bumped 7→8 so seeded tenants pick up the Lead reminder rule.
   // r391: bumped 8→9 so seeded tenants pick up the New website lead rule.
   // r394: bumped 9→10 so seeded tenants pick up the Tool needed right now rule.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=10); }catch(e){ return false; } }
+  // r398: bumped 10→11 so seeded tenants pick up the two tech-lead rules.
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=11); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 10;
+      DB.settings.notifDefaultsSeededV = 11;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

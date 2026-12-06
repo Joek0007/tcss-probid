@@ -652,6 +652,28 @@ function _pyTechList(p){
   (DB.workDays||[]).forEach(function(d){ if (d && d.techName && d.date>=p.startStr && d.date<=p.endStr && !names[d.techName]) names[d.techName]={name:d.techName,rate:0}; });
   return Object.keys(names).sort().map(function(n){ return names[n]; });
 }
+// r398 — REFERRAL BONUSES in payroll (Joe 2026-12-06: "automated … so people don't have to work hard to reconcile").
+// payroll_referral_bonuses(period end) = each person's UNPAID, not-taken-back bonuses earned on or before the period's last
+// day. Matched to a payroll person by login email first, then exact name — never guessed; a bonus that matches nobody is
+// listed as a warning instead. Mark Processed marks exactly those bonuses paid (payroll_mark_bonuses_paid).
+var _pyBon = { end: null, rows: [], loading: false, err: null };
+async function _pyBonusLoad(p){
+  if (typeof _sb === 'undefined' || !_sb) return;
+  _pyBon.loading = true; _pyBon.end = p.endStr;
+  try {
+    var r = await _sb.rpc('payroll_referral_bonuses', { p_to: p.endStr });
+    _pyBon.rows = r.error ? [] : (r.data || []); _pyBon.err = r.error ? (r.error.message || 'error') : null;
+  } catch(e){ _pyBon.rows = []; _pyBon.err = String(e && e.message || e); }
+  _pyBon.loading = false;
+  if (typeof renderPayrollTab === 'function') renderPayrollTab();
+}
+function _pyBonusFor(m){
+  if (!m || _pyBon.end == null) return null;
+  var em = String(m.email || '').trim().toLowerCase(), nm = String(m.name || '').trim().toLowerCase();
+  return _pyBon.rows.find(function(b){ return em && b.tech_email && String(b.tech_email).toLowerCase() === em; })
+      || _pyBon.rows.find(function(b){ return nm && String(b.tech_name || '').trim().toLowerCase() === nm; }) || null;
+}
+function _pyUSD(n){ n = Number(n) || 0; return '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 // Everything the Payroll tab, the weekly summary and the export need, for one period.
 function buildPayroll(p, cfg, today){
   cfg=cfg||payrollCfg(); p=p||payPeriodByOffset(0,cfg,today);
@@ -664,8 +686,9 @@ function buildPayroll(p, cfg, today){
     r.unlocked=r.days.filter(function(d){ return (d.totalPaidMins||0)>0 && !d.dayLocked && !(d.approved && (d.dayType==='vacation'||d.dayType==='pto'||d.dayType==='holiday')); });
     r.blockingDups=r.dupGroups.filter(function(g){ return g.kind==='shift'; });
     r.processed=_pyProcessed(m.name,p);
-    // someone with no hours at all in the period (an unused / test account) is left off the list
-    var T=r.totals; r.hasData = (T.workedMins+T.vacMins+T.ptoMins+T.holMins)>0 || r.dupGroups.length>0;
+    r.bonus=(_pyBon.end===p.endStr) ? _pyBonusFor(m) : null;   // r398
+    // someone with no hours at all in the period (an unused / test account) is left off the list — unless a bonus is due
+    var T=r.totals; r.hasData = (T.workedMins+T.vacMins+T.ptoMins+T.holMins)>0 || r.dupGroups.length>0 || !!r.bonus;
     r.blocked = r.lunchFlags.length>0 || r.blockingDups.length>0 || r.unlocked.length>0;
     return r;
   }).filter(function(r){ return r.hasData; });
@@ -680,7 +703,11 @@ function renderPayrollTab(){
   if (pxBtn) pxBtn.style.display=canExport?'':'none';
   var canProcess=(typeof hasPermission!=='function' || hasPermission('payroll.process'));
   var canCorrect=(typeof hasPermission!=='function' || hasPermission('time.correct'));
-  var cfg=payrollCfg(), p=_pyPeriod(), list=buildPayroll(p,cfg);
+  var cfg=payrollCfg(), p=_pyPeriod();
+  if (_pyBon.end !== p.endStr && !_pyBon.loading) _pyBonusLoad(p);   // r398: fetch, then this redraws
+  var list=buildPayroll(p,cfg);
+  var _bonMatched = list.map(function(r){ return r.bonus; }).filter(Boolean);
+  var _bonOrphans = (_pyBon.end===p.endStr ? _pyBon.rows : []).filter(function(b){ return _bonMatched.indexOf(b) < 0; });
   // r327: blocking is per person — name who is held up instead of saying payroll as a whole can't be processed
   if (lockEl){
     var _fl = list.filter(function(r){ return r.lunchFlags.length && !r.processed; }).map(function(r){ return r.name; });
@@ -690,7 +717,9 @@ function renderPayrollTab(){
   var head='<div style="font-size:12px;color:#546e7a;margin-bottom:6px"><strong>'+_pyFmtDate(p.startStr)+' — '+_pyFmtDate(p.endStr)+'</strong> · workweek starts '+_MTS_DOW[cfg.workweekStart]+
     ' · overtime after '+(cfg.otWeeklyMins/60)+' h worked per workweek'+(cfg.otCountsLeave?' (paid leave counts)':'')+
     ' · <a href="#" onclick="location.hash=\'#/settings\';setTimeout(function(){if(typeof switchMsTab===\'function\')switchMsTab(\'time\');},400);return false;">Time & Payroll settings</a></div>'+
-    (canExport?'<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn btn-outline btn-sm" onclick="printPayrollWeekly()">🖨 Weekly summary (for payroll entry)</button><button class="btn btn-outline btn-sm" onclick="exportPayrollWeeklyCSV()">⬇ Weekly summary CSV</button></div>':'');
+    (canExport?'<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn btn-outline btn-sm" onclick="printPayrollWeekly()">🖨 Weekly summary (for payroll entry)</button><button class="btn btn-outline btn-sm" onclick="exportPayrollWeeklyCSV()">⬇ Weekly summary CSV</button></div>':'')+
+    (_pyBon.err?'<div class="py-issue py-info" style="font-size:12px;padding:5px 8px;border-radius:6px;margin-bottom:8px;background:#fff8e1;color:#795548">ℹ Referral bonuses could not be loaded ('+_pyEsc(_pyBon.err)+') — reload before marking anyone processed.</div>':'')+
+    _bonOrphans.map(function(b){ return '<div style="font-size:12px;padding:6px 8px;border-radius:6px;margin-bottom:8px;background:#ffebee;color:#b71c1c">⚠ '+_pyEsc(b.tech_name||'Someone')+' has '+_pyUSD(b.total)+' in referral bonuses ('+b.n+') but isn\'t matched to anyone on this payroll list (their team record\'s name or email doesn\'t match their login). Fix the team record so it is paid with their payroll.</div>'; }).join('');
   if (!list.length){ el.innerHTML=head+'<div style="color:#90a4ae;padding:20px;text-align:center">No hours or holidays in this pay period.</div>'; return; }
   el.innerHTML=head+list.map(function(r){
     var T=r.totals, rate=r.rate;
@@ -715,6 +744,7 @@ function renderPayrollTab(){
       else if (e.status==='ineligible') issues.push('<div class="py-issue py-info">🚫 '+nm+' — no holiday pay: no hours on '+e.missing.map(_pyFmtDate).join(' and ')+'.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant holiday pay</button>':'')+'</div>');
       else if (e.status==='pending') issues.push('<div class="py-issue py-info">⏳ '+nm+' — holiday pay waits until '+_pyFmtDate(e.after)+' is worked.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant now</button>':'')+'</div>');
     });
+    if (r.bonus) issues.push('<div class="py-issue py-ok">💡 Referral bonus: <strong>'+_pyUSD(r.bonus.total)+'</strong> ('+r.bonus.n+' lead'+(r.bonus.n>1?'s':'')+') — add it to this paycheck.'+(r.processed?' It was earned after this period was processed, so it will be marked paid with the next pay period.':' Marked paid when you mark this person processed.')+'</div>');
     if (r.unlocked.length) issues.push('<div class="py-issue py-block">⛔ '+r.unlocked.length+' day'+(r.unlocked.length>1?'s':'')+' not yet approved & locked.'+(canCorrect?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollLockAllFor(\''+q(r.name)+'\')">Approve & lock all '+r.unlocked.length+'</button>':'')+' Review them in All Timesheets first.</div>');
     var action='';
     if (r.processed){
@@ -750,8 +780,17 @@ function markPayrollProcessed(techName, ppStart, ppEnd){
   if (!DB.payrollLog) DB.payrollLog=[];
   var T=r?r.totals:{};
   DB.payrollLog.push({ tech:techName, ppStart:ppStart, ppEnd:ppEnd, processedAt:new Date().toISOString(), processedBy:(typeof _currentUser!=='undefined'&&_currentUser)?_currentUser.full_name:'Admin',
-    regMins:T.regMins||0, otMins:T.otMins||0, holMins:T.holMins||0, ptoMins:T.ptoMins||0, vacMins:T.vacMins||0 });
+    regMins:T.regMins||0, otMins:T.otMins||0, holMins:T.holMins||0, ptoMins:T.ptoMins||0, vacMins:T.vacMins||0,
+    referralBonus:(r&&r.bonus)?Number(r.bonus.total)||0:0 });
   saveDB();
+  // r398: the referral bonuses shown on this card are paid with this paycheck
+  if (r && r.bonus && r.bonus.ids && r.bonus.ids.length && typeof _sb !== 'undefined' && _sb) {
+    _sb.rpc('payroll_mark_bonuses_paid', { p_ids: r.bonus.ids }).then(function(res){
+      if (res.error) showToast('Payroll saved, but the referral bonus was NOT marked paid: '+(res.error.message||'error')+' — mark it in Leads → Reports.','error');
+      else if (typeof auditLog==='function') auditLog('lead_bonus_paid','payroll',techName+'|'+ppStart,{tech:techName,ids:r.bonus.ids,total:r.bonus.total});
+      _pyBon.end = null; renderPayrollTab();
+    });
+  }
   if (typeof auditLog==='function') auditLog('payroll_processed','payroll',techName+'|'+ppStart,{tech:techName,ppStart:ppStart,ppEnd:ppEnd,totals:T});
   renderPayrollTab();
   showToast(techName+' payroll marked as processed — those days are now sealed','success');
@@ -812,18 +851,22 @@ async function payrollLockAllFor(techName){
 function _pyWeeklyRows(p){
   var rows=[];
   buildPayroll(p).forEach(function(r){
+    var first=true, st=r.processed?'Processed':(r.blocked?'Needs review':'Ready');
+    var bon=(r.bonus && !r.processed) ? Number(r.bonus.total)||0 : 0;   // r398: shown once per person, on their first row
     r.weeks.forEach(function(w){
       var tot=w.regMins+w.otMins+w.holMins+w.ptoMins+w.vacMins; if(!tot) return;
       rows.push({ name:r.name, week:w.start+' to '+w.end, reg:_pyHrs(w.regMins), ot:_pyHrs(w.otMins), hol:_pyHrs(w.holMins), pto:_pyHrs(w.ptoMins), vac:_pyHrs(w.vacMins), total:_pyHrs(tot),
-        status: r.processed?'Processed':(r.blocked?'Needs review':'Ready') });
+        bonus: first && bon ? bon.toFixed(2) : '', status: st });
+      first=false;
     });
+    if (first && bon) rows.push({ name:r.name, week:'(no hours)', reg:'0.00', ot:'0.00', hol:'0.00', pto:'0.00', vac:'0.00', total:'0.00', bonus:bon.toFixed(2), status:st });
   });
   return rows;
 }
 function exportPayrollWeeklyCSV(){
   if (typeof hasPermission==='function' && !hasPermission('payroll.export')){ showToast('You do not have permission to export payroll','error'); return; }
   var p=_pyPeriod(), rows=_pyWeeklyRows(p);
-  var out=[['Employee','Workweek','Regular Hrs','Overtime Hrs','Holiday Hrs','PTO Hrs','Vacation Hrs','Total Hrs','Status']].concat(rows.map(function(r){ return [r.name,r.week,r.reg,r.ot,r.hol,r.pto,r.vac,r.total,r.status]; }));
+  var out=[['Employee','Workweek','Regular Hrs','Overtime Hrs','Holiday Hrs','PTO Hrs','Vacation Hrs','Total Hrs','Referral Bonus $','Status']].concat(rows.map(function(r){ return [r.name,r.week,r.reg,r.ot,r.hol,r.pto,r.vac,r.total,r.bonus,r.status]; }));
   var csv=out.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
   var blob=new Blob([csv],{type:'text/csv'}), a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='Payroll-weekly-'+p.startStr+'-to-'+p.endStr+'.csv'; a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); },1000);
   showToast('Weekly payroll summary exported','success');
@@ -833,8 +876,8 @@ function printPayrollWeekly(){
   var p=_pyPeriod(), rows=_pyWeeklyRows(p), co=(DB.settings&&DB.settings.cname)||'';
   var html='<!DOCTYPE html><html><head><title>Payroll '+p.startStr+' to '+p.endStr+'</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px}h1{font-size:16px;margin:0}table{border-collapse:collapse;width:100%;margin-top:12px}th,td{border:1px solid #cfd8dc;padding:5px 7px}th{background:#eceff1;text-align:left}td.n{text-align:right}tr.sep td{border-top:2px solid #607d8b}</style></head><body>'+
     '<h1>'+_pyEsc(co)+' — Payroll hours</h1><div>Pay period '+_pyFmtDate(p.startStr)+' – '+_pyFmtDate(p.endStr)+' · hours in decimals · printed '+new Date().toLocaleString()+'</div>'+
-    '<table><thead><tr><th>Employee</th><th>Workweek</th><th>Regular</th><th>Overtime</th><th>Holiday</th><th>PTO</th><th>Vacation</th><th>Total</th><th>Status</th></tr></thead><tbody>'+
-    rows.map(function(r,i){ var sep=i>0&&rows[i-1].name!==r.name; return '<tr'+(sep?' class="sep"':'')+'><td>'+_pyEsc(r.name)+'</td><td>'+_pyEsc(r.week)+'</td><td class="n">'+r.reg+'</td><td class="n">'+r.ot+'</td><td class="n">'+r.hol+'</td><td class="n">'+r.pto+'</td><td class="n">'+r.vac+'</td><td class="n"><b>'+r.total+'</b></td><td>'+r.status+'</td></tr>'; }).join('')+
+    '<table><thead><tr><th>Employee</th><th>Workweek</th><th>Regular</th><th>Overtime</th><th>Holiday</th><th>PTO</th><th>Vacation</th><th>Total</th><th>Referral bonus</th><th>Status</th></tr></thead><tbody>'+
+    rows.map(function(r,i){ var sep=i>0&&rows[i-1].name!==r.name; return '<tr'+(sep?' class="sep"':'')+'><td>'+_pyEsc(r.name)+'</td><td>'+_pyEsc(r.week)+'</td><td class="n">'+r.reg+'</td><td class="n">'+r.ot+'</td><td class="n">'+r.hol+'</td><td class="n">'+r.pto+'</td><td class="n">'+r.vac+'</td><td class="n"><b>'+r.total+'</b></td><td class="n">'+(r.bonus?'$'+r.bonus:'')+'</td><td>'+r.status+'</td></tr>'; }).join('')+
     '</tbody></table></body></html>';
   var w=window.open('','_blank'); if(!w){ showToast('Allow pop-ups to print','error'); return; }
   w.document.open(); w.document.write(html); w.document.close(); setTimeout(function(){ try{ w.print(); }catch(e){} },300);

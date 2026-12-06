@@ -75,6 +75,7 @@ function _ldcHTML(m){
         '<input type="number" id="ldc-stale" min="1" max="365" value="'+(s.stale_days||14)+'" style="'+inp+';width:80px!important;min-height:0"> <span style="font-size:13px">days</span></div>'+
       '<div class="ldc-row"><label style="font-size:13px"><input type="checkbox" id="ldc-dup"'+(s.dup_check_enabled?' checked':'')+'> Warn before creating a lead for a customer or contact that already exists</label></div>'+
       _ldcWebHTML(s, inp) +
+      _ldcTechHTML(s, inp) +
       '<button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="ldcSaveSettings()">💾 Save Leads settings</button>';
   }
   var pipes = d.pipelines.filter(function(p){ return _ldcShowRetired || p.is_active; });
@@ -154,7 +155,13 @@ async function ldcSaveSettings(){
   if (!(stale >= 1 && stale <= 365)) { _ldcToast('Untouched days must be between 1 and 365.', 'error'); return; }
   var patch = { module_enabled: g('ldc-on').checked, reminders_enabled: g('ldc-rem').checked, reminder_hour: parseInt(g('ldc-hour').value, 10),
                 time_zone: g('ldc-tz').value, stale_days: stale, dup_check_enabled: g('ldc-dup').checked,
-                inbound_enabled: g('ldc-web-on').checked, inbound_assignee: g('ldc-web-who').value || null };
+                inbound_enabled: g('ldc-web-on').checked, inbound_assignee: g('ldc-web-who').value || null,
+                tech_assignee: g('ldc-tech-who').value || null, tech_bonus_type: g('ldc-tech-type').value === 'percent' ? 'percent' : 'flat',
+                tech_bonus_value: parseFloat(g('ldc-tech-val').value || '0') };
+  // r398: a bonus is a dollar amount (flat) or a percent of the invoiced job (0–100); 0 = no bonus
+  if (!(patch.tech_bonus_value >= 0) || (patch.tech_bonus_type === 'percent' && patch.tech_bonus_value > 100)) {
+    _ldcToast(patch.tech_bonus_type === 'percent' ? 'The bonus percent must be between 0 and 100.' : 'The bonus amount can\'t be negative.', 'error'); return; }
+  patch.tech_bonus_value = Math.round(patch.tech_bonus_value * 100) / 100;
   // r391: website leads need someone to go to and a key, or every post would be refused
   if (patch.inbound_enabled && !patch.inbound_assignee) { _ldcToast('Pick who new website leads go to, or turn the website form off.', 'error'); return; }
   if (patch.inbound_enabled && !s.inbound_key) { _ldcToast('Make a website key first (the 🔑 button), then save.', 'error'); return; }
@@ -172,7 +179,7 @@ async function ldcSaveSettings(){
 // ── r391 (4g part 2): website contact form → a lead. Plan: claude/MAP-step4g2-website-form-to-leads-2026-12-05.md ──
 // The company's own website keeps its form; a small add-on script also sends each submission to the lead-inbound
 // function with this company's key. The key decides the company; who it goes to is this setting (data, never code).
-var _LDC_SETTING_IDS = ['ldc-on','ldc-rem','ldc-hour','ldc-tz','ldc-stale','ldc-dup','ldc-web-on','ldc-web-who'];   // every field Save reads
+var _LDC_SETTING_IDS = ['ldc-on','ldc-rem','ldc-hour','ldc-tz','ldc-stale','ldc-dup','ldc-web-on','ldc-web-who','ldc-tech-who','ldc-tech-type','ldc-tech-val'];   // every field Save reads
 function _ldcInboundUrl(){ return (typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '') + '/functions/v1/lead-inbound'; }
 function _ldcWebHTML(s, inp){
   var key = s.inbound_key || '';
@@ -192,6 +199,30 @@ function _ldcWebHTML(s, inp){
            '<button class="btn btn-outline btn-sm" style="margin-top:4px;margin-right:8px" onclick="ldcCopyWebSnippet()">📋 Copy snippet</button>'
          : '');
 }
+// r398 — TECH REFERRALS (Joe 2026-12-06). Who receives leads techs send from 💡 My Leads, and the referral bonus: ONE type per
+// company — a fixed $ earned when the lead's job STARTS (its work order leaves a "Not started" status, rule 80), or a % of
+// the job earned per invoice when it is sent/paid (pre-tax). Taken back automatically if voided before it is paid. Earned
+// bonuses show on each person's Payroll card; Mark Processed marks them paid. All data — nothing about TCSS is in code.
+function _ldcTechHTML(s, inp){
+  var people = (typeof _ldPeopleOptions === 'function') ? _ldPeopleOptions(s.tech_assignee || '', _ldcCo) : '';
+  var pct = s.tech_bonus_type === 'percent';
+  return '<div class="ldc-sec">Tech referrals (💡 My Leads)</div>'+
+    '<div style="font-size:11px;color:#78909c;margin-bottom:4px">Anyone with the “Give Us a Lead” permission can send a lead from 💡 My Leads or from a work order (“💡 Spotted more work”). It lands in the first open stage with source “Tech referral”, a call-back next action for today, and a bell to the person below. The tech gets a bell when it is quoted, won or closed, and sees status only — never prices. Leave the person empty to keep tech leads off.</div>'+
+    '<div class="ldc-row"><span style="font-size:13px;min-width:230px">Tech leads go to</span>'+
+      '<select id="ldc-tech-who" style="'+inp+'"><option value="">— nobody (tech leads off) —</option>'+people+'</select></div>'+
+    '<div class="ldc-row" style="flex-wrap:wrap"><span style="font-size:13px;min-width:230px">Referral bonus</span>'+
+      '<select id="ldc-tech-type" style="'+inp+'" onchange="ldcTechTypeHint()">'+
+        '<option value="flat"'+(pct?'':' selected')+'>A fixed amount — earned when the job starts</option>'+
+        '<option value="percent"'+(pct?' selected':'')+'>A percent of the job — earned when invoiced</option></select>'+
+      '<input type="number" id="ldc-tech-val" min="0" step="0.01" value="'+(Number(s.tech_bonus_value)||0)+'" style="'+inp+';width:100px!important;min-height:0">'+
+      ' <span id="ldc-tech-unit" style="font-size:13px">'+(pct?'% of the pre-tax invoice':'dollars')+'</span></div>'+
+    '<div style="font-size:11px;color:#78909c;margin:2px 0 8px">0 = no bonus. Earned bonuses appear on each person\'s Payroll card for that pay period and are marked paid when payroll is marked processed. If the work order or invoice is voided before it is paid, the bonus is taken back automatically.</div>';
+}
+function ldcTechTypeHint(){
+  var t = document.getElementById('ldc-tech-type'), u = document.getElementById('ldc-tech-unit');
+  if (t && u) u.textContent = t.value === 'percent' ? '% of the pre-tax invoice' : 'dollars';
+}
+if (typeof window !== 'undefined') window.ldcTechTypeHint = ldcTechTypeHint;
 function _ldcWebSnippet(key){
   return '<!-- ProBid: also send this website\'s contact form to ProBid Leads. Keeps the form\'s own sending as is. -->\n'+
     '<script>(function(){var U=' + JSON.stringify(_ldcInboundUrl()) + ',K=' + JSON.stringify(key) + ';\n'+
@@ -411,6 +442,7 @@ async function ldApplyNav(force){
   var g = el.closest('.nav-group');
   if (g) { var any = Array.prototype.some.call(g.querySelectorAll('.nav-item[data-page]'), function(x){ return x.style.display !== 'none'; }); g.style.display = any ? '' : 'none'; }
   if (typeof renderMobileNav === 'function') renderMobileNav();   // r388: a starred Leads page follows the module switch on the phone bar too
+  if (typeof tlkApplyNav === 'function') tlkApplyNav(force);   // r398: 💡 My Leads follows the same switch + the tech-leads person
 }
 
 async function renderLeadsPage(){
@@ -1083,8 +1115,28 @@ function _ldReportHTML(d){
     table('Why leads are lost', ['Reason', 'Leads', 'Share'],
       (function(){ var tot = (d.lost_reasons || []).reduce(function(a, x){ return a + x.count; }, 0);
         return (d.lost_reasons || []).map(function(x){ return '<tr' + drill('reason', x.id, x.label) + '><td style="' + td + ';' + (x.id ? '' : 'color:#e65100;font-weight:700') + '">' + (x.id ? '' : '⚠ ') + _ldcEsc(x.label) + '</td><td style="' + td + '">' + x.count + '</td><td style="' + td + '">' + (tot ? Math.round(100 * x.count / tot) + '%' : '') + '</td></tr>'; }); })(),
-      'Leads lost in the period. "Not picked yet" = lost automatically (quote lost / work order voided) and still waiting for a reason.');
+      'Leads lost in the period. "Not picked yet" = lost automatically (quote lost / work order voided) and still waiting for a reason.') +
+    // r398: leads techs gave us (💡 My Leads), and the referral bonuses earned in the period
+    ((d.by_referrer || []).length ? table('Leads by referrer (tech referrals)', ['Referred by', 'Created', 'Won', 'Lost', 'Win rate', 'Invoiced', 'Bonus earned'],
+      (d.by_referrer || []).map(function(x){ var n = _ldPerson(x.id) || '(unknown)'; return '<tr><td style="' + td + '">💡 ' + _ldcEsc(n) + '</td><td style="' + td + '">' + x.created + '</td><td style="' + td + '">' + x.won + '</td><td style="' + td + '">' + x.lost + '</td><td style="' + td + '">' + _ldRate(x.won, x.lost) + '</td><td style="' + td + '">' + (money ? _ldUSD(x.invoiced) : '—') + '</td><td style="' + td + '">' + (money ? _ldUSD2(x.bonus) : '—') + '</td></tr>'; })) : '') +
+    (money && (d.bonuses || []).length ? table('Referral bonuses earned', ['Earned', 'Tech', 'Lead', 'For', 'Amount', 'Paid'],
+      (d.bonuses || []).map(function(b){
+        var canPay = typeof hasPermission !== 'function' || hasPermission('page.invoices');
+        return '<tr><td style="' + td + '">' + _ldcEsc(_ldLocalDay(b.earned_at)) + '</td><td style="' + td + '">' + _ldcEsc(_ldPerson(b.tech_id) || '(unknown)') + '</td><td style="' + td + '">' + _ldcEsc(b.lead || '') + '</td>' +
+          '<td style="' + td + ';font-size:12px;color:#607d8b">' + _ldcEsc(b.note || '') + (b.kind === 'percent' ? ' (' + b.rate + '%)' : '') + '</td><td style="' + td + ';font-weight:700">' + _ldUSD2(b.amount) + '</td>' +
+          '<td style="' + td + '">' + (b.paid_at ? '✓ ' + _ldcEsc(_ldLocalDay(b.paid_at)) : 'Not yet') +
+            (canPay ? ' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="ldBonusPaid(\'' + b.id + '\',' + (b.paid_at ? 'false' : 'true') + ')">' + (b.paid_at ? 'Undo' : 'Mark paid') + '</button>' : '') + '</td></tr>';
+      }), 'Bonuses are normally marked paid automatically when that person\'s payroll is marked processed (Timesheets → Payroll). Use Mark paid only for one paid outside payroll.') : '');
 }
+function _ldUSD2(n){ n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+async function ldBonusPaid(id, paid){
+  var r = await _sb.rpc('lead_bonus_mark_paid', { p_ids: [id], p_paid: !!paid });
+  if (r.error) { _ldcToast('Not saved: ' + (r.error.message || 'error'), 'error'); return; }
+  _ldcToast(paid ? 'Bonus marked paid' : 'Bonus marked not paid');
+  if (typeof auditLog === 'function') auditLog(paid ? 'lead_bonus_paid' : 'lead_bonus_unpaid', 'lead_bonus', id, {});
+  ldRunReport();
+}
+if (typeof window !== 'undefined') window.ldBonusPaid = ldBonusPaid;
 // r386b: a timestamp's day in the COMPANY's time zone (Settings → Leads) — the same day the database report counts.
 function _ldLocalDay(ts){
   if (!ts) return '';
@@ -1117,6 +1169,8 @@ function ldReportCsv(){
   rows.push([], ['Source', 'Created', 'Won', 'Lost', 'Invoiced']); (d.by_source || []).forEach(function(x){ rows.push([x.label, x.created, x.won, x.lost, money ? x.invoiced : '']); });
   rows.push([], ['Person', 'Created', 'Won', 'Lost', 'Invoiced']); (d.by_person || []).forEach(function(x){ rows.push([_ldPerson(x.id) || '(unknown)', x.created, x.won, x.lost, money ? x.invoiced : '']); });
   rows.push([], ['Lost reason', 'Leads']); (d.lost_reasons || []).forEach(function(x){ rows.push([x.label, x.count]); });
+  if ((d.by_referrer || []).length) { rows.push([], ['Referred by', 'Created', 'Won', 'Lost', 'Invoiced', 'Bonus earned']); d.by_referrer.forEach(function(x){ rows.push([_ldPerson(x.id) || '(unknown)', x.created, x.won, x.lost, money ? x.invoiced : '', money ? x.bonus : '']); }); }
+  if (money && (d.bonuses || []).length) { rows.push([], ['Bonus earned', 'Tech', 'Lead', 'For', 'Amount', 'Paid on']); d.bonuses.forEach(function(b){ rows.push([_ldLocalDay(b.earned_at), _ldPerson(b.tech_id) || '(unknown)', b.lead || '', b.note || '', b.amount, b.paid_at ? _ldLocalDay(b.paid_at) : '']); }); }
   if (typeof downloadCSV === 'function') downloadCSV('lead-report-' + d.company + '-' + d.from + '-to-' + d.to + '.csv', rows);
 }
 

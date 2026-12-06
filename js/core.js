@@ -1077,7 +1077,7 @@ function ensureUUID(obj) {
 }
 
 // ---- NAVIGATION ----
-const PAGE_TITLES = {dash:'Dashboard',qq:'Quick Quote',quotes:'Quotes',jobs:'Active Jobs',customers:'Customers',vehicles:'Vehicles',contacts:'Contacts',team:'Team',catalog:'Price Catalog',templates:'Job Templates',reports:'Reports & Analytics',inventory:'Inventory',tools:'Tools',settings:'Settings',field:'Time Clock',timesheet:'Timesheets',worktracking:'Work Tracking',dispatch:'Dispatch Board',invoices:'Invoices',workorders:'Work Orders','wo-settings':'WO Settings',calendar:'Calendar',purchaseorders:'Purchase Orders',rfq:'Request for Quote',vendors:'Vendors',scanner:'Scanner',auditlog:'Audit Log',recyclebin:'Recycle Bin',contracts:'Contracts',recurring:'Managed Services',equipment:'Equipment Ledger',voip:'VOIP Invoices',expenses:'Expenses',perdiem:'Per-Diem',notifrules:'Notification Rules',notiflog:'Delivery Log',leads:'Leads'};   // r382: + leads (also makes #/leads routable)
+const PAGE_TITLES = {dash:'Dashboard',qq:'Quick Quote',quotes:'Quotes',jobs:'Active Jobs',customers:'Customers',vehicles:'Vehicles',contacts:'Contacts',team:'Team',catalog:'Price Catalog',templates:'Job Templates',reports:'Reports & Analytics',inventory:'Inventory',tools:'Tools',settings:'Settings',field:'Time Clock',timesheet:'Timesheets',worktracking:'Work Tracking',dispatch:'Dispatch Board',invoices:'Invoices',workorders:'Work Orders','wo-settings':'WO Settings',calendar:'Calendar',purchaseorders:'Purchase Orders',rfq:'Request for Quote',vendors:'Vendors',scanner:'Scanner',auditlog:'Audit Log',recyclebin:'Recycle Bin',contracts:'Contracts',recurring:'Managed Services',equipment:'Equipment Ledger',voip:'VOIP Invoices',expenses:'Expenses',perdiem:'Per-Diem',notifrules:'Notification Rules',notiflog:'Delivery Log',leads:'Leads',myleads:'My Leads'};   // r382: + leads (also makes #/leads routable)
 
 // ============================================================
 // DOCUMENT PREV/NEXT NAVIGATOR
@@ -1226,7 +1226,8 @@ var _PAGE_PERM_MAP = {
   'worktracking':'page.worktracking','settings':'page.settings','contracts':'page.contracts','recurring':'page.recurring',
   'equipment':'page.recurring','voip':'page.recurring',
   'expenses':'page.expenses','perdiem':'page.perdiem','notifrules':'notifications.manage','notiflog':'notifications.manage',
-  'leads':'page.leads'   // r381
+  'leads':'page.leads',   // r381
+  'myleads':'lead.submit' // r398: techs give us leads
 };
 function _canAccessPage(id) {
   if (id === 'dash') return true;                                   // dashboard always allowed
@@ -1394,6 +1395,7 @@ function goPage(id, _wtLeaveOk) {
   }
   if (id==='customers')  renderCustomers();
   if (id==='leads')      { if (typeof renderLeadsPage==='function') renderLeadsPage(); }   // r381
+  if (id==='myleads')    { if (typeof renderMyLeadsPage==='function') renderMyLeadsPage(); }   // r398
   if (id==='vehicles')   { if(typeof renderVehicles==='function') renderVehicles(); }
   if (id==='contracts')  renderContracts();
   if (id==='recurring')  renderRecurring();
