@@ -931,13 +931,14 @@ async function ldPickLostReason(id){
 async function ldLoadCustomerLeads(customer){
   var stats = document.getElementById('cp-stats'); if (!stats || !customer || typeof _sb === 'undefined' || !_sb) return;
   var line = document.getElementById('cp-leads-line');
-  if (!line) { line = document.createElement('div'); line.id = 'cp-leads-line'; line.style.cssText = 'font-size:12px;color:#546e7a;margin:6px 0 2px'; stats.parentNode.insertBefore(line, stats.nextSibling); }
-  line.innerHTML = '';
+  if (!line) { line = document.createElement('div'); line.id = 'cp-leads-line'; line.style.cssText = 'font-size:12px;color:#37474f;margin:8px 0 2px;background:#fff;border-radius:6px;padding:4px 10px;display:none'; stats.parentNode.insertBefore(line, stats.nextSibling); }   // r385: white pill, readable on the blue profile header
+  line.innerHTML = ''; line.style.display = 'none';
   if (!_ldCan('page.leads')) return;
   var r = await _sb.from('leads').select('id,title,company_name,status').eq('customer_id', customer.id).is('deleted_at', null).order('created_at', { ascending: false }).limit(10);
   if (typeof _cpCustomerId !== 'undefined' && _cpCustomerId !== customer.id) return;   // the person opened another customer meanwhile
   if (r.error || !r.data || !r.data.length) return;
   var badge = { open: '#1565c0', won: '#2e7d32', lost: '#c62828' };
+  line.style.display = 'block';
   line.innerHTML = '🎯 <strong>Leads:</strong> ' + r.data.map(function(x){
     return '<a href="javascript:void(0)" onclick="if(typeof closeCustomerProfile===\'function\')closeCustomerProfile();goPage(\'leads\');ldOpenFromNotif(\'' + x.id + '\')" style="margin-right:8px;color:' + (badge[x.status] || '#546e7a') + '">' + _ldcEsc(x.title || x.company_name || 'Lead') + ' (' + _ldcEsc(x.status) + ')</a>';
   }).join('');
