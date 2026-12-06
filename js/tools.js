@@ -1876,6 +1876,24 @@ function _tlIsMine(l){
   if (em && (l.postedByEmail || l.offeredByEmail)) return _tlNorm(l.postedByEmail)===em || _tlNorm(l.offeredByEmail)===em;
   return _tlNorm(l.postedBy)===_tlNorm(_tlMyName()) || _tlNorm(l.offeredBy)===_tlNorm(_tlMyName());
 }
+// r383 (Dawn 2026-12-05): ONE rule for who may move a loan along (picked up / returned / accept / decline):
+// the borrower, the lender or the person who posted the need — or someone the office trusts with other people's
+// tools (matrix key tool.checkout_other). Everyone else sees the loan read-only. Before r383 "Mark as Picked Up" and
+// "Mark Returned" showed for EVERYONE (Pretend Tech moved Lisa→Dawn's loan to Out on Loan).
+function _tlInLoan(l){ return _tlIsForMe(l) || _tlIsMine(l); }
+function _tlCanMove(l){ return _tlInLoan(l) || (typeof hasPermission === 'function' && hasPermission('tool.checkout_other')); }
+function _tlStamp(loan, step){   // record WHO did each step (name + login email at the time)
+  loan[step+'By'] = _tlMyName();
+  loan[step+'ByEmail'] = _tlEmail();
+}
+function _tlWho(l){
+  var parts = [];
+  if (l.acceptedBy) parts.push('Accepted by ' + l.acceptedBy + (l.acceptedAt ? ' (' + l.acceptedAt + ')' : ''));
+  if (l.pickedUpBy) parts.push('Picked up — marked by ' + l.pickedUpBy + (l.pickedUpAt ? ' (' + l.pickedUpAt + ')' : ''));
+  if (l.returnedBy) parts.push('Returned — marked by ' + l.returnedBy + (l.returnedAt ? ' (' + l.returnedAt + ')' : ''));
+  return parts.join(' · ');
+}
+function _tlRefuse(){ if (typeof showToast === 'function') showToast('Only the people in this loan (or the office) can change it.', 'error', 4500); }
 function _tlTeamByAny(v){
   var vv=_tlNorm(v); if(!vv) return null;
   return (DB.team||[]).find(function(m){ return String(m.id)===String(v) || _tlNorm(m.name)===vv || _tlNorm(m.email)===vv; }) || null;
@@ -1951,11 +1969,13 @@ function renderToolLoansTab() {
         actions = '<button class="btn btn-success btn-sm" onclick="openAcceptLoanModal(\''+l.id+'\')">✓ Accept Offer</button> '+
                   '<button class="btn btn-outline btn-sm" onclick="declineLoan(\''+l.id+'\')">Decline Offer</button>';
       }
-    } else if (l.status === 'accepted') {
+    } else if (l.status === 'accepted' && _tlCanMove(l)) {   // r383: only the people in the loan (or the office)
       actions = '<button class="btn btn-outline btn-sm" onclick="activateLoan(\''+l.id+'\')">📦 Mark as Picked Up</button>';
-    } else if (l.status === 'active') {
+    } else if (l.status === 'active' && _tlCanMove(l)) {
       actions = '<button class="btn btn-success btn-sm" onclick="returnLoan(\''+l.id+'\')">✓ Mark Returned</button>';
     }
+    var who = _tlWho(l);   // r383: who accepted / picked up / returned
+    if (who) meta.push(escHtml(who));
 
     return '<div style="background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:14px;margin-bottom:10px">'+
       '<div style="display:flex;align-items:flex-start;gap:12px">'+
@@ -2150,8 +2170,12 @@ function openAcceptLoanModal(loanId) {
 function acceptLoanOffer() {
   var loanId = (document.getElementById('accept-loan-id')||{}).value||'';
   var loan   = getToolLoans().find(function(l){ return l.id===loanId; }); if(!loan) return;
+  // r383: an offer is accepted by the person it was offered TO; a need's offer by the person who posted the need.
+  var mayAccept = loan.type === 'need' ? _tlIsMine(loan) : _tlIsForMe(loan);
+  if (!mayAccept) { closeModal('modal-accept-loan'); _tlRefuse(); return; }
   loan.status     = 'accepted';
   loan.acceptedAt = getTodayISO();
+  _tlStamp(loan, 'accepted');
   _tlSave(loan).then(function(ok){ if(!ok) return;
     closeModal('modal-accept-loan');
     renderToolLoansTab();
@@ -2161,8 +2185,10 @@ function acceptLoanOffer() {
 
 function declineLoan(loanId) {
   var loan = getToolLoans().find(function(l){ return l.id===loanId; }); if(!loan) return;
+  if (!_tlInLoan(loan)) { _tlRefuse(); return; }   // r383
   loan.status = loan.type==='need' ? 'open' : 'cancelled';
-  if (loan.type==='need') { loan.offeredBy=''; loan.offeredPhotoUrl=''; loan.offeredToolName=''; loan.status='open'; }
+  // r383: clear the declined offerer's identity too, or they'd still count as "in" the loan by email
+  if (loan.type==='need') { loan.offeredBy=''; loan.offeredById=''; loan.offeredByEmail=''; loan.offeredPhotoUrl=''; loan.offeredToolName=''; loan.status='open'; }
   else loan.status = 'cancelled';
   _tlSave(loan).then(function(ok){ if(!ok) return;
     renderToolLoansTab();
@@ -2172,6 +2198,7 @@ function declineLoan(loanId) {
 
 async function cancelLoan(loanId) {
   var loan = getToolLoans().find(function(l){ return l.id===loanId; }); if(!loan) return;
+  if (!(_tlIsMine(loan) || (typeof hasPermission === 'function' && hasPermission('tool.checkout_other')))) { _tlRefuse(); return; }   // r383
   if (!(await showConfirm('Cancel this loan/need?', { title:'Cancel', okLabel:'Yes, cancel' }))) return;   // r370: in-app dialog
   loan.status='cancelled';
   _tlSave(loan).then(function(ok){ if(ok) renderToolLoansTab(); });
@@ -2179,8 +2206,10 @@ async function cancelLoan(loanId) {
 
 function activateLoan(loanId) {
   var loan = getToolLoans().find(function(l){ return l.id===loanId; }); if(!loan) return;
+  if (!_tlCanMove(loan)) { _tlRefuse(); return; }   // r383
   loan.status='active';
   loan.pickedUpAt=getTodayISO();
+  _tlStamp(loan, 'pickedUp');
   _tlSave(loan).then(function(ok){ if(!ok) return;
     renderToolLoansTab();
     showToast('Marked as picked up — loan is now active','success');
@@ -2189,8 +2218,10 @@ function activateLoan(loanId) {
 
 function returnLoan(loanId) {
   var loan = getToolLoans().find(function(l){ return l.id===loanId; }); if(!loan) return;
+  if (!_tlCanMove(loan)) { _tlRefuse(); return; }   // r383
   loan.status='returned';
   loan.returnedAt=getTodayISO();
+  _tlStamp(loan, 'returned');
   _tlSave(loan).then(function(ok){ if(!ok) return;
     renderToolLoansTab();
     showToast('Loan returned ✓','success');

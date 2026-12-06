@@ -1223,10 +1223,14 @@ async function loadCurrentUserProfile() {
   }
   if (res.data) {
     _currentUser = res.data;
+    // r383: profiles has no email column, so the signed-in person's email was never on _currentUser — every
+    // email-based identity check (tool loans, the DCC-default letterhead list) silently fell back to names.
+    // Carry the login email from the auth session (in memory + in the offline cache).
+    if (email && !_currentUser.email) _currentUser.email = String(email).trim().toLowerCase();
     try { if (typeof coLoadRegistry === 'function') coLoadRegistry(); } catch(e){}   // r373: companies registry (cached for offline)
     // r17: cache the profile so identity + role + permissions survive going offline (field techs
     // with no signal). Restored below when the profiles network call can't be reached.
-    try { localStorage.setItem('probid_profileCache', JSON.stringify({ uid: uid, profile: res.data, at: Date.now() })); } catch(e){}
+    try { localStorage.setItem('probid_profileCache', JSON.stringify({ uid: uid, profile: _currentUser, at: Date.now() })); } catch(e){}
     // Legacy role alias: office staff were seeded with role 'office', but the permission
     // matrix + role gates standardized on 'back_office'. Without this, an 'office' user
     // fails every hasPermission() check and is locked out of their own job. Normalize to
