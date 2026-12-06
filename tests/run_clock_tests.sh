@@ -134,4 +134,5 @@ echo "── r401 one Save Settings for every tab ──"; node tests/one_save_s
 echo "── r403 open-tab changes + proposal subject ──"; node tests/settings_open_tab_subject_r403.test.js
 echo "── r404 Ctrl+S saves the window in front ──"; node tests/ctrl_s_save_shortcut_r404.test.js
 echo "── r404 proposal email message ──"; node tests/proposal_email_message_r404.test.js
+echo "── r406 Invoice Editor plain Save ──"; node tests/invoice_plain_save_r406.test.js
 echo "✅ all tests passed"

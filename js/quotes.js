@@ -4114,7 +4114,10 @@ function previewInvoice() {
   if (win) { win.document.write(html); win.document.close(); }
 }
 
-async function saveAndPrintInvoice() {
+// r406 (Joe 3:24 PM "what is best practice of the 5 best apps … follow it"): saving is its own action, separate from
+// print and send (QuickBooks, FreshBooks, Jobber, Xero, Housecall Pro). ONE save step shared by 💾 Save and 🖨 Print.
+// Plan: claude/MAP-invoice-editor-plain-save-r406-2026-12-06.md
+async function _invSaveFromEditor() {
   var jobId = (document.getElementById('inv-job-id')||{}).value||'';
   var job   = (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id===jobId;}))||{};
   var invData = buildInvoiceData(job);
@@ -4152,6 +4155,21 @@ async function saveAndPrintInvoice() {
   }
 
   saveDB();
+  var _exEl = document.getElementById('inv-existing-id'); if (_exEl) _exEl.value = invData.id;   // r406: next Save/Print/Email updates THIS invoice
+  return invData;
+}
+
+// 💾 Save — keeps the editor open (Ctrl+S presses this; r404 rule 83)
+async function saveInvoiceOnly() {
+  var invData = await _invSaveFromEditor();
+  renderInvoicesPage();
+  if (typeof renderJobs === 'function') renderJobs();
+  showToast('Invoice '+invData.num+' saved ✓','success');
+}
+
+// 🖨 Print / Generate & Print — unchanged behaviour: save, close, print
+async function saveAndPrintInvoice() {
+  var invData = await _invSaveFromEditor();
   closeModal('modal-invoice');
   renderInvoicesPage();
   if (typeof renderJobs === 'function') renderJobs();
