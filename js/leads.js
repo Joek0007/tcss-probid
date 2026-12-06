@@ -671,6 +671,11 @@ async function ldSave(id){
   try {
     if (!l) {
       row.owner_co = co;
+      // r390 (4g): possible duplicates first — open leads (anyone's, via the database) + customers / contacts
+      var dup = await _ldDupCheck(co, row);
+      if (dup.action === 'cancel') return;
+      if (dup.action === 'open') { ldClose(); ldOpenFromNotif(dup.id); return; }   // switches company / pipeline to the lead if needed
+      if (dup.customerId) row.customer_id = dup.customerId;
       if (wantAsg) row.assigned_to = wantAsg;   // without lead.reassign the database assigns the creator
       var r = await _sb.from('leads').insert(row).select('*');
       if (r.error) { _ldcToast(r.error.code === '42501' ? 'Not saved — you can only create leads assigned to yourself in your own companies.' : ('Not saved: ' + (r.error.message || 'error')), 'error'); return; }
@@ -1049,4 +1054,73 @@ function ldReportCsv(){
   rows.push([], ['Person', 'Created', 'Won', 'Lost', 'Invoiced']); (d.by_person || []).forEach(function(x){ rows.push([_ldPerson(x.id) || '(unknown)', x.created, x.won, x.lost, money ? x.invoiced : '']); });
   rows.push([], ['Lost reason', 'Leads']); (d.lost_reasons || []).forEach(function(x){ rows.push([x.label, x.count]); });
   if (typeof downloadCSV === 'function') downloadCSV('lead-report-' + d.company + '-' + d.from + '-to-' + d.to + '.csv', rows);
+}
+
+
+// ============================================================
+// r390 (step 4g part 1) — POSSIBLE DUPLICATES when a new lead is saved (company switch dup_check_enabled, on by default).
+// Open leads come from lead_dup_check() (sees other reps' leads; returns only label, stage, owner name, can_open — Joe:
+// warn with name + owner). Customers / contacts come from this device. Same matching rules both sides: name after
+// normalising (case, punctuation, Inc/LLC/Co/Corp/Ltd/The), email (any case), phone (last 10 digits).
+// ============================================================
+function _ldNormName(s){
+  var t = String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  t = (' ' + t + ' ').replace(/ (inc|llc|co|corp|corporation|company|ltd|the)(?= )/g, ' ');
+  return t.replace(/\s+/g, ' ').trim();
+}
+function _ldNormPhone(p){ var d = String(p == null ? '' : p).replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : ''; }
+function _ldDupCustomers(co, row){
+  var name = _ldNormName(row.company_name || ''), em = String(row.contact_email || '').trim().toLowerCase(), ph = _ldNormPhone(row.contact_phone);
+  if (!name && !em && !ph) return [];
+  var inCo = function(c){ return c && c.active !== false && (!c.ownerCo || c.ownerCo === co); }, out = [];
+  var add = function(c, why){ if (!inCo(c)) return; var e = out.find(function(x){ return x.cust.id === c.id; }); if (e) { if (e.why.indexOf(why) < 0) e.why.push(why); } else out.push({ cust: c, why: [why] }); };
+  (DB.customers || []).forEach(function(c){
+    if (name && _ldNormName(c.name) === name) add(c, 'same name');
+    if (em && String(c.email || '').trim().toLowerCase() === em) add(c, 'same email');
+    if (ph && _ldNormPhone(c.phone) === ph) add(c, 'same phone');
+  });
+  (DB.contacts || []).forEach(function(ct){
+    if (ct.active === false) return;
+    var c = _ldCustById(ct.customerId); if (!c) return;
+    if (em && String(ct.email || '').trim().toLowerCase() === em) add(c, 'contact ' + (ct.name || '') + ' has this email');
+    if (ph && _ldNormPhone(ct.phone) === ph) add(c, 'contact ' + (ct.name || '') + ' has this phone');
+  });
+  return out.slice(0, 5);
+}
+// Resolves { action:'save' | 'cancel' | 'open', id?, customerId? }
+async function _ldDupCheck(co, row){
+  var st = (_ld.settings || []).find(function(x){ return x.owner_co === co; });
+  if (st && st.dup_check_enabled === false) return { action: 'save' };
+  var leadHits = [];
+  try {
+    var r = await _sb.rpc('lead_dup_check', { p_co: co, p_name: row.company_name || null, p_email: row.contact_email || null, p_phone: row.contact_phone || null, p_exclude: null });
+    if (!r.error && Array.isArray(r.data)) leadHits = r.data;
+  } catch(e){}
+  var custHits = _ldDupCustomers(co, row);
+  if (!leadHits.length && !custHits.length) return { action: 'save' };
+  return new Promise(function(resolve){
+    var old = document.getElementById('modal-ld-dup'); if (old) old.remove();
+    var li = 'border:1px solid #e0e7ef;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px;display:flex;justify-content:space-between;gap:8px;align-items:center';
+    var w = document.createElement('div');
+    w.innerHTML = '<div class="modal-overlay open" id="modal-ld-dup" style="z-index:13000" data-no-backdrop-close="1"><div class="modal-box sm" style="max-width:520px">' +
+      '<div class="modal-head"><h3>⚠ This may already exist</h3></div><div class="modal-body">' +
+      (leadHits.length ? '<div style="font-size:11px;font-weight:800;color:#546e7a;text-transform:uppercase;margin-bottom:4px">Open leads</div>' + leadHits.map(function(h){
+          return '<div style="' + li + '"><div><strong>' + _ldcEsc(h.label) + '</strong>' + (h.company && h.company !== h.label ? ' · ' + _ldcEsc(h.company) : '') +
+            '<div style="font-size:11px;color:#78909c">' + _ldcEsc(h.stage || '') + ' · assigned to ' + _ldcEsc(h.assigned || '—') + ' · ' + _ldcEsc(h.why || '') + '</div></div>' +
+            (h.can_open ? '<button class="btn btn-outline btn-sm" data-open="' + _ldcEsc(h.id) + '">Open it</button>' : '<span style="font-size:11px;color:#90a4ae;white-space:nowrap">another rep\'s lead</span>') + '</div>';
+        }).join('') : '') +
+      (custHits.length ? '<div style="font-size:11px;font-weight:800;color:#546e7a;text-transform:uppercase;margin:8px 0 4px">Customers</div>' + custHits.map(function(h){
+          return '<div style="' + li + '"><div><strong>🏢 ' + _ldcEsc(h.cust.name) + '</strong>' + (h.cust.accountNumber ? ' <span style="color:#78909c">#' + _ldcEsc(h.cust.accountNumber) + '</span>' : '') +
+            '<div style="font-size:11px;color:#78909c">' + _ldcEsc(h.why.join(', ')) + '</div></div>' +
+            '<button class="btn btn-outline btn-sm" data-cust="' + _ldcEsc(h.cust.id) + '">Use this customer</button></div>';
+        }).join('') : '') +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-ghost" id="ld-dup-c">Cancel</button><button class="btn btn-primary" id="ld-dup-save">Save as a new lead anyway</button></div>' +
+      '</div></div></div>';
+    document.body.appendChild(w.firstChild);
+    var done = function(v){ var m = document.getElementById('modal-ld-dup'); if (m) m.remove(); resolve(v); };
+    document.getElementById('ld-dup-c').onclick = function(){ done({ action: 'cancel' }); };
+    document.getElementById('ld-dup-save').onclick = function(){ done({ action: 'save' }); };
+    Array.prototype.forEach.call(document.querySelectorAll('#modal-ld-dup [data-open]'), function(b){ b.onclick = function(){ done({ action: 'open', id: b.getAttribute('data-open') }); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('#modal-ld-dup [data-cust]'), function(b){ b.onclick = function(){ done({ action: 'save', customerId: b.getAttribute('data-cust') }); }; });
+  });
 }
