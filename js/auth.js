@@ -1579,6 +1579,16 @@ function syncAllFromCloud(silent) {
       window._syncInProgress = false;
       _lastSyncDoneAt = Date.now();
       _syncInFlight = null;
+      // r408: a save happened while this sync ran → push it now (the pull skipped or cancelled its push timer)
+      if (window.__pushAfterSync) {
+        window.__pushAfterSync = false;
+        if (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.role !== 'field' && typeof _sb !== 'undefined' && _sb) {
+          clearTimeout(window._blobTimer);
+          window._blobTimer = setTimeout(function(){ try { if (typeof _pushBlobsToCloud === 'function') _pushBlobsToCloud(); } catch(e){} }, 1200);
+          clearTimeout(window._syncTimer);
+          window._syncTimer = setTimeout(pushAllToCloud, 1500);
+        }
+      }
       if (_syncAgain) { _syncAgain = false; setTimeout(function(){ syncAllFromCloud(true); }, 1000); }
     }
   })();

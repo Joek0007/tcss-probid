@@ -429,7 +429,11 @@ function saveDB() {
   // retries it — so flag that local changes are waiting. _flushLocalChanges() (reconnect + load)
   // clears this once they reach the cloud.
   try { if (typeof navigator!=='undefined' && navigator.onLine===false) localStorage.setItem(_envKey('probid_pendingPush'),'1'); } catch(e){}
-  // Don't schedule a push if we're in the middle of a sync pull — data just came FROM Supabase
+  // r408: a save made while a background sync is in flight must still reach the cloud. Remember it; the sync's finally
+  // (syncAllFromCloud, auth.js) schedules the push once the pull is done — also for a save in the pull's last moments,
+  // whose push timer the pull would otherwise cancel. Plan: claude/MAP-save-during-sync-reaches-cloud-r408-2026-12-06.md
+  if (window._syncInProgress || window._syncInFlight) window.__pushAfterSync = true;
+  // Don't schedule a push while the pull itself runs — data is coming FROM Supabase
   if (window._syncInProgress) return;
   // Debounced cloud push — no recursion
   if (typeof _sb !== 'undefined' && _sb && typeof _currentUser !== 'undefined' && _currentUser && _currentUser.role !== 'field') {
