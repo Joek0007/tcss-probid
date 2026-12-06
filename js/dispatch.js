@@ -1813,7 +1813,8 @@ function _applyMsTabPerms() {
 
 function switchMsTab(tab) {
   // r399: leaving the Leads tab with unsaved choices asks Save / Discard / Keep editing first
-  if (tab !== 'leads' && typeof ldcLeaveGuard === 'function' && !ldcLeaveGuard(function(){ switchMsTab(tab); })) return;
+  // r401: leaving a tab with unsaved changes made ON that tab asks Save / Discard / Keep editing (all groups, Leads included)
+  if (typeof settingsLeaveGuard === 'function' && typeof _sgActiveTab === 'function' && _sgActiveTab() !== 'ms-' + tab && !settingsLeaveGuard(function(){ switchMsTab(tab); }, _sgActiveTab())) return;
   // Guard: block switching to a settings section this user can't access.
   var _perm = _MS_TAB_PERM[tab];
   if (_perm && typeof hasPermission==='function' && !hasPermission(_perm)) {
@@ -2521,7 +2522,7 @@ function renderMsPaymentTerms() {
     }).join('')+
     '</tbody></table>'+
     '<div style="margin-top:12px">'+
-      '<button class="btn btn-primary" onclick="savePaymentTerms()">💾 Save Payment Terms</button>'+
+      '<span style="font-size:12px;color:#78909c">Saved with <b>💾 Save Settings</b> (top or bottom of the page).</span>'+   // r401
     '</div>'+
     '</div>';
 

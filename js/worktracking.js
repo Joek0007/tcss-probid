@@ -8551,7 +8551,9 @@ function _lrSettingsExample(){
 window._lrSettingsExample=_lrSettingsExample;
 document.addEventListener('change', function(e){ var id=e&&e.target&&e.target.id; if(id==='s-lr-on'||id==='s-lr-min'||id==='s-lr-inc'||id==='s-lr-dir') _lrSettingsExample(); });
 
-function saveSettings() {
+// r401: the page's 💾 Save Settings = saveAllSettings (js/settingsave.js): this main part + every changed tab, as one save
+function saveSettings(){ return (typeof saveAllSettings === 'function') ? saveAllSettings() : _saveMainSettings(); }
+function _saveMainSettings() {
   function gv(id){const el=document.getElementById(id);return el?el.value:'';}
   // Capture before-state of the billing-critical flags so a change is audited (money feature).
   var _wasMsAutobill = !!(DB.settings && DB.settings.msAutobillOn);
@@ -8586,7 +8588,6 @@ function saveSettings() {
     if (_nowMsSandbox !== _wasMsSandbox) auditLog('ms_sandbox_'+(_nowMsSandbox?'on':'off'),'setting','msSendSandbox',{old:{sandbox:_wasMsSandbox},new:{sandbox:_nowMsSandbox},note:'Email sandbox turned '+(_nowMsSandbox?'ON (office inbox)':'OFF (LIVE to clients)')});
   }
   showToast('Settings saved','success');
-  if (typeof ldcSaveIfDirty === 'function') ldcSaveIfDirty();   // r399: the Leads tab saves with this one button (Joe 2026-12-06)
 }
 
 // (r186) DCC brand profile — logo picker + save. Logo stored as a data URL on DB.settings.dccBrand.

@@ -130,4 +130,5 @@ echo "── r109 equipment summary-line toggle (per-quote: break equipment onto
 echo "── r110 collapsible quote sections (every editor section but Line Items + Pricing folds; new/dup open expanded; per-quote memory syncs; Proposal Terms unified) ──"; node tests/quote_section_collapse.test.js
 echo "── r398 techs give us leads + referral bonuses ──"; node tests/tech_leads_r398.test.js
 echo "── r399 one Save Settings + tech referrals switch ──"; node tests/leads_one_save_tech_switch_r399.test.js
+echo "── r401 one Save Settings for every tab ──"; node tests/one_save_settings_r401.test.js
 echo "✅ all tests passed"

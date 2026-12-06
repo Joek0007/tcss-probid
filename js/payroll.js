@@ -543,7 +543,7 @@ function renderMsTimeSettings(){
     '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Time clock</div>'+
     row('End-of-day reminder','<input type="time" id="mts-eod" value="'+_pyEsc(c.eodReminder)+'" style="'+inp+'"'+dis+'>','Clocked-in users get a "don\'t forget to clock out" reminder at this time.')+
     row('Forgotten clock-out cap','<input type="number" id="mts-autostop" min="1" max="24" step="1" value="'+c.autoStopHours+'" style="'+inp+';width:80px"'+dis+'> hours','A shift left running longer than this is cut off at this length and flagged for the office.')+
-    (ro?'':'<div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-primary" onclick="saveMsTimeSettings()">💾 Save Time & Payroll Settings</button></div>');
+    (ro?'':'<div style="margin-top:14px;font-size:12px;color:#78909c">Saved with <b>💾 Save Settings</b> at the top or bottom of the page.</div>');   // r401: one Save Settings
 }
 function _mtsCollect(silent){
   function v(id,d){ var e=(typeof document!=='undefined')&&document.getElementById(id); return e? e.value : d; }

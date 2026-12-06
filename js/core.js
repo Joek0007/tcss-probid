@@ -1316,6 +1316,10 @@ function goPage(id, _wtLeaveOk) {
     if (id !== 'dash') { goPage('dash'); }
     return;
   }
+  // r401: leaving Settings with unsaved changes asks Save / Discard / Keep editing (re-enters only after Save or Discard)
+  var _stPage = document.getElementById('page-settings');
+  if (id !== 'settings' && !_wtLeaveOk && _stPage && _stPage.classList.contains('active') && typeof settingsLeaveGuard === 'function'
+      && !settingsLeaveGuard(function(){ goPage(id, true); })) { if (typeof _routeRevert === 'function') _routeRevert(); return; }
   // Warn if leaving Work Tracking while inside a project or wizard
   var wtPage = document.getElementById('page-worktracking');
   var wtActive = wtPage && wtPage.classList.contains('active');
@@ -4120,7 +4124,7 @@ function renderMarginFloorsEditor() {
 
   html += '</tbody></table>'+
     '<div style="margin-top:12px;display:flex;gap:10px;align-items:center">'+
-      '<button class="btn btn-primary" onclick="saveMarginFloors()">💾 Save Margin Floors</button>'+
+      '<span style="font-size:12px;color:#78909c">Saved with <b>💾 Save Settings</b> (top or bottom of the page).</span>'+   // r401
       '<span id="mf-saved-note" style="font-size:12px;color:#2e7d32;display:none">✓ Saved!</span>'+
     '</div>';
 
