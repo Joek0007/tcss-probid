@@ -38,6 +38,7 @@ if (sql) {
      /set tech_enabled = true where tech_assignee is not null/.test(sql) && /not st\.tech_enabled/.test(sql));
   ok('prod SQL: bell title is the name, not "Tech lead: …" twice', /'assigned', 'tech', v_id::text, coalesce\(c, ct, 'a new lead'\)/.test(sql));
 } else console.log('  (SQL checks skipped — the hand-run file is not in the deploy zip)');
+ok('the Leads tab header no longer says Save Settings is not needed', !/Save Settings button at the top is not needed/.test(html) && /tech-referral choices save with <b>💾 Save Settings<\/b>/.test(html));
 ok('build r399', /APP_BUILD = 'v9 · r(399|[4-9]\d\d)'/.test(html) && ['leads','techleads','worktracking','dispatch'].every(f => new RegExp('js/' + f + '\\.js\\?v=r(399|[4-9]\\d\\d)').test(html)));
 console.log(pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);
