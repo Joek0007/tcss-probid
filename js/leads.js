@@ -389,6 +389,7 @@ function _ldFiltered(){
   var q = _ld.q.trim().toLowerCase();
   return _ld.leads.filter(function(l){
     if (l.owner_co !== _ld.co || l.pipeline_id !== _ld.pipe) return false;
+    if (_ld.drill && !_ld.drill.test(l)) return false;   // r386: a report row's leads
     if (!q) return true;
     return [l.title, l.company_name, l.contact_name, l.contact_email, l.contact_phone, l.service_interest, _ldPerson(l.assigned_to)]
       .some(function(v){ return v && String(v).toLowerCase().indexOf(q) >= 0; });
@@ -405,18 +406,21 @@ function _ldDraw(){
     (ps.length > 1 ? '<label style="font-size:13px;font-weight:700;color:#455a64">Pipeline <select id="ld-pipe" onchange="ldSetPipe(this.value)" style="' + sel + '">' +
         ps.map(function(p){ return '<option value="' + p.id + '"' + (p.id === _ld.pipe ? ' selected' : '') + '>' + _ldcEsc(p.label) + '</option>'; }).join('') + '</select></label>' : '') +
     '<div style="display:inline-flex;border:1px solid #cfd8dc;border-radius:6px;overflow:hidden">' +
-      ['board', 'list'].map(function(v){ return '<button class="btn btn-sm" style="border:none;border-radius:0;' + (_ld.view === v ? 'background:#1565c0;color:#fff' : 'background:#fff;color:#455a64') + '" onclick="ldSetView(\'' + v + '\')">' + (v === 'board' ? '▦ Board' : '☰ List') + '</button>'; }).join('') + '</div>' +
+      ['board', 'list', 'reports'].map(function(v){ return '<button class="btn btn-sm" style="border:none;border-radius:0;' + (_ld.view === v ? 'background:#1565c0;color:#fff' : 'background:#fff;color:#455a64') + '" onclick="ldSetView(\'' + v + '\')">' + (v === 'board' ? '▦ Board' : v === 'list' ? '☰ List' : '📊 Reports') + '</button>'; }).join('') + '</div>' +
     (_ld.view === 'list' ? '<select onchange="ldSetStatus(this.value)" style="' + sel + '">' + [['open', 'Open'], ['won', 'Won'], ['lost', 'Lost'], ['all', 'All']].map(function(s){ return '<option value="' + s[0] + '"' + (_ld.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' : '') +
-    '<input id="ld-q" placeholder="Search leads…" value="' + _ldcEsc(_ld.q) + '" oninput="ldSearch(this.value)" style="' + sel + ';min-width:200px">' +
+    (_ld.view === 'list' && _ld.drill ? '<span style="font-size:12px;background:#e3f2fd;color:#1565c0;border-radius:12px;padding:3px 10px">' + _ldcEsc(_ld.drill.label) + ' <a href="javascript:void(0)" onclick="ldClearDrill()" style="color:#c62828;text-decoration:none;font-weight:700">✕</a></span>' : '') +   // r386: from a report row
+    (_ld.view !== 'reports' ? '<input id="ld-q" placeholder="Search leads…" value="' + _ldcEsc(_ld.q) + '" oninput="ldSearch(this.value)" style="' + sel + ';min-width:200px">' : '') +
     '<button class="btn btn-outline btn-sm" onclick="renderLeadsPage()" title="Reload from the server">↻</button>' +
   '</div>';
   if (!_ld.pipe) { el.innerHTML = bar + '<div style="padding:20px;color:#607d8b">This company has no active pipeline. An owner can add one in Settings → Leads.</div>'; return; }
-  el.innerHTML = bar + '<div id="ld-view">' + (_ld.view === 'board' ? _ldBoardHTML() : _ldListHTML()) + '</div>';
+  el.innerHTML = bar + '<div id="ld-view">' + _ldViewHTML() + '</div>';
+  if (_ld.view === 'reports') ldRunReport();
 }
-function _ldRedrawView(){ var v = document.getElementById('ld-view'); if (v) v.innerHTML = (_ld.view === 'board' ? _ldBoardHTML() : _ldListHTML()); }
-function ldSetCo(c){ _ld.co = c; var ps = _ldPipes(c); _ld.pipe = ps.length ? ps[0].id : null; _ldDraw(); }
-function ldSetPipe(p){ _ld.pipe = p; _ldDraw(); }
-function ldSetView(v){ _ld.view = v; _ldDraw(); }
+function _ldViewHTML(){ return _ld.view === 'board' ? _ldBoardHTML() : _ld.view === 'list' ? _ldListHTML() : _ldReportShellHTML(); }
+function _ldRedrawView(){ var v = document.getElementById('ld-view'); if (!v) return; if (_ld.view === 'reports') return; v.innerHTML = _ldViewHTML(); }   // the report reloads only on demand
+function ldSetCo(c){ _ld.co = c; _ld.drill = null; var ps = _ldPipes(c); _ld.pipe = ps.length ? ps[0].id : null; _ldDraw(); }
+function ldSetPipe(p){ _ld.pipe = p; _ld.drill = null; _ldDraw(); }
+function ldSetView(v){ _ld.view = v; _ld.drill = null; _ldDraw(); }   // r386: a report drill-down ends when the view changes
 function ldSetStatus(s){ _ld.status = s; _ldRedrawView(); }
 function ldSearch(q){ _ld.q = q || ''; _ldRedrawView(); }
 
@@ -942,4 +946,99 @@ async function ldLoadCustomerLeads(customer){
   line.innerHTML = '🎯 <strong>Leads:</strong> ' + r.data.map(function(x){
     return '<a href="javascript:void(0)" onclick="if(typeof closeCustomerProfile===\'function\')closeCustomerProfile();goPage(\'leads\');ldOpenFromNotif(\'' + x.id + '\')" style="margin-right:8px;color:' + (badge[x.status] || '#546e7a') + '">' + _ldcEsc(x.title || x.company_name || 'Lead') + ' (' + _ldcEsc(x.status) + ')</a>';
   }).join('');
+}
+
+// ============================================================
+// r386 (step 4f) — LEAD REPORTS. Numbers come from ONE database function, lead_report() (security invoker: the person's
+// own scope — company + own-only). Money = PRE-TAX subtotal of the non-void invoices of the lead's quotes / work orders
+// (Joe 2026-12-05); Won/Lost count by when the lead closed, money by invoice date. $ shows only with page.invoices.
+// ============================================================
+function _ldRepDefaults(){
+  if (!_ld.rep) { var t = _ldToday(), d = new Date(t + 'T12:00:00'); d.setDate(1); d.setMonth(d.getMonth() - 2);
+    _ld.rep = { from: d.toISOString().slice(0, 10), to: t, person: '' }; }
+  return _ld.rep;
+}
+function _ldReportShellHTML(){
+  var r = _ldRepDefaults(), inp = 'padding:6px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px;width:auto;min-height:0';
+  var people = (_ldPeopleFor(_ld.co) || (typeof _CO_PEOPLE !== 'undefined' ? _CO_PEOPLE : []) || []).slice().sort(function(a, b){ return (a.full_name || '').localeCompare(b.full_name || ''); });
+  return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;font-size:13px;color:#455a64">' +
+    '<label>From <input type="date" id="ld-rep-from" value="' + r.from + '" style="' + inp + '"></label>' +
+    '<label>To <input type="date" id="ld-rep-to" value="' + r.to + '" style="' + inp + '"></label>' +
+    '<label>Person <select id="ld-rep-person" style="' + inp + '"><option value="">Everyone I can see</option>' +
+      people.map(function(p){ return '<option value="' + p.id + '"' + (p.id === r.person ? ' selected' : '') + '>' + _ldcEsc(p.full_name || '') + '</option>'; }).join('') + '</select></label>' +
+    '<button class="btn btn-primary btn-sm" onclick="ldRunReport(true)">Run</button>' +
+    '<button class="btn btn-outline btn-sm" onclick="ldReportCsv()">⬇ CSV</button>' +
+  '</div><div id="ld-rep" style="font-size:13px;color:#90a4ae">Loading…</div>';
+}
+async function ldRunReport(fromForm){
+  var r = _ldRepDefaults(), g = function(i){ var e = document.getElementById(i); return e ? e.value : ''; };
+  if (fromForm) { r.from = g('ld-rep-from') || r.from; r.to = g('ld-rep-to') || r.to; r.person = g('ld-rep-person'); }
+  if (r.from > r.to) { _ldcToast('"From" must be on or before "To".', 'error'); return; }
+  var box = document.getElementById('ld-rep'); if (box) box.innerHTML = 'Loading…';
+  var res = await _sb.rpc('lead_report', { p_co: _ld.co, p_from: r.from, p_to: r.to, p_pipeline: _ld.pipe || null, p_person: r.person || null });
+  box = document.getElementById('ld-rep'); if (!box) return;
+  if (res.error) { box.innerHTML = '<div style="color:#c62828">Could not run the report: ' + _ldcEsc(res.error.message || 'error') + '</div>'; return; }
+  _ld.repData = res.data;
+  box.innerHTML = _ldReportHTML(res.data);
+}
+function _ldUSD(n){ n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }); }
+function _ldRate(w, l){ return (w + l) ? Math.round(1000 * w / (w + l)) / 10 + '%' : '—'; }
+function _ldReportHTML(d){
+  if (!d) return '';
+  var money = d.can_money === true;
+  var card = function(v, lbl, sub){ return '<div style="background:#fff;border:1px solid #e0e7ef;border-radius:8px;padding:10px 14px;min-width:130px"><div style="font-size:20px;font-weight:800;color:#263238">' + v + '</div><div style="font-size:11px;color:#607d8b;text-transform:uppercase;letter-spacing:.4px">' + lbl + '</div>' + (sub ? '<div style="font-size:11px;color:#90a4ae">' + sub + '</div>' : '') + '</div>'; };
+  var R = d.results || {}, I = d.invoiced || null;
+  var th = 'padding:6px 8px;text-align:left;font-size:11px;color:#546e7a;text-transform:uppercase;background:#f0f4f8', td = 'padding:6px 8px;border-bottom:1px solid #f0f4f8';
+  var table = function(title, heads, rows, note){
+    return '<div style="margin-top:16px"><div style="font-size:12px;font-weight:800;color:#37474f;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">' + title + '</div>' +
+      (note ? '<div style="font-size:11px;color:#90a4ae;margin-bottom:4px">' + note + '</div>' : '') +
+      '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;color:#37474f;background:#fff"><thead><tr>' + heads.map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      (rows.length ? rows.join('') : '<tr><td style="' + td + ';color:#90a4ae" colspan="' + heads.length + '">Nothing in this period.</td></tr>') + '</tbody></table></div></div>';
+  };
+  var drill = function(kind, id, label){ return ' style="cursor:pointer" onclick="ldDrill(\'' + kind + '\',' + (id ? '\'' + _ldcEsc(id) + '\'' : 'null') + ',\'' + _ldcEsc(String(label).replace(/'/g, '')) + '\')" title="Show these leads"'; };
+  return '<div style="display:flex;flex-wrap:wrap;gap:10px">' +
+      card(String(R.created || 0), 'Leads created') +
+      card(String(R.won || 0), 'Won') + card(String(R.lost || 0), 'Lost') +
+      card(R.win_rate == null ? '—' : R.win_rate + '%', 'Win rate', 'won ÷ (won + lost)') +
+      card(R.avg_days_to_win == null ? '—' : R.avg_days_to_win + ' d', 'Avg. days to win') +
+      card(money && I ? _ldUSD(I.total) : '—', 'Invoiced from leads', money && I ? I.invoices + ' invoice(s), ' + I.leads + ' lead(s) · pre-tax' : 'needs invoice access') +
+    '</div>' +
+    table('Pipeline now (open leads)', ['Stage', 'Leads', 'Estimated value'],
+      (d.pipeline_now || []).map(function(x){ return '<tr' + drill('stage', x.stage_id, x.label) + '><td style="' + td + '">' + _ldcEsc(x.label) + '</td><td style="' + td + '">' + x.count + '</td><td style="' + td + '">' + _ldUSD(x.est) + '</td></tr>'; }),
+      'The estimate typed on each lead — not money. Real money is the invoiced figure above.') +
+    table('By source', ['Source', 'Created', 'Won', 'Lost', 'Win rate', 'Invoiced'],
+      (d.by_source || []).map(function(x){ return '<tr' + drill('source', x.id, x.label) + '><td style="' + td + '">' + _ldcEsc(x.label) + '</td><td style="' + td + '">' + x.created + '</td><td style="' + td + '">' + x.won + '</td><td style="' + td + '">' + x.lost + '</td><td style="' + td + '">' + _ldRate(x.won, x.lost) + '</td><td style="' + td + '">' + (money ? _ldUSD(x.invoiced) : '—') + '</td></tr>'; })) +
+    table('By person', ['Assigned to', 'Created', 'Won', 'Lost', 'Win rate', 'Invoiced'],
+      (d.by_person || []).map(function(x){ var n = _ldPerson(x.id) || '(unknown)'; return '<tr' + drill('person', x.id, n) + '><td style="' + td + '">' + _ldcEsc(n) + '</td><td style="' + td + '">' + x.created + '</td><td style="' + td + '">' + x.won + '</td><td style="' + td + '">' + x.lost + '</td><td style="' + td + '">' + _ldRate(x.won, x.lost) + '</td><td style="' + td + '">' + (money ? _ldUSD(x.invoiced) : '—') + '</td></tr>'; })) +
+    table('Why leads are lost', ['Reason', 'Leads', 'Share'],
+      (function(){ var tot = (d.lost_reasons || []).reduce(function(a, x){ return a + x.count; }, 0);
+        return (d.lost_reasons || []).map(function(x){ return '<tr' + drill('reason', x.id, x.label) + '><td style="' + td + ';' + (x.id ? '' : 'color:#e65100;font-weight:700') + '">' + (x.id ? '' : '⚠ ') + _ldcEsc(x.label) + '</td><td style="' + td + '">' + x.count + '</td><td style="' + td + '">' + (tot ? Math.round(100 * x.count / tot) + '%' : '') + '</td></tr>'; }); })(),
+      'Leads lost in the period. "Not picked yet" = lost automatically (quote lost / work order voided) and still waiting for a reason.');
+}
+// A report row → the List view showing just those leads (same company / pipeline; closed rows use the report's dates).
+function ldDrill(kind, id, label){
+  var r = _ldRepDefaults(), inRange = function(l){ var d = String(l.stage_changed_at || '').slice(0, 10); return d >= r.from && d <= r.to; };
+  var person = r.person || null;
+  var tests = {
+    stage:  function(l){ return l.status === 'open' && l.stage_id === id; },
+    source: function(l){ return (l.source_id || null) === id; },
+    person: function(l){ return l.assigned_to === id; },
+    reason: function(l){ return l.status === 'lost' && (l.lost_reason_id || null) === id && inRange(l); }
+  };
+  _ld.drill = { label: label, test: function(l){ return (!person || l.assigned_to === person) && tests[kind](l); } };
+  _ld.status = kind === 'stage' ? 'open' : kind === 'reason' ? 'lost' : 'all';
+  _ld.view = 'list'; _ldDraw();
+}
+function ldClearDrill(){ _ld.drill = null; _ldDraw(); }
+function ldReportCsv(){
+  var d = _ld.repData; if (!d) { _ldcToast('Run the report first.', 'error'); return; }
+  var money = d.can_money === true, rows = [['ProBid lead report', coShortName(d.company), d.from + ' to ' + d.to], []];
+  var R = d.results || {};
+  rows.push(['Leads created', R.created], ['Won', R.won], ['Lost', R.lost], ['Win rate %', R.win_rate == null ? '' : R.win_rate], ['Avg days to win', R.avg_days_to_win == null ? '' : R.avg_days_to_win]);
+  if (money && d.invoiced) rows.push(['Invoiced from leads (pre-tax)', d.invoiced.total], ['Invoices', d.invoiced.invoices], ['Leads billed', d.invoiced.leads]);
+  rows.push([], ['Pipeline now', 'Leads', 'Estimated value']); (d.pipeline_now || []).forEach(function(x){ rows.push([x.label, x.count, x.est]); });
+  rows.push([], ['Source', 'Created', 'Won', 'Lost', 'Invoiced']); (d.by_source || []).forEach(function(x){ rows.push([x.label, x.created, x.won, x.lost, money ? x.invoiced : '']); });
+  rows.push([], ['Person', 'Created', 'Won', 'Lost', 'Invoiced']); (d.by_person || []).forEach(function(x){ rows.push([_ldPerson(x.id) || '(unknown)', x.created, x.won, x.lost, money ? x.invoiced : '']); });
+  rows.push([], ['Lost reason', 'Leads']); (d.lost_reasons || []).forEach(function(x){ rows.push([x.label, x.count]); });
+  if (typeof downloadCSV === 'function') downloadCSV('lead-report-' + d.company + '-' + d.from + '-to-' + d.to + '.csv', rows);
 }

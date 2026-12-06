@@ -105,6 +105,7 @@ echo "── r360 email identity from Settings only (no hard-coded company domai
 echo "── r361 tools Check Out reachable on a phone ──"; node tests/tools_phone_checkout_r361.test.js
 echo "── r383 tool loans: only the people in a loan can move it ──"; node tests/tool_loan_participants_r383.test.js
 echo "── r384 lead → quote / work order / customer ──"; node tests/lead_conversion_r384.test.js
+echo "── r386 lead reports ──"; node tests/lead_reports_r386.test.js
 echo "── r362 one full sync at a time (prod tab freeze) ──"; node tests/sync_single_flight_r362.test.js
 echo "── r363 never compress a big DB on the page ──"; node tests/pack_never_blocks_main_r363.test.js
 echo "── r364 retired junk jobs leave the local cache ──"; node tests/retire_junk_jobs_r364.test.js
