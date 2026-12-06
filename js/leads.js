@@ -347,6 +347,7 @@ async function ldLoad(){
   if (!_ld.pipe || !ps.some(function(p){ return p.id === _ld.pipe; })) _ld.pipe = ps.length ? ps[0].id : null;
   _ld.loaded = true;
   if (typeof coLoadPeople === 'function') { try { await coLoadPeople(); } catch(e){} }
+  await ldLoadPeopleCompanies();
   return true;
 }
 
@@ -498,8 +499,20 @@ async function _ldUpdate(id, patch){
 }
 
 // ── lead form ──
-function _ldPeopleOptions(selected){
-  var ppl = (typeof _CO_PEOPLE !== 'undefined' && _CO_PEOPLE) || [];
+// r382: people who can actually see a lead in this company (its company is in their list; owners see every company).
+// Assigning a lead to anyone else would hide it from them (row security), so they are not offered.
+var _ldPeopleCo = null;
+async function ldLoadPeopleCompanies(){
+  if (_ldPeopleCo) return _ldPeopleCo;
+  try { var r = await _sb.rpc('list_people_companies'); if (!r.error && Array.isArray(r.data)) _ldPeopleCo = r.data; } catch(e){}
+  return _ldPeopleCo || [];
+}
+function _ldPeopleFor(co){
+  if (!_ldPeopleCo) return null;   // not loaded: fall back to everyone
+  return _ldPeopleCo.filter(function(p){ return p.role === 'owner' || (p.companies || []).indexOf(co) >= 0; });
+}
+function _ldPeopleOptions(selected, co){
+  var ppl = (co && _ldPeopleFor(co)) || (typeof _CO_PEOPLE !== 'undefined' && _CO_PEOPLE) || [];
   var out = ppl.slice().sort(function(a, b){ return (a.full_name || '').localeCompare(b.full_name || ''); })
     .map(function(p){ return '<option value="' + p.id + '"' + (p.id === selected ? ' selected' : '') + '>' + _ldcEsc(p.full_name || '') + '</option>'; }).join('');
   if (selected && !ppl.some(function(p){ return p.id === selected; })) out = '<option value="' + selected + '" selected>' + _ldcEsc(_ldPerson(selected) || '(someone no longer active)') + '</option>' + out;
@@ -547,7 +560,7 @@ function ldOpen(id, stageId){
         '<input id="ld-f-natime" type="time" value="' + _ldcEsc((v.next_action_time || '').slice(0, 5)) + '" style="' + inp + '"' + dis + ' title="Optional — without a time the reminder goes out at the company\'s reminder hour"></div>' +
         '<input id="ld-f-nanote" placeholder="What is the next step? (call back, site visit, send quote…)" value="' + _ldcEsc(v.next_action_note || '') + '" style="' + inp + ';margin-top:6px"' + dis + '></div>' +
       '<div><label style="' + lab + '">Assigned to</label>' + (canReassign
-        ? '<select id="ld-f-asg" style="' + inp + '">' + _ldPeopleOptions(v.assigned_to) + '</select>'
+        ? '<select id="ld-f-asg" style="' + inp + '">' + _ldPeopleOptions(v.assigned_to, co) + '</select>'
         : '<div style="font-size:13px;padding:6px 0">' + _ldcEsc(_ldPerson(v.assigned_to) || (l ? '' : 'You')) + '</div>') + '</div>' +
     '</div>' +
     '<div><div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Activity</div>' +
@@ -577,11 +590,13 @@ function _ldFormFill(co, pipe, stageId, sourceId, lostId, l){
   g('ld-f-pipe').innerHTML = ps.map(function(p){ return '<option value="' + p.id + '"' + (p.id === pipe ? ' selected' : '') + '>' + _ldcEsc(p.label) + '</option>'; }).join('');
   var st = _ldStagesOf(pipe, stageId);
   if (!st.some(function(s){ return s.id === stageId; })) { var o = st.find(function(s){ return s.kind === 'open'; }); stageId = o ? o.id : (st[0] && st[0].id); }
-  g('ld-f-stage').innerHTML = st.map(function(s){ return '<option value="' + s.id + '"' + (s.id === stageId ? ' selected' : '') + '>' + _ldcEsc(s.label) + (s.kind === 'open' ? '' : ' (' + (s.kind === 'won' ? 'won' : 'lost') + ')') + '</option>'; }).join('');
+  g('ld-f-stage').innerHTML = st.map(function(s){ return '<option value="' + s.id + '"' + (s.id === stageId ? ' selected' : '') + '>' + _ldcEsc(s.label) + (s.kind === 'open' || s.label.toLowerCase().indexOf(s.kind) >= 0 ? '' : ' (' + (s.kind === 'won' ? 'won' : 'lost') + ')') + '</option>'; }).join('');
   var src = _ld.sources.filter(function(x){ return x.owner_co === co && (x.is_active || x.id === sourceId); });
   g('ld-f-source').innerHTML = '<option value="">—</option>' + src.map(function(x){ return '<option value="' + x.id + '"' + (x.id === sourceId ? ' selected' : '') + '>' + _ldcEsc(x.label) + '</option>'; }).join('');
   var rs = _ld.reasons.filter(function(x){ return x.owner_co === co && (x.is_active || x.id === lostId); });
   g('ld-f-lost').innerHTML = '<option value="">— choose a reason —</option>' + rs.map(function(x){ return '<option value="' + x.id + '"' + (x.id === lostId ? ' selected' : '') + '>' + _ldcEsc(x.label) + '</option>'; }).join('');
+  var asg = g('ld-f-asg');
+  if (asg) { var keep = asg.value; asg.innerHTML = _ldPeopleOptions(keep, co); if (asg.value !== keep && typeof _currentUser !== 'undefined' && _currentUser) asg.value = _currentUser.id; }
   ldFormStage();
 }
 function ldFormCo(co){ _ldFormFill(co, null, null, null, null); }
@@ -669,4 +684,16 @@ async function ldAddActivity(leadId){
   document.getElementById('ld-a-body').value = '';
   var l = _ld.leads.find(function(x){ return x.id === leadId; }); if (l) l.last_activity_at = new Date().toISOString();
   ldLoadActivities(leadId);
+}
+
+// r382: a lead reminder (bell or email link #/open/lead/<id>) opens that lead once the board has loaded.
+async function ldOpenFromNotif(id){
+  for (var i = 0; i < 40 && !_ld.loaded; i++) await new Promise(function(r){ setTimeout(r, 250); });
+  if (!_ld.loaded) return;
+  var l = _ld.leads.find(function(x){ return x.id === id; });
+  if (!l) { _ldcToast('That lead is no longer open to you (it may have been deleted, closed or handed to someone else).', 'error'); return; }
+  if (l.owner_co !== _ld.co) { _ld.co = l.owner_co; }
+  if (l.pipeline_id !== _ld.pipe) { _ld.pipe = l.pipeline_id; }
+  _ldDraw();
+  ldOpen(id);
 }

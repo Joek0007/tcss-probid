@@ -212,7 +212,8 @@ function _notifModuleMap(){
     contact:  { page:'customers',      opener:_openContactTarget },   // r316: contact → its customer profile (else the contact editor)
     customer: { page:'customers',      opener:F('openCustomerProfile') },
     tool:     { page:'tools',          opener:_openToolTarget },      // r316: checkout / 'accept:<checkout>' / tool id → that tool or the Accept screen
-    expense:  { page:'expenses',       opener:F('_expFocus') }        // r316: scroll to + highlight that expense row
+    expense:  { page:'expenses',       opener:F('_expFocus') },       // r316: scroll to + highlight that expense row
+    lead:     { page:'leads',          opener:F('ldOpenFromNotif') }  // r382: lead reminder → opens that lead once the board has loaded
   };
 }
 // (r316) Record openers for bell / email deep-link targets that need resolving first. Each falls back to

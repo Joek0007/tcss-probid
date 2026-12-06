@@ -35,6 +35,8 @@
     // matches NEW.status::text in the fn_notif_tool_status trigger. Do NOT prettify
     // these strings here or matching breaks (same discipline as the WO status ids).
     {key:'tool', label:'Tool',           emoji:'🧰', statuses:['checked_out','pending_verification','closed_verified','closed_with_discrepancy','damaged','lost','available']},
+    // r382: leads. Stages are per-company config (no fixed list here); leads fire 'date' reminders from fn_notif_lead_sweep.
+    {key:'lead', label:'Lead',           emoji:'🎯', statuses:[]},
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
   ];
   var EVENTS = [
@@ -259,6 +261,12 @@
     { name:'WO rescheduled → tech', module:'wo', event:'updated', status:'', urgent:true,
       subject:'🔄 {number} rescheduled', body:'🔄 Schedule change — {dispatch}',
       recipients:[ { cat:'ctx', id:'assigned', label:'Assigned tech', ch:{ sms:1, bell:1 } } ] },
+    // r382 — Leads (fn_notif_lead_sweep, every 15 min): next action due (company reminder hour or the lead's own time) and
+    // 'untouched for N days'. Recipient = the lead's ASSIGNED person only ('Record owner'), so one company's leads never alert
+    // the other company's people. {status} says which reminder it is; {comment} carries the full sentence.
+    { name:'Lead reminder → assigned person', module:'lead', event:'date', status:'',
+      subject:'⏰ Lead {number} — {status}', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -276,12 +284,13 @@
   // r286: bumped 4→5 so seeded tenants pick up the 5 date/overdue reminder rules.
   // r287: bumped 5→6 so seeded tenants pick up WO rescheduled ('updated') + WO comment rules.
   // r300: bumped 6→7 so seeded tenants pick up the Contract renewal/expiry reminder rule.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=7); }catch(e){ return false; } }
+  // r382: bumped 7→8 so seeded tenants pick up the Lead reminder rule.
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=8); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 7;
+      DB.settings.notifDefaultsSeededV = 8;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

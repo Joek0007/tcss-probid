@@ -40,7 +40,9 @@ async function renderRecycleBin(){
       _sb.from('jobs').select('id,name,deleted_at,deleted_by').eq('is_active',false).order('deleted_at',{ascending:false}),
       _sb.from('profiles').select('id,full_name'),
       _sb.from('time_entries').select('id,tech_name,entry_date,entry_type,total_hours,deleted_at,deleted_by').eq('deleted',true).order('deleted_at',{ascending:false}),
-      _sb.from('job_photos').select('id,job_id,file_name,uploader_name,caption,created_at').eq('deleted',true).order('created_at',{ascending:false})
+      _sb.from('job_photos').select('id,job_id,file_name,uploader_name,caption,created_at').eq('deleted',true).order('created_at',{ascending:false}),
+      // r382: deleted leads (soft delete). Row security limits this to the person's companies; restoring needs lead.delete (DB guard).
+      _sb.from('leads').select('id,title,company_name,owner_co,est_value,deleted_at,deleted_by').not('deleted_at','is',null).order('deleted_at',{ascending:false}).limit(500)
     ]);
     var firstErr = res.find(function(r){ return r && r.error; });
     if (firstErr) { el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#c62828">Could not load the Recycle Bin: '+_rbEsc(firstErr.error.message)+'</div>'; return; }
@@ -48,16 +50,17 @@ async function renderRecycleBin(){
     var quotes=res[0].data||[], custs=res[1].data||[], conts=res[2].data||[], jobs=res[3].data||[];
     var tents=res[5].data||[];
     var photos=res[6].data||[];
+    var dleads=res[7].data||[];
     var who={}; (res[4].data||[]).forEach(function(p){ who[p.id]=p.full_name; });
     var by=function(uid){ return uid ? (who[uid]||'—') : '—'; };
     var jobName=function(jid){ var j=(DB.jobs||[]).find(function(x){return x.id===jid;}); return j?(j.name||jid):(jid||''); };
 
-    var total = quotes.length+custs.length+conts.length+jobs.length+tents.length+photos.length;
+    var total = quotes.length+custs.length+conts.length+jobs.length+tents.length+photos.length+dleads.length;
     if (total === 0) {
       el.innerHTML = '<div class="card" style="text-align:center;padding:48px;color:#90a4ae">'
         + '<div style="font-size:40px;margin-bottom:8px">♻️</div>'
         + '<div style="font-weight:700;color:#607d8b">The Recycle Bin is empty.</div>'
-        + '<div style="font-size:12px;margin-top:6px">Deleted quotes, customers, contacts, and jobs will appear here and can be restored.</div>'
+        + '<div style="font-size:12px;margin-top:6px">Deleted quotes, customers, contacts, jobs and leads will appear here and can be restored.</div>'
         + '</div>';
       return;
     }
@@ -120,6 +123,14 @@ async function renderRecycleBin(){
         function(r){ return _rbEsc(_rbDate(r.deleted_at)); },
         function(r){ return _rbEsc(r.deleted_by||'—'); } ]);
 
+    html += section('Leads','🎯','lead', dleads,
+      ['Lead','Company','Value','Deleted','By'],
+      [ function(r){ return '<b>'+_rbEsc(r.title||r.company_name||'(untitled)')+'</b>'+(r.title&&r.company_name?'<div style="font-size:11px;color:#78909c">'+_rbEsc(r.company_name)+'</div>':''); },
+        function(r){ return _rbEsc(typeof coShortName==='function' ? coShortName(r.owner_co) : r.owner_co); },
+        function(r){ return r.est_value!=null ? '$'+Number(r.est_value).toLocaleString(undefined,{maximumFractionDigits:0}) : ''; },
+        function(r){ return _rbEsc(_rbDate(r.deleted_at)); },
+        function(r){ return _rbEsc(by(r.deleted_by)); } ]);
+
     html += section('Job Photos','📷','jobPhoto', photos,
       ['File','Job','Uploaded by','Caption','Uploaded'],
       [ function(r){ return '<b>'+_rbEsc(r.file_name||'photo')+'</b>'; },
@@ -140,6 +151,19 @@ async function rbRestore(kind, id, btn){
   var rpcMap  = { quote:'restore_quote', customer:'restore_customer', contact:'restore_contact', job:'restore_job', timeEntry:'restore_time_entry' };
   var tombMap = { quote:'quotes', customer:'customers', contact:'contacts', job:'jobs', timeEntry:'timeEntries' };
   if (!_sb) return;
+  // r382: leads restore by clearing deleted_at; the database guard keeps it deleted unless the person has lead.delete,
+  // so read the row back and report honestly.
+  if (kind === 'lead') {
+    if (btn){ btn.disabled = true; btn.textContent = 'Restoring…'; }
+    try {
+      var lr = await _sb.from('leads').update({ deleted_at: null }).eq('id', id).select('id,deleted_at,title,company_name');
+      if (lr.error || !lr.data || !lr.data.length || lr.data[0].deleted_at) { if(btn){btn.disabled=false;btn.textContent='↩ Restore';} showToast('Not restored — you may not have permission to restore leads.','error',6000); return; }
+      if (typeof auditLog==='function') auditLog('lead_restored','lead',id,{ note:'Lead "'+(lr.data[0].title||lr.data[0].company_name||'')+'" restored from the Recycle Bin' });
+      showToast('Lead restored ✓','success');
+      renderRecycleBin();
+    } catch(e){ if(btn){btn.disabled=false;btn.textContent='↩ Restore';} showToast('Restore failed: '+String(e),'error',6000); }
+    return;
+  }
   // Job photos restore by a direct flag flip (no RPC) — job_photos has no soft-delete RPC.
   if (kind === 'jobPhoto') {
     if (btn){ btn.disabled = true; btn.textContent = 'Restoring…'; }
