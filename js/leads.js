@@ -41,6 +41,7 @@ async function renderMsLeadsSettings(){
   if (!_ldcCo) { el.innerHTML = '<div style="color:#c62828;font-size:13px">No company is set on your login, so there is nothing to configure. An owner can set it in Team → User Login Access → Companies.</div>'; return; }
   el.innerHTML = '<div style="color:#90a4ae;font-size:13px">Loading…</div>';
   var d = await ldcLoad(_ldcCo);
+  if (typeof ldLoadPeopleCompanies === 'function') await ldLoadPeopleCompanies();   // r391: website-lead person picker
   if (!d) { el.innerHTML = '<div style="color:#c62828;font-size:13px">Could not load the Leads settings. Check the connection and open this tab again.</div>'; return; }
   _ldcData = d;
   el.innerHTML = _ldcHTML(m);
@@ -69,10 +70,11 @@ function _ldcHTML(m){
       '<div class="ldc-row" style="flex-wrap:wrap"><span style="font-size:13px;min-width:230px">Send date-only reminders at</span>'+
         '<select id="ldc-hour" style="'+inp+'">'+hours.map(function(x){ return '<option value="'+x+'"'+(x===s.reminder_hour?' selected':'')+'>'+_ldcHour(x)+'</option>'; }).join('')+'</select>'+
         '<select id="ldc-tz" style="'+inp+'">'+zones.map(function(z){ return '<option value="'+_ldcEsc(z[0])+'"'+(z[0]===s.time_zone?' selected':'')+'>'+_ldcEsc(z[1])+' time</option>'; }).join('')+'</select></div>'+
-      '<div style="font-size:11px;color:#78909c;margin:2px 0 8px">A next action with its own time is reminded at that time instead. (Reminders start in a later build.)</div>'+
+      '<div style="font-size:11px;color:#78909c;margin:2px 0 8px">A next action with its own time is reminded at that time instead.</div>'+
       '<div class="ldc-row"><span style="font-size:13px;min-width:230px">Nudge the owner when a lead is untouched for</span>'+
         '<input type="number" id="ldc-stale" min="1" max="365" value="'+(s.stale_days||14)+'" style="'+inp+';width:80px!important;min-height:0"> <span style="font-size:13px">days</span></div>'+
       '<div class="ldc-row"><label style="font-size:13px"><input type="checkbox" id="ldc-dup"'+(s.dup_check_enabled?' checked':'')+'> Warn before creating a lead for a customer or contact that already exists</label></div>'+
+      _ldcWebHTML(s, inp) +
       '<button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="ldcSaveSettings()">💾 Save Leads settings</button>';
   }
   var pipes = d.pipelines.filter(function(p){ return _ldcShowRetired || p.is_active; });
@@ -151,7 +153,11 @@ async function ldcSaveSettings(){
   var stale = parseInt(g('ldc-stale').value, 10);
   if (!(stale >= 1 && stale <= 365)) { _ldcToast('Untouched days must be between 1 and 365.', 'error'); return; }
   var patch = { module_enabled: g('ldc-on').checked, reminders_enabled: g('ldc-rem').checked, reminder_hour: parseInt(g('ldc-hour').value, 10),
-                time_zone: g('ldc-tz').value, stale_days: stale, dup_check_enabled: g('ldc-dup').checked };
+                time_zone: g('ldc-tz').value, stale_days: stale, dup_check_enabled: g('ldc-dup').checked,
+                inbound_enabled: g('ldc-web-on').checked, inbound_assignee: g('ldc-web-who').value || null };
+  // r391: website leads need someone to go to and a key, or every post would be refused
+  if (patch.inbound_enabled && !patch.inbound_assignee) { _ldcToast('Pick who new website leads go to, or turn the website form off.', 'error'); return; }
+  if (patch.inbound_enabled && !s.inbound_key) { _ldcToast('Make a website key first (the 🔑 button), then save.', 'error'); return; }
   var r = await _sb.from('lead_settings').update(patch).eq('owner_co', _ldcCo).select('*');
   if (r.error) { _ldcToast('Not saved: ' + (r.error.message || 'error'), 'error'); return; }
   if (!r.data || !r.data.length) { _ldcToast('Not saved — you may not have permission to change this company\'s Leads settings.', 'error'); return; }
@@ -161,6 +167,59 @@ async function ldcSaveSettings(){
   _ldcToast('Leads settings saved');
   _ldcRedraw();
   if (typeof ldApplyNav === 'function') ldApplyNav(true);   // r381: the menu entry follows the module switch
+}
+
+// ── r391 (4g part 2): website contact form → a lead. Plan: claude/MAP-step4g2-website-form-to-leads-2026-12-05.md ──
+// The company's own website keeps its form; a small add-on script also sends each submission to the lead-inbound
+// function with this company's key. The key decides the company; who it goes to is this setting (data, never code).
+function _ldcInboundUrl(){ return (typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '') + '/functions/v1/lead-inbound'; }
+function _ldcWebHTML(s, inp){
+  var key = s.inbound_key || '';
+  var people = (typeof _ldPeopleOptions === 'function') ? _ldPeopleOptions(s.inbound_assignee || '', _ldcCo) : '';
+  return '<div class="ldc-sec">Website form</div>'+
+    '<div style="font-size:11px;color:#78909c;margin-bottom:4px">Each contact-form submission on the company website also becomes a lead here, in the first open stage, with source “Website”, a call-back next action for today, and a bell + email to the person below. The website\'s own form keeps working exactly as before.</div>'+
+    '<div class="ldc-row"><label style="font-size:13px"><input type="checkbox" id="ldc-web-on"'+(s.inbound_enabled?' checked':'')+'> Turn website leads on</label></div>'+
+    '<div class="ldc-row"><span style="font-size:13px;min-width:230px">New website leads go to</span>'+
+      '<select id="ldc-web-who" style="'+inp+'"><option value="">— pick a person —</option>'+people+'</select></div>'+
+    '<div class="ldc-row" style="flex-wrap:wrap"><span style="font-size:13px;min-width:230px">Website key</span>'+
+      (key ? '<code id="ldc-web-key" style="font-size:12px;background:#f3f5f8;padding:3px 6px;border-radius:4px">'+_ldcEsc(key)+'</code>'
+           : '<span id="ldc-web-key" style="font-size:12px;color:#90a4ae">none yet</span>')+
+      '<button class="btn btn-outline btn-sm" onclick="ldcNewWebKey()">🔑 '+(key?'Make a new key':'Make a key')+'</button></div>'+
+    (key ? '<div style="font-size:11px;color:#78909c;margin:2px 0 4px">Making a new key stops the old one at once — the website snippet must then be replaced.</div>'+
+           '<div style="font-size:13px;margin-top:6px">Snippet for the website (paste once, just before <code>&lt;/body&gt;</code> on the page with the contact form):</div>'+
+           '<textarea id="ldc-web-snip" readonly style="width:100%;height:120px;font-family:monospace;font-size:11px;border:1px solid #e0e7ef;border-radius:6px;padding:6px;margin-top:4px">'+_ldcEsc(_ldcWebSnippet(key))+'</textarea>'+
+           '<button class="btn btn-outline btn-sm" style="margin-top:4px" onclick="ldcCopyWebSnippet()">📋 Copy snippet</button>'
+         : '');
+}
+function _ldcWebSnippet(key){
+  return '<!-- ProBid: also send this website\'s contact form to ProBid Leads. Keeps the form\'s own sending as is. -->\n'+
+    '<script>(function(){var U=' + JSON.stringify(_ldcInboundUrl()) + ',K=' + JSON.stringify(key) + ';\n'+
+    'document.querySelectorAll("form").forEach(function(f){if(!f.querySelector("input[type=email],input[name*=mail i]"))return;\n'+
+    ' var h=document.createElement("input");h.type="text";h.name="probid_hp";h.tabIndex=-1;h.autocomplete="off";h.setAttribute("aria-hidden","true");\n'+
+    ' h.style.cssText="position:absolute;left:-9999px;width:1px;height:1px;opacity:0";f.appendChild(h);var last=0;\n'+
+    ' f.addEventListener("submit",function(){if(Date.now()-last<30000)return;last=Date.now();var o={};\n'+
+    '  new FormData(f).forEach(function(v,k){if(typeof v==="string"&&k!=="probid_hp"&&!/pass|card|cvv/i.test(k))o[k]=v;});\n'+
+    '  try{fetch(U,{method:"POST",keepalive:true,headers:{"Content-Type":"text/plain"},body:JSON.stringify({key:K,page:location.href,hp:h.value,fields:o})});}catch(e){}\n'+
+    ' },true);});})();</' + 'script>';
+}
+async function ldcNewWebKey(){
+  var s = _ldcData && _ldcData.settings; if (!s) return;
+  if (s.inbound_key && !(await showConfirm('Make a new website key?\nThe old key stops working right away, so the snippet on the website must be replaced.', { title: 'New website key', okLabel: 'Make a new key', danger: true }))) return;
+  var b = new Uint8Array(18); crypto.getRandomValues(b);
+  var key = Array.from(b, function(x){ return ('0' + x.toString(16)).slice(-2); }).join('');
+  var r = await _sb.from('lead_settings').update({ inbound_key: key }).eq('owner_co', _ldcCo).select('*');
+  if (r.error) { _ldcToast('Not saved: ' + (r.error.message || 'error'), 'error'); return; }
+  if (!r.data || !r.data.length) { _ldcToast('Not saved — you may not have permission to change this company\'s Leads settings.', 'error'); return; }
+  _ldcAudit(_ldcCo, s.inbound_key ? 'old key' : null, 'new key', 'Website lead key ' + (s.inbound_key ? 'replaced' : 'made') + ' for ' + coShortName(_ldcCo));
+  _ldcData.settings = r.data[0];
+  _ldcToast(s.inbound_key ? 'New key made — replace the snippet on the website' : 'Key made — copy the snippet below');
+  _ldcRedraw();
+}
+function ldcCopyWebSnippet(){
+  var t = document.getElementById('ldc-web-snip'); if (!t) return;
+  var done = function(){ _ldcToast('Snippet copied'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.value).then(done, function(){ t.select(); document.execCommand('copy'); done(); });
+  else { t.select(); document.execCommand('copy'); done(); }
 }
 
 async function ldcRename(kind, id, input){

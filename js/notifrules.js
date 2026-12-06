@@ -267,6 +267,11 @@
     { name:'Lead reminder → assigned person', module:'lead', event:'date', status:'',
       subject:'⏰ Lead {number} — {status}', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
+    // r391 — a website contact form made a lead (lead_inbound_create via the lead-inbound function). Goes to the person set in
+    // Settings → Leads → Website form for THAT company (passed as the record owner), never a fixed name.
+    { name:'New website lead → assigned person', module:'lead', event:'created', status:'',
+      subject:'🌐 New website lead: {number}', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -285,12 +290,13 @@
   // r287: bumped 5→6 so seeded tenants pick up WO rescheduled ('updated') + WO comment rules.
   // r300: bumped 6→7 so seeded tenants pick up the Contract renewal/expiry reminder rule.
   // r382: bumped 7→8 so seeded tenants pick up the Lead reminder rule.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=8); }catch(e){ return false; } }
+  // r391: bumped 8→9 so seeded tenants pick up the New website lead rule.
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=9); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 8;
+      DB.settings.notifDefaultsSeededV = 9;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

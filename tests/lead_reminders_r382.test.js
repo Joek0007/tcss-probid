@@ -33,7 +33,7 @@ ok('Lead is a module on the Notification Rules screen', /\{key:'lead', label:'Le
 const def = (nr.match(/\{ name:'Lead reminder → assigned person'[\s\S]*?\] \},/) || [''])[0];
 ok('default rule: module lead, event date, to the assigned person only (no roles — no cross-company alerts)', /module:'lead', event:'date'/.test(def) && /cat:'ctx', id:'owner_rec'/.test(def) && !/_R\(|_RE\(/.test(def));
 ok('subject says which reminder it is; body carries the full sentence', /subject:'⏰ Lead \{number\} — \{status\}', body:'\{comment\}'/.test(def));
-ok('seed version bumped so tenants already seeded get the new rule', /notifDefaultsSeededV\)>=8\)/.test(nr) && /notifDefaultsSeededV = 8;/.test(nr));
+ok('seed version bumped so tenants already seeded get the new rule (8 at r382; r391 raised it to 9 — at least 8)', /notifDefaultsSeededV\)>=(8|9|[1-9][0-9])\)/.test(nr) && /notifDefaultsSeededV = (8|9|[1-9][0-9]);/.test(nr));
 
 // ── bell / email link ──
 ok('a lead bell opens the Leads page, then that lead', /lead:\s+\{ page:'leads',\s+opener:F\('ldOpenFromNotif'\) \}/.test(wt));

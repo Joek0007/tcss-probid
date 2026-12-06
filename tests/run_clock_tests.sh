@@ -108,6 +108,7 @@ echo "── r384 lead → quote / work order / customer ──"; node tests/lea
 echo "── r386 lead reports ──"; node tests/lead_reports_r386.test.js
 echo "── r388 need for a teammate + bottom bar from favorites ──"; node tests/need_teammate_mobile_favs_r388.test.js
 echo "── r390 lead duplicates ──"; node tests/lead_duplicates_r390.test.js
+echo "── r391 website form → leads ──"; node tests/lead_website_form_r391.test.js
 echo "── r362 one full sync at a time (prod tab freeze) ──"; node tests/sync_single_flight_r362.test.js
 echo "── r363 never compress a big DB on the page ──"; node tests/pack_never_blocks_main_r363.test.js
 echo "── r364 retired junk jobs leave the local cache ──"; node tests/retire_junk_jobs_r364.test.js
