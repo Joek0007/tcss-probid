@@ -893,10 +893,19 @@ async function doNextJob(){
   });
 }
 
+// r425: a lunch flag is resolved by someone with "Approve Lunch Flags" — never by the person it is about (owners excepted, Joe 12/07)
+function _lfIsMine(f){ return !!(f && _currentUser && (f.techName||'').toLowerCase() === (_currentUser.full_name||'').toLowerCase()); }
+function _lfCanResolve(f){
+  if (typeof hasPermission==='function' && !hasPermission('time.approveflag')) return false;
+  return !_lfIsMine(f) || !!(_currentUser && _currentUser.role==='owner');
+}
 // LUNCH FLAG MODAL
 function showLunchFlagModal(totalPaidMins){
   return new Promise(function(resolve){
-    var adminOpts=(DB.team||[]).filter(function(m){return m.role==='owner'||m.role==='manager';}).map(function(m){return '<option value="'+escHtml(m.name)+'">'+escHtml(m.name)+'</option>';}).join('');
+    // r425: "who cleared it" = people whose role holds "Approve Lunch Flags" (the matrix, not job titles), never yourself
+    var _lfMx=(typeof getPermMatrix==='function')?(getPermMatrix()['time.approveflag']||{}):{owner:true,manager:true};
+    var _lfMe=(_currentUser&&_currentUser.full_name||'').toLowerCase();
+    var adminOpts=(DB.team||[]).filter(function(m){var r=m.access||m.systemRole||m.role;return m&&m.name&&_lfMx[r]&&m.name.toLowerCase()!==_lfMe&&m.active!==false;}).map(function(m){return '<option value="'+escHtml(m.name)+'">'+escHtml(m.name)+'</option>';}).join('');
     var reason=_clockState.lunchMins>0?'Your lunch was only '+_clockState.lunchMins+' min (30 min minimum required).':'You did not record a lunch break today.';
     var div=document.createElement('div');
     div.className='modal-overlay';div.id='modal-lunch-flag';div.style.display='flex';
@@ -1677,9 +1686,10 @@ async function loadTimesheets() {
             '<td><span class="ts-flag-chip">⚠ Lunch: '+f.lunchMins+' min</span></td>'+
             '<td style="font-size:12px">'+(f.cleared?'Cleared by <strong>'+escHtml(f.approver)+'</strong>':'<span style="color:#c62828">Not cleared</span>')+'</td>'+
             '<td style="font-size:12px">'+escHtml(f.note||'—')+'</td>'+
-            '<td>'+
-              '<button class="btn btn-success btn-sm" onclick="resolveLunchFlag(\''+f.id+'\',\'approve\')">✓ Approve</button> '+
-              '<button class="btn btn-outline btn-sm" onclick="resolveLunchFlag(\''+f.id+'\',\'deduct\')">−30 min</button>'+
+            '<td>'+(_lfCanResolve(f)
+              ? '<button class="btn btn-success btn-sm" onclick="resolveLunchFlag(\''+f.id+'\',\'approve\')">✓ Approve</button> '+
+                '<button class="btn btn-outline btn-sm" onclick="resolveLunchFlag(\''+f.id+'\',\'deduct\')">−30 min</button>'
+              : '<span style="font-size:11px;color:#90a4ae">'+(_lfIsMine(f)?'Your own flag — someone else resolves it':'Needs "Approve Lunch Flags"')+'</span>')+
             '</td>'+
           '</tr>';
         }).join('')

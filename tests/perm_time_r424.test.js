@@ -27,7 +27,9 @@ if (fs.existsSync(sqlPath)) {
        ['read', 'insert', 'update', 'delete'].every(a => sql.indexOf('create policy "' + t + ': ' + a + '"') >= 0)));
   ok('open "anyone signed in" rules removed', ['Auth users manage time_entries v2', 'app_work_days authenticated all', 'clock_sessions authenticated all',
      'time_events authenticated all', 'tor_active_all'].every(n => sql.indexOf('drop policy if exists "' + n + '"') >= 0));
-  ok('"mine" = my login id, or no id and my profile name', /user_id = \(select auth\.uid\(\)\)\s*\n\s*or \(user_id is null and lower\(btrim\(tech_name\)\) = \(select app_my_name_l\(\)\)\)/.test(sql));
+  ok('"mine" = the row\'s PERSON NAME (a login id stamped by whoever saved it doesn\'t make it mine)',
+     /"time_entries: read"[^;]*?lower\(btrim\(tech_name\)\) = \(select app_my_name_l\(\)\)\s*\n\s*or \(tech_name is null and user_id = \(select auth\.uid\(\)\)\)/.test(sql) &&
+     /"app_work_days: read"[^;]*?lower\(btrim\(tech_name\)\) = \(select app_my_name_l\(\)\)/.test(sql) && !/\bor user_id = \(select auth\.uid\(\)\)\n/.test(sql));
   ok('a lead reads only the team shifts HE added (no teammate hour history)', /time\.clockteam[^;]*?\n\s*and lower\(btrim\(added_by\)\) = \(select app_my_name_l\(\)\)\) \);/.test(sql)
      && /"app_work_days: read"[\s\S]*?coalesce\(has_manual_entries, false\) and work_date >= current_date - 1\) \);/.test(sql));
   ok('a person adds only their own CLOCK line (manual hours need the crew clock or the office)', /"time_entries: insert"[\s\S]*?coalesce\(is_manual, false\) = false/.test(sql));
@@ -40,6 +42,8 @@ if (fs.existsSync(sqlPath)) {
      /fn_sealed_day_guard[\s\S]*payroll\.unlock[\s\S]*time\.correct/.test(sql) &&
      /create trigger trg_te_sealed before insert or update or delete on public\.time_entries/.test(sql) &&
      /create trigger trg_wd_sealed before insert or update or delete on public\.app_work_days/.test(sql));
+  ok('locked-day check reads note_locked only for day records (a time entry has none — it errored instead of keeping, found live 12/07)',
+     /tg_table_name = 'app_work_days' and v_state = 1 then[\s\S]*?\(to_jsonb\(old\)->>'note_locked'\)::boolean/.test(sql) && !/and not coalesce\(old\.note_locked, false\) then\s*\n\s*return new;/.test(sql));
   ok('time off: a non-approver\'s request is always pending; approve / deny / advance need Approve Time Off',
      /fn_time_off_guard[\s\S]*leave\.approve[\s\S]*new\.status := 'pending'[\s\S]*return old;/.test(sql));
   ok('per diem = the office (Per-Diem Page)', /"per_diem: all"[\s\S]*page\.perdiem/.test(sql) && /"per_diem_payments: all"[\s\S]*page\.perdiem/.test(sql));
@@ -66,6 +70,8 @@ ok('Joe 12/07 (3): a sealed day needs Unlock Processed Payroll (even for manager
 ok('time off: techs request their own, only approvers approve; per diem is office-only',
    f('time_off_requests', 'insert', 'helper_tech', { assigned: true }).expect && !f('time_off_requests', 'tor_approve', 'helper_tech', { assigned: true }).expect &&
    !f('time_off_requests', 'tor_insert_approved', 'lead_tech', { assigned: true }).expect && !f('per_diem', 'select', 'lead_tech', { assigned: true }).expect);
+ok('another person\'s row stamped with my login id is not mine', !cases.find(c => c.t === 'time_entries' && c.a === 'select' && c.role === 'helper_tech' && c.stamped).expect &&
+   !cases.find(c => c.t === 'time_entries' && c.a === 'update' && c.role === 'lead_tech' && c.stamped).expect);
 ok('per person: manager granted Unlock Processed Payroll, a tech granted corrections / approvals, a lead switched off the crew clock',
    cases.find(c => c.a === 'times_change' && c.role === 'manager' && c.ov && c.ov['payroll.unlock']).expect === true &&
    cases.find(c => c.a === 'times_change' && c.role === 'helper_tech' && c.ov && c.ov['time.correct']).expect === true &&

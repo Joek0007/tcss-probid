@@ -162,8 +162,39 @@ const WO_EXTRA = [
   { t: 'time_off_requests', a: 'tor_approve',         assigned: true, rule: K('leave.approve') },
   { t: 'time_off_requests', a: 'tor_insert_approved', assigned: true, rule: K('leave.approve') },
   { t: 'per_diem',          a: 'select',              assigned: true, rule: K('page.perdiem') },
+  // another person's row that carries MY login id (prod: imports + office manual entries) is still theirs — "mine" = the person name
+  { t: 'time_entries',  a: 'select',         stamped: true, rule: K('time.viewall') },
+  { t: 'time_entries',  a: 'update',         stamped: true, rule: K('time.correct') },
+  { t: 'app_work_days', a: 'select',         stamped: true, rule: K('time.viewall') },
+  // r425 — the shared log table (app_collections). 'coll' = which log; rows are another person's unless assigned (= mine, by name).
+  { t: 'app_collections', a: 'select',       coll: 'lunchFlags', rule: ANY('time.approveflag', 'time.viewall') },
+  { t: 'app_collections', a: 'select',       coll: 'lunchFlags', assigned: true, rule: ALWAYS },
+  { t: 'app_collections', a: 'insert',       coll: 'lunchFlags', assigned: true, rule: ANY('time.approveflag', 'time.clock') },
+  { t: 'app_collections', a: 'insert',       coll: 'lunchFlags', rule: K('time.approveflag') },
+  { t: 'app_collections', a: 'update',       coll: 'lunchFlags', assigned: true, rule: ALWAYS },                                  // add my reason
+  { t: 'app_collections', a: 'flag_resolve', coll: 'lunchFlags', rule: K('time.approveflag') },
+  { t: 'app_collections', a: 'flag_resolve', coll: 'lunchFlags', assigned: true, rule: (e, r) => r === 'owner' },              // never your own (owner excepted)
+  { t: 'app_collections', a: 'select',       coll: 'absences', rule: K('absence.view') },
+  { t: 'app_collections', a: 'select',       coll: 'absences', assigned: true, rule: ALWAYS },
+  { t: 'app_collections', a: 'insert',       coll: 'absences', assigned: true, rule: ANY('leave.request', 'leave.approve') },
+  { t: 'app_collections', a: 'insert',       coll: 'absences', rule: K('leave.approve') },                                      // report for someone else
+  { t: 'app_collections', a: 'update',       coll: 'absences', assigned: true, rule: ALWAYS },
+  { t: 'app_collections', a: 'abs_status',   coll: 'absences', assigned: true, rule: K('leave.approve') },
+  { t: 'app_collections', a: 'abs_status',   coll: 'absences', rule: K('leave.approve') },
+  { t: 'app_collections', a: 'select',       coll: 'payrollLog', rule: ANY('payroll.view', 'time.correct', 'time.viewall') },
+  { t: 'app_collections', a: 'select',       coll: 'payrollLog', assigned: true, rule: ALWAYS },
+  { t: 'app_collections', a: 'insert',       coll: 'payrollLog', rule: ANY('payroll.process', 'payroll.unlock') },
+  { t: 'app_collections', a: 'update',       coll: 'payrollLog', rule: ANY('payroll.process', 'payroll.unlock') },
+  { t: 'app_collections', a: 'coll_retire',  coll: 'payrollLog', rule: K('payroll.unlock') },                                   // reopen a processed period
+  { t: 'app_collections', a: 'select',       coll: 'leaveForfeiture', rule: ANY('payroll.view', 'time.viewall') },
+  { t: 'app_collections', a: 'insert',       coll: 'leaveForfeiture', rule: K('payroll.process') },
+  { t: 'app_collections', a: 'select',       coll: 'timeCorrections', rule: K('time.correct') },
+  { t: 'app_collections', a: 'insert',       coll: 'timeCorrections', rule: K('time.correct') },
+  { t: 'app_collections', a: 'select',       coll: 'checkoutLog', rule: STOCK },
+  { t: 'app_collections', a: 'insert',       coll: 'checkoutLog', rule: STOCK },
+  { t: 'app_collections', a: 'select',       coll: 'zzUnknownLog', rule: (e, r) => r === 'owner' },                            // no rule yet → owner only
 ];
-const TIME_FLAGS = ['assigned', 'added', 'manual', 'closed', 'state', 'co'];
+const TIME_FLAGS = ['assigned', 'added', 'manual', 'closed', 'state', 'stamped', 'co', 'coll'];
 const sameFlags = (x, y) => TIME_FLAGS.every(f => (x[f] || undefined) === (y[f] || undefined));
 
 const PERSON_CASES = [
@@ -203,6 +234,10 @@ const PERSON_CASES = [
   { t: 'time_off_requests', a: 'tor_approve', role: 'helper_tech', assigned: true, ov: { 'leave.approve': true } },
   { t: 'per_diem', a: 'select', role: 'lead_tech', ov: { 'page.perdiem': true } },
   { t: 'clock_sessions', a: 'insert', role: 'helper_tech', assigned: true, ov: { 'time.clock': false } },
+  { t: 'app_collections', a: 'select', role: 'helper_tech', coll: 'absences', ov: { 'absence.view': true } },     // r425: one tech allowed to see who's out
+  { t: 'app_collections', a: 'select', role: 'manager', coll: 'absences', ov: { 'absence.view': false } },
+  { t: 'app_collections', a: 'flag_resolve', role: 'lead_tech', coll: 'lunchFlags', ov: { 'time.approveflag': false } },
+  { t: 'app_collections', a: 'coll_retire', role: 'manager', coll: 'payrollLog', ov: { 'payroll.unlock': true } },
 ];
 
 function buildCases(saved){

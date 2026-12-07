@@ -1495,6 +1495,8 @@ var PERM_DEFS = [
   {key:'time.viewall',    label:'View All Timesheets',         group:'Time Tracking',  fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'leave.request',   label:'Request Time Off',            group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
   {key:'leave.approve',   label:'Approve Time Off',            group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
+  // r425 (Joe 2026-12-07): who sees "can't make it into work" reports — the office, PMs and lead techs (the Dispatch Board's people); grant it per person (e.g. a helper tech who runs the crew)
+  {key:'absence.view',    label:"See Who's Out (absence reports)", group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:1,subcontractor:0}},
   // Pay visibility (rates + paychecks) is intentionally OFF for back_office by default:
   // ordinary office staff (Dawn, Lisa, Evan) must not see pay rates or paycheck totals.
   // The payroll person (e.g. Victoria) gets these via a payroll-enabled role, not the

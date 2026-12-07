@@ -1416,6 +1416,7 @@ async function wtRenderTechDashboard() {
   // ── Build html all at once ─────────────────────────────────────────────
   el.innerHTML =
     '<div style="padding:16px;max-width:600px;margin:0 auto">'+
+    (typeof _absenceTodayHTML === 'function' ? _absenceTodayHTML() : '')+   // r425: who's out today, for a field person granted See Who's Out
 
     // Header
     '<div style="margin-bottom:20px">'+
@@ -1736,6 +1737,7 @@ function renderDash() {
     }, 100);
     return;
   }
+  if (typeof renderAbsenceDashboard === 'function') renderAbsenceDashboard();   // r425: who's out today (See Who's Out)
   // Load journal data for dashboard blip
   setTimeout(loadJournalForDash, 800);
   if (typeof renderBackupHealth === 'function') renderBackupHealth();

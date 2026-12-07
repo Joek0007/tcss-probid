@@ -6073,6 +6073,7 @@ function openAbsenceModal() {
   // Pre-fill name if logged in
   var nameEl = document.getElementById('abs-name');
   if (nameEl && _currentUser) nameEl.value = _currentUser.full_name||'';
+  if (nameEl) { var _absOthers = (typeof hasPermission!=='function') || hasPermission('leave.approve'); nameEl.readOnly = !_absOthers; nameEl.title = _absOthers ? '' : 'Reports are filed under your own name'; }   // r425
   // Reset all steps
   [1,2,3,4].forEach(function(n){
     var s = document.getElementById('abs-step-'+n);
@@ -6096,6 +6097,9 @@ function absenceStepNext() {
   // Validate current step
   if (_absenceStep === 1) {
     var name = ((document.getElementById('abs-name')||{}).value||'').trim();
+    // r425 (Joe 12/07): only "Approve Time Off" reports an absence for someone else — the database refuses the rest
+    var _absMe = (typeof _currentUser!=='undefined' && _currentUser && _currentUser.full_name) || '';
+    if (typeof hasPermission==='function' && !hasPermission('leave.approve') && _absMe) name = _absMe;
     var reason = (document.getElementById('abs-reason-val')||{}).value||'';
     if (!name)   { showToast('Please enter your name','error'); return; }
     if (!reason) { showToast('Please select a reason','error'); return; }
@@ -6277,13 +6281,19 @@ async function sendAbsenceAlert(record) {
 }
 
 // ---- ABSENCE DASHBOARD (back office) ----
+// r425: "who's out today" — shown to everyone with "See Who's Out" (absence.view), office AND field dashboards.
+// It was built but never called, so nobody saw absence reports outside the Dispatch Board.
 function renderAbsenceDashboard() {
   var el = document.getElementById('dash-absence-alerts'); if(!el) return;
+  var h = _absenceTodayHTML();
+  el.style.display = h ? 'block' : 'none'; el.innerHTML = h;
+}
+function _absenceTodayHTML() {
+  if (typeof hasPermission==='function' && !hasPermission('absence.view')) return '';
   var today = getTodayISO();
   var todayAbs = (DB.absences||[]).filter(function(a){ return a.date===today; });
-  if (!todayAbs.length) { el.style.display='none'; return; }
-  el.style.display='block';
-  el.innerHTML =
+  if (!todayAbs.length) return '';
+  return (
     '<div style="background:#ffebee;border:2px solid #ffcdd2;border-radius:12px;padding:14px;margin-bottom:14px">'+
       '<div style="font-weight:800;font-size:14px;color:#c62828;margin-bottom:10px">🚨 '+todayAbs.length+' Absence Report'+(todayAbs.length>1?'s':'')+' Today</div>'+
       todayAbs.map(function(a){
@@ -6302,7 +6312,7 @@ function renderAbsenceDashboard() {
           '<div style="font-size:10px;color:#90a4ae;margin-top:4px">Reported '+new Date(a.submittedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true})+'</div>'+
         '</div>';
       }).join('')+
-    '</div>';
+    '</div>');
 }
 
 // ============================================================
@@ -6487,6 +6497,7 @@ function renderYearEndReview() {
 }
 
 function forfeitLeave(techName) {
+  if (typeof hasPermission==='function' && !hasPermission('payroll.process')) { showToast('You do not have permission to change year-end leave','error'); return; }   // r425
   if (!DB.leaveForfeiture) DB.leaveForfeiture=[];
   var now = new Date();
   DB.leaveForfeiture.push({
@@ -6502,6 +6513,7 @@ function forfeitLeave(techName) {
 }
 
 async function rolloverLeave(techName) {
+  if (typeof hasPermission==='function' && !hasPermission('payroll.process')) { showToast('You do not have permission to change year-end leave','error'); return; }   // r425
   var hours = (typeof _pyAskText==='function') ? await _pyAskText('Roll over leave','How many hours to roll over for '+techName+'?','Hours') : null;   // r329: no native prompt()
   if (!hours||isNaN(parseFloat(hours))) return;
   if (!DB.leaveForfeiture) DB.leaveForfeiture=[];
@@ -7085,6 +7097,7 @@ function resolveLunchFlag(flagId, action) {
   if (typeof hasPermission==='function' && !hasPermission('time.approveflag')) { showToast('You do not have permission to approve lunch flags','error'); return; }
   var flag=(DB.lunchFlags||[]).find(function(f){return f.id===flagId;});
   if(!flag) return;
+  if (typeof _lfCanResolve==='function' && !_lfCanResolve(flag)) { showToast('Someone else resolves your own lunch flag','error'); return; }   // r425
   flag.status='resolved'; flag.resolution=action;
   flag.resolvedAt=getTodayISO();
   flag.resolvedBy=_currentUser?_currentUser.full_name:'Office';
