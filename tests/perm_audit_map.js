@@ -42,6 +42,7 @@ function makeEff(defs, restrictions, saved, ov){
 const K = k => (eff, r) => eff(k, r);
 const ANY = (...ks) => (eff, r) => ks.some(k => eff(k, r));
 const ALL = (...ks) => (eff, r) => ks.every(k => eff(k, r));
+const V_SEE = ANY('page.vendors', 'page.purchaseorders', 'rfq.manage', 'wo.parts_manage', 'page.inventory', 'inventory.edit');
 const PO_CHG = (eff, r) => eff('page.purchaseorders', r) && (eff('po.edit', r) || eff('po.receive', r));
 const WO_ALL = (eff, r) => eff('page.workorders', r) && !eff('wo.view_assigned_only', r);   // sees every WO, not just assigned
 const SEE = k => (eff, r) => eff(k, r) && WO_ALL(eff, r);
@@ -67,8 +68,8 @@ const MAP = {
   po_receipts:         { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: ALL('page.purchaseorders', 'po.receive'), update: ALL('page.purchaseorders', 'po.correct_receiving'), delete: ALL('page.purchaseorders', 'po.correct_receiving') },
   // packing slips: a tech with "Submit PO Packing Slips" may add one; the office matches / reviews it
   po_attachments:      { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: ANY('po.attach_field', 'po.edit'), update: (e, r) => e('page.purchaseorders', r) && (e('po.review_slips', r) || e('po.edit', r)), delete: ALL('page.purchaseorders', 'po.delete') },
-  // vendors are reference data (pickers in inventory / RFQs / WO parts) — everyone signed in reads them; the PAGE is page.vendors.
-  vendors:             { module: 'Vendors',          select: () => true, insert: K('vendor.edit'), update: ANY('vendor.edit', 'vendor.delete'), delete: K('vendor.delete') },
+  // vendors: read by anyone whose work uses the vendor pickers (Vendors page, POs, RFQs, WO parts, inventory) — not techs (Joe 12/07).
+  vendors:             { module: 'Vendors',          select: V_SEE, insert: K('vendor.edit'), update: (e, r) => V_SEE(e, r) && (e('vendor.edit', r) || e('vendor.delete', r)), delete: (e, r) => V_SEE(e, r) && e('vendor.delete', r) },
   contracts:           { module: 'Legal contracts',  select: K('page.contracts'), insert: K('contract.edit'), update: K('contract.edit'), delete: K('contract.delete') },
   recurring_contracts: { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: K('ms.edit'),       delete: K('ms.delete') },
   inventory:           { module: 'Inventory',        select: K('page.inventory'), insert: K('inventory.edit'), update: K('inventory.edit'), delete: K('inventory.edit') },
@@ -102,8 +103,8 @@ const WO_EXTRA = [
   { t: 'purchase_orders', a: 'approve_status', rule: (e, r) => PO_CHG(e, r) && e('po.approve', r) },
   { t: 'purchase_orders', a: 'select', co: 'DCC', rule: (e, r) => r === 'owner' },
   { t: 'purchase_orders', a: 'select', assigned: true, rule: (e, r) => e('page.purchaseorders', r) || (e('po.attach_field', r) && e('page.workorders', r)) },
-  { t: 'vendors',      a: 'vendor_off',    rule: (e, r) => e('vendor.delete', r) },
-  { t: 'vendors',      a: 'vendor_rename', rule: (e, r) => e('vendor.edit', r) },
+  { t: 'vendors',      a: 'vendor_off',    rule: (e, r) => V_SEE(e, r) && e('vendor.delete', r) },
+  { t: 'vendors',      a: 'vendor_rename', rule: (e, r) => V_SEE(e, r) && e('vendor.edit', r) },
 ];
 
 const PERSON_CASES = [
@@ -124,6 +125,7 @@ const PERSON_CASES = [
   { t: 'purchase_orders', a: 'delete', role: 'back_office', ov: { 'po.delete': true } },
   { t: 'vendors', a: 'vendor_off', role: 'manager', ov: { 'vendor.delete': false } },
   { t: 'po_attachments', a: 'insert', role: 'helper_tech', ov: { 'po.attach_field': false } },
+  { t: 'vendors', a: 'select', role: 'lead_tech', ov: { 'page.vendors': true } },   // a tech granted the Vendors page sees them
 ];
 
 function buildCases(saved){

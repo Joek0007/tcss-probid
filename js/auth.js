@@ -309,7 +309,19 @@ function _quoteLocalPlausible(lr, cr, knownCustIds){
 // last sync) keep local and leave it dirty so the sweep re-pushes it; otherwise take cloud and mark it
 // synced. The dirty check MUST run before marking, so an invoice this device never touched correctly
 // takes another device's newer cloud copy (not clobbered by this device's stale copy).
-function _mergeKeepLocalDirty(table, cloudRows, localRows, localOnly){
+// r420 (MAP-stale-copy-overwrites-void-revert-and-lost-edits-2026-12-07): a DOWNLOAD whose request left before this
+// screen WROTE a record must never replace that record. Reproduced 2026-12-07: a sync's invoice download left with the
+// invoice as draft, the user voided it while the reply was on its way, the reply arrived and the screen went back to
+// draft; when the void's save finished after the merge, the screen then pushed the draft back over the void. Each
+// save marks its record at its FIRST line (same tick as the change for voidInvoice) and again when it finishes;
+// a pull notes when its request left and skips any record written since (or still being written). The next
+// download settles it.
+var _localWrite = {};   // 'table:id' -> { at: ms of the latest write start/finish, busy: saves in flight }
+function _lwBegin(table, id){ if (id == null) return; var k = table + ':' + id, e = _localWrite[k] || (_localWrite[k] = { at: 0, busy: 0 }); e.at = Date.now(); e.busy++; }
+function _lwEnd(table, id){ if (id == null) return; var e = _localWrite[table + ':' + id]; if (e) { e.at = Date.now(); e.busy = Math.max(0, e.busy - 1); } }
+function _lwSince(table, id, since){ var e = _localWrite[table + ':' + id]; return !!e && (e.busy > 0 || (since != null && e.at >= since)); }
+
+function _mergeKeepLocalDirty(table, cloudRows, localRows, localOnly, pulledAt){
   var snap = _officeSnap[table] || {};
   var localById = {};
   (localRows||[]).forEach(function(r){ if(r && r.id!=null) localById[String(r.id)] = r; });
@@ -320,6 +332,7 @@ function _mergeKeepLocalDirty(table, cloudRows, localRows, localOnly){
     // treated as dirty here: we have no basis to call stale localStorage an "edit", so we take cloud —
     // the pull-side analog of the r34 ready-gate that stops an empty snapshot from clobbering. (This is
     // why we can't reuse _officeDirty, whose fail-safe default for an unknown id is "dirty → push".)
+    if (lr && pulledAt != null && _lwSince(table, cr.id, pulledAt)) return lr;   // r420: written here after this download left → keep, don't mark the old copy confirmed
     if (lr) {
       var base = snap[String(cr.id)];
       var h = (table==='work_orders') ? _woHash(lr) : _recHash(lr);
@@ -2093,6 +2106,7 @@ async function _syncAllFromCloudImpl(silent) {
     // simply fell outside the working set (they're safe in the cloud).
     try {
       var invpe=null, invRows=[];
+      var _invPullAt = Date.now();   // r420: when this download's requests leave
       var _recentQ = await _sb.from('app_invoices').select('*').order('invoice_date',{ascending:false,nullsFirst:false}).limit(600);
       var _openQ   = await _sb.from('app_invoices').select('*').neq('status','paid').limit(3000);
       if (_recentQ.error) invpe=_recentQ.error; else if (_openQ.error) invpe=_openQ.error;
@@ -2117,7 +2131,7 @@ async function _syncAllFromCloudImpl(silent) {
         // r38 INV1: dirty-aware merge instead of cloud-wins concat — a locally-edited invoice not yet
         // pushed survives this pull instead of being silently reverted to the cloud copy. Also seeds the
         // changed-only snapshot (INV2) so the sweep below only re-pushes genuinely changed invoices.
-        DB.invoices = _mergeKeepLocalDirty('invoices', cloudInvs, DB.invoices, localOnlyInv);
+        DB.invoices = _mergeKeepLocalDirty('invoices', cloudInvs, DB.invoices, localOnlyInv, _invPullAt);
       }
     } catch(e) { errors.push('app_invoices: '+e.message); }
 
@@ -2459,6 +2473,7 @@ async function _syncAllFromCloudImpl(silent) {
     // of pulling all ~1,500 POs + ~7,000 line items every sync.
     try {
       var _poCut = new Date(Date.now() - PO_WINDOW_DAYS*86400000).toISOString();
+      var _poPullAt = Date.now();   // r420: when this download's requests leave
       var _poRecent = await _sbSelectAll(function(){ return _sb.from('purchase_orders').select('*, po_line_items(*)').gte('created_at', _poCut).order('created_at', { ascending: false }); });
       var _poOpen   = await _sbSelectAll(function(){ return _sb.from('purchase_orders').select('*, po_line_items(*)').not('status','in',PO_CLOSED_STATUSES).order('created_at', { ascending: false }); });
       var poe = _poRecent.error || _poOpen.error;
@@ -2481,6 +2496,9 @@ async function _syncAllFromCloudImpl(silent) {
         });
         var cloudPOs = poRows.map(_mapPORow);
         cloudPOs.forEach(function(cp){ cp._synced = true; });
+        // r420: a PO this screen saved after the download left keeps the screen's copy (the next download settles it)
+        var _poLocalById = {}; (DB.purchaseOrders||[]).forEach(function(p){ if (p && p.id != null) _poLocalById[String(p.id)] = p; });
+        cloudPOs = cloudPOs.map(function(cp){ var lp = _poLocalById[String(cp.id)]; return (lp && _lwSince('purchase_orders', cp.id, _poPullAt)) ? lp : cp; });
         // Push any offline-created POs so they land in the cloud (never synced).
         var _reallyLocal = localOnlyPOs.filter(function(p){ return !p._synced; });
         if (_reallyLocal.length > 0 && typeof _pushPOToCloud === 'function') {
@@ -2865,6 +2883,7 @@ async function _pushContactToCloud(ct) { if (_writesBlocked()) return;
 
 async function _pushInvoiceToCloud(inv0) { if (_writesBlocked()) return;
   if (!_sb || !_currentUser || !inv0 || !inv0.id) return;
+  _lwBegin('invoices', inv0.id);   // r420: first line — same tick as the change that called us
   try {
     if (typeof coStamp === 'function') coStamp('invoice', inv0);   // r373: a new invoice takes its work order's company
     var _invRow = {
@@ -2887,6 +2906,7 @@ async function _pushInvoiceToCloud(inv0) { if (_writesBlocked()) return;
     try { if (typeof _writesBlocked!=='function' || !_writesBlocked()) { if (typeof _officeMarkSynced==='function') _officeMarkSynced('invoices', inv0); } } catch(e){}
     return null;
   } catch (e) { console.warn('[Invoice Push]', e.message || e); return e; }
+  finally { _lwEnd('invoices', inv0.id); }
 }
 
 async function _pushWOExpenseToCloud(we) { if (_writesBlocked()) return;
@@ -4162,7 +4182,8 @@ async function pushAllToCloud() {
           ...(inv0.ownerCo ? { owner_co: inv0.ownerCo } : {}),   // r373 omit-on-absent
           updated_at:    new Date().toISOString()
         };
-        var { error: invErr } = await _sb.from('app_invoices').upsert(_invRow, {onConflict:'id'});
+        _lwBegin('invoices', inv0.id);   // r420
+        var { error: invErr } = await Promise.resolve(_sb.from('app_invoices').upsert(_invRow, {onConflict:'id'})).finally(function(){ _lwEnd('invoices', inv0.id); });
         if (invErr) { console.warn('[Push] Invoice error:', invErr.message); _pushErrors.push('invoice '+(inv0.id)+': '+invErr.message); }
         else { inv0._synced = true; _officeMarkSynced('invoices', inv0); }  // pushed → clean; load-on-demand bounding may drop it from memory
       } catch(invCatch) { console.warn('[Push] Invoice error:', invCatch.message||invCatch); }

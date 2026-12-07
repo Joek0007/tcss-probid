@@ -987,6 +987,7 @@ async function savePO() {
 
 async function _pushPOToCloud(po) {
   if(!_sb||!_currentUser) return;
+  if (typeof _lwBegin === 'function') _lwBegin('purchase_orders', po && po.id);   // r420: first line — a download that left earlier won't replace this PO
   try {
     if (typeof coStamp === 'function') coStamp('po', po);   // r373: a new PO takes its work order's company (paying company)
     var {error:poErr}=await _sb.from('purchase_orders').upsert({
@@ -1019,6 +1020,7 @@ async function _pushPOToCloud(po) {
       });
     }
   } catch(e){console.warn('[PO Push]',e.message);}
+  finally { if (typeof _lwEnd === 'function') _lwEnd('purchase_orders', po && po.id); }   // r420 (also covers the lines being rewritten)
 }
 
 async function deletePO(id) {
