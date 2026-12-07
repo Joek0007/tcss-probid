@@ -186,6 +186,20 @@ function coMine(){
 }
 // A letterhead code counts as a company only if it is a registered company the person belongs to.
 function coFromBrand(brand){ var m = coMine(); return (brand && m.list.indexOf(brand) >= 0) ? brand : m.home; }
+// r411 (rule 90): the LOGIN id of the person acting now — the signed-in person, or in View As the viewed person when they
+// have a login (activateViewAs swaps _currentUser.id to it). Only a real login id (uuid) is ever returned, never a team id.
+function coActorId(){
+  var id = (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.id) ? String(_currentUser.id) : '';
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
+}
+// r411 (rule 89): the company that SENDS a bill = the company whose letterhead it carries (Joe 2026-12-06: DCC sells,
+// TCSS installs → DCC bills). A registry lookup by code — never a name test. Unknown letterhead → null (caller falls back).
+function coForLetterhead(brand){
+  if (!brand) return null;
+  var reg = coRegistry();
+  if (!reg.length) return null;
+  return reg.some(function(c){ return c.code === brand; }) ? brand : null;
+}
 // Work orders belong to the installing company: the registry's default installer when the person belongs to it.
 function coInstaller(){
   var m = coMine(); var d = coRegistry().find(function(c){ return c.default_installer; });
@@ -206,7 +220,8 @@ function coStamp(kind, rec){
   else if (kind === 'wo') co = coInstaller();
   else if (kind === 'customer') co = m.home;
   else if (kind === 'contact' || kind === 'site') { var c = _coCustomerOf(rec.customerId); co = (c && c.ownerCo) || m.home; }
-  else if (kind === 'po' || kind === 'invoice') { var w = _coWOOf(rec.woId); co = (w && w.ownerCo) || m.home; }
+  else if (kind === 'invoice') { var wi = _coWOOf(rec.woId); co = coForLetterhead(rec.brand) || (wi && wi.ownerCo) || m.home; }   // r411: the bill belongs to its letterhead's company
+  else if (kind === 'po') { var w = _coWOOf(rec.woId); co = (w && w.ownerCo) || m.home; }
   else co = m.home;
   if (co) rec.ownerCo = co;
   return co;

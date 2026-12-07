@@ -42,16 +42,19 @@ function _brandPickerGateFor(prefix, brandVal){
 window._brandPickerGateFor=_brandPickerGateFor;
 
 // (r214) Resolve the brand an invoice should INHERIT when opened, in priority order:
-// saved invoice's own brand → source QUOTE brand → source WORK ORDER brand → TCSS.
+// saved invoice's own brand → source WORK ORDER brand → source QUOTE brand → TCSS (r411: WO before quote).
 // TCSS is the final fallback (not the user default) so legacy brandless invoices never silently flip.
 function _resolveInvoiceBrand(ctx){
   ctx=ctx||{};
   var inv=ctx.invId?(DB.invoices||[]).find(function(i){return i.id===ctx.invId;}):null;
   if(inv && inv.brand) return inv.brand==='DCC'?'DCC':'TCSS';
-  var q=ctx.quoteId?(DB.quotes||[]).find(function(x){return x.id===ctx.quoteId;}):null;
-  if(q && q.brand) return q.brand==='DCC'?'DCC':'TCSS';
+  // r411: the WORK ORDER's own letterhead comes before the quote's — it is the closer source (Joe: a DCC work order's
+  // invoice starts on DCC). A WO made from a quote already carries the quote's letterhead (r410); a brandless (older) WO
+  // falls through to its quote.
   var wo=ctx.woId?(DB.workOrders||[]).find(function(x){return x.id===ctx.woId;}):null;
   if(wo && wo.brand) return wo.brand==='DCC'?'DCC':'TCSS';
+  var q=ctx.quoteId?(DB.quotes||[]).find(function(x){return x.id===ctx.quoteId;}):null;
+  if(q && q.brand) return q.brand==='DCC'?'DCC':'TCSS';
   return 'TCSS';
 }
 window._resolveInvoiceBrand=_resolveInvoiceBrand;
@@ -1699,10 +1702,11 @@ function buildPrintHTML(q, mode) {
   const clic = b.clic || '';
   const cweb = b.cweb || '';
   const ctag = b.ctag || '';
-  const uname = s.uname || q.rep || '';
-  const utitle = s.utitle || 'Estimator';
-  const uphone = s.uphone || '';
-  const uemail = s.uemail || '';
+  const _rc = _quoteRepContact(q);   // r411: the quote's rep, not the company-wide Settings person
+  const uname = _rc.name;
+  const utitle = _rc.title;
+  const uphone = _rc.phone;
+  const uemail = _rc.email;
   const envLabel = q.envLabel || (ENV_PRESETS[q.env] ? ENV_PRESETS[q.env].label : 'Office');
   const logoDataUrl = b.logoDataUrl || null;
 
@@ -2669,11 +2673,12 @@ function buildEmailBody(q, intro) {
   const cemail = _tb.cemail || '';
   const cweb   = _tb.cweb   || '';
   const caddr  = _tb.caddr  || '';
-  const uname  = s.uname  || q.rep || '';
-  const utitle = s.utitle || 'Estimator';
+  const _rc     = _quoteRepContact(q);   // r411: the quote's rep, not the company-wide Settings person
+  const uname  = _rc.name;
+  const utitle = _rc.title;
   // For DCC, don't fall back to the rep's TCSS direct line/email — use the DCC brand contacts.
-  const uphone = _tb._isDCC ? cphone : (s.uphone || cphone);
-  const uemail = _tb._isDCC ? cemail : (s.uemail || cemail);
+  const uphone = _tb._isDCC ? cphone : (_rc.phone || cphone);
+  const uemail = _tb._isDCC ? cemail : (_rc.email || cemail);
 
   const validUntil = q.vu
     ? calDate(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
@@ -2765,8 +2770,9 @@ function buildEmailBodyHTML(q, intro){
   var cwebRaw= (b.cweb || '').trim();
   var cweb   = cwebRaw.replace(/^https?:\/\//,'').replace(/\/$/,'');
   var webHref= cwebRaw ? (/^https?:/i.test(cwebRaw)?cwebRaw:('https://'+cweb)) : '';
-  var uname  = s.uname  || q.rep || '';
-  var utitle = s.utitle || '';
+  var _rc    = _quoteRepContact(q);   // r411: the quote's rep, not the company-wide Settings person
+  var uname  = _rc.name;
+  var utitle = _rc.title;
 
   var validUntil = q.vu
     ? calDate(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})
@@ -3009,6 +3015,24 @@ function proposalIntroTpl(saved){
   return t;
 }
 // The quote's own company for {company}: a DCC-letterhead quote speaks as DCC, anything else as the tenant (never hardwired).
+// r411 (rule 90, Joe 2026-12-06: "all things created are under the current login … no exceptions"):
+// The proposal's contact block shows the QUOTE's sales rep — their name, job title, phone and email from the Team list.
+// The company-wide Settings → User Profile values are used only when the rep is not on the Team list AND is that same
+// Settings person (or the quote has no rep), so one person's details never print on another person's proposal.
+function _quoteRepContact(q){
+  var s = (DB && DB.settings) || {};
+  var rep = String((q && q.rep) || '').trim();
+  var m = rep ? (DB.team||[]).find(function(t){ return String(t.name||'').trim().toLowerCase() === rep.toLowerCase(); }) : null;
+  if (m) return { name: m.name || rep, title: m.title || '', phone: m.phone || '', email: m.email || '' };
+  var isSettingsPerson = !rep || (s.uname && String(s.uname).trim().toLowerCase() === rep.toLowerCase());
+  if (isSettingsPerson) return { name: rep || s.uname || '', title: s.utitle || '', phone: s.uphone || '', email: s.uemail || '' };
+  return { name: rep, title: '', phone: '', email: '' };
+}
+// r411: who is SENDING an email right now — the signed-in person (their name + login email).
+function _meSender(){
+  var u = (typeof _currentUser !== 'undefined' && _currentUser) || {};
+  return { name: u.full_name || '', email: String(u.email || '').trim() };
+}
 function _proposalCompany(q){
   var s = (typeof DB !== 'undefined' && DB.settings) || {};
   var b = (typeof _brandFor === 'function') ? _brandFor(q) : { _isDCC:false };
@@ -3060,9 +3084,10 @@ function openEmailQuoteModal(q){
   var _mgAddr0 = mailCfg().quoteAddr;   // r360
   // DCC: keep the verified Mailgun sending address (DCC has no verified domain), show the DCC NAME,
   // and replies route to the DCC email (set as Reply-To at send). TCSS: logged-in user's @tcss.com.
+  var _me0 = _meSender();   // r411: the signed-in person sends it (was the company-wide Settings name/email)
   var fromAddr = _qb0._isDCC ? _mgAddr0
-               : ((s.uemail && mailCfg().isCompanyAddress(s.uemail)) ? s.uemail.trim() : _mgAddr0);   // r360: company domain from Settings
-  var fromName = _qb0._isDCC ? (_qb0.cname || 'DCC') : (s.uname || s.cname || coLabel());   // r360
+               : ((_me0.email && mailCfg().isCompanyAddress(_me0.email)) ? _me0.email : _mgAddr0);   // r360: company domain from Settings
+  var fromName = _qb0._isDCC ? (_qb0.cname || 'DCC') : (_me0.name || s.cname || coLabel());   // r360 / r411
   var _replyShow = _qb0._isDCC ? (_qb0.cemail || fromAddr) : fromAddr;
   if (fromEl) fromEl.textContent = fromName + ' <' + fromAddr + '>' + (_qb0._isDCC ? '  ·  Reply-To: ' + _replyShow : '');
 
@@ -3148,9 +3173,10 @@ async function sendQuoteConfirmed(){
     // SPF/DKIM), but show the DCC NAME and route replies to the DCC email (Reply-To below).
     var _mcQ = mailCfg(); if (_mcQ.missing) { showToast(_mcQ.missing,'error',6000); if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send Proposal'; } return; }   // r360
     var _mgAddrS = _mcQ.quoteAddr;
+    var _meS = _meSender();   // r411: the signed-in person sends it
     var fromAddr = _qb._isDCC ? _mgAddrS
-                 : ((s.uemail && _mcQ.isCompanyAddress(s.uemail)) ? s.uemail.trim() : _mgAddrS);   // r360
-    var fromName = _qb._isDCC ? (_qb.cname || 'DCC') : (s.uname || s.cname || coLabel());   // r360
+                 : ((_meS.email && _mcQ.isCompanyAddress(_meS.email)) ? _meS.email : _mgAddrS);   // r360
+    var fromName = _qb._isDCC ? (_qb.cname || 'DCC') : (_meS.name || s.cname || coLabel());   // r360 / r411
     var fromHdr  = fromName + ' <' + fromAddr + '>';
     var _replyTo = _qb._isDCC ? (_qb.cemail || fromAddr) : fromAddr;
 
@@ -3802,7 +3828,7 @@ async function copyPortalLink(id) {
   var toName  = q.contactName || q.cn || '';
   var cname   = (DB.settings && DB.settings.cname) || 'TCSS';
   var cabbr   = ((DB.settings && DB.settings.cabbr) || '').trim();
-  var sender  = (DB.settings && DB.settings.uname) || cabbr || cname;
+  var sender  = (typeof _currentUser!=='undefined' && _currentUser && _currentUser.full_name) || cabbr || cname;   // r411: the person sending it
   // Subject: "Review & approve your proposal Q-#### from ( TCSS ) -- Full Company Name"
   // (the ( abbr ) -- prefix is only added when a short name / abbreviation is set)
   var fromLabel = cabbr ? ('( ' + cabbr + ' ) -- ' + cname) : cname;
@@ -3973,6 +3999,37 @@ function invSyncDue(){
   var due=document.getElementById('inv-due'); if(!due || typeof invDueFromTerms!=='function') return;
   var v=invDueFromTerms(d,t); if(v) due.value=v;
 }
+// r411: the invoice lines a linked QUOTE would produce (labor at its effective rates, flat labor, material at the quote's
+// sell multiplier). Used by the editor's automatic fill for quote invoices and by the 'Copy lines from quote' button.
+function _invItemsFromQuote(quote, invJob, inv) {
+  var freshItems = [];
+  var laborRate = resolveLaborRate({ explicit:quote.laborRate });  // WS-4a: → company default (100), not stray 125
+  var qItems = quote.items || [];
+  var laborQItems = qItems.filter(function(li){ return li.lh && parseFloat(li.lh)>0; });
+  var matQItems   = qItems.filter(function(li){ return !li.lh || parseFloat(li.lh)===0; });
+  var totalMatCost = matQItems.reduce(function(s,li){ return s+(parseFloat(li.mc||0))*(parseFloat(li.qty||1)); },0);
+  var matSell = parseFloat(quote.materialSell||0) || (parseFloat(quote.total||0) - (parseFloat(quote.laborSell||0)));
+  var matMult = totalMatCost > 0 ? matSell/totalMatCost : 1;
+  laborQItems.forEach(function(li){
+    var hrs = (parseFloat(li.lh||0))*(parseFloat(li.qty||1));
+    var _er = (typeof qLineEffRate==='function') ? qLineEffRate(li, laborRate) : laborRate;   // r168: per-line OT/custom rate
+    freshItems.push({ desc:li.desc||'Labor', cat:'Labor', qty:hrs, unitPrice:_er, mc:_er });
+    var _flat = (parseFloat(li.flatLabor||0))*(parseFloat(li.qty||1));                          // r168: flat labor $ on a labor line
+    if (_flat>0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:_flat, mc:_flat });
+  });
+  // r168: flat labor on a material / no-hours line → its own labor line (it isn't in laborQItems)
+  matQItems.forEach(function(li){
+    var _flat2 = (parseFloat(li.flatLabor||0))*(parseFloat(li.qty||1));
+    if (_flat2>0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:_flat2, mc:_flat2 });
+  });
+  matQItems.forEach(function(li){
+    var sell = Math.round((parseFloat(li.mc||0)*matMult)*100)/100;
+    freshItems.push({ desc:li.desc||'', cat:li.cat||'Material', qty:parseFloat(li.qty||1), unitPrice:sell, mc:sell });
+  });
+  if (freshItems.length) return freshItems.map(function(li,i){ return Object.assign({},li,{_eid:i}); });
+  return [{ _eid:0, desc:invJob.name||'Services Rendered', cat:'Labor', qty:1, unitPrice:parseFloat(inv.total||0), mc:parseFloat(inv.total||0) }];
+}
+
 function reprintInvoice(invId) {
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) {
@@ -3997,34 +4054,10 @@ function reprintInvoice(invId) {
     return Object.assign({},li,{_eid:i, unitPrice:up, mc:up});
   });
   var itemsTotal = _invItems.reduce(function(s,li){ return s+(parseFloat(li.unitPrice||0))*(parseFloat(li.qty||1)); },0);
-  // If all items are $0 but we have a linked quote, regenerate items from quote
-  if (itemsTotal === 0 && inv.quoteId && quote) {
-    var freshItems = [];
-    var laborRate = resolveLaborRate({ explicit:quote.laborRate });  // WS-4a: → company default (100), not stray 125
-    var qItems = quote.items || [];
-    var laborQItems = qItems.filter(function(li){ return li.lh && parseFloat(li.lh)>0; });
-    var matQItems   = qItems.filter(function(li){ return !li.lh || parseFloat(li.lh)===0; });
-    var totalMatCost = matQItems.reduce(function(s,li){ return s+(parseFloat(li.mc||0))*(parseFloat(li.qty||1)); },0);
-    var matSell = parseFloat(quote.materialSell||0) || (parseFloat(quote.total||0) - (parseFloat(quote.laborSell||0)));
-    var matMult = totalMatCost > 0 ? matSell/totalMatCost : 1;
-    laborQItems.forEach(function(li){
-      var hrs = (parseFloat(li.lh||0))*(parseFloat(li.qty||1));
-      var _er = (typeof qLineEffRate==='function') ? qLineEffRate(li, laborRate) : laborRate;   // r168: per-line OT/custom rate
-      freshItems.push({ desc:li.desc||'Labor', cat:'Labor', qty:hrs, unitPrice:_er, mc:_er });
-      var _flat = (parseFloat(li.flatLabor||0))*(parseFloat(li.qty||1));                          // r168: flat labor $ on a labor line
-      if (_flat>0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:_flat, mc:_flat });
-    });
-    // r168: flat labor on a material / no-hours line → its own labor line (it isn't in laborQItems)
-    matQItems.forEach(function(li){
-      var _flat2 = (parseFloat(li.flatLabor||0))*(parseFloat(li.qty||1));
-      if (_flat2>0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:_flat2, mc:_flat2 });
-    });
-    matQItems.forEach(function(li){
-      var sell = Math.round((parseFloat(li.mc||0)*matMult)*100)/100;
-      freshItems.push({ desc:li.desc||'', cat:li.cat||'Material', qty:parseFloat(li.qty||1), unitPrice:sell, mc:sell });
-    });
-    if (freshItems.length) _invItems = freshItems.map(function(li,i){ return Object.assign({},li,{_eid:i}); });
-    else _invItems = [{ _eid:0, desc:invJob.name||'Services Rendered', cat:'Labor', qty:1, unitPrice:parseFloat(inv.total||0), mc:parseFloat(inv.total||0) }];
+  // If all items are $0 but we have a linked quote, regenerate items from quote — EXCEPT an invoice made from a work
+  // order (r411, Joe 2026-12-06: the invoicer chooses): it bills the WO; the editor offers 'Copy lines from quote' instead.
+  if (itemsTotal === 0 && inv.quoteId && quote && !inv.woId) {
+    _invItems = _invItemsFromQuote(quote, invJob, inv);
   } else if (itemsTotal === 0 && parseFloat(inv.total||0) > 0) {
     _invItems = [{ _eid:0, desc:invJob.name||'Services Rendered', cat:'Labor', qty:1, unitPrice:parseFloat(inv.total||0), mc:parseFloat(inv.total||0) }];
   }
@@ -4170,6 +4203,10 @@ async function _invSaveFromEditor(mode) {
     }
   }
 
+  // r411 (rule 89): the bill belongs to whoever sends it = the company of its letterhead (new AND edited invoices —
+  // switching the letterhead moves the invoice to that company). Unknown letterhead → keep what it had.
+  var _invCo = (typeof coForLetterhead === 'function') ? coForLetterhead(invData.brand) : null;
+  if (_invCo) invData.ownerCo = _invCo;
   saveDB();
   var _exEl = document.getElementById('inv-existing-id'); if (_exEl) _exEl.value = invData.id;   // r406: next Save/Print/Email updates THIS invoice
   return invData;
@@ -4291,7 +4328,33 @@ function invPickFromCatalog(idx, val) {
   refreshInvTotals();
 }
 
+// r411 (Joe 2026-12-06): the invoicer decides whether a work-order invoice bills the work order or the quote's lines.
+// The button shows whenever the invoice open in the editor is linked to a quote we have; clicking copies the quote's
+// lines (asks first if the invoice already has priced lines). Nothing is saved until Save.
+function _invLinkedQuote() {
+  var qid = (document.getElementById('inv-quote-id')||{}).value || '';
+  return qid ? (DB.quotes||[]).find(function(q){ return q.id === qid; }) || null : null;
+}
+function _invSyncCopyQuoteBtn() {
+  var b = document.getElementById('inv-copy-quote-btn'); if (!b) return;
+  var q = _invLinkedQuote();
+  b.style.display = q ? '' : 'none';
+  if (q) b.textContent = '📋 Copy lines from quote ' + (q.num || '');
+}
+async function invCopyQuoteLines() {
+  var q = _invLinkedQuote();
+  if (!q) { showToast('This invoice is not linked to a quote', 'error'); return; }
+  var priced = _invItems.some(function(li){ return (parseFloat(li.unitPrice||0) * parseFloat(li.qty||1)) !== 0; });
+  if (priced && !(await showConfirm('Replace the ' + _invItems.length + ' line(s) on this invoice with the lines from quote ' + (q.num||'') + '?', { title:'Copy lines from quote', okLabel:'Replace lines', cancelLabel:'Keep these lines' }))) return;
+  var invJob = { name: (document.getElementById('inv-job-name')||{}).value || q.jn || '' };
+  _invItems = _invItemsFromQuote(q, invJob, { total: 0 });
+  renderInvItemsEditor();
+  refreshInvTotals();
+  showToast('Copied ' + _invItems.length + ' line(s) from ' + (q.num||'the quote') + ' — press Save to keep them', 'info', 4000);
+}
+
 function renderInvItemsEditor() {
+  _invSyncCopyQuoteBtn();
   _populateCatalogDatalist();
   var rows = document.getElementById('inv-items-rows');
   if (!rows) return;
@@ -6735,7 +6798,7 @@ function editTeamMemberV2(id) {
   if (typeof hasPermission==='function' && !hasPermission('settings.team')) { showToast('You do not have permission to edit team members','error'); return; }
   var t=DB.team.find(function(x){return x.id==id;}); if(!t) return;
   function sv(eid,v){var el=document.getElementById(eid);if(el)el.value=v||'';}
-  sv('m-tmname',t.name); sv('m-tmrole',t.role); sv('m-tmph',t.phone||''); sv('m-tmem',t.email||'');
+  sv('m-tmname',t.name); sv('m-tmrole',t.title||'');   /* r411: Job Title has its own field (was t.role = access level) */ sv('m-tmph',t.phone||''); sv('m-tmem',t.email||'');
   sv('m-tmrate',t.rate||65); sv('m-tmid',t.id); sv('m-tmhire',t.hireDate||'');
   sv('m-tm-invited',t.invitedAt||'');
   _populateAccessDropdown(t.access||t.systemRole||'helper_tech');
@@ -6803,7 +6866,8 @@ function _buildTeamMemberData() {
   return {
     id:          id || crypto.randomUUID(),
     name:        name,
-    role:        gv('m-tmrole'),
+    title:       gv('m-tmrole'),   // r411: the Job Title box → team.title
+    role:        gv('m-tmaccess') || (existing && existing.role) || 'field',   // r411: team.role = the access level only (the login sync keeps it so)
     access:      gv('m-tmaccess') || 'field',
     systemRole:  gv('m-tmaccess') || 'field',
     phone:       gv('m-tmph'),
@@ -8939,7 +9003,7 @@ function checkoutItem(id) {
     '<br><span style="font-size:12px;color:#546e7a">Available: '+item.qty+' &nbsp;·&nbsp; Location: '+(item.location||'—')+'</span>';
 
   // Pre-fill form
-  document.getElementById('co-to').value = DB.settings.uname || '';
+  document.getElementById('co-to').value = (typeof _currentUser!=='undefined' && _currentUser && _currentUser.full_name) || '';   // r411: the signed-in person
   document.getElementById('co-job').value = '';
   document.getElementById('co-notes').value = '';
   const co_qty = document.getElementById('co-qty'); if(co_qty){ co_qty.value=1; co_qty.max=item.qty; }

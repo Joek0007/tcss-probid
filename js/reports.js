@@ -290,6 +290,9 @@ function getQData(id) {
     dt:  (document.getElementById('qq-dt')||{}).value || '',
     vu:  (document.getElementById('qq-vu')||{}).value || '',
     rep: (document.getElementById('qq-rep')||{}).value || '',
+    // r411: the rep's LOGIN id (rule 62: quotes use sales_rep_id as their assigned person) — a new quote takes the signed-in
+    // person; an existing quote keeps the one it has.
+    salesRepId: (existing && existing.salesRepId) || (existing ? null : ((typeof coActorId==='function') ? coActorId() : null)),
     pt:  (document.getElementById('qq-pt')||{}).value || '',
     tc:  (document.getElementById('qq-tc') ? (document.getElementById('qq-tc').value||'') : (existing ? (existing.tc||'') : '')), // r95: qq-tc box removed (Proposal Terms builder owns terms); preserve a legacy quote's stored tc instead of blanking it
     notes: (function(){var _n=document.getElementById('qq-notes'); if(!_n) return ''; var _v=_n.value; if(_v!=null&&_v!=='') return _v; if(_n.isContentEditable||_n.getAttribute('contenteditable')!=null){ if(!(_n.textContent||'').trim()) return ''; return _n.innerHTML||''; } return '';})(),
@@ -449,7 +452,7 @@ async function clearQQ(skipConfirm) {
   const follow = document.getElementById('qq-followup'); if (follow) follow.value = calcFollowupDate(getTodayISO());
   const vd = DB.settings.validDays || 30;
   const vu = document.getElementById('qq-vu'); if(vu){ const d=new Date(); d.setDate(d.getDate()+vd); vu.value=d.toISOString().split('T')[0]; }
-  const rep = document.getElementById('qq-rep'); if(rep) rep.value = DB.settings.uname || '';
+  const rep = document.getElementById('qq-rep'); if(rep) rep.value = (typeof _currentUser!=='undefined' && _currentUser && _currentUser.full_name) || '';   // r411: the signed-in person, never the company-wide Settings name
   const pt = document.getElementById('qq-pt'); if(pt) pt.value = DB.settings.payTerms || '';
   const tc = document.getElementById('qq-tc'); if(tc) tc.value = DB.settings.tc || '';
   const note = document.getElementById('env-default-note'); if(note) note.classList.remove('visible');

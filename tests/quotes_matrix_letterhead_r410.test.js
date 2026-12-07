@@ -49,9 +49,10 @@ ok('opening a brandless WO shows its linked quote letterhead before the person d
 const oq = crm.slice(crm.indexOf('function openQuoteForCustomer'), crm.indexOf('// Patch newContact'));
 ok('new quote from a customer profile starts on the customer company letterhead, before the customer is filled in', oq.indexOf('_applyBrandPickerGate(cust.ownerCo)') > 0 && oq.indexOf('_applyBrandPickerGate(cust.ownerCo)') < oq.indexOf('selectCustomer(cust.id)'));
 
-// versions
-ok('SHELL_VERSION r410', /var SHELL_VERSION = 'r410';/.test(sw));
-ok('APP_BUILD r410', /window\.APP_BUILD = 'v9 · r410';/.test(html));
-ok('edited files carry ?v=r410', ['auth', 'quotes', 'crm', 'workorders'].every(f => html.indexOf('js/' + f + '.js?v=r410') > 0));
+// versions — r410 or later (a test must never pin an exact build: the next bump would break it)
+const _num = t => parseInt((t || '').replace(/\D/g, ''), 10) || 0;
+ok('SHELL_VERSION r410 or later', _num((sw.match(/var SHELL_VERSION = '(r\d+)';/) || [])[1]) >= 410);
+ok('APP_BUILD r410 or later', _num((html.match(/window\.APP_BUILD = 'v9 · (r\d+)';/) || [])[1]) >= 410);
+ok('edited files carry ?v=r410 or later', ['auth', 'quotes', 'crm', 'workorders'].every(f => _num((html.match(new RegExp('js/' + f + '\\.js\\?v=(r\\d+)')) || [])[1]) >= 410));
 console.log(pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

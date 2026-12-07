@@ -414,6 +414,7 @@ function _templateRow(t, tId){
 }
 function _teamRow(tm, tmId){
   return { id: tmId, full_name: tm.name || '', role: tm.role || 'field', phone: tm.phone || null, email: tm.email || null,
+    ...(('title' in tm) ? { title: tm.title || null } : {}),   /* r411: per-person job title; omit when absent */
     ...(('rate' in tm) ? { rate: parseFloat(tm.rate) || 65 } : {}), /* stale client must not reset pay rate to the 65 default */
     hire_date: tm.hireDate || null, show_vacation: !!tm.showVacation, show_pto: !!tm.showPTO, is_active: tm.active !== false,
     sms_enabled: tm.smsEnabled !== false, created_by: (typeof _currentUser!=='undefined' && _currentUser) ? _currentUser.id : null };
@@ -1770,6 +1771,7 @@ async function _syncAllFromCloudImpl(silent) {
             contactId: q.contact_id || null,
             contactTitle: q.contact_title || null,
             rep: q.sales_rep_name,
+            salesRepId: q.sales_rep_id || null,   // r411
             status: pullStatusMap[q.status] || 'draft',
             dt: q.quote_date,
             vu: q.valid_until,
@@ -1955,6 +1957,7 @@ async function _syncAllFromCloudImpl(silent) {
             id:           m.id,
             name:         m.full_name || '',
             role:         m.role || 'field',
+            title:        m.title || '',   // r411: per-person job title
             phone:        m.phone || '',
             email:        m.email || '',
             rate:         m.rate || 65,
@@ -3066,6 +3069,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       quote_number: q.num || null,      customer_name: q.cn || null,
       job_id: null,
       sales_rep_name: q.rep || null,
+      ...(q.salesRepId ? { sales_rep_id: q.salesRepId } : {}),   // r411 omit-on-absent
       status: statusMap[q.status] || 'Draft',
       quote_date: q.dt || getTodayISO(),
       valid_until: q.vu || null,
@@ -3761,6 +3765,7 @@ async function pushAllToCloud() {
           quote_number: q.num || null,          customer_name: q.cn || null,
           job_id: null,
           sales_rep_name: q.rep || null,
+      ...(q.salesRepId ? { sales_rep_id: q.salesRepId } : {}),   // r411 omit-on-absent
           status: statusMap[q.status] || 'Draft',
           quote_date: q.dt || getTodayISO(),
           valid_until: q.vu || null,
@@ -5135,7 +5140,7 @@ function initViewAsCard() {
       }).join('');
 }
 
-function activateViewAs() {
+async function activateViewAs() {   // r411: async — looks up the viewed person's LOGIN id
   var sel = document.getElementById('view-as-select');
   if (!sel || !sel.value) { showToast('Select a team member first','error'); return; }
   var member = (DB.team||[]).find(function(m){ return m.id===sel.value; });
@@ -5164,6 +5169,20 @@ function activateViewAs() {
     can_view_pay:  member.can_view_pay === true
   };
 
+  // r411 (rule 90): stamps made while viewing as someone (created by, assigned to, sales rep…) must carry that person's
+  // LOGIN id. _currentUser.id was the TEAM row id, which is never a login id (prod: 0 of 24) → match the login by name.
+  // No login for this person → stamps stay the real signed-in user, and we say so.
+  _currentUser.teamId = member.id;
+  var _vaLogin = null;
+  try {
+    var _ppl = (typeof coLoadPeople === 'function') ? await coLoadPeople() : [];
+    var _nm = String(member.name||'').trim().toLowerCase();
+    _vaLogin = (_ppl||[]).find(function(p){ return String(p.full_name||'').trim().toLowerCase() === _nm; }) || null;
+  } catch(e) {}
+  if (!_viewAsActive || !_realUser) return;   // ended while we looked it up
+  if (_vaLogin && _vaLogin.id) { _currentUser.id = _vaLogin.id; }
+  else { _currentUser.id = _realUser.id; _currentUser._viewAsNoLogin = true; }
+
   // Show banner
   var banner = document.getElementById('view-as-banner');
   var nameEl = document.getElementById('view-as-name');
@@ -5184,7 +5203,7 @@ function activateViewAs() {
 
   // Navigate to dashboard as them
   goPage('dash');
-  showToast('Viewing as '+member.name+' — '+_currentUser.role,'info',3000);
+  showToast('Viewing as '+member.name+' — '+_currentUser.role+(_currentUser._viewAsNoLogin ? ' · '+member.name+' has no login, so anything you save is recorded as you' : ''),'info',_currentUser._viewAsNoLogin?6000:3000);
 }
 
 function deactivateViewAs() {

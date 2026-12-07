@@ -3066,7 +3066,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div style="margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
           <label style="font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px">Line Items</label>
-          <button class="btn btn-outline btn-sm" onclick="addInvLineItem()">+ Add Line Item</button>
+          <span style="display:flex;gap:8px;align-items:center">
+            <button id="inv-copy-quote-btn" class="btn btn-outline btn-sm" style="display:none" onclick="invCopyQuoteLines()" title="Replace these lines with the linked quote's lines">📋 Copy lines from quote</button>   <!-- r411 -->
+            <button class="btn btn-outline btn-sm" onclick="addInvLineItem()">+ Add Line Item</button>
+          </span>
         </div>
         <div id="inv-items-editor" style="border:1px solid #e0e7ef;border-radius:8px;overflow:hidden">
         <!-- Catalog datalist — permanent location so inputs can reference it -->
@@ -5570,14 +5573,15 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div style="font-size:12px;color:#78909c;margin-top:10px">Saved with <b>💾 Save Settings</b> at the top or bottom of the page.</div>   <!-- r401 -->
       <span id="field-settings-saved" style="display:none"></span>
     </div>
-    <div class="card"><div class="card-title">👤 User Profile</div>
+    <div class="card"><div class="card-title">👤 Fallback proposal contact</div>
+      <div style="font-size:12px;color:#546e7a;margin:-4px 0 10px">Quotes, proposals and emails use the <b>signed-in person</b> and the quote's sales rep from the Team list (Team → Job Title, Phone, Email). These boxes are only used for an older quote whose rep isn't on the Team list.</div>   <!-- r411 -->
       <div class="form-row cols2">
-        <div><label>Your Name</label><input id="s-uname" placeholder="Your name"></div>
-        <div><label>Your Title</label><input id="s-utitle" placeholder="e.g. Estimator"></div>
+        <div><label>Name</label><input id="s-uname" placeholder="Name"></div>
+        <div><label>Title</label><input id="s-utitle" placeholder="e.g. Estimator"></div>
       </div>
       <div class="form-row cols2">
-        <div><label>Your Phone</label><input id="s-uphone" placeholder="(555) 000-0000"></div>
-        <div><label>Your Email</label><input id="s-uemail" placeholder="you@company.com"></div>
+        <div><label>Phone</label><input id="s-uphone" placeholder="(555) 000-0000"></div>
+        <div><label>Email</label><input id="s-uemail" placeholder="you@company.com"></div>
       </div>
     </div>
     <div class="card" style="grid-column:1/-1">
@@ -8252,8 +8256,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r409"></script>
-<script src="js/quotes.js?v=r410"></script>
+<script src="js/core.js?v=r411"></script>
+<script src="js/quotes.js?v=r411"></script>
 <script src="js/sites.js?v=r373"></script>
 <script src="js/leads.js?v=r404"></script>
 <script src="js/techleads.js?v=r399"></script>
@@ -8269,7 +8273,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/field.js?v=r366"></script>
 <script src="js/crm.js?v=r410"></script>
 <script src="js/vehicles.js?v=r370"></script>
-<script src="js/dispatch.js?v=r402"></script>
+<script src="js/dispatch.js?v=r411"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
 <script src="js/worktracking.js?v=r404"></script>
 <script src="js/payroll.js?v=r401"></script>
@@ -8281,7 +8285,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/rfq.js?v=r404"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r370"></script>
-<script src="js/reports.js?v=r404"></script>
+<script src="js/reports.js?v=r411"></script>
 <script src="js/expenses.js?v=r316"></script>
 <script src="js/perdiem.js?v=r404"></script>
 <script src="js/notifrules.js?v=r404"></script>
@@ -8293,7 +8297,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r334"></script>
-  <script src="js/auth.js?v=r410"></script>
+  <script src="js/auth.js?v=r411"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -10023,7 +10027,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r410';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r411';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-06';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

@@ -10,7 +10,7 @@ function ok(n, c){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++; c
 function grab(src, name){ const i = src.indexOf('function ' + name + '('); if (i < 0) return null; let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++){ if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) break; } return src.slice(i, j + 1); }
 console.log('── r373 owning company stamped on create ──');
 
-const FNS = ['coRegistry','coIsCompany','coShortName','coMine','coFromBrand','coInstaller','_coCustomerOf','_coWOOf','coStamp','coPickerHTML'];
+const FNS = ['coRegistry','coIsCompany','coShortName','coMine','coFromBrand','coForLetterhead','coInstaller','_coCustomerOf','_coWOOf','coStamp','coPickerHTML'];
 FNS.forEach(n => { const f = grab(core, n); ok('core.js has ' + n, !!f); if (f) eval('global.' + n + ' = ' + f.replace(/^function \w+/, 'function')); });
 global._CO_REG = [
   { code:'TCSS', name:'Total Communications', short_name:'TCSS', default_installer:true },

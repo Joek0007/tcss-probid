@@ -1717,6 +1717,14 @@ async function deleteCustomRole(roleId) {
   if (!(await showConfirm('Delete role "'+labels[roleId]+'"? Team members assigned this role will need to be reassigned.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   if (!DB.settings || !DB.settings.customRoles) return;
   DB.settings.customRoles = DB.settings.customRoles.filter(function(r){ return r.id !== roleId; });
+  // r411: also clear the role's switch on every permission (they were left behind — prod kept ~100 for a deleted test role)
+  var _rp = DB.settings.rolePermissions || {};
+  Object.keys(_rp).forEach(function(k){
+    if (_rp[k] && typeof _rp[k] === 'object' && Object.prototype.hasOwnProperty.call(_rp[k], roleId)) {
+      delete _rp[k][roleId];
+      if (!Object.keys(_rp[k]).length) delete _rp[k];
+    }
+  });
   saveDB();
   renderPermissionsEditor();
   showToast('Role deleted','info');
