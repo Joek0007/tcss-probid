@@ -145,4 +145,5 @@ echo "── r413 double clock warnings ──"; node tests/double_clock_warning
 echo "── r414 own clock at base counts (Start Day, no session yet) ──"; node tests/own_clock_at_base_r414.test.js
 echo "── r415 permission keys + answer key ──"; node tests/perm_keys_r415.test.js
 echo "── r416 work orders enforced ──"; node tests/perm_wo_r416.test.js
+echo "── r418 invoices enforced ──"; node tests/perm_inv_r418.test.js
 echo "✅ all tests passed"

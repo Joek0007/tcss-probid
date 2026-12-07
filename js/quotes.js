@@ -226,7 +226,21 @@ function _invEmailDefaultTo(billName, billEmail){
   return c ? String(c.invoicingEmail || c.email || '').trim() : '';
 }
 
+// r418 (Addendum 4 rule 92): invoice buttons follow the central matrix; the database enforces the same keys.
+function _invCan(k) { return typeof hasPermission !== 'function' || hasPermission(k); }
+function _invApplyEditorPerms() {
+  var m = document.getElementById('modal-invoice'); if (!m) return;
+  var can = _invCan('invoice.edit');
+  m.querySelectorAll('[onclick*="saveInvoiceOnly"],[onclick*="saveAndPrintInvoice"],[onclick*="emailInvoiceDirect"]').forEach(function(b){ b.style.display = can ? '' : 'none'; });
+  var note = document.getElementById('inv-viewonly-note');
+  if (!can && !note) {
+    var src = document.getElementById('inv-source-chain');
+    if (src) { note = document.createElement('div'); note.id = 'inv-viewonly-note'; note.style.cssText = 'font-size:12px;color:#8d6e63;margin-top:4px'; note.textContent = 'ℹ View only — you can preview this invoice; changes are made by the office.'; src.parentNode.appendChild(note); }
+  } else if (can && note) note.remove();
+}
+
 function emailInvoiceDirect() {
+  if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You do not have permission to send invoices','error',4000); return; }
   var s = DB.settings||{};
   if (!s.mgKey) { showToast('Mailgun API key not set — go to Settings','error',4000); return; }
   var modal = document.getElementById('modal-email-invoice');
@@ -3952,6 +3966,7 @@ function renderInvoicesPage() {
   if (_invPage > _invPages) _invPage = _invPages;
   if (_invPage < 1) _invPage = 1;
   var _invStart = (_invPage-1)*100;
+  var _canEd = _invCan('invoice.edit'), _canVoid = _invCan('invoice.void');   // r418 (rule 92): buttons follow the matrix; the database enforces it
   var rows = invs.slice(_invStart, _invStart+100)
   .map(function(inv){
     var isPaid    = inv.status==='paid';
@@ -3981,11 +3996,11 @@ function renderInvoicesPage() {
         '<span style="background:'+statusBg+';color:'+statusCol+';border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700">'+statusLbl+'</span>'+
       '</div>'+
       '<div style="display:flex;gap:4px" onclick="event.stopPropagation()">'+
-        '<button class="btn btn-outline btn-sm" onclick="reprintInvoice(\''+inv.id+'\')" title="Edit">✏ Edit</button>'+
+        (_canEd?'<button class="btn btn-outline btn-sm" onclick="reprintInvoice(\''+inv.id+'\')" title="Edit">✏ Edit</button>':'<button class="btn btn-outline btn-sm" onclick="reprintInvoice(\''+inv.id+'\')" title="View">👁 View</button>')+
         '<button class="btn btn-outline btn-sm" onclick="printInvoiceDirect(\''+inv.id+'\')" title="Print">🖨</button>'+
-        (!isVoid&&!isPaid?'<button class="btn btn-outline btn-sm" onclick="openRecordPayment(\''+inv.id+'\')" title="Record Payment">💵</button>':'')+
-        (!isVoid&&!isPaid?'<button class="btn btn-primary btn-sm" onclick="markInvoicePaid(\''+inv.id+'\')" title="Mark Fully Paid">✓ Paid</button>':'')+
-        (isVoid?'<button class="btn btn-outline btn-sm" onclick="unvoidInvoice(\''+inv.id+'\')" title="Restore (un-void)">↩ Unvoid</button>':'<button class="btn btn-danger btn-sm" onclick="voidInvoice(\''+inv.id+'\')" title="Void this invoice">⊘ Void</button>')+
+        (_canEd&&!isVoid&&!isPaid?'<button class="btn btn-outline btn-sm" onclick="openRecordPayment(\''+inv.id+'\')" title="Record Payment">💵</button>':'')+
+        (_canEd&&!isVoid&&!isPaid?'<button class="btn btn-primary btn-sm" onclick="markInvoicePaid(\''+inv.id+'\')" title="Mark Fully Paid">✓ Paid</button>':'')+
+        (!_canVoid?'':(isVoid?'<button class="btn btn-outline btn-sm" onclick="unvoidInvoice(\''+inv.id+'\')" title="Restore (un-void)">↩ Unvoid</button>':'<button class="btn btn-danger btn-sm" onclick="voidInvoice(\''+inv.id+'\')" title="Void this invoice">⊘ Void</button>'))+
       '</div>'+
     '</div>';
   }).join('');
@@ -4123,6 +4138,7 @@ function reprintInvoice(invId) {
   renderInvItemsEditor();
   refreshInvTotals();
   openModal('modal-invoice');
+  _invApplyEditorPerms();   // r418: view-only without "Edit Invoices"
   // Prev/next arrows — step through invoices by number
   if (typeof showDocNav === 'function') showDocNav('invoice', invId, reprintInvoice, null, 'modal-invoice');
 }
@@ -4218,6 +4234,7 @@ async function _invSaveFromEditor(mode) {
 
 // 💾 Save — keeps the editor open (Ctrl+S presses this; r404 rule 83)
 async function saveInvoiceOnly() {
+  if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You can view invoices but not change them (no "Edit Invoices" permission)','error',4000); return; }
   var invData = await _invSaveFromEditor('save');
   renderInvoicesPage();
   if (typeof renderJobs === 'function') renderJobs();
@@ -4226,6 +4243,7 @@ async function saveInvoiceOnly() {
 
 // 🖨 Print / Generate & Print — unchanged behaviour: save, close, print
 async function saveAndPrintInvoice() {
+  if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You can view invoices but not change them (no "Edit Invoices" permission)','error',4000); return; }
   var invData = await _invSaveFromEditor('print');
   closeModal('modal-invoice');
   renderInvoicesPage();
@@ -4238,6 +4256,7 @@ async function saveAndPrintInvoice() {
 }
 
 function markInvoicePaid(invId) {
+  if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You do not have permission to change invoices','error',4000); return; }
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) return;
   inv.status = 'paid';
@@ -4258,6 +4277,7 @@ function markInvoicePaid(invId) {
 }
 
 async function voidInvoice(invId) {
+  if (typeof _invCan==='function' && !_invCan('invoice.void')) { showToast('You do not have permission to void invoices','error',4000); return; }
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) { if (typeof fetchInvoiceById==='function') { fetchInvoiceById(invId).then(function(f){ if(f) voidInvoice(invId); }); } return; }
   if (!(await showConfirm('Void invoice '+(inv.num||'')+'? It stays on record (marked Void) instead of being deleted.', { title:'Void invoice', okLabel:'Void', danger:true }))) return;   // r368: in-app dialog
@@ -4272,6 +4292,7 @@ async function voidInvoice(invId) {
 }
 
 function unvoidInvoice(invId) {
+  if (typeof _invCan==='function' && !_invCan('invoice.void')) { showToast('You do not have permission to restore voided invoices','error',4000); return; }
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) return;
   inv.status = 'draft'; inv.voidedDate = null; inv.voidedBy = null;
@@ -4622,6 +4643,7 @@ function openInvoiceModal(job) {
 
   initInvItemsEditor(items);
   openModal('modal-invoice');
+  _invApplyEditorPerms();   // r418: view-only without "Edit Invoices"
 }
 
 function buildInvoiceData(job) {

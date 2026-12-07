@@ -41,6 +41,7 @@ function makeEff(defs, restrictions, saved, ov){
 // soft-deleted through soft_delete_quote, never hard-deleted).
 const K = k => (eff, r) => eff(k, r);
 const ANY = (...ks) => (eff, r) => ks.some(k => eff(k, r));
+const ALL = (...ks) => (eff, r) => ks.every(k => eff(k, r));
 const WO_ALL = (eff, r) => eff('page.workorders', r) && !eff('wo.view_assigned_only', r);   // sees every WO, not just assigned
 const SEE = k => (eff, r) => eff(k, r) && WO_ALL(eff, r);
 const MAP = {
@@ -56,7 +57,9 @@ const MAP = {
   wo_parts:            { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.parts_manage'), update: SEE('wo.parts_manage'), delete: SEE('wo.parts_manage') },
   wo_checklist:        { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.edit'),         update: SEE('wo.edit'),         delete: SEE('wo.edit') },
   wo_field_logs:       { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.edit'),         update: SEE('wo.edit'),         delete: SEE('wo.edit') },
-  app_invoices:        { module: 'Invoices',         select: K('page.invoices'), insert: K('invoice.edit'), update: K('invoice.edit'), delete: K('invoice.void') },
+  // r418: changing an invoice also needs to SEE it (Postgres reads the row first).
+  app_invoices:        { module: 'Invoices',         select: K('page.invoices'), insert: K('invoice.edit'), update: ALL('page.invoices', 'invoice.edit'), delete: ALL('page.invoices', 'invoice.void') },
+  invoice_payments:    { module: 'Invoices',         select: K('page.invoices'), insert: ALL('page.invoices', 'invoice.edit'), update: ALL('page.invoices', 'invoice.void'), delete: ALL('page.invoices', 'invoice.void') },
   purchase_orders:     { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.create'), update: K('po.edit'), delete: K('po.delete') },
   po_line_items:       { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.edit'), update: K('po.edit'), delete: K('po.edit') },
   vendors:             { module: 'Vendors',          select: K('page.vendors'),   insert: K('vendor.edit'),   update: K('vendor.edit'),   delete: K('vendor.delete') },
@@ -83,6 +86,11 @@ const WO_EXTRA = [
   { t: 'wo_field_logs',a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.field', r)) },
   { t: 'wo_expenses',  a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.expense_own', r)) },   // Joe: techs add their own job expenses
   { t: 'wo_parts',     a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && e('wo.parts_manage', r) },
+  // r418 — invoices: voiding / restoring needs "Void Invoices" (the guard keeps the invoice as it was otherwise),
+  // and another company's invoice (no shared customer) is the owner's only.
+  { t: 'app_invoices', a: 'void_status',   rule: (e, r) => e('page.invoices', r) && e('invoice.edit', r) && e('invoice.void', r) },
+  { t: 'app_invoices', a: 'unvoid_status', rule: (e, r) => e('page.invoices', r) && e('invoice.edit', r) && e('invoice.void', r) },
+  { t: 'app_invoices', a: 'select',        co: 'DCC', rule: (e, r) => r === 'owner' },
 ];
 
 const PERSON_CASES = [
@@ -95,6 +103,10 @@ const PERSON_CASES = [
   { t: 'purchase_orders', a: 'update', role: 'estimator', ov: { 'page.purchaseorders': true } },
   { t: 'quotes', a: 'update', role: 'helper_tech', ov: { 'quote.create': true } },
   { t: 'wo_expenses', a: 'insert', role: 'helper_tech', assigned: true, ov: { 'wo.expense_own': false } },   // r417: one tech switched off
+  { t: 'app_invoices', a: 'void_status', role: 'back_office', ov: { 'invoice.void': true } },    // r418: Joe can let one office person void
+  { t: 'app_invoices', a: 'void_status', role: 'manager', ov: { 'invoice.void': false } },
+  { t: 'app_invoices', a: 'update', role: 'back_office', ov: { 'invoice.edit': false } },
+  { t: 'invoice_payments', a: 'insert', role: 'manager', ov: { 'invoice.edit': false } },
 ];
 
 function buildCases(saved){
@@ -118,7 +130,8 @@ function buildCases(saved){
   });
   PERSON_CASES.forEach(pc => {
     const eff = makeEff(defs, restrictions, saved, pc.ov);
-    const rule = pc.assigned ? WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && x.assigned).rule : MAP[pc.t][pc.a];
+    const rule = pc.assigned ? WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && x.assigned).rule
+               : (MAP[pc.t][pc.a] || WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && !x.co).rule);
     cases.push(Object.assign({}, pc, { expect: !!rule(eff, pc.role) }));
   });
   return cases;

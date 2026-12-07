@@ -444,6 +444,7 @@ async function syncJobPhotos() {
 
 // ---- PARTIAL INVOICE PAYMENTS ----
 function openRecordPayment(invId) {
+  if (typeof hasPermission==='function' && !hasPermission('invoice.edit')) { showToast('You do not have permission to record payments','error',4000); return; }   // r418
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) return;
   var payments = (DB.invoicePayments||[]).filter(function(p){ return p.invoiceId===invId; });
@@ -476,12 +477,8 @@ function openRecordPayment(invId) {
 }
 
 async function savePaymentRecord() {
-  // AZ-2: only billing-capable roles may record a payment (also enforced at the DB).
-  var _role = _currentUser && _currentUser.role;
-  if (['owner','manager','back_office'].indexOf(_role) < 0) {
-    showToast('You are not permitted to record payments.', 'error', 5000);
-    return;
-  }
+  if (typeof hasPermission==='function' && !hasPermission('invoice.edit')) { showToast('You do not have permission to record payments','error',4000); return; }   // r418
+  // AZ-2 → r418: who may record a payment is the "Edit Invoices" switch (central matrix), enforced in the database too.
   // r38 INV3: never record a payment on an OUT-OF-DATE build. The version-gate chokepoint suppresses
   // the write and returns a benign {error:null}, which this cloud-first path would read as success —
   // marking the invoice paid locally while the payment never reached the cloud, so it reverts to unpaid
