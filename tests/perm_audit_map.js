@@ -1,0 +1,114 @@
+// r415 — permissions done right (MAP-permissions-done-right-view-edit-per-module-db-enforced-2026-12-06).
+// The ANSWER KEY for the database permission check. Everything here is derived from PERM_DEFS in js/dispatch.js
+// (+ the company's saved Settings → Permissions changes), so the app and the check can never disagree about the rules.
+// Each module table maps view / create / edit / delete to the matrix key(s) that govern it. tests/perm_audit.js sends the
+// cases to the staging-only database function perm_audit(), which tries every action AS each kind of user through the
+// real row-level security, rolls everything back, and reports what was allowed.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const ROLES = ['owner', 'manager', 'back_office', 'estimator', 'project_manager', 'lead_tech', 'helper_tech'];
+
+function loadPermDefs(){
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'dispatch.js'), 'utf8');
+  const start = src.indexOf('var PERM_DEFS = [');
+  const end = src.indexOf('\n];', start);
+  const defs = new Function('return ' + src.slice(start + 'var PERM_DEFS = '.length, end + 2))();
+  const rm = src.match(/var RESTRICTION_PERMS = (\[[^\]]*\]);/);
+  const restrictions = rm ? new Function('return ' + rm[1])() : [];
+  return { defs, restrictions };
+}
+
+// Same rule as getPermMatrix() + hasPermission() in js/dispatch.js: owners hold every capability (restrictions follow the
+// matrix); a saved Settings → Permissions value wins over the default; a per-person override wins over both (not owner).
+function makeEff(defs, restrictions, saved, ov){
+  const byKey = {}; defs.forEach(d => { byKey[d.key] = d; });
+  saved = saved || {}; ov = ov || {};
+  return function eff(key, role){
+    const d = byKey[key];
+    if (!d) throw new Error('perm_audit_map: unknown key ' + key);
+    const isRestriction = restrictions.indexOf(key) >= 0;
+    if (role !== 'owner' && Object.prototype.hasOwnProperty.call(ov, key)) return ov[key] === true;
+    if (role === 'owner' && !isRestriction) return true;
+    if (d.fixed) return !!d.defaults[role];
+    if (saved[key] && saved[key][role] !== undefined) return !!saved[key][role];
+    return !!d.defaults[role];
+  };
+}
+
+// Module tables → which key(s) decide each action. A function gets (eff, role). 'skip' = not an app path (e.g. quotes are
+// soft-deleted through soft_delete_quote, never hard-deleted).
+const K = k => (eff, r) => eff(k, r);
+const ANY = (...ks) => (eff, r) => ks.some(k => eff(k, r));
+const WO_ALL = (eff, r) => eff('page.workorders', r) && !eff('wo.view_assigned_only', r);   // sees every WO, not just assigned
+const MAP = {
+  customers:           { module: 'Customers',        select: K('cust.view'),  insert: K('cust.edit'),    update: K('cust.edit'),    delete: 'skip' },   // hidden (soft delete), never hard-deleted
+  contacts:            { module: 'Customers',        select: K('cust.view'),  insert: K('contact.edit'), update: K('contact.edit'), delete: 'skip' },   // hidden (soft delete), never hard-deleted
+  quotes:              { module: 'Quotes',           select: K('quote.view'), insert: K('quote.create'), update: K('quote.create'), delete: 'skip' },
+  quote_line_items:    { module: 'Quotes',           select: K('quote.view'), insert: K('quote.create'), update: K('quote.create'), delete: K('quote.create') },
+  work_orders:         { module: 'Work orders',      select: WO_ALL, select_assigned: K('page.workorders'), insert: K('wo.create'), update: K('wo.edit'), delete: K('wo.delete') },
+  wo_labor:            { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
+  wo_expenses:         { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
+  wo_parts:            { module: 'Work orders',      select: WO_ALL, insert: K('wo.parts_manage'), update: K('wo.parts_manage'), delete: K('wo.parts_manage') },
+  wo_checklist:        { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
+  wo_field_logs:       { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
+  app_invoices:        { module: 'Invoices',         select: K('page.invoices'), insert: K('invoice.edit'), update: K('invoice.edit'), delete: K('invoice.void') },
+  purchase_orders:     { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.create'), update: K('po.edit'), delete: K('po.delete') },
+  po_line_items:       { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.edit'), update: K('po.edit'), delete: K('po.edit') },
+  vendors:             { module: 'Vendors',          select: K('page.vendors'),   insert: K('vendor.edit'),   update: K('vendor.edit'),   delete: K('vendor.delete') },
+  contracts:           { module: 'Legal contracts',  select: K('page.contracts'), insert: K('contract.edit'), update: K('contract.edit'), delete: K('contract.delete') },
+  recurring_contracts: { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: K('ms.edit'),       delete: K('ms.delete') },
+  inventory:           { module: 'Inventory',        select: K('page.inventory'), insert: K('inventory.edit'), update: K('inventory.edit'), delete: K('inventory.edit') },
+  // another person's time (your own is always yours)
+  time_entries:        { module: 'Time',             select: K('time.viewall'), insert: ANY('time.clockteam', 'time.correct'), update: K('time.correct'), delete: K('time.correct') },
+};
+const ACTIONS = ['select', 'select_assigned', 'insert', 'update', 'delete'];
+
+// Per-person switches: one GRANT to a helper tech and one DENY to a manager per module — proves the database honours the
+// individual on/off, not just the role.
+const PERSON_CASES = [
+  { t: 'customers', a: 'update', role: 'helper_tech', ov: { 'cust.edit': true } },
+  { t: 'customers', a: 'update', role: 'manager', ov: { 'cust.edit': false } },
+  { t: 'work_orders', a: 'update', role: 'helper_tech', ov: { 'wo.edit': true } },
+  { t: 'work_orders', a: 'update', role: 'manager', ov: { 'wo.edit': false } },
+  { t: 'app_invoices', a: 'select', role: 'manager', ov: { 'page.invoices': false } },
+  { t: 'purchase_orders', a: 'select', role: 'estimator', ov: { 'page.purchaseorders': true } },
+  { t: 'purchase_orders', a: 'update', role: 'estimator', ov: { 'page.purchaseorders': true } },
+  { t: 'quotes', a: 'update', role: 'helper_tech', ov: { 'quote.create': true } },
+];
+
+function buildCases(saved){
+  const { defs, restrictions } = loadPermDefs();
+  const cases = [];
+  Object.keys(MAP).forEach(t => {
+    ACTIONS.forEach(a => {
+      const rule = MAP[t][a];
+      if (!rule || rule === 'skip') return;
+      ROLES.forEach(role => {
+        const eff = makeEff(defs, restrictions, saved, {});
+        cases.push({ t, a, role, expect: !!rule(eff, role) });
+      });
+    });
+  });
+  PERSON_CASES.forEach(pc => {
+    const eff = makeEff(defs, restrictions, saved, pc.ov);
+    cases.push(Object.assign({}, pc, { expect: !!MAP[pc.t][pc.a](eff, pc.role) }));
+  });
+  return cases;
+}
+
+// Summarise perm_audit() output → per-module pass/fail lines (what the CI log and the morning report print).
+function summarise(results){
+  const byMod = {};
+  results.forEach(r => {
+    const m = (MAP[r.t] && MAP[r.t].module) || r.t;
+    const b = byMod[m] = byMod[m] || { pass: 0, fail: 0, setup: 0, items: [] };
+    if (r.actual === null || r.actual === undefined) { b.setup++; b.items.push(r); }
+    else if (!!r.actual === !!r.expect) b.pass++;
+    else { b.fail++; b.items.push(r); }
+  });
+  return byMod;
+}
+
+module.exports = { ROLES, MAP, ACTIONS, PERSON_CASES, loadPermDefs, makeEff, buildCases, summarise };

@@ -6,9 +6,11 @@
   "scripts": {
     "test": "bash tests/run_clock_tests.sh",
     "test:logic": "bash tests/run_clock_tests.sh",
-    "test:browser-staging": "node tests/wo_lifecycle_browser.staging.test.js"
+    "test:browser-staging": "node tests/wo_lifecycle_browser.staging.test.js",
+    "test:perm-audit-staging": "node tests/perm_audit.staging.js"
   },
   "devDependencies": {
-    "playwright": "1.56.0"
+    "playwright": "1.56.0",
+    "pg": "8.13.1"
   }
 }

@@ -1400,6 +1400,9 @@ var PERM_DEFS = [
   // r376 (rule 70): a narrowing switch (restriction) — set per person under ⚙ Access. Takes effect when company filtering is
   // switched on (step 5); owners are never restricted.
   {key:'scope.own_only',  label:'Sees Only Customers, Contacts, Quotes & Leads Assigned to Them', group:'Data Scope', fixed:false, defaults:{owner:0,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  // r415 (Joe D3): a record from ANOTHER company that a person can see through their own customer — may they change it?
+  // Owners yes (capability); everyone else off unless switched on per person.
+  {key:'scope.edit_other_co', label:'Edit Other-Company Records on Their Customers', group:'Data Scope', fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'contact.edit',    label:'Add / Edit Contacts',        group:'CRM',            fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   // r380 — Leads (Addendum 3 rule 71). Defaults MUST equal the database policy/guard arrays in r379 (Joe D3: owner + manager).
   {key:'lead.edit',       label:'Create & Edit Leads',        group:'Leads',          fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
@@ -1417,8 +1420,8 @@ var PERM_DEFS = [
   {key:'wo.edit',          label:'Edit WO Details',            group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wo.delete',        label:'Delete Work Orders',         group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'wo.view_financial',label:'View Rates & Financials',    group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
-  {key:'wo.parts_manage',  label:'Manage WO Parts (add, price, PO, status, delete)', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:0,subcontractor:0}},
-  {key:'wo.change_status', label:'Change WO Status (all)',      group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:1,subcontractor:0}},
+  {key:'wo.parts_manage',  label:'Manage WO Parts (add, price, PO, status, delete)', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'wo.change_status', label:'Change WO Status (all)',      group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   // r54: field techs set only the mobile-flagged statuses (New → In Progress → … → Ready For Office-Review)
   // on jobs they're assigned to. Default on for lead + helper tech so the crew can move a job forward.
   {key:'wo.status_field',  label:'Set Field Statuses (mobile)',group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
@@ -1429,7 +1432,11 @@ var PERM_DEFS = [
   {key:'wo.internal_notes',label:'View/Edit WO Internal Notes (office)', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wo.change_order',  label:'Create Change Orders',       group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wo.settings',      label:'Access WO Settings',         group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
-  {key:'wo.view_assigned_only',label:'See Only Assigned WOs',  group:'Work Orders',    fixed:false, defaults:{owner:0,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:1,project_manager:0,subcontractor:1}},
+  {key:'wo.view_assigned_only',label:'See Only Assigned WOs',  group:'Work Orders',    fixed:false, defaults:{owner:0,manager:0,back_office:0,estimator:0,lead_tech:1,helper_tech:1,project_manager:0,subcontractor:1}},
+  // r415 (permissions done right — MAP-permissions-done-right…2026-12-06; Joe's voice review): field work on WOs the person is
+  // assigned to — notes, photos, checklist — without editing the job's details (wo.edit). Lead techs: field statuses only,
+  // no parts (they set 'Part(s) Needed' + an internal comment), see only assigned WOs.
+  {key:'wo.field',         label:'Field Work on Assigned WOs (notes, photos, checklist)', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
   // (r138) PO approval routing — who can approve a Purchase Order that is at/over the approval
   // threshold so it can be sent to the vendor. Central matrix key (owner/manager default).
   {key:'po.approve',       label:'Approve Purchase Orders',    group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
@@ -1449,11 +1456,25 @@ var PERM_DEFS = [
   // (edit fields, add/remove items, Save, Email, create New PO, attach). OFF + page access = VIEW ONLY,
   // for upper management / sales who should see what's received but not change anything.
   {key:'po.edit',          label:'Edit / Change Purchase Orders', group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  // r415: seeing POs = page.purchaseorders; these split create and delete from edit (po.edit).
+  {key:'po.create',        label:'Create Purchase Orders',     group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'po.delete',        label:'Delete Purchase Orders',     group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   // (r150) Request for Quote (RFQ → compare → PO). Office creates/manages; awarding and converting to
   // a PO are higher-trust steps (own keys so the owner can restrict them independently).
   {key:'rfq.manage',       label:'Create / Manage RFQs',       group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'rfq.award',        label:'Award RFQs',                 group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'rfq.convert',      label:'Convert RFQ to PO',          group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  // r415: per-module edit / delete (seeing each module = its page.* key). TCSS defaults per Joe 2026-12-06; another company flips them.
+  {key:'invoice.edit',     label:'Create / Edit Invoices',     group:'Invoices',       fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'invoice.void',     label:'Void Invoices',              group:'Invoices',       fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'vendor.edit',      label:'Add / Edit Vendors',         group:'Vendors',        fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'vendor.delete',    label:'Delete Vendors',             group:'Vendors',        fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'contract.edit',    label:'Create / Edit Legal Contracts', group:'Contracts',   fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'contract.delete',  label:'Delete Legal Contracts',     group:'Contracts',      fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'ms.edit',          label:'Create / Edit Managed Services', group:'Managed Services', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'ms.delete',        label:'Delete Managed Services',    group:'Managed Services', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'inventory.edit',   label:'Add / Edit Inventory Items & Locations', group:'Inventory', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'expense.edit',     label:'Edit / Approve Expenses (others)', group:'Expenses', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'wt.create',       label:'Create WT Projects',         group:'Work Tracking',  fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wt.viewall',      label:'View All WT Projects',       group:'Work Tracking',  fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wt.checkoff',     label:'Field Check-off Items',      group:'Work Tracking',  fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:1}},
@@ -1520,7 +1541,7 @@ var PERM_DEFS = [
   {key:'page.vehicles',    label:'Vehicles Page',         group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'page.purchaseorders',label:'Purchase Orders Page',group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'page.rfq',         label:'Request for Quote Page',group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
-  {key:'page.vendors',     label:'Vendors Page',          group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'page.vendors',     label:'Vendors Page',          group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'page.customers',   label:'Customers Page',        group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'page.contacts',    label:'Contacts Page',         group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'page.leads',       label:'Leads Page',            group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},   // r380 (rule 71, Joe D3)
@@ -1530,7 +1551,7 @@ var PERM_DEFS = [
   {key:'page.reports',     label:'Reports Page',          group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'page.auditlog',    label:'Audit Log Page',        group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'page.calendar',    label:'Calendar Page',         group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:1,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
-  {key:'page.inventory',   label:'Inventory Page',        group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:1,subcontractor:0}},
+  {key:'page.inventory',   label:'Inventory Page',        group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'page.scanner',     label:'Scanner Page',          group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'page.tools',       label:'Tools Page',            group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
   {key:'page.timeclock',   label:'Time Clock Page',       group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:1}},
