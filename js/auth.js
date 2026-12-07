@@ -3766,6 +3766,8 @@ async function pushAllToCloud() {
     // tables, so skipping the push is correct — nothing is lost, and the doomed writes stop.
     var _role66 = (_currentUser && _currentUser.role) || '';
     var _canWriteRef66    = (_role66 === 'owner' || _role66 === 'back_office');  // catalog + templates
+    // r422: the catalog follows the matrix (Edit Price Catalog or Add / Edit Inventory Items); templates keep the old rule for now
+    var _canWriteCat422 = (typeof hasPermission === 'function') ? (hasPermission('settings.catalog') || hasPermission('inventory.edit')) : _canWriteRef66;
     var _canWriteFloors66 = (_role66 === 'owner');                               // margin_floors
 
     // Push margin floors — upsert each row (owner only; RLS blocks everyone else)
@@ -4036,7 +4038,7 @@ async function pushAllToCloud() {
 
     // Push catalog (owner / back_office only — RLS blocks others, so don't even try)
     // r347: CHANGED-ONLY — an unchanged row is skipped; the baseline moves only on a confirmed upsert.
-    for (var item of (_canWriteRef66 ? (DB.catalog || []) : [])) {
+    for (var item of (_canWriteCat422 ? (DB.catalog || []) : [])) {
       if (!item) continue;
       try {
         var itemId = ensureUUID(item);

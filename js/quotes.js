@@ -7092,6 +7092,9 @@ function renderCatalog() {
   if (vfilter) list = list.filter(function(i){return (i.vendor||'')===vfilter;});
   var grid = document.getElementById('catalog-grid');
   if (!grid) return;
+  // r422 (Addendum 4 rule 98): Edit / + Add Item follow "Edit Price Catalog" — the database enforces the same switch
+  var _catCanEdit = (typeof hasPermission !== 'function') || hasPermission('settings.catalog');
+  var _catAdd = document.querySelector('[data-action="newCatalogItem"]'); if (_catAdd) _catAdd.style.display = _catCanEdit ? '' : 'none';
   grid.style.display = 'block';   // r229: table view overrides the .catalog-grid CSS grid
   if (_pumActive) grid.classList.add('price-update-mode'); else grid.classList.remove('price-update-mode');
 
@@ -7147,7 +7150,7 @@ function renderCatalog() {
         + '<td style="padding:7px 10px;text-align:right;white-space:nowrap;font-size:12px;color:#455a64">'+lhCell+'</td>'
         + '<td style="padding:6px 10px;text-align:right;white-space:nowrap">'
         +   '<button class="btn btn-primary btn-sm" data-action="addCatToQQ" data-id="'+item.id+'" style="margin-right:4px">+ Add</button>'
-        +   '<button class="cat-edit-btn" data-action="editCatalogItem" data-id="'+item.id+'">Edit</button>'
+        +   (_catCanEdit?'<button class="cat-edit-btn" data-action="editCatalogItem" data-id="'+item.id+'">Edit</button>':'')
         + '</td></tr>';
     }).join('');
     grid.innerHTML =
@@ -7416,8 +7419,8 @@ function qqTypeaheadKey(e){
   else if (e.key==='Escape') { qqTypeaheadClose(); }
 }
 
-function newCatalogItem(){document.getElementById('cat-modal-title').textContent='New Catalog Item';['m-caname','m-cacat','m-caunit','m-canotes','m-caid','m-cavendor','m-capart','m-camsrp'].forEach(function(id){const el=document.getElementById(id);if(el)el.value='';});const mc=document.getElementById('m-camc');if(mc)mc.value=0;const lh=document.getElementById('m-calh');if(lh)lh.value=0;const pm=document.getElementById('m-capricemode');if(pm)pm.checked=false;openModal('modal-catalog-item');}
-function editCatalogItem(id){const item=DB.catalog.find(function(x){return x.id==id});if(!item)return;document.getElementById('cat-modal-title').textContent='Edit Item';function sv(eid,v){const el=document.getElementById(eid);if(el)el.value=(v!==undefined&&v!==null)?v:'';}sv('m-caname',item.name);sv('m-cacat',item.cat);sv('m-caunit',item.unit);sv('m-camc',item.mc||0);sv('m-calh',item.lh||0);sv('m-canotes',item.notes);sv('m-caid',item.id);sv('m-cavendor',item.vendor);sv('m-capart',item.part||item.partNum);sv('m-camsrp',item.msrp!=null?item.msrp:'');const pm=document.getElementById('m-capricemode');if(pm)pm.checked=(item.priceMode==='msrp');openModal('modal-catalog-item');}
+function newCatalogItem(){if(typeof hasPermission==='function'&&!hasPermission('settings.catalog')){showToast('You do not have permission to edit the price catalog','error');return;}   /* r422 */document.getElementById('cat-modal-title').textContent='New Catalog Item';['m-caname','m-cacat','m-caunit','m-canotes','m-caid','m-cavendor','m-capart','m-camsrp'].forEach(function(id){const el=document.getElementById(id);if(el)el.value='';});const mc=document.getElementById('m-camc');if(mc)mc.value=0;const lh=document.getElementById('m-calh');if(lh)lh.value=0;const pm=document.getElementById('m-capricemode');if(pm)pm.checked=false;openModal('modal-catalog-item');}
+function editCatalogItem(id){if(typeof hasPermission==='function'&&!hasPermission('settings.catalog')){showToast('You do not have permission to edit the price catalog','error');return;}   /* r422 */const item=DB.catalog.find(function(x){return x.id==id});if(!item)return;document.getElementById('cat-modal-title').textContent='Edit Item';function sv(eid,v){const el=document.getElementById(eid);if(el)el.value=(v!==undefined&&v!==null)?v:'';}sv('m-caname',item.name);sv('m-cacat',item.cat);sv('m-caunit',item.unit);sv('m-camc',item.mc||0);sv('m-calh',item.lh||0);sv('m-canotes',item.notes);sv('m-caid',item.id);sv('m-cavendor',item.vendor);sv('m-capart',item.part||item.partNum);sv('m-camsrp',item.msrp!=null?item.msrp:'');const pm=document.getElementById('m-capricemode');if(pm)pm.checked=(item.priceMode==='msrp');openModal('modal-catalog-item');}
 // r226: PRESERVE existing fields on save (Object.assign from the existing record) so editing a loaded
 // Verkada/Rhombus item through this quick form no longer wipes vendor/part/msrp/stock fields — same bug
 // class as the customer-save wipe (r221). Also wires the new Vendor / Part / MSRP / MSRP-priced fields.

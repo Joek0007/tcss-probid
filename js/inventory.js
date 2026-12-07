@@ -141,7 +141,12 @@ function getTotalQty(item) {
   return parseFloat(item.qty||0);
 }
 
+// r422 (Addendum 4 rule 98): who may move stock — the same keys the database's adjust_item_stock checks.
+function _invCanMoveStock(){ if (typeof hasPermission !== 'function') return true;
+  return ['page.inventory','page.scanner','po.receive','wo.parts_manage','inventory.edit','inv.adjust'].some(function(k){ return hasPermission(k); }); }
+
 function adjustItemQty(itemId, locId, delta) {
+  if (!_invCanMoveStock()) { if (typeof showToast === 'function') showToast('You do not have permission to move stock','error',4000); return; }   // r422: refuse before changing anything locally
   // Unified item master (Step 0): operate on the catalog master row (the single source of truth),
   // then re-derive the DB.inventory working array. Stock items are catalog rows with tracked=true.
   var m = (DB.catalog||[]).find(function(c){ return String(c.id)===String(itemId); });
@@ -156,9 +161,9 @@ function adjustItemQty(itemId, locId, delta) {
   saveDB();
   if (typeof _deriveInventoryFromCatalog === 'function') _deriveInventoryFromCatalog();
   // Write-through so quantity changes (receiving, scanner check-in/out, transfers) reach the cloud
-  // immediately. Uses the adjust_item_stock RPC (not a full catalog upsert) so FIELD TECHS can move
-  // stock — catalog writes are owner/back_office-only, but the RPC lets any active user change ONLY
-  // the stock columns, never price. (A full item edit still goes through the office-gated save.)
+  // immediately. Uses the adjust_item_stock RPC (not a full catalog upsert): it changes ONLY the stock
+  // columns, never price, and since r422 only for people with a stock-moving switch (Inventory page,
+  // Scanner page, Receive POs, Manage WO Parts, Add / Edit Inventory Items, Adjust Stock Counts).
   if (typeof _pushStockQtyToCloud === 'function') _pushStockQtyToCloud(m.id, m.locations);
 }
 

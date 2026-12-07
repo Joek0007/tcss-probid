@@ -43,6 +43,8 @@ const K = k => (eff, r) => eff(k, r);
 const ANY = (...ks) => (eff, r) => ks.some(k => eff(k, r));
 const ALL = (...ks) => (eff, r) => ks.every(k => eff(k, r));
 const V_SEE = ANY('page.vendors', 'page.purchaseorders', 'rfq.manage', 'wo.parts_manage', 'page.inventory', 'inventory.edit');
+const STOCK = ANY('page.inventory', 'page.scanner', 'po.receive', 'wo.parts_manage', 'inventory.edit', 'inv.adjust');
+const CAT_SEE = (e, r) => r === 'owner' || ANY('page.catalog', 'quote.create', 'settings.catalog', 'page.purchaseorders', 'rfq.manage')(e, r) || STOCK(e, r);
 const PO_CHG = (eff, r) => eff('page.purchaseorders', r) && (eff('po.edit', r) || eff('po.receive', r));
 const WO_ALL = (eff, r) => eff('page.workorders', r) && !eff('wo.view_assigned_only', r);   // sees every WO, not just assigned
 const SEE = k => (eff, r) => eff(k, r) && WO_ALL(eff, r);
@@ -74,7 +76,12 @@ const MAP = {
   contracts:           { module: 'Legal contracts',  select: K('page.contracts'), insert: K('contract.edit'), update: ALL('page.contracts', 'contract.edit'), delete: ALL('page.contracts', 'contract.delete') },
   recurring_contracts: { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: ALL('page.recurring', 'ms.edit'),       delete: ALL('page.recurring', 'ms.delete') },
   recurring_invoices:  { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: ALL('page.recurring', 'ms.edit'),       delete: ALL('page.recurring', 'ms.delete') },
-  inventory:           { module: 'Inventory',        select: K('page.inventory'), insert: K('inventory.edit'), update: K('inventory.edit'), delete: K('inventory.edit') },
+  // r422: stock lives on the catalog; the inventory table is a mirror written by whoever moves stock
+  inventory:           { module: 'Inventory',        select: STOCK, insert: STOCK, update: STOCK, delete: STOCK },
+  catalog:             { module: 'Inventory',        select: CAT_SEE, insert: ANY('settings.catalog', 'inventory.edit', 'wo.parts_manage'), update: (e, r) => CAT_SEE(e, r) && (e('settings.catalog', r) || e('inventory.edit', r)), delete: (e, r) => CAT_SEE(e, r) && e('settings.catalog', r) },
+  count_sessions:      { module: 'Inventory',        select: K('page.inventory'), insert: K('page.inventory'), update: K('page.inventory'), delete: K('page.inventory') },
+  item_serials:        { module: 'Inventory',        select: STOCK, insert: STOCK, update: STOCK, delete: STOCK },
+  inventory_locations: { module: 'Inventory',        select: () => true, insert: K('inventory.edit'), update: K('inventory.edit'), delete: 'skip' },
   // another person's time (your own is always yours)
   time_entries:        { module: 'Time',             select: K('time.viewall'), insert: ANY('time.clockteam', 'time.correct'), update: K('time.correct'), delete: K('time.correct') },
 };
@@ -111,6 +118,10 @@ const WO_EXTRA = [
   { t: 'contracts',           a: 'select', co: 'DCC', rule: (e, r) => r === 'owner' },
   { t: 'recurring_contracts', a: 'select', co: 'DCC', rule: (e, r) => r === 'owner' },
   { t: 'recurring_contracts', a: 'can_bill', rule: (e, r) => e('page.recurring', r) && e('ms.edit', r) },
+  // r422 — moving stock (scanner / receiving / WO issue), posting counts + manual adjustments, and prices
+  { t: 'catalog', a: 'move_stock',    rule: (e, r) => STOCK(e, r) },
+  { t: 'catalog', a: 'adjust_count',  rule: (e, r) => e('inv.adjust', r) },
+  { t: 'catalog', a: 'catalog_price', rule: (e, r) => CAT_SEE(e, r) && e('settings.catalog', r) },
 ];
 
 const PERSON_CASES = [
@@ -136,6 +147,13 @@ const PERSON_CASES = [
   { t: 'recurring_contracts', a: 'delete', role: 'back_office', ov: { 'ms.delete': true } },
   { t: 'recurring_contracts', a: 'can_bill', role: 'manager', ov: { 'ms.edit': false } },
   { t: 'contracts', a: 'update', role: 'project_manager', ov: { 'contract.edit': true } },
+  { t: 'catalog', a: 'select', role: 'lead_tech', ov: { 'page.catalog': true } },              // r422: a company can let its techs see the catalog
+  { t: 'catalog', a: 'move_stock', role: 'lead_tech', ov: { 'page.inventory': true } },
+  { t: 'catalog', a: 'catalog_price', role: 'back_office', ov: { 'settings.catalog': true } },
+  { t: 'catalog', a: 'catalog_price', role: 'manager', ov: { 'settings.catalog': false } },
+  { t: 'catalog', a: 'adjust_count', role: 'manager', ov: { 'inv.adjust': true } },
+  { t: 'catalog', a: 'move_stock', role: 'lead_tech', ov: { 'page.scanner': true } },          // a company that gives its techs the scanner
+  { t: 'catalog', a: 'select', role: 'lead_tech', ov: { 'page.scanner': true } },
 ];
 
 function buildCases(saved){
