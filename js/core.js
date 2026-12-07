@@ -5023,12 +5023,13 @@ function saveNotificationSettings(btn) {
     // Vehicle issue alerts (emailed via the notify-vehicle-issue edge function)
     vehIssueEmailEnabled: ((document.getElementById('ms-notif-vehissue-enabled')||{}).value) === '1',
     vehIssueEmailTo:      ((document.getElementById('ms-notif-vehissue-to')||{}).value||'').trim(),
-    // Absence / call-out alerts (texted to the office via ClickSend — see sendAbsenceAlert)
-    absenceAlertEnabled:  ((document.getElementById('ms-notif-absence-enabled')||{}).value) === '1',
-    absenceAlertSmsTo:    ((document.getElementById('ms-notif-absence-sms-to')||{}).value||'').trim(),
-    // Urgent work order alerts (texted via ClickSend — see sendUrgentWOSMS)
-    urgentWOAlertEnabled: ((document.getElementById('ms-notif-urgentwo-enabled')||{}).value) === '1',
-    urgentWOAlertSmsTo:   ((document.getElementById('ms-notif-urgentwo-sms-to')||{}).value||'').trim(),
+    // r426: absence alerts moved to Notification Rules (trg_notif_absence). The old values are kept as they were (the seeded
+    // rule copies the phone list once) — never blanked by a Settings save.
+    absenceAlertEnabled:  !!((typeof DB!=='undefined' && DB.settings) || {}).absenceAlertEnabled,
+    absenceAlertSmsTo:    String((((typeof DB!=='undefined' && DB.settings) || {}).absenceAlertSmsTo) || ''),
+    // r426: urgent work-order alerts moved to Notification Rules (trg_notif_wo_urgent); old values kept, never blanked.
+    urgentWOAlertEnabled: !!((typeof DB!=='undefined' && DB.settings) || {}).urgentWOAlertEnabled,
+    urgentWOAlertSmsTo:   String((((typeof DB!=='undefined' && DB.settings) || {}).urgentWOAlertSmsTo) || ''),
   });
   saveDB();
   if (typeof _pushSettingsToSupabase === 'function') _pushSettingsToSupabase();

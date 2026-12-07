@@ -4669,10 +4669,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
           <div id="abs-confirm-summary" style="font-size:13px;line-height:1.7"></div>
         </div>
         <div id="abs-late-warning" style="display:none;background:#fff3e0;border:1px solid #ffcc02;border-radius:8px;padding:10px;margin-bottom:12px;font-size:12px;color:#e65100;font-weight:700">
-          ⚠ This is a late notice — submitted after 5:30am. Your manager will be notified of the late submission.
+          ⚠ This is a late notice. The alert will say so.
         </div>
         <div style="font-size:12px;color:#546e7a">
-          Submitting this will immediately alert your manager and back office by SMS and email.
+          Submitting this alerts the people who watch absence reports (set in Notification Rules).
         </div>
       </div>
 
@@ -6230,31 +6230,15 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div style="grid-column:span 2">
         <div class="card-title">🏠 Absence / Call-Out Alerts</div>
         <div class="card-body">
-          <p style="font-size:12px;color:#546e7a;margin-bottom:12px">When a tech reports they can't make it in (the field "Can't Make It Into Work?" card), text the office automatically via ClickSend so someone can cover the work. Leave this off until you're ready — nothing is sent while it's disabled, and the tech's confirmation only says "manager notified" when a text actually goes out.</p>
-          <div class="form-row">
-            <div><label>Text the office on new call-outs</label>
-              <select id="ms-notif-absence-enabled"><option value="0">Disabled</option><option value="1">Enabled</option></select>
-            </div>
-            <div><label>Alert phone number(s)</label>
-              <input id="ms-notif-absence-sms-to" type="text" placeholder="(336) 555-0100, (336) 555-0101">
-              <div style="font-size:11px;color:#90a4ae;margin-top:4px">Comma-separated. Who should get the "tech is out" text (you, dispatch, etc.). Uses your ClickSend SMS.</div>
-            </div>
-          </div>
+          <p style="font-size:12px;color:#546e7a;margin-bottom:10px">When someone reports they can't make it in, everyone with <b>See Who's Out</b> gets a bell and a text (set per role in Settings → Permissions, per person in ⚙ Access). Who gets it and how is set in <b>Notification Rules</b> → "Someone can't make it in". Any phone numbers that were typed here before were moved into that rule.</p>
+          <button class="btn btn-outline btn-sm" type="button" onclick="goPage('notifrules')">Open Notification Rules →</button>
         </div>
       </div>
       <div style="grid-column:span 2">
         <div class="card-title">🚨 Urgent Work Order Alerts</div>
         <div class="card-body">
-          <p style="font-size:12px;color:#546e7a;margin-bottom:12px">When a work order is saved with <b>Urgent</b> priority, text the chosen people so it doesn't sit unseen. Sent once per work order via ClickSend. Leave off until you're ready.</p>
-          <div class="form-row">
-            <div><label>Text on new Urgent work orders</label>
-              <select id="ms-notif-urgentwo-enabled"><option value="0">Disabled</option><option value="1">Enabled</option></select>
-            </div>
-            <div><label>Alert phone number(s)</label>
-              <input id="ms-notif-urgentwo-sms-to" type="text" placeholder="(336) 555-0100, (336) 555-0101">
-              <div style="font-size:11px;color:#90a4ae;margin-top:4px">Comma-separated. Who should get the "urgent WO" text (you, dispatch, etc.). Uses your ClickSend SMS.</div>
-            </div>
-          </div>
+          <p style="font-size:12px;color:#546e7a;margin-bottom:10px">When a work order is saved as <b>Urgent</b>, everyone with the <b>Dispatch Board</b> gets a bell and a text (once — re-saving doesn't re-send). Who gets it and how is set in <b>Notification Rules</b> → "Work order marked Urgent". Any phone numbers that were typed here before were moved into that rule.</p>
+          <button class="btn btn-outline btn-sm" type="button" onclick="goPage('notifrules')">Open Notification Rules →</button>
         </div>
       </div>
     </div>
@@ -8256,7 +8240,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r411"></script>
+<script src="js/core.js?v=r426"></script>
 <script src="js/quotes.js?v=r423"></script>
 <script src="js/sites.js?v=r373"></script>
 <script src="js/leads.js?v=r404"></script>
@@ -8275,10 +8259,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r425"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r425"></script>
-<script src="js/payroll.js?v=r401"></script>
+<script src="js/worktracking.js?v=r426"></script>
+<script src="js/payroll.js?v=r426"></script>
 <script src="js/calendar.js?v=r418"></script>
-<script src="js/workorders.js?v=r417"></script>
+<script src="js/workorders.js?v=r426"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r420"></script>
@@ -8288,7 +8272,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/reports.js?v=r425"></script>
 <script src="js/expenses.js?v=r316"></script>
 <script src="js/perdiem.js?v=r404"></script>
-<script src="js/notifrules.js?v=r404"></script>
+<script src="js/notifrules.js?v=r426"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=r382"></script>
 <script src="js/contracts.js?v=r421"></script>
@@ -10027,7 +10011,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r425';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r426';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-07';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

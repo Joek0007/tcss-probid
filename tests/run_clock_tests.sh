@@ -153,4 +153,5 @@ echo "── r422 inventory + price catalog enforced ──"; node tests/perm_in
 echo "── r423 Team edit keeps the real role ──"; node tests/team_edit_keeps_role_r423.test.js
 echo "── r424 time enforced in the database ──"; node tests/perm_time_r424.test.js
 echo "── r425 shared log table enforced ──"; node tests/perm_collections_r425.test.js
+echo "── r426 absence alert through the one engine ──"; node tests/absence_alert_engine_r426.test.js
 echo "✅ all tests passed"

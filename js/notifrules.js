@@ -38,6 +38,7 @@
     // r382: leads. Stages are per-company config (no fixed list here); leads fire 'date' reminders from fn_notif_lead_sweep.
     {key:'lead', label:'Lead',           emoji:'🎯', statuses:[]},
     {key:'loan', label:'Tool loan',      emoji:'🤝', statuses:[]},   // r394: tool loans / needs ("right now" call-outs)
+    {key:'absence', label:'Absence (can\'t make it in)', emoji:'🚨', statuses:[]},   // r426: "can't make it into work" reports (trg_notif_absence)
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
   ];
   var EVENTS = [
@@ -46,7 +47,8 @@
     {key:'updated', label:'is edited (a field changes)'},
     {key:'comment', label:'gets an internal comment'},
     {key:'assigned',label:'is assigned to someone'},
-    {key:'date',    label:'hits a date / goes overdue'}
+    {key:'date',    label:'hits a date / goes overdue'},
+    {key:'urgent',  label:'is marked Urgent'}             // r426: work orders (trg_notif_wo_urgent)
   ];
   var VARS = ['{number}','{module}','{status}','{old_status}','{customer}','{contact}','{address}','{phone}',
     '{assigned}','{rep}','{author}','{comment}','{amount}','{balance}','{due_date}','{date}','{job_name}','{priority}','{link}'];
@@ -300,6 +302,18 @@
     { name:'Tool needed right now → everyone with Tools', module:'loan', event:'created', status:'', urgent:true,
       subject:'🚨 Tool needed now: {number}', body:'{comment}',
       recipients:[ { cat:'perm', id:'page.tools', label:'Everyone with Tools Page', ch:{ bell:1, sms:1 }, extval:'@perm' } ] },
+    // r426 — a work order saved as Urgent (trg_notif_wo_urgent; new or changed to Urgent, never on a plain re-save). Everyone
+    // with the Dispatch Board except whoever marked it; bell + text, urgent. Replaces the phone-side text to a typed list —
+    // that list is carried into this rule when it is seeded (_legacySms).
+    { name:'Work order marked Urgent → everyone with the Dispatch Board', module:'wo', event:'urgent', status:'', urgent:true,
+      subject:'🚨 URGENT {number} · {customer}', body:'{comment}',
+      recipients:[ { cat:'perm', id:'page.dispatch', label:'Everyone with Dispatch Board', ch:{ bell:1, sms:1 }, extval:'@perm' } ] },
+    // r426 — someone reported they can't make it into work (trg_notif_absence on app_collections). Everyone with
+    // "See Who's Out" except the person who is out; bell + text, urgent (call-outs come early, before quiet hours end).
+    // The old Settings → Notifications phone list is carried into this rule when it is seeded (_absenceLegacySms).
+    { name:'Someone can\'t make it in → everyone with See Who\'s Out', module:'absence', event:'created', status:'', urgent:true,
+      subject:'🚨 {number} can\'t make it in', body:'{comment}',
+      recipients:[ { cat:'perm', id:'absence.view', label:'Everyone with See Who\'s Out', ch:{ bell:1, sms:1 }, extval:'@perm' } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -321,16 +335,33 @@
   // r391: bumped 8→9 so seeded tenants pick up the New website lead rule.
   // r394: bumped 9→10 so seeded tenants pick up the Tool needed right now rule.
   // r398: bumped 10→11 so seeded tenants pick up the two tech-lead rules.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=11); }catch(e){ return false; } }
+  // r426: bumped 11→12 so seeded tenants pick up the absence rule (+ the old absence phone list carried into it).
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=12); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 11;
+      DB.settings.notifDefaultsSeededV = 12;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();
     }catch(e){ console.warn('[notifrules seedFlagSet]',(e&&e.message)||e); }
+  }
+  // r426: phone numbers typed in the old Settings → Notifications boxes (absence alerts, urgent work-order alerts — only if
+  // that alert was switched on) become extra "text this number" recipients of the matching seeded rule, so nobody who got
+  // those texts stops getting them.
+  function _legacySms(onKey, listKey){
+    try{
+      var st=(typeof DB!=='undefined' && DB.settings) || {};
+      if(!st[onKey]) return [];
+      return String(st[listKey]||'').split(/[,;]+/).map(function(x){ return x.trim(); }).filter(function(x){ return x.replace(/\D/g,'').length>=10; })
+        .map(function(ph){ return rcp('ext_sms','','ext',{sms:1},ph); });
+    }catch(e){ return []; }
+  }
+  function _legacyFor(d){
+    if(d.module==='absence') return _legacySms('absenceAlertEnabled','absenceAlertSmsTo');
+    if(d.module==='wo' && d.event==='urgent') return _legacySms('urgentWOAlertEnabled','urgentWOAlertSmsTo');
+    return [];
   }
   async function nrEnsureDefaults(){
     var sb=_sb(); if(!sb) return;
@@ -351,7 +382,7 @@
         var exists=_rules.some(function(r){ return r.module===d.module && r.event===d.event && (r.status||'')===(d.status||''); });
         if(exists) continue;
         _seedRows.push({ name:d.name, enabled:true, module:d.module, event:d.event, status:d.status||'',
-          conditions:[], recipients:(d.recipients||[]).map(function(x){ return x.extval==='@perm' ? Object.assign({}, x, { extval:_permDefaults(x.id) }) : x; }), subject:d.subject, body:d.body, simple:true, urgent:!!d.urgent, digest:false,
+          conditions:[], recipients:(d.recipients||[]).map(function(x){ return x.extval==='@perm' ? Object.assign({}, x, { extval:_permDefaults(x.id) }) : x; }).concat(_legacyFor(d)), subject:d.subject, body:d.body, simple:true, urgent:!!d.urgent, digest:false,
           seed_key:'d:'+d.module+':'+d.event+':'+(d.status||''), created_by:_me(), updated_at:new Date().toISOString() });
       }
       if(_seedRows.length){

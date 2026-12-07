@@ -40,6 +40,7 @@ var PAYROLL_DEFAULTS = {
   holidayHours: 8,                        // default paid hours per holiday
   holidayExclude: [],                     // team member names that never get automatic holiday pay
   eodReminder: '16:45',                   // end-of-day clock-out reminder (HH:MM, local)
+  absenceLateAfter: '05:30',              // r426: a "can't make it in" report after this time (HH:MM, local) is marked a late notice (TCSS: 5:30 AM)
   autoStopHours: 24,                      // forgotten clock-out cap (hours) — capped + flagged
   holidays: PAYROLL_DEFAULT_HOLIDAYS,
   // r323 — leave policy (was hard-coded; TCSS confirmed this is its policy 2026-12-03)
@@ -70,6 +71,7 @@ function payrollCfg(){
   c.otWeeklyMins = parseInt(c.otWeeklyMins,10) || 2400;
   c.holidayHours = parseFloat(c.holidayHours) || 0;
   c.autoStopHours = parseFloat(c.autoStopHours) || 24;
+  if (!/^\d{1,2}:\d{2}$/.test(String(c.absenceLateAfter||''))) c.absenceLateAfter = PAYROLL_DEFAULTS.absenceLateAfter;
   if (c.periodFreq!=='weekly') c.periodFreq = 'biweekly';
   if (!Array.isArray(c.vacTiers)) c.vacTiers = PAYROLL_DEFAULTS.vacTiers;
   if (!c.leaveStart || typeof c.leaveStart!=='object') c.leaveStart = {};
@@ -542,6 +544,7 @@ function renderMsTimeSettings(){
         }).join('')+'</tbody></table></div>','Hire dates are edited in Team.')+
     '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Time clock</div>'+
     row('End-of-day reminder','<input type="time" id="mts-eod" value="'+_pyEsc(c.eodReminder)+'" style="'+inp+'"'+dis+'>','Clocked-in users get a "don\'t forget to clock out" reminder at this time.')+
+    row('Absence late after','<input type="time" id="mts-abslate" value="'+_pyEsc(c.absenceLateAfter)+'" style="'+inp+'"'+dis+'>','A "can\'t make it in" report sent after this time is marked a late notice (the alert says so).')+
     row('Forgotten clock-out cap','<input type="number" id="mts-autostop" min="1" max="24" step="1" value="'+c.autoStopHours+'" style="'+inp+';width:80px"'+dis+'> hours','A shift left running longer than this is cut off at this length and flagged for the office.')+
     (ro?'':'<div style="margin-top:14px;font-size:12px;color:#78909c">Saved with <b>💾 Save Settings</b> at the top or bottom of the page.</div>');   // r401: one Save Settings
 }
@@ -562,6 +565,7 @@ function _mtsCollect(silent){
     holidayPtoCounts: ck('mts-ptocounts',c.holidayPtoCounts),
     holidayExclude: (typeof document!=='undefined' && document.querySelector && document.querySelector('.mts-holemp')) ? Array.prototype.slice.call(document.querySelectorAll('.mts-holemp')).filter(function(x){return !x.checked;}).map(function(x){return x.value;}) : c.holidayExclude,
     eodReminder: v('mts-eod',c.eodReminder)||'16:45',
+    absenceLateAfter: v('mts-abslate',c.absenceLateAfter)||'05:30',
     autoStopHours: Math.max(1, Math.min(24, parseFloat(v('mts-autostop',c.autoStopHours))||24)),
     holidays: _mtsHolidays || c.holidays,
     dayHours: Math.max(1, parseFloat(v('mts-dayhrs',c.dayHours))||8),

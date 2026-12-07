@@ -214,7 +214,8 @@ function _notifModuleMap(){
     tool:     { page:'tools',          opener:_openToolTarget },      // r316: checkout / 'accept:<checkout>' / tool id → that tool or the Accept screen
     expense:  { page:'expenses',       opener:F('_expFocus') },       // r316: scroll to + highlight that expense row
     lead:     { page:'leads',          opener:F('ldOpenFromNotif'), fallback:{ page:'myleads', opener:null } }, // r382; r398: a tech without Leads → 💡 My Leads
-    loan:     { page:'tools',          opener:F('openToolLoanFromNotif') } // r394: "tool needed right now" → Tool Loans, that need highlighted
+    loan:     { page:'tools',          opener:F('openToolLoanFromNotif') }, // r394: "tool needed right now" → Tool Loans, that need highlighted
+    absence:  { page:'dash',           opener:null }      // r426: "can't make it in" → Dashboard (who's out today card)
   };
 }
 // (r316) Record openers for bell / email deep-link targets that need resolving first. Each falls back to
@@ -6152,7 +6153,10 @@ function showAbsenceStep(step) {
   // Build confirm summary on step 4
   if (step === 4) {
     var now = new Date();
-    var isLate = now.getHours() > 5 || (now.getHours()===5 && now.getMinutes()>=30);
+    // r426: the late-notice time is a setting (Settings → Time & Payroll → Absence late after), not a fixed 5:30
+    var _lateAt = (typeof payrollCfg==='function' ? payrollCfg().absenceLateAfter : '05:30').split(':');
+    var _lateMin = (parseInt(_lateAt[0],10)||0)*60 + (parseInt(_lateAt[1],10)||0);
+    var isLate = (now.getHours()*60 + now.getMinutes()) >= _lateMin;
     var timeStr = now.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
     var durLabels = {today:'Today only',today_tomorrow:'Today and tomorrow',unsure:'Not sure — will update',multiple:'Multiple days'};
     var covLabels = {pto:'Using PTO',vacation:'Using Vacation',makeup:'Will make up time',unpaid:'Unpaid'};
@@ -6167,7 +6171,11 @@ function showAbsenceStep(step) {
         '<div style="margin-top:8px;font-size:11px;color:#90a4ae">Submitted at '+timeStr+'</div>';
     }
     var lateWarn = document.getElementById('abs-late-warning');
-    if (lateWarn) lateWarn.style.display = isLate ? 'block' : 'none';
+    if (lateWarn) {
+      lateWarn.style.display = isLate ? 'block' : 'none';
+      var _lt = new Date(2000,0,1,parseInt(_lateAt[0],10)||0,parseInt(_lateAt[1],10)||0).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
+      lateWarn.textContent = '⚠ This is a late notice — submitted after ' + _lt + '. The alert will say so.';
+    }
     _absenceData.isLate = isLate;
     _absenceData.submittedAt = now.toISOString();
   }
@@ -6203,13 +6211,15 @@ function submitAbsence() {
     reasonLabel:  _absenceData.reasonLabel,
     duration:     _absenceData.duration,
     durationDetail: _absenceData.durationDetail||'',
+    durationLabel: ({today:'Today only',today_tomorrow:'Today and tomorrow',unsure:'Not sure yet',multiple:'Multiple days'})[_absenceData.duration] || _absenceData.duration || '',   // r426: readable text for the alert
+    coverageLabel: ({pto:'PTO',vacation:'Vacation',makeup:'Will make up time',unpaid:'Unpaid'})[_absenceData.coverage] || _absenceData.coverage || '',
     coverage:     _absenceData.coverage,
     details:      _absenceData.details||'',
     isLate:       _absenceData.isLate,
     submittedAt:  _absenceData.submittedAt||new Date().toISOString(),
     date:         getTodayISO(),
     status:       'reported',
-    alertSent:    false  // set true once absence alerts are actually wired (see sendAbsenceAlert)
+    alertVia:     'engine'   // r426: alerted by trg_notif_absence (Notification Rules), not from the phone
   };
 
   if (!DB.absences) DB.absences=[];
@@ -6228,57 +6238,13 @@ function submitAbsence() {
       '</div>';
   }
 
-  showToast('Absence reported','success',4000);
-
-  // Notify the office by text (ClickSend) if alerts are configured. Only tell the tech their
-  // manager was notified when a text actually went out — never promise a send that didn't happen.
-  sendAbsenceAlert(record).then(function(sent){
-    if (sent) {
-      record.alertSent = true; saveDB();
-      showToast('Your manager has been notified ✓','success',4000);
-    }
-  }).catch(function(){});
+  // r426: the alert goes out from the database through the one notification engine when this report reaches the cloud
+  // (trg_notif_absence → Notification Rules: everyone with "See Who's Out" by default). Nothing is sent from this phone.
+  showToast('Absence reported — the people who watch absence reports are being alerted','success',5000);
 }
 
-// Builds the office call-out text in the format spec'd for absences.
-function _absenceAlertMessage(record) {
-  var t = record.submittedAt ? new Date(record.submittedAt) : new Date();
-  var tm = t.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit', hour12:true });
-  // Company short-name pulled from settings so alerts are tenant-specific, not hard-coded.
-  var co = (((DB.settings||{}).cabbr) || ((DB.settings||{}).cname) || ((DB.settings||{}).csFrom) || '').trim();
-  var heading = (co ? co + ' ' : '') + (record.isLate ? 'LATE - Notice' : 'ABSENCE - Out');
-  var lines = [];
-  lines.push(heading + ' · ' + tm);
-  lines.push((record.techName || 'A tech') + (record.reasonLabel ? ' — ' + record.reasonLabel : ''));
-  if (record.duration)     lines.push('Duration: ' + record.duration + (record.durationDetail ? ' (' + record.durationDetail + ')' : ''));
-  if (record.coverage)     lines.push('Coverage: ' + record.coverage);
-  if (record.details)      lines.push('Notes: ' + record.details);
-  return lines.join('\n');
-}
-
-// Texts the office (via ClickSend sendSMS) when a tech reports a call-out — IF the owner has
-// enabled + configured recipients in Settings → Notifications. Returns true only if at least
-// one text was actually accepted, so the caller never claims a notification that didn't happen.
-// (Off by default; nothing is sent until configured. Email alerts can be added later via a
-// Mailgun edge function, the way vehicle-issue alerts work.)
-async function sendAbsenceAlert(record) {
-  var s = DB.settings || {};
-  if (!s.absenceAlertEnabled) {
-    console.log('[Absence] alerts disabled — not sending for', record && record.techName);
-    return false;
-  }
-  var toRaw = (s.absenceAlertSmsTo || '').trim();
-  var recips = toRaw.split(/[,;]+/).map(function(x){ return x.trim(); }).filter(Boolean);
-  if (!recips.length) { console.warn('[Absence] no recipient phone(s) configured'); return false; }
-  if (typeof sendSMS !== 'function') { console.warn('[Absence] SMS unavailable'); return false; }
-  var msg = _absenceAlertMessage(record);
-  var anySent = false;
-  for (var i = 0; i < recips.length; i++) {
-    try { if (await sendSMS(recips[i], msg)) anySent = true; }
-    catch (e) { console.warn('[Absence] send failed to', recips[i], e && e.message); }
-  }
-  return anySent;
-}
+// r426: the absence alert text + recipients live in the database (fn_notif_absence → Notification Rules); the old
+// phone-side ClickSend send (sendAbsenceAlert / _absenceAlertMessage) is gone.
 
 // ---- ABSENCE DASHBOARD (back office) ----
 // r425: "who's out today" — shown to everyone with "See Who's Out" (absence.view), office AND field dashboards.

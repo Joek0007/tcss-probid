@@ -76,7 +76,7 @@ ok('manual Mark paid uses lead_bonus_mark_paid', /rpc\('lead_bonus_mark_paid'/.t
 // Notifications
 ok('rule: New tech lead → assigned person (lead/assigned, record owner)', /name:'New tech lead → assigned person', module:'lead', event:'assigned'/.test(nr));
 ok('rule: Lead update → referring tech (lead/status, bell)', /name:'Lead update → referring tech', module:'lead', event:'status', status:''/.test(nr));
-ok('seed version 11 so existing companies get them once', /notifDefaultsSeededV\)>=11/.test(nr) && /notifDefaultsSeededV = 11;/.test(nr));
+ok('seed version 11 or later so existing companies get them once', /notifDefaultsSeededV\)>=(1[1-9]|[2-9]\d)/.test(nr) && /notifDefaultsSeededV = (1[1-9]|[2-9]\d);/.test(nr));
 ok('a lead bell for someone without Leads opens 💡 My Leads', /fallback:\{ page:'myleads'/.test(wt) && /m\.fallback && canPage\(m\.fallback\.page\)/.test(wt));
 
 // SQL file
