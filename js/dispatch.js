@@ -1473,7 +1473,6 @@ var PERM_DEFS = [
   {key:'contract.delete',  label:'Delete Legal Contracts',     group:'Contracts',      fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'ms.edit',          label:'Create / Edit Managed Services', group:'Managed Services', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'ms.delete',        label:'Delete Managed Services',    group:'Managed Services', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
-  {key:'inventory.edit',   label:'Add / Edit Inventory Items & Locations', group:'Inventory', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'expense.edit',     label:'Edit / Approve Expenses (others)', group:'Expenses', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'wt.create',       label:'Create WT Projects',         group:'Work Tracking',  fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wt.viewall',      label:'View All WT Projects',       group:'Work Tracking',  fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
@@ -1529,6 +1528,7 @@ var PERM_DEFS = [
 
   // ── Inventory ───────────────────────────────────────────────────────────────
   {key:'inv.adjust',      label:'Adjust / Correct Stock Counts', group:'Inventory', fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'inventory.edit',   label:'Add / Edit Inventory Items & Locations', group:'Inventory', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'invoice.adjustmarkup', label:'Change Parts Markup at Invoice', group:'Inventory', fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
 
   // ── Page Access — controls nav visibility ──────────────────────────────────

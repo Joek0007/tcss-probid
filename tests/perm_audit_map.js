@@ -42,17 +42,20 @@ function makeEff(defs, restrictions, saved, ov){
 const K = k => (eff, r) => eff(k, r);
 const ANY = (...ks) => (eff, r) => ks.some(k => eff(k, r));
 const WO_ALL = (eff, r) => eff('page.workorders', r) && !eff('wo.view_assigned_only', r);   // sees every WO, not just assigned
+const SEE = k => (eff, r) => eff(k, r) && WO_ALL(eff, r);
 const MAP = {
   customers:           { module: 'Customers',        select: K('cust.view'),  insert: K('cust.edit'),    update: K('cust.edit'),    delete: 'skip' },   // hidden (soft delete), never hard-deleted
   contacts:            { module: 'Customers',        select: K('cust.view'),  insert: K('contact.edit'), update: K('contact.edit'), delete: 'skip' },   // hidden (soft delete), never hard-deleted
   quotes:              { module: 'Quotes',           select: K('quote.view'), insert: K('quote.create'), update: K('quote.create'), delete: 'skip' },
   quote_line_items:    { module: 'Quotes',           select: K('quote.view'), insert: K('quote.create'), update: K('quote.create'), delete: K('quote.create') },
-  work_orders:         { module: 'Work orders',      select: WO_ALL, select_assigned: K('page.workorders'), insert: K('wo.create'), update: K('wo.edit'), delete: K('wo.delete') },
-  wo_labor:            { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
-  wo_expenses:         { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
-  wo_parts:            { module: 'Work orders',      select: WO_ALL, insert: K('wo.parts_manage'), update: K('wo.parts_manage'), delete: K('wo.parts_manage') },
-  wo_checklist:        { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
-  wo_field_logs:       { module: 'Work orders',      select: WO_ALL, insert: K('wo.edit'),         update: K('wo.edit'),         delete: K('wo.edit') },
+  // r416: editing / deleting an existing WO (or a child of one) also needs to SEE it — a person limited to assigned WOs
+  // can only change the ones they're on (rows here are unassigned; assigned cases are in WO_EXTRA below).
+  work_orders:         { module: 'Work orders',      select: WO_ALL, select_assigned: K('page.workorders'), insert: K('wo.create'), update: SEE('wo.edit'), delete: SEE('wo.delete') },
+  wo_labor:            { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.edit'),         update: SEE('wo.edit'),         delete: SEE('wo.edit') },
+  wo_expenses:         { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.edit'),         update: SEE('wo.edit'),         delete: SEE('wo.edit') },
+  wo_parts:            { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.parts_manage'), update: SEE('wo.parts_manage'), delete: SEE('wo.parts_manage') },
+  wo_checklist:        { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.edit'),         update: SEE('wo.edit'),         delete: SEE('wo.edit') },
+  wo_field_logs:       { module: 'Work orders',      select: WO_ALL, insert: SEE('wo.edit'),         update: SEE('wo.edit'),         delete: SEE('wo.edit') },
   app_invoices:        { module: 'Invoices',         select: K('page.invoices'), insert: K('invoice.edit'), update: K('invoice.edit'), delete: K('invoice.void') },
   purchase_orders:     { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.create'), update: K('po.edit'), delete: K('po.delete') },
   po_line_items:       { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.edit'), update: K('po.edit'), delete: K('po.edit') },
@@ -67,6 +70,21 @@ const ACTIONS = ['select', 'select_assigned', 'insert', 'update', 'delete'];
 
 // Per-person switches: one GRANT to a helper tech and one DENY to a manager per module — proves the database honours the
 // individual on/off, not just the role.
+// r416 — work orders: jobs the person is ASSIGNED to (field work), the field-only guard, and another company's WO.
+const WO_SEE = (eff, r) => eff('page.workorders', r);   // an assigned WO is visible with the page key
+const FIELD = (eff, r) => eff('wo.status_field', r) || eff('wo.field', r);
+const WO_EXTRA = [
+  { t: 'work_orders',  a: 'update',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || FIELD(e, r)) },
+  { t: 'work_orders',  a: 'guard_desc',    assigned: true, rule: (e, r) => WO_SEE(e, r) && !e('wo.edit', r) && FIELD(e, r) },   // true = detail change kept out
+  { t: 'work_orders',  a: 'status_field',  assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.status_field', r)) },
+  { t: 'work_orders',  a: 'status_office', assigned: true, rule: (e, r) => WO_SEE(e, r) && e('wo.edit', r) },
+  { t: 'work_orders',  a: 'select',        co: 'DCC',      rule: (e, r) => r === 'owner' },   // another company's WO, no shared customer
+  { t: 'wo_checklist', a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.field', r)) },
+  { t: 'wo_field_logs',a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.field', r)) },
+  { t: 'wo_expenses',  a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && e('wo.edit', r) },
+  { t: 'wo_parts',     a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && e('wo.parts_manage', r) },
+];
+
 const PERSON_CASES = [
   { t: 'customers', a: 'update', role: 'helper_tech', ov: { 'cust.edit': true } },
   { t: 'customers', a: 'update', role: 'manager', ov: { 'cust.edit': false } },
@@ -91,6 +109,12 @@ function buildCases(saved){
       });
     });
   });
+  WO_EXTRA.forEach(x => {
+    ROLES.forEach(role => {
+      const eff = makeEff(defs, restrictions, saved, {});
+      cases.push(Object.assign({ t: x.t, a: x.a, role, expect: !!x.rule(eff, role) }, x.assigned ? { assigned: true } : {}, x.co ? { co: x.co } : {}));
+    });
+  });
   PERSON_CASES.forEach(pc => {
     const eff = makeEff(defs, restrictions, saved, pc.ov);
     cases.push(Object.assign({}, pc, { expect: !!MAP[pc.t][pc.a](eff, pc.role) }));
@@ -111,4 +135,4 @@ function summarise(results){
   return byMod;
 }
 
-module.exports = { ROLES, MAP, ACTIONS, PERSON_CASES, loadPermDefs, makeEff, buildCases, summarise };
+module.exports = { ROLES, MAP, ACTIONS, PERSON_CASES, WO_EXTRA, loadPermDefs, makeEff, buildCases, summarise };

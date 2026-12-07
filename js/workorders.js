@@ -1305,6 +1305,22 @@ function _applyWOPermissions(){
           var el=document.getElementById(idv); if(el){ el.setAttribute('contenteditable','false'); el.style.background='#f5f5f5'; }
           var tb=document.getElementById(idv+'-toolbar'); if(tb) tb.style.display='none';
         });
+        // r416 (rule 92): the database keeps every detail change out for a person without "Edit WO Details" — so the
+        // screen must not offer them: no Save, no company / site / team changes. Status (field statuses), field logs,
+        // checklist, timers and comments stay — those are their field work.
+        var _wm=document.getElementById('modal-work-order');
+        if(_wm){
+          _wm.querySelectorAll('[onclick*="saveWorkOrder"],[onclick*="woSaveSiteFromWO"],[onclick*="openTeamModal"],[onclick*="woRemoveTech"]').forEach(function(b){ b.style.display='none'; });
+          var co=document.getElementById('wo-co'); if(co){ try{co.disabled=true;}catch(e){} co.style.background='#f5f5f5'; }
+          if(!document.getElementById('wo-fieldonly-note')){
+            var note=document.createElement('div'); note.id='wo-fieldonly-note';
+            note.style.cssText='background:#e3f2fd;border:1px solid #bbdefb;border-radius:8px;padding:7px 12px;margin:0 0 10px;font-size:12.5px;color:#0d47a1';
+            note.textContent='ℹ You can change the status, log your work, check off the checklist and run timers. The job details are set by the office.';
+            var body=_wm.querySelector('.modal-body')||_wm; body.insertBefore(note, body.firstChild);
+          }
+        }
+      } else {
+        var _n=document.getElementById('wo-fieldonly-note'); if(_n) _n.remove();
       }
       if(!canStatus){ var st=document.getElementById('wo-status'); if(st){ try{st.disabled=true;}catch(e){} st.style.background='#f5f5f5'; } }
     } catch(e){}

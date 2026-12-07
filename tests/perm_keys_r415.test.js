@@ -40,8 +40,8 @@ ok('answer key covers every module table × role', Object.keys(m.MAP).length >= 
 const find = (t, a, role, ov) => cases.find(c => c.t === t && c.a === a && c.role === role && JSON.stringify(c.ov || null) === JSON.stringify(ov || null));
 ok('a helper tech may not see or edit invoices', !find('app_invoices','select','helper_tech').expect && !find('app_invoices','update','helper_tech').expect);
 ok('a helper tech sees an assigned WO but not an unassigned one', find('work_orders','select_assigned','helper_tech').expect && !find('work_orders','select','helper_tech').expect);
-ok('owners can do everything in the key', cases.filter(c => c.role === 'owner' && !c.ov).every(c => c.expect));
-ok('per-person switches are in the key (grant + deny)', find('work_orders','update','helper_tech',{'wo.edit':true}).expect === true && find('work_orders','update','manager',{'wo.edit':false}).expect === false);
+ok('owners can do everything in the key', cases.filter(c => c.role === 'owner' && !c.ov && c.a !== 'guard_desc').every(c => c.expect));   // guard_desc = "was a detail change kept out" (never for owners)
+ok('per-person switches are in the key (grant + deny)', find('customers','update','helper_tech',{'cust.edit':true}).expect === true && find('work_orders','update','manager',{'wo.edit':false}).expect === false);
 ok('a saved Settings change flows into the key', m.buildCases({ 'page.invoices': { estimator: true } }).find(c => c.t === 'app_invoices' && c.a === 'select' && c.role === 'estimator' && !c.ov).expect === true);
 ok('soft-deleted modules are not hard-delete checked', !find('customers','delete','owner') && !find('quotes','delete','owner'));
 
