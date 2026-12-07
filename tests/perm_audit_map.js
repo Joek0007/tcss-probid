@@ -82,9 +82,17 @@ const MAP = {
   count_sessions:      { module: 'Inventory',        select: K('page.inventory'), insert: K('page.inventory'), update: K('page.inventory'), delete: K('page.inventory') },
   item_serials:        { module: 'Inventory',        select: STOCK, insert: STOCK, update: STOCK, delete: STOCK },
   inventory_locations: { module: 'Inventory',        select: () => true, insert: K('inventory.edit'), update: K('inventory.edit'), delete: 'skip' },
-  // another person's time (your own is always yours)
+  // r424 — time. These rows belong to ANOTHER person (the owner login); a person's own rows + the team shifts a lead
+  // clocks are in TIME_EXTRA below. The office corrects; a lead may write a teammate's time (crew clock).
   time_entries:        { module: 'Time',             select: K('time.viewall'), insert: ANY('time.clockteam', 'time.correct'), update: K('time.correct'), delete: K('time.correct') },
+  app_work_days:       { module: 'Time',             select: K('time.viewall'), insert: K('time.correct'), update: K('time.correct'), delete: K('time.correct') },
+  clock_sessions:      { module: 'Time',             select: ANY('time.viewall', 'time.clockteam'), insert: K('time.correct'), update: K('time.correct'), delete: K('time.correct') },
+  time_events:         { module: 'Time',             select: ANY('time.viewall', 'time.clockteam'), insert: K('time.correct'), update: K('time.correct'), delete: K('time.correct') },
+  time_off_requests:   { module: 'Time off',         select: ANY('leave.approve', 'time.viewall'), insert: K('leave.approve'), update: K('leave.approve'), delete: K('leave.approve') },
+  per_diem:            { module: 'Per diem',         select: K('page.perdiem'), insert: K('page.perdiem'), update: K('page.perdiem'), delete: K('page.perdiem') },
+  per_diem_payments:   { module: 'Per diem',         select: K('page.perdiem'), insert: K('page.perdiem'), update: K('page.perdiem'), delete: K('page.perdiem') },
 };
+const ALWAYS = () => true;
 const ACTIONS = ['select', 'select_assigned', 'insert', 'update', 'delete'];
 
 // Per-person switches: one GRANT to a helper tech and one DENY to a manager per module — proves the database honours the
@@ -122,7 +130,41 @@ const WO_EXTRA = [
   { t: 'catalog', a: 'move_stock',    rule: (e, r) => STOCK(e, r) },
   { t: 'catalog', a: 'adjust_count',  rule: (e, r) => e('inv.adjust', r) },
   { t: 'catalog', a: 'catalog_price', rule: (e, r) => CAT_SEE(e, r) && e('settings.catalog', r) },
+  // r424 — time (Joe 12/07): your own time is yours to see; saved times are changed by the office ("Edit Time Corrections");
+  // a lead ("Clock Team In / Out") sees live status + the shifts HE clocks, closes an open one, rebuilds today's manual day;
+  // a locked day needs Edit Time Corrections, a processed (sealed) day needs "Unlock Processed Payroll".
+  { t: 'time_entries', a: 'select',       assigned: true, rule: ALWAYS },
+  { t: 'time_entries', a: 'insert',       assigned: true, rule: ANY('time.correct', 'time.clockteam', 'time.clock') },                 // own clock line
+  { t: 'time_entries', a: 'insert',       assigned: true, manual: true, rule: ANY('time.correct', 'time.clockteam') },                  // own manual hours
+  { t: 'time_entries', a: 'times_change', assigned: true, rule: ALWAYS },                                                               // own clock line, still open
+  { t: 'time_entries', a: 'times_change', assigned: true, manual: true, closed: true, rule: K('time.correct') },                        // a saved manual entry
+  { t: 'time_entries', a: 'select',       added: true, rule: ANY('time.viewall', 'time.clockteam') },                                   // a shift I clocked for a teammate
+  { t: 'time_entries', a: 'times_change', added: true, manual: true, rule: ANY('time.correct', 'time.clockteam') },                     // close it at clock-out
+  { t: 'time_entries', a: 'times_change', added: true, manual: true, closed: true, rule: K('time.correct') },                           // once closed it's the office's
+  { t: 'time_entries', a: 'times_change', assigned: true, state: 'locked', rule: K('time.correct') },
+  { t: 'time_entries', a: 'times_change', assigned: true, state: 'sealed', rule: K('payroll.unlock') },
+  { t: 'time_entries', a: 'insert',       assigned: true, state: 'sealed', rule: K('payroll.unlock') },
+  { t: 'app_work_days', a: 'select',         assigned: true, rule: ALWAYS },
+  { t: 'app_work_days', a: 'insert',         assigned: true, rule: ANY('time.correct', 'time.clock') },
+  { t: 'app_work_days', a: 'minutes_change', assigned: true, rule: K('time.correct') },
+  { t: 'app_work_days', a: 'approve_day',    assigned: true, rule: K('time.correct') },
+  { t: 'app_work_days', a: 'select',         manual: true, rule: ANY('time.viewall', 'time.clockteam') },                               // a teammate's manual day, today
+  { t: 'app_work_days', a: 'minutes_change', manual: true, rule: ANY('time.correct', 'time.clockteam') },                               // crew clock rebuilds it
+  { t: 'app_work_days', a: 'minutes_change', manual: true, state: 'sealed', rule: K('payroll.unlock') },
+  { t: 'clock_sessions', a: 'select', assigned: true, rule: ALWAYS },
+  { t: 'clock_sessions', a: 'insert', assigned: true, rule: ANY('time.clock', 'time.correct') },
+  { t: 'clock_sessions', a: 'update', assigned: true, rule: ALWAYS },
+  { t: 'time_events',    a: 'select', assigned: true, rule: ALWAYS },
+  { t: 'time_events',    a: 'insert', assigned: true, rule: ANY('time.clock', 'time.correct') },
+  { t: 'time_off_requests', a: 'select',              assigned: true, rule: ALWAYS },
+  { t: 'time_off_requests', a: 'insert',              assigned: true, rule: ANY('leave.request', 'leave.approve') },
+  { t: 'time_off_requests', a: 'update',              assigned: true, rule: ALWAYS },                                                   // own, still pending
+  { t: 'time_off_requests', a: 'tor_approve',         assigned: true, rule: K('leave.approve') },
+  { t: 'time_off_requests', a: 'tor_insert_approved', assigned: true, rule: K('leave.approve') },
+  { t: 'per_diem',          a: 'select',              assigned: true, rule: K('page.perdiem') },
 ];
+const TIME_FLAGS = ['assigned', 'added', 'manual', 'closed', 'state', 'co'];
+const sameFlags = (x, y) => TIME_FLAGS.every(f => (x[f] || undefined) === (y[f] || undefined));
 
 const PERSON_CASES = [
   { t: 'customers', a: 'update', role: 'helper_tech', ov: { 'cust.edit': true } },
@@ -154,6 +196,13 @@ const PERSON_CASES = [
   { t: 'catalog', a: 'adjust_count', role: 'manager', ov: { 'inv.adjust': true } },
   { t: 'catalog', a: 'move_stock', role: 'lead_tech', ov: { 'page.scanner': true } },          // a company that gives its techs the scanner
   { t: 'catalog', a: 'select', role: 'lead_tech', ov: { 'page.scanner': true } },
+  { t: 'time_entries', a: 'times_change', role: 'lead_tech', added: true, manual: true, ov: { 'time.clockteam': false } },   // r424
+  { t: 'time_entries', a: 'times_change', role: 'helper_tech', assigned: true, manual: true, closed: true, ov: { 'time.correct': true } },
+  { t: 'time_entries', a: 'times_change', role: 'manager', assigned: true, state: 'sealed', ov: { 'payroll.unlock': true } },
+  { t: 'time_entries', a: 'select', role: 'back_office', ov: { 'time.viewall': false } },
+  { t: 'time_off_requests', a: 'tor_approve', role: 'helper_tech', assigned: true, ov: { 'leave.approve': true } },
+  { t: 'per_diem', a: 'select', role: 'lead_tech', ov: { 'page.perdiem': true } },
+  { t: 'clock_sessions', a: 'insert', role: 'helper_tech', assigned: true, ov: { 'time.clock': false } },
 ];
 
 function buildCases(saved){
@@ -172,13 +221,15 @@ function buildCases(saved){
   WO_EXTRA.forEach(x => {
     ROLES.forEach(role => {
       const eff = makeEff(defs, restrictions, saved, {});
-      cases.push(Object.assign({ t: x.t, a: x.a, role, expect: !!x.rule(eff, role) }, x.assigned ? { assigned: true } : {}, x.co ? { co: x.co } : {}));
+      const flags = {}; TIME_FLAGS.forEach(f => { if (x[f]) flags[f] = x[f]; });
+      cases.push(Object.assign({ t: x.t, a: x.a, role, expect: !!x.rule(eff, role) }, flags));
     });
   });
   PERSON_CASES.forEach(pc => {
     const eff = makeEff(defs, restrictions, saved, pc.ov);
-    const rule = pc.assigned ? WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && x.assigned).rule
-               : (MAP[pc.t][pc.a] || WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && !x.co).rule);
+    const hasFlag = TIME_FLAGS.some(f => pc[f]);
+    const rule = hasFlag ? WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && sameFlags(x, pc)).rule
+               : (MAP[pc.t][pc.a] || WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && !TIME_FLAGS.some(f => x[f])).rule);
     cases.push(Object.assign({}, pc, { expect: !!rule(eff, pc.role) }));
   });
   return cases;

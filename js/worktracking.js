@@ -6542,6 +6542,9 @@ function openTimeOffModal() {
   var e=document.getElementById('toff-end');   if(e) e.value=today;
   var myName = _currentUser ? _currentUser.full_name : '';
   var nm=document.getElementById('toff-name'); if(nm&&myName) nm.value=myName;
+  // r424 (Addendum 4 rule 100): only someone with "Approve Time Off" files a request for another person — the database refuses the rest
+  var _torForOthers = (typeof hasPermission!=='function') || hasPermission('leave.approve');
+  if (nm) { nm.readOnly = !_torForOthers; nm.title = _torForOthers ? '' : 'Requests are filed under your own name'; }
   var _c=(typeof payrollCfg==='function')?payrollCfg():{minLeaveHours:2,dayHours:8};   // r332: from settings, not hard-coded
   var hh=document.getElementById('toff-hours'); if(hh){ hh.min=_c.minLeaveHours; hh.placeholder='Leave blank for full days ('+_c.dayHours+' h each)'; }
   var hint=document.getElementById('toff-hours-hint'); if(hint) hint.textContent='Minimum '+_c.minLeaveHours+' hours. Vacation and PTO come from what you\'ve earned; anything more needs a manager to advance it.';
@@ -6558,6 +6561,8 @@ function submitTimeOffRequest() {
   var _hv    = ((document.getElementById('toff-hours')||{}).value||'').trim();
   var hours  = _hv==='' ? null : parseFloat(_hv);
   var note   = (document.getElementById('toff-note')||{}).value||'';
+  var _torMe = (typeof _currentUser!=='undefined' && _currentUser && _currentUser.full_name) || '';
+  if (typeof hasPermission==='function' && !hasPermission('leave.approve') && _torMe) name = _torMe;   // r424: your own request only
   if (!name)  { showToast('Please enter your name','error'); return; }
   // r329: the name must be a team member — a typo saved a request payroll could never match to anyone
   var _tm = (DB.team||[]).find(function(m){ return m && m.name && m.name.toLowerCase()===name.toLowerCase(); });
@@ -6579,11 +6584,12 @@ function submitTimeOffRequest() {
     status:      'pending',
     submittedAt: getTodayISO()
   };
+  if (_torMe && _currentUser.id && name.toLowerCase() === _torMe.toLowerCase()) _newTor.techId = _currentUser.id;   // r424: own request carries the login id
   DB.timeOffRequests.push(_newTor);
   saveDB();
   // per-row cloud sync (upsert the single new request immediately)
   if (typeof _sb!=='undefined' && _sb && typeof _timeOffToRow==='function') {
-    try { _sb.from('time_off_requests').upsert(_timeOffToRow(_newTor), { onConflict:'id' }).then(function(r){ if(r&&r.error)console.warn('[TimeOff push]',r.error.message); else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', _newTor); }); } catch(e){}
+    try { _sb.from('time_off_requests').upsert(_timeOffToRow(_newTor), { onConflict:'id' }).then(function(r){ if(r&&r.error){ console.warn('[TimeOff push]',r.error.message); showToast('Time off request was NOT saved to the cloud: '+r.error.message,'error',8000); } else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', _newTor); }); } catch(e){}
   }
   closeModal('modal-time-off');
   renderTimeOffTab();

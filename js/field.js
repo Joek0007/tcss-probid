@@ -2054,7 +2054,7 @@ function onTeTypeChange() {
   if (woSel) {
     var currentVal = woSel.value;
     var myName2  = (document.getElementById('te-tech')||{}).value || '';
-    var isAdmin2 = _currentUser && (_currentUser.role==='owner'||_currentUser.role==='back_office'||_currentUser.role==='manager');
+    var isAdmin2 = (typeof hasPermission==='function') ? hasPermission('time.correct') : (_currentUser && (_currentUser.role==='owner'||_currentUser.role==='back_office'||_currentUser.role==='manager'));   // r424: matrix, not job titles
 
     // Get open statuses from settings or defaults. Compare case-insensitively — legacy
     // imports use "Open" (title case) while the configured id is "OPEN", so a case-sensitive
