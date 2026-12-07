@@ -1745,7 +1745,18 @@ async function _tcOwnClockOpen(name){
     var q = _sb.from('clock_sessions').select('id,clock_in_at,job_name,user_name,user_id').is('clock_out_at', null).gte('clock_in_at', since);
     q = lid ? q.or('user_id.eq.'+lid+',user_name.eq.'+JSON.stringify(String(name))) : q.eq('user_name', name);
     var r = await q.order('clock_in_at', { ascending:false }).limit(1);
-    return (r && !r.error && r.data && r.data[0]) || null;
+    if (r && !r.error && r.data && r.data[0]) return r.data[0];
+    // r414 (found live 2026-12-06): a tech who pressed Start Day but is still AT BASE has no clock session yet (it opens
+    // on travel) — yet that base time is on their timesheet. Read their punches: if the newest one in the last 24 h is
+    // not a day_end, their own day is running.
+    var eq = _sb.from('time_events').select('event_type,timestamp,job_name').gte('timestamp', since);
+    eq = lid ? eq.or('user_id.eq.'+lid+',user_name.eq.'+JSON.stringify(String(name))) : eq.eq('user_name', name);
+    var er = await eq.order('timestamp', { ascending:false }).limit(50);
+    var evs = (er && !er.error && er.data) || [];
+    if (!evs.length || evs[0].event_type === 'day_end') return null;
+    var startAt = evs[0].timestamp;
+    for (var i = 0; i < evs.length && evs[i].event_type !== 'day_end'; i++) { if (evs[i].event_type === 'day_start') startAt = evs[i].timestamp; }
+    return { id: null, clock_in_at: startAt, job_name: evs[0].job_name || (evs[0].event_type === 'day_start' ? 'at base' : '') };
   } catch(e){ return null; }
 }
 // r412: the work orders a teammate can be clocked onto — their own assigned open WOs first, then Office / Shop, then every

@@ -142,4 +142,5 @@ echo "── r410 quotes follow the matrix; letterhead carries quote → WO → 
 echo "── r411 made by the signed-in person; the bill belongs to whoever sends it ──"; node tests/signed_in_person_invoice_company_r411.test.js
 echo "── r412 clock a teammate; a technician sees their own time ──"; node tests/clock_teammate_own_records_r412.test.js
 echo "── r413 double clock warnings ──"; node tests/double_clock_warning_r413.test.js
+echo "── r414 own clock at base counts (Start Day, no session yet) ──"; node tests/own_clock_at_base_r414.test.js
 echo "✅ all tests passed"
