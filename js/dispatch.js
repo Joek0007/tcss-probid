@@ -1437,6 +1437,9 @@ var PERM_DEFS = [
   // assigned to — notes, photos, checklist — without editing the job's details (wo.edit). Lead techs: field statuses only,
   // no parts (they set 'Part(s) Needed' + an internal comment), see only assigned WOs.
   {key:'wo.field',         label:'Field Work on Assigned WOs (notes, photos, checklist)', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
+  // r417 (Joe 2026-12-06): techs add their OWN job expenses on WOs they're assigned to — its own switch so it can be turned off
+  // per person without touching other field work. Editing / deleting an expense stays wo.edit (office).
+  {key:'wo.expense_own',   label:'Add Own Expenses on Assigned WOs', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:0}},
   // (r138) PO approval routing — who can approve a Purchase Order that is at/over the approval
   // threshold so it can be sent to the vendor. Central matrix key (owner/manager default).
   {key:'po.approve',       label:'Approve Purchase Orders',    group:'Purchase Orders',fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},

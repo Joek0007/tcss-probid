@@ -47,7 +47,8 @@ if (fs.existsSync(sqlPath)) {
 const cases = m.buildCases({});
 const f = (t, a, role, extra) => cases.find(c => c.t === t && c.a === a && c.role === role && !c.ov && !!c.assigned === !!(extra && extra.assigned) && (c.co || null) === ((extra && extra.co) || null));
 ok('a helper tech may change status on an assigned WO, not details', f('work_orders','status_field','helper_tech',{assigned:true}).expect && f('work_orders','guard_desc','helper_tech',{assigned:true}).expect && !f('work_orders','status_office','helper_tech',{assigned:true}).expect);
-ok('a lead tech may add a field log / checklist on an assigned WO, not parts or expenses', f('wo_field_logs','insert','lead_tech',{assigned:true}).expect && f('wo_checklist','insert','lead_tech',{assigned:true}).expect && !f('wo_parts','insert','lead_tech',{assigned:true}).expect && !f('wo_expenses','insert','lead_tech',{assigned:true}).expect);
+ok('a lead tech may add a field log / checklist / own expense on an assigned WO, not parts', f('wo_field_logs','insert','lead_tech',{assigned:true}).expect && f('wo_checklist','insert','lead_tech',{assigned:true}).expect && !f('wo_parts','insert','lead_tech',{assigned:true}).expect && f('wo_expenses','insert','lead_tech',{assigned:true}).expect);
+ok('…but only the office edits or deletes an expense', !f('wo_expenses','update','lead_tech').expect && !f('wo_expenses','delete','helper_tech').expect);
 ok('office edits details (guard does not apply)', !f('work_orders','guard_desc','back_office',{assigned:true}).expect && f('work_orders','status_office','back_office',{assigned:true}).expect);
 ok('another company\'s WO: owner only', f('work_orders','select','owner',{co:'DCC'}).expect && !f('work_orders','select','manager',{co:'DCC'}).expect);
 ok('a helper tech granted "Edit WO Details" still edits only WOs they can see', cases.find(c => c.t === 'work_orders' && c.a === 'update' && c.role === 'helper_tech' && c.ov && c.ov['wo.edit'] === true).expect === false);
@@ -69,5 +70,13 @@ const ap = (wo.match(/function _applyWOPermissions\(\)\{[\s\S]*?\n\}/) || [''])[
 ok('no Edit WO Details → Save, site, team and company controls hidden/disabled', /\[onclick\*="saveWorkOrder"\],\[onclick\*="woSaveSiteFromWO"\],\[onclick\*="openTeamModal"\],\[onclick\*="woRemoveTech"\]/.test(ap) && /getElementById\('wo-co'\)/.test(ap));
 ok('…with a plain note of what they CAN do; note removed for editors', /wo-fieldonly-note/.test(ap) && /You can change the status, log your work/.test(ap) && /_n\.remove\(\)/.test(ap));
 ok('workorders.js carries ?v=r416 or later', _num((html.match(/js\/workorders\.js\?v=([a-z0-9]+)/)||[])[1]) >= 416);
+const _wo2 = R('js/workorders.js');
+ok('screen: parts form only with wo.parts_manage; otherwise "set Part(s) Needed + comment"', /!hasPermission\('wo\.parts_manage'\)/.test(_wo2) && /Need a part\? Set the status to <b>Part\(s\) Needed<\/b>/.test(_wo2));
+ok('screen: expense edit/delete and team ✕ only with wo.edit', /hasPermission\('wo\.edit'\)\) \?\s*\n\s*'<button class="btn btn-outline btn-sm" onclick="editWOExpense/.test(_wo2) && /only people who edit the job change its team/.test(_wo2));
+const _sql2 = fs.existsSync(sqlPath) ? fs.readFileSync(sqlPath, 'utf8') : '';
+if (_sql2) ok('database: techs add their own expenses on assigned WOs (insert only, own switch wo.expense_own)', /if t = 'wo_expenses' then\s*\n\s*cond_ins := cond \|\|/.test(_sql2) && /''wo\.expense_own''/.test(_sql2));
+ok('wo.expense_own defaults = office + PM + lead/helper tech', rolesOn('wo.expense_own') === 'back_office,helper_tech,lead_tech,manager,owner,project_manager');
+ok('screen: expense add form only for office or someone assigned with wo.expense_own', /var canAddExp = \(typeof hasPermission!=='function'\) \|\| hasPermission\('wo\.edit'\) \|\| \(hasPermission\('wo\.expense_own'\) && _onIt\)/.test(_wo2) && /if \(!canAddExp\) html = html\.slice\(0, _expFormStart\)/.test(_wo2));
+ok('a tech switched off for own expenses is refused (per-person)', cases.find(c => c.t === 'wo_expenses' && c.ov && c.ov['wo.expense_own'] === false).expect === false);
 console.log(pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

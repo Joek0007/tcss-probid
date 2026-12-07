@@ -81,7 +81,7 @@ const WO_EXTRA = [
   { t: 'work_orders',  a: 'select',        co: 'DCC',      rule: (e, r) => r === 'owner' },   // another company's WO, no shared customer
   { t: 'wo_checklist', a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.field', r)) },
   { t: 'wo_field_logs',a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.field', r)) },
-  { t: 'wo_expenses',  a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && e('wo.edit', r) },
+  { t: 'wo_expenses',  a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && (e('wo.edit', r) || e('wo.expense_own', r)) },   // Joe: techs add their own job expenses
   { t: 'wo_parts',     a: 'insert',        assigned: true, rule: (e, r) => WO_SEE(e, r) && e('wo.parts_manage', r) },
 ];
 
@@ -94,6 +94,7 @@ const PERSON_CASES = [
   { t: 'purchase_orders', a: 'select', role: 'estimator', ov: { 'page.purchaseorders': true } },
   { t: 'purchase_orders', a: 'update', role: 'estimator', ov: { 'page.purchaseorders': true } },
   { t: 'quotes', a: 'update', role: 'helper_tech', ov: { 'quote.create': true } },
+  { t: 'wo_expenses', a: 'insert', role: 'helper_tech', assigned: true, ov: { 'wo.expense_own': false } },   // r417: one tech switched off
 ];
 
 function buildCases(saved){
@@ -117,7 +118,8 @@ function buildCases(saved){
   });
   PERSON_CASES.forEach(pc => {
     const eff = makeEff(defs, restrictions, saved, pc.ov);
-    cases.push(Object.assign({}, pc, { expect: !!MAP[pc.t][pc.a](eff, pc.role) }));
+    const rule = pc.assigned ? WO_EXTRA.find(x => x.t === pc.t && x.a === pc.a && x.assigned).rule : MAP[pc.t][pc.a];
+    cases.push(Object.assign({}, pc, { expect: !!rule(eff, pc.role) }));
   });
   return cases;
 }

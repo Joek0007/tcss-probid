@@ -2979,6 +2979,13 @@ function renderWOExpensesTab(woId) {
     html += '<div id="wo-perdiem-rollup"></div>';
     if (typeof woPerDiemRollup==='function') setTimeout(function(){ woPerDiemRollup(woId, total); }, 0);
   }
+  // r417 (Joe 2026-12-06): who may ADD an expense — the office (wo.edit) or someone ASSIGNED to this WO with
+  // "Add Own Expenses on Assigned WOs" (wo.expense_own). The database enforces the same rule.
+  var _woE = (DB.workOrders||[]).find(function(w){ return w.id===woId; }) || {};
+  var _meId = (_currentUser&&_currentUser.id)||'';
+  var _onIt = (_woE.assignedTechs||[]).indexOf(myName) >= 0 || (_woE.assignedTechIds||[]).indexOf(_meId) >= 0;
+  var canAddExp = (typeof hasPermission!=='function') || hasPermission('wo.edit') || (hasPermission('wo.expense_own') && _onIt);
+  var _expFormStart = html.length;
   html += '<div style="background:#f8f9fa;border-radius:8px;padding:12px;margin-bottom:12px">'+
     '<div style="display:grid;grid-template-columns:1fr 1fr 0.7fr 1fr 0.7fr auto;gap:8px;align-items:end">'+
       '<div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Category</label>'+
@@ -3016,6 +3023,7 @@ function renderWOExpensesTab(woId) {
       '</div>'+
     '</div>'+
   '</div>';
+  if (!canAddExp) html = html.slice(0, _expFormStart) + '<div style="font-size:12px;color:#78909c;margin-bottom:10px">Expenses on this work order are added by the office or by the people working it.</div>';
 
   if (!entries.length) return html+'<div style="color:#90a4ae;font-size:13px">No expenses logged yet.</div>';
 
@@ -3027,8 +3035,10 @@ function renderWOExpensesTab(woId) {
         ((e.receiptUrl||e.receiptDocId)?(function(){ var rd=(DB.woDocuments||[]).find(function(d){return d.id===e.receiptDocId;}); var p=(rd&&rd.path)?rd.path:''; return '<a '+(p?'data-sp="'+escHtml(p)+'" ':'')+'href="'+escHtml(e.receiptUrl||'#')+'" target="_blank" rel="noopener" style="font-size:11px;color:#1565c0;font-weight:600">📎 View Receipt</a>'; })():'')+
       '</div>'+
       '<div style="font-weight:700;color:#1565c0;min-width:60px;text-align:right">$'+parseFloat(e.amount||0).toFixed(2)+'</div>'+
-      '<button class="btn btn-outline btn-sm" onclick="editWOExpense(\''+e.id+'\')" title="Edit / add receipt">✎</button>'+
-      '<button class="btn btn-danger btn-sm" onclick="deleteWOExpense(\''+e.id+'\')" title="Remove">✕</button>'+
+      // r416 (Joe: techs add their own expenses on their jobs; only the office edits or deletes them — database enforced)
+      ((typeof hasPermission !== 'function' || hasPermission('wo.edit')) ?
+        '<button class="btn btn-outline btn-sm" onclick="editWOExpense(\''+e.id+'\')" title="Edit / add receipt">✎</button>'+
+        '<button class="btn btn-danger btn-sm" onclick="deleteWOExpense(\''+e.id+'\')" title="Remove">✕</button>' : '')+
     '</div>';
   }).join('');
   return html;
@@ -3258,6 +3268,11 @@ function renderWOPartsTab(woId) {
           '<div><button class="btn btn-primary btn-sm" onclick="addWOPart()">+ Request</button></div>'+
         '</div>'+
       '</div>';
+  } else if (typeof hasPermission === 'function' && !hasPermission('wo.parts_manage')) {
+    // r416 (Joe 2026-12-06: "our guys don't manage parts"): no parts writes without wo.parts_manage — the database refuses
+    // them. Say how to ask instead of offering a form that can't save.
+    html += '<div style="background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:10px 12px;margin-bottom:16px;font-size:12.5px;color:#6d4c00">'+
+      '🔩 Need a part? Set the status to <b>Part(s) Needed</b> and add a comment saying what you need — the office orders it.</div>';
   } else {
     // Field tech — simple request form
     html +=
@@ -4126,8 +4141,9 @@ function renderAssignedTechs(woId) {
     return '<tr style="background:'+(i%2===0?'#e8edf4':'#f5f7fa')+';border-bottom:1px solid #d0d9e8">' +
       '<td style="padding:5px 8px;font-size:12px;font-weight:700;color:#1a2840">' +
         escHtml(name) +
+        ((typeof hasPermission !== 'function' || hasPermission('wo.edit')) ?   // r416: only people who edit the job change its team
         '<button onclick="woRemoveTech(\''+escHtml(name)+'\')" title="Remove" '+
-          'style="margin-left:8px;background:none;border:none;color:#c62828;cursor:pointer;font-size:11px;padding:0 2px">✕</button>' +
+          'style="margin-left:8px;background:none;border:none;color:#c62828;cursor:pointer;font-size:11px;padding:0 2px">✕</button>' : '') +
       '</td>' +
       '<td style="padding:5px 8px;font-size:12px;font-weight:700;text-align:right;color:'+(hrs>0?'#0d47a1':'#78909c')+'">'+hrs.toFixed(1)+' hrs</td>' +
     '</tr>';
