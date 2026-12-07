@@ -42,6 +42,7 @@ function makeEff(defs, restrictions, saved, ov){
 const K = k => (eff, r) => eff(k, r);
 const ANY = (...ks) => (eff, r) => ks.some(k => eff(k, r));
 const ALL = (...ks) => (eff, r) => ks.every(k => eff(k, r));
+const PO_CHG = (eff, r) => eff('page.purchaseorders', r) && (eff('po.edit', r) || eff('po.receive', r));
 const WO_ALL = (eff, r) => eff('page.workorders', r) && !eff('wo.view_assigned_only', r);   // sees every WO, not just assigned
 const SEE = k => (eff, r) => eff(k, r) && WO_ALL(eff, r);
 const MAP = {
@@ -60,9 +61,14 @@ const MAP = {
   // r418: changing an invoice also needs to SEE it (Postgres reads the row first).
   app_invoices:        { module: 'Invoices',         select: K('page.invoices'), insert: K('invoice.edit'), update: ALL('page.invoices', 'invoice.edit'), delete: ALL('page.invoices', 'invoice.void') },
   invoice_payments:    { module: 'Invoices',         select: K('page.invoices'), insert: ALL('page.invoices', 'invoice.edit'), update: ALL('page.invoices', 'invoice.void'), delete: ALL('page.invoices', 'invoice.void') },
-  purchase_orders:     { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.create'), update: K('po.edit'), delete: K('po.delete') },
-  po_line_items:       { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.edit'), update: K('po.edit'), delete: K('po.edit') },
-  vendors:             { module: 'Vendors',          select: K('page.vendors'),   insert: K('vendor.edit'),   update: K('vendor.edit'),   delete: K('vendor.delete') },
+  // r419: changing a PO (or its lines) = "Edit" OR "Receive" (receiving updates quantities + status), and you must see it.
+  purchase_orders:     { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: K('po.create'), update: PO_CHG, delete: ALL('page.purchaseorders', 'po.delete') },
+  po_line_items:       { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: PO_CHG, update: PO_CHG, delete: PO_CHG },
+  po_receipts:         { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: ALL('page.purchaseorders', 'po.receive'), update: ALL('page.purchaseorders', 'po.correct_receiving'), delete: ALL('page.purchaseorders', 'po.correct_receiving') },
+  // packing slips: a tech with "Submit PO Packing Slips" may add one; the office matches / reviews it
+  po_attachments:      { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: ANY('po.attach_field', 'po.edit'), update: (e, r) => e('page.purchaseorders', r) && (e('po.review_slips', r) || e('po.edit', r)), delete: ALL('page.purchaseorders', 'po.delete') },
+  // vendors are reference data (pickers in inventory / RFQs / WO parts) — everyone signed in reads them; the PAGE is page.vendors.
+  vendors:             { module: 'Vendors',          select: () => true, insert: K('vendor.edit'), update: ANY('vendor.edit', 'vendor.delete'), delete: K('vendor.delete') },
   contracts:           { module: 'Legal contracts',  select: K('page.contracts'), insert: K('contract.edit'), update: K('contract.edit'), delete: K('contract.delete') },
   recurring_contracts: { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: K('ms.edit'),       delete: K('ms.delete') },
   inventory:           { module: 'Inventory',        select: K('page.inventory'), insert: K('inventory.edit'), update: K('inventory.edit'), delete: K('inventory.edit') },
@@ -91,6 +97,13 @@ const WO_EXTRA = [
   { t: 'app_invoices', a: 'void_status',   rule: (e, r) => e('page.invoices', r) && e('invoice.edit', r) && e('invoice.void', r) },
   { t: 'app_invoices', a: 'unvoid_status', rule: (e, r) => e('page.invoices', r) && e('invoice.edit', r) && e('invoice.void', r) },
   { t: 'app_invoices', a: 'select',        co: 'DCC', rule: (e, r) => r === 'owner' },
+  // r419 — POs: approving needs "Approve Purchase Orders" (guard keeps it otherwise); another company's PO is the owner's;
+  // a tech with "Submit PO Packing Slips" sees the POs on work orders he is assigned to (to pick one for a slip).
+  { t: 'purchase_orders', a: 'approve_status', rule: (e, r) => PO_CHG(e, r) && e('po.approve', r) },
+  { t: 'purchase_orders', a: 'select', co: 'DCC', rule: (e, r) => r === 'owner' },
+  { t: 'purchase_orders', a: 'select', assigned: true, rule: (e, r) => e('page.purchaseorders', r) || (e('po.attach_field', r) && e('page.workorders', r)) },
+  { t: 'vendors',      a: 'vendor_off',    rule: (e, r) => e('vendor.delete', r) },
+  { t: 'vendors',      a: 'vendor_rename', rule: (e, r) => e('vendor.edit', r) },
 ];
 
 const PERSON_CASES = [
@@ -107,6 +120,10 @@ const PERSON_CASES = [
   { t: 'app_invoices', a: 'void_status', role: 'manager', ov: { 'invoice.void': false } },
   { t: 'app_invoices', a: 'update', role: 'back_office', ov: { 'invoice.edit': false } },
   { t: 'invoice_payments', a: 'insert', role: 'manager', ov: { 'invoice.edit': false } },
+  { t: 'purchase_orders', a: 'approve_status', role: 'back_office', ov: { 'po.approve': true } },   // r419
+  { t: 'purchase_orders', a: 'delete', role: 'back_office', ov: { 'po.delete': true } },
+  { t: 'vendors', a: 'vendor_off', role: 'manager', ov: { 'vendor.delete': false } },
+  { t: 'po_attachments', a: 'insert', role: 'helper_tech', ov: { 'po.attach_field': false } },
 ];
 
 function buildCases(saved){

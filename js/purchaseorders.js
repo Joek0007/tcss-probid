@@ -18,6 +18,7 @@ function _venSortVal(v, f){
   return '';
 }
 function renderVendors() {
+  var _vAdd=document.querySelector('#page-vendors [onclick="openNewVendor()"]'); if(_vAdd) _vAdd.style.display=(typeof _poCan!=='function'||_poCan('vendor.edit'))?'':'none';   // r419
   if (!DB.vendors) DB.vendors = [];
   var search = ((document.getElementById('vendor-search')||{}).value||'').toLowerCase();
   var list = DB.vendors.filter(function(v){ return v.active !== false; });
@@ -50,9 +51,9 @@ function renderVendors() {
       '<div style="font-size:12px;color:#546e7a">'+escHtml(v.terms||'Net 30')+'</div>'+
       '<div style="font-size:12px;color:#546e7a">'+escHtml(v.acctNum||'—')+'</div>'+
       '<div style="display:flex;gap:4px">'+
-        '<button class="btn btn-outline btn-sm" onclick="editVendor(\''+v.id+'\')">Edit</button>'+
-        '<button class="btn btn-primary btn-sm" onclick="newPOForVendor(\''+v.id+'\')">+ PO</button>'+
-        '<button class="btn btn-danger btn-sm" onclick="deleteVendor(\''+v.id+'\')">Del</button>'+
+        (_poCan('vendor.edit')?'<button class="btn btn-outline btn-sm" onclick="editVendor(\''+v.id+'\')">Edit</button>':'')+
+        (_poCan('po.create')?'<button class="btn btn-primary btn-sm" onclick="newPOForVendor(\''+v.id+'\')">+ PO</button>':'')+
+        (_poCan('vendor.delete')?'<button class="btn btn-danger btn-sm" onclick="deleteVendor(\''+v.id+'\')">Del</button>':'')+
       '</div>'+
     '</div>';
   }).join('');
@@ -61,6 +62,7 @@ function renderVendors() {
 }
 
 function openNewVendor() {
+  if (!_poCan('vendor.edit')) { showToast('You do not have permission to add vendors','error'); return; }   // r419
   ['v-name','v-contact','v-phone','v-email','v-acct','v-addr','v-city','v-state','v-zip','v-notes','v-id'].forEach(function(id){
     var el=document.getElementById(id); if(el) el.value='';
   });
@@ -71,6 +73,7 @@ function openNewVendor() {
 }
 
 function editVendor(id) {
+  if (!_poCan('vendor.edit')) { showToast('You do not have permission to edit vendors','error'); return; }   // r419
   var v=(DB.vendors||[]).find(function(x){return x.id===id;});
   if(!v) return;
   function sv(eid,val){var el=document.getElementById(eid);if(el)el.value=val||'';}
@@ -84,6 +87,7 @@ function editVendor(id) {
 }
 
 async function saveVendor() {
+  if (!_poCan('vendor.edit')) { showToast('You do not have permission to edit vendors','error'); return; }   // r419
   var name=(document.getElementById('v-name')||{}).value||'';
   if(!name.trim()){showToast('Vendor name required','error');return;}
   if (typeof probidCheckContactFields==='function' && !probidCheckContactFields('modal-vendor')) return;
@@ -140,6 +144,7 @@ async function saveVendor() {
 // the direct-write pattern saveVendor already uses (vendor management is not
 // role-gated server-side today — a possible future hardening item, noted).
 async function deleteVendor(id) {
+  if (!_poCan('vendor.delete')) { showToast('You do not have permission to delete vendors','error'); return; }   // r419
   var v = (DB.vendors||[]).find(function(x){ return x.id===id; });
   if (!v) return;
   if (!(await showConfirm('Delete vendor "'+(v.name||'')+'"?\n\nExisting purchase orders keep their record; the vendor is just removed from your active list.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
@@ -157,6 +162,9 @@ async function deleteVendor(id) {
 }
 
 // ---- PURCHASE ORDERS LIST ----
+
+// r419 (Addendum 4 rule 95): PO + vendor buttons follow the central matrix; the database enforces the same keys.
+function _poCan(k){ return typeof hasPermission !== 'function' || hasPermission(k); }
 
 // (r166) Who may reopen a received PO and put items back. Governed by the 'po.correct_receiving' role
 // toggle in the permissions matrix (Purchase Orders group) — authoritative, so turning it OFF for a
@@ -266,7 +274,7 @@ function renderPOList() {
              ? '<button class="btn btn-success btn-sm po-recv" onclick="event.stopPropagation&&event.stopPropagation();approvePO(\''+po.id+'\')" title="Approve this PO">✅ Approve</button>'
              : '<button class="btn btn-sm po-recv po-recv-ph" tabindex="-1" aria-hidden="true">Receive</button>')))+
         '<button class="btn btn-outline btn-sm" onclick="printPOById(\''+po.id+'\')" title="Print PO">🖨</button>'+
-        ((typeof _canDeleteOfficeRecords==='function' ? _canDeleteOfficeRecords() : (_currentUser&&(_currentUser.role==='owner'||_currentUser.role==='back_office')))?'<button class="btn btn-danger btn-sm" onclick="deletePO(\''+po.id+'\')" title="Delete PO">✕</button>':'')+
+        (_poCan('po.delete')?'<button class="btn btn-danger btn-sm" onclick="deletePO(\''+po.id+'\')" title="Delete PO">✕</button>':'')+
       '</div>'+
     '</div>';
   }).join('');
@@ -828,7 +836,8 @@ function _renderPOApprovalBar(po){
 // ---- SAVE PO ----
 
 async function savePO() {
-  if(typeof _canEditPO==='function' && !_canEditPO()){ showToast('You have view-only access to purchase orders','info'); return; }
+  // r419: a new PO needs "Create Purchase Orders", changing one needs "Edit" (the database checks the same keys)
+  if(!_poCurrentId ? !_poCan('po.create') : (typeof _canEditPO==='function' && !_canEditPO())){ showToast(!_poCurrentId?'You do not have permission to create purchase orders':'You have view-only access to purchase orders','info'); return; }
   var vendorId=(document.getElementById('po-vendor')||{}).value||'';
   if(!vendorId){showToast('Select a vendor','error');return;}
   function gv(id){var el=document.getElementById(id);return el?el.value.trim():'';}
@@ -1013,7 +1022,7 @@ async function _pushPOToCloud(po) {
 }
 
 async function deletePO(id) {
-  if (typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()) { showToast('Only owner, manager, or office staff can delete purchase orders','error'); return; }
+  if (!_poCan('po.delete')) { showToast('You do not have permission to delete purchase orders','error'); return; }   // r419: the matrix, not role names
   if(!(await showConfirm('Delete this purchase order?', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.purchaseOrders=(DB.purchaseOrders||[]).filter(function(p){return p.id!==id;});
   // Single-writer delete: only tombstone here. pushAllToCloud performs the cloud delete
@@ -1058,7 +1067,7 @@ function renderPOAttachments(poId){
   // is on lands as 'pending' and stays in the review inbox until an office person attaches it here.
   var list=(DB.poAttachments||[]).filter(function(a){ return a.poId===poId && !a.deleted && (a.reviewStatus||'approved')==='approved'; });
   if(!list.length){ el.innerHTML='<div style="font-size:12px;color:#90a4ae;padding:6px 0">No attachments yet — attach the vendor quote, a packing slip, or a receipt.</div>'; return; }
-  var canDel=(typeof _canDeleteOfficeRecords==='function')?_canDeleteOfficeRecords():true;
+  var canDel=_poCan('po.edit');   // r419: removing an attachment = an edit of the PO (soft delete)
   el.innerHTML=list.map(function(a){
     var sz=a.fileSize?(' · '+Math.round(a.fileSize/1024)+' KB'):'';
     return '<div style="display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid #eef2f6;border-radius:6px;margin-bottom:6px">'+
@@ -1137,7 +1146,7 @@ async function openPOAttachment(id){
 window.openPOAttachment=openPOAttachment;
 
 async function deletePOAttachment(id){
-  if(typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()){ showToast('You cannot remove attachments','error'); return; }
+  if(!_poCan('po.edit')){ showToast('You cannot remove attachments','error'); return; }
   var a=(DB.poAttachments||[]).find(function(x){ return x.id===id; });
   if(!a) return;
   if(!(await showConfirm('Remove "'+(a.name||a.fileName||'this file')+'" from the PO?', { title:'Remove', okLabel:'Remove', danger:true }))) return;   // r370: in-app dialog
