@@ -215,6 +215,9 @@ function logTimeEvent(type,lat,lng,acc,note){
 
 // PHASE 0 — START OF DAY (GPS required, must be at office/hotel)
 async function doStartDay() {
+  // r412 (Dawn): someone already has this person on the clock (crew clock) — starting their own day too would count twice.
+  var _ts = (typeof _findOpenTeamShift==='function' && _currentUser) ? _findOpenTeamShift(_currentUser.full_name) : null;
+  if (_ts && !(await showConfirm((_ts.addedBy||'A teammate')+' already has you on the clock since '+_tcFmt12(_ts.startTime)+'. Starting your own day too would count the same time twice.\n\nStart your own day anyway?', { title:'You\'re already on the clock', okLabel:'Start my own day anyway', cancelLabel:'Cancel' }))) return;
   getGPS(async function(lat, lng, acc) {
     if (!lat || !lng) {
       showToast('GPS required to start your day. Enable location and try again.', 'error', 4000);
@@ -242,6 +245,46 @@ async function doStartDay() {
     showToast('Day started — select a job and start travel when ready', 'success');
     scheduleEodReminder();
   });
+}
+
+// r412 (Dawn: "I hit start day at base by mistake and had to go all the way through the process to stop the time"):
+// for the first few minutes after Start Day — while still at base, before Work at the Office / Travel opened a shift —
+// the day can be undone. Nothing is paid at that point (no day record exists yet). The undo records a closing punch
+// ("Started by mistake — undone") so any later rebuild of the day reads "out", closes the day's open timesheet line at
+// zero minutes, and resets the clock. After the window (or once a shift is open) End Day is the way out, as before.
+var UNDO_START_MS = 5 * 60 * 1000;
+function _undoStartLeftMs(){
+  if (_clockState.status !== 'at_homebase' || _clockState.sessionId || !_clockState.dayStart) return 0;
+  var t0 = (_clockState.dayStart instanceof Date) ? _clockState.dayStart.getTime() : new Date(_clockState.dayStart).getTime();
+  return Math.max(0, UNDO_START_MS - (Date.now() - t0));
+}
+function _tcFmt12(hhmm){
+  var p = String(hhmm||'').split(':'); var h = parseInt(p[0],10), m = parseInt(p[1],10)||0;
+  if (isNaN(h)) return hhmm || '?';
+  return ((h % 12) || 12) + ':' + String(m).padStart(2,'0') + (h < 12 ? ' AM' : ' PM');
+}
+async function undoStartDay(){
+  if (_undoStartLeftMs() <= 0) { showToast('Too late to undo — use End Day instead','warning'); updateClockUI(); return; }
+  if (!(await showConfirm('Undo the Start Day you just pressed? Nothing is recorded for it.', { title:'Started by mistake', okLabel:'Undo Start Day', cancelLabel:'Keep my day going' }))) return;
+  if (_undoStartLeftMs() <= 0) { showToast('Too late to undo — use End Day instead','warning'); updateClockUI(); return; }
+  await logTimeEvent('day_end', _clockState.gpsLat||null, _clockState.gpsLng||null, _clockState.gpsAccuracy||null, 'Started by mistake — undone');
+  // close the day's open timesheet line (opened at Start Day) at zero minutes
+  var _myId = _currentUser ? _currentUser.id : '';
+  var _line = (DB.timeEntries||[]).find(function(e){ return e && !e.deleted && !e.endTime && _isClockEntry(e) && e.date===getTodayISO() && (e.userId===_myId || e.techName===(_currentUser&&_currentUser.full_name)); });
+  if (_line) {
+    _line.endTime = _line.startTime || _tcNowHHMM(); _line.clockOut = new Date().toISOString(); _line.totalMins = 0; _line.totalHours = 0;
+    _line.notes = 'Started by mistake — undone';
+    (_line.auditTrail = _line.auditTrail || []).push({ action:'start-day-undone', by:(_currentUser&&_currentUser.full_name)||'', at:new Date().toISOString() });
+    if (typeof _pushTimeEntryToSupabase==='function') _pushTimeEntryToSupabase(_line);
+  }
+  clearInterval(_clockState.timerInterval); clearTimeout(window._undoStartTimer);
+  _clockState.status='out'; if (typeof onClockStateChange==='function') onClockStateChange('out');
+  _clockState.sessionId=null; _clockState.dayStart=null; _clockState.homebaseStart=null;
+  _clockState.travelOutStart=null; _clockState.onsiteStart=null; _clockState.travelBackStart=null;
+  _clockState.todayEvents = (_clockState.todayEvents||[]).filter(function(e){ return e.type!=='day_start' || e.label!=='Started Day at Base' || !e.time || (Date.now() - new Date(e.time).getTime()) > UNDO_START_MS; });
+  _eodReminderShown=false; if (typeof hideEodReminder==='function') hideEodReminder(); clearInterval(window._eodInterval);
+  saveDB(); updateClockUI();
+  showToast('Start Day undone — nothing was recorded','success');
 }
 
 // PHASE 1 — START TRAVEL (from homebase or from the office, to a work order)
@@ -715,6 +758,14 @@ function _ensureClockDayEntry(){
     var jid = _clockState.jobId || '';
     var isOffice = (!jid || jid==='office');
     var existing = _findClockDayEntry();
+    // r412: a line closed by "Started by mistake — undone" is reopened by the real Start Day the same day
+    if (existing && existing.endTime && existing.notes === 'Started by mistake — undone') {
+      var _rn = new Date();
+      existing.startTime = _hhmm(_rn); existing.endTime = ''; existing.clockOut = null; existing.clockIn = _rn.toISOString();
+      existing.totalMins = 0; existing.totalHours = 0; existing.notes = '';
+      (existing.auditTrail = existing.auditTrail || []).push({ action:'clock-day-open', by:(_currentUser.full_name||'self'), at:_rn.toISOString() });
+      saveDB(); if (typeof _pushTimeEntryToSupabase==='function') _pushTimeEntryToSupabase(existing);
+    }
     if (existing){
       // first real job of the day fills the WO on the day line if it started at base (office)
       if (!existing.woId && !isOffice){
@@ -983,14 +1034,22 @@ function updateClockUI(){
       '<select id="clock-office-job-select" style="width:100%;padding:8px;border:1px solid #e0e0e0;border-radius:8px;font-size:13px"><option value="">-- Select a work order --</option>'+officeJobOpts+'</select></div>';
 
   if(_clockState.status==='out'){
-    btnGrid.innerHTML='<button class="clock-btn clock-in" onclick="doStartDay()" style="grid-column:1/-1"><span class="btn-icon">☀️</span>Start Day at Base</button>';
+    // r412 (Dawn): a crew lead / the office clocked this person in ("Clock a Teammate") — say so on THEIR screen.
+    var _ts = (typeof _findOpenTeamShift==='function' && _currentUser) ? _findOpenTeamShift(_currentUser.full_name) : null;
+    var _tsBanner = _ts ? ('<div id="clock-team-banner" style="grid-column:1/-1;background:#e8f5e9;border:1px solid #a5d6a7;border-radius:10px;padding:12px 14px;margin-bottom:10px;font-size:14px;color:#1b5e20;line-height:1.45">'+
+        '<b>● You\'re on the clock</b> since '+escHtml(_tcFmt12(_ts.startTime))+(_ts.date!==getTodayISO()?' (yesterday)':'')+' — started by '+escHtml(_ts.addedBy||'a teammate')+
+        (_ts.woLabel ? '<br>On: '+escHtml(_ts.woLabel) : '')+
+        '<br><span style="color:#2e7d32;font-size:12px">They clock you out when the crew is done. Don\'t start your own day as well, or the time counts twice.</span></div>') : '';
+    btnGrid.innerHTML=_tsBanner+'<button class="clock-btn clock-in" onclick="doStartDay()" style="grid-column:1/-1"><span class="btn-icon">☀️</span>Start Day at Base</button>';
   }
   else if(_clockState.status==='at_homebase'){
     // #2 — the destination choice at the start of the day: stay and work at the office, or travel to
     // a work order (pick it in the selector above). No one has to fake a trip to work at the office.
     btnGrid.innerHTML=
       '<button class="clock-btn clock-in" onclick="doWorkAtOffice()" style="grid-column:1/-1;background:#00897b"><span class="btn-icon">🏢</span>Work at the Office</button>'+
-      '<button class="clock-btn clock-in" onclick="doStartTravel()" style="grid-column:1/-1;margin-top:8px"><span class="btn-icon">🚗</span>Travel to a Work Order</button>';
+      '<button class="clock-btn clock-in" onclick="doStartTravel()" style="grid-column:1/-1;margin-top:8px"><span class="btn-icon">🚗</span>Travel to a Work Order</button>'+
+      (_undoStartLeftMs() > 0 ? '<button id="clock-undo-start" class="btn btn-outline" onclick="undoStartDay()" style="grid-column:1/-1;margin-top:10px;width:100%">↩ Started by mistake? Undo</button>' : '');   // r412 (Dawn)
+    if (_undoStartLeftMs() > 0) { clearTimeout(window._undoStartTimer); window._undoStartTimer = setTimeout(function(){ if (_clockState.status==='at_homebase') updateClockUI(); }, _undoStartLeftMs() + 500); }
   }
   else if(_clockState.status==='office'){
     // #2 — working at the office: break/lunch like any clocked state, leave for a work order at any
@@ -1166,6 +1225,9 @@ function _clockHoursSummary(){
   var weekRec = days.filter(function(d){ return d.date>=wkStart && d.date<=wkEnd && d.date!==todayS; })
                     .reduce(function(s,d){ return s+(d.totalPaidMins||0); }, 0);
   var todayMins = days.filter(function(d){ return d.date===todayS; }).reduce(function(s,d){ return s+(d.totalPaidMins||0); }, 0);
+  // r412: a crew-clock shift someone else started for me is running now — count it live (it becomes a day record at clock-out)
+  var _ts = (typeof _findOpenTeamShift==='function') ? _findOpenTeamShift(myName) : null;
+  if (_ts && _ts.date===todayS && _clockState.status==='out') { var _n=new Date(); todayMins += Math.max(0, (_n.getHours()*60+_n.getMinutes()) - _tcHHMMtoMins(_ts.startTime)); }
   var runaway = null;
   if (_clockState.status !== 'out') {
     var now = new Date();
@@ -1659,6 +1721,32 @@ function _findOpenTeamShift(techName){
   // r335: today first, then a shift still open from before midnight (was today-only → an overnight shift could not be clocked out).
   return mine.find(function(e){ return e.date===today; }) || mine.find(function(e){ return e.date===yest; });
 }
+// r412: the work orders a teammate can be clocked onto — their own assigned open WOs first, then Office / Shop, then every
+// other open work order (the crew lead may be on a job the person isn't assigned to yet).
+function _tcFillJobs(tech){
+  var sel = document.getElementById('tc-team-job'); if (!sel) return;
+  if (!tech){ sel.innerHTML = '<option value="">— Pick the teammate first —</option>'; return; }
+  var mine = (typeof _getMyWOsAsJobs === 'function') ? _getMyWOsAsJobs(tech) : [];
+  var mineIds = {}; mine.forEach(function(j){ mineIds[String(j.id)] = 1; });
+  var others = (DB.workOrders||[]).filter(function(w){
+    if (!w || w.deleted || mineIds[String(w.id)]) return false;
+    if (typeof _getWOStatusDef === 'function' && !_getWOStatusDef(w.status).open) return false;
+    return true;
+  }).sort(function(a,b){ return String(b.woNumber||'').localeCompare(String(a.woNumber||''), undefined, {numeric:true}); });
+  function lbl(w){ var d = w.description ? ((typeof htmlToPlain==='function') ? htmlToPlain(w.description) : w.description) : ''; return (w.woNumber||'WO') + (d ? ' · ' + d.slice(0,50) : '') + (w.customerName ? ' — ' + w.customerName : ''); }
+  var h = '<option value="">— Select the work order —</option>';
+  if (mine.length) h += '<optgroup label="Assigned to '+escHtml(tech)+'">' + mine.map(function(j){ return '<option value="'+escHtml(j.id)+'">'+escHtml((typeof _fieldJobLabel==='function') ? _fieldJobLabel(j) : (j.name||j.id))+(j.customer?' — '+escHtml(j.customer):'')+'</option>'; }).join('') + '</optgroup>';
+  h += '<option value="office">Office / Shop</option>';
+  if (others.length) h += '<optgroup label="Other open work orders">' + others.map(function(w){ return '<option value="'+escHtml(w.id)+'">'+escHtml(lbl(w))+'</option>'; }).join('') + '</optgroup>';
+  sel.innerHTML = h; sel.style.borderColor = '';
+}
+// r412 (rule 90): the teammate's LOGIN id, matched by name through the people list; null when they have no login.
+var _tcPeople = null;
+function _tcLoginIdFor(name){
+  var n = String(name||'').trim().toLowerCase();
+  var p = (_tcPeople || (typeof _CO_PEOPLE !== 'undefined' ? _CO_PEOPLE : null) || []).find(function(x){ return String(x.full_name||'').trim().toLowerCase() === n; });
+  return p ? p.id : null;
+}
 function openTeamClock(){
   if (typeof hasPermission==='function' && !hasPermission('time.clockteam')) { showToast('You do not have permission to clock the team','error'); return; }
   var existing = document.getElementById('modal-team-clock'); if (existing) existing.remove();
@@ -1673,6 +1761,8 @@ function openTeamClock(){
       '<div class="modal-body">'+
         '<label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">TEAMMATE</label>'+
         '<select id="tc-team-tech" onchange="_renderTeamClockState()" style="width:100%;padding:9px;border:1px solid #e0e7ef;border-radius:6px;font-size:14px;box-sizing:border-box">'+opts+'</select>'+
+        '<label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin:12px 0 4px">WORK ORDER</label>'+   // r412 (Dawn: no option to tag a job)
+        '<select id="tc-team-job" style="width:100%;padding:9px;border:1px solid #e0e7ef;border-radius:6px;font-size:14px;box-sizing:border-box"><option value="">— Pick the teammate first —</option></select>'+
         '<div id="tc-team-state" style="margin:14px 0;font-size:13px;color:#546e7a;min-height:20px"></div>'+
         '<div id="tc-team-actions"></div>'+
         '<div style="font-size:11px;color:#90a4ae;margin-top:14px">Records to the timesheet under the teammate’s name, stamped with your name. No GPS — for quick crew clock-in/out.</div>'+
@@ -1680,13 +1770,15 @@ function openTeamClock(){
     '</div></div>';
   var wrap = document.createElement('div'); wrap.innerHTML = html;
   document.body.appendChild(wrap.firstChild);
+  if (typeof coLoadPeople === 'function') coLoadPeople().then(function(p){ _tcPeople = p || []; }, function(){});   // r412: login ids for the stamp
 }
 function _renderTeamClockState(){
   var tech = (document.getElementById('tc-team-tech')||{}).value||'';
   var stateEl = document.getElementById('tc-team-state');
   var actEl = document.getElementById('tc-team-actions');
   if (!stateEl || !actEl) return;
-  if (!tech){ stateEl.textContent=''; actEl.innerHTML=''; return; }
+  if (!tech){ stateEl.textContent=''; actEl.innerHTML=''; _tcFillJobs(''); return; }
+  _tcFillJobs(tech);
   var open = _findOpenTeamShift(tech);
   if (open){
     var _when = open.date===getTodayISO() ? ' today' : ' on '+(typeof formatDate==='function'?formatDate(open.date):open.date)+' (past midnight — the hours are split at midnight)';
@@ -1704,21 +1796,28 @@ function teamClockIn(){
   if (_findOpenTeamShift(tech)){ showToast(tech+' is already clocked in','warning'); return; }
   // r335: no writing into a locked or processed (sealed) day.
   if (typeof _dayEditBlockMsg==='function'){ var _blkI=_dayEditBlockMsg(tech, getTodayISO()); if(_blkI){ showToast(_blkI,'error'); return; } }
+  var _jobSel = document.getElementById('tc-team-job');
+  var _job = _jobSel ? _jobSel.value : '';
+  if (!_job){ showToast('Pick the work order (or Office / Shop) for '+tech,'warning'); if(_jobSel) _jobSel.style.borderColor='#c62828'; return; }
+  var _isOffice = (_job === 'office');
+  var _wo = _isOffice ? null : (DB.workOrders||[]).find(function(w){ return String(w.id)===String(_job); });
+  var _woLbl = _isOffice ? 'Office / Shop' : (_wo ? ((_wo.woNumber||'') + (_wo.description ? ' · '+(typeof htmlToPlain==='function'?htmlToPlain(_wo.description):_wo.description).slice(0,60) : '')) : '');
   var adder = _currentUser ? _currentUser.full_name : 'Unknown';
   var now = new Date().toISOString();
   var entry = {
     id:         'te-'+Date.now()+'-'+Math.random().toString(36).slice(2,5),
     techName:   tech,
+    userId:     _tcLoginIdFor(tech),   // r412 (rule 90): the TEAMMATE's login (null if none) — never the clicker's
     date:       getTodayISO(),
-    entryType:  'work',
+    entryType:  _isOffice ? 'office' : 'work',
     startTime:  _tcNowHHMM(),
     endTime:    '',
     totalHours: 0,
     totalMins:  0,
     isPaid:     true,
-    woId:       '',
-    jobId:      '',
-    woLabel:    '',
+    woId:       _isOffice ? '' : String(_job),
+    jobId:      _isOffice ? 'office' : String(_job),
+    woLabel:    _woLbl,
     notes:      'Team clock-in by '+adder,
     isManual:   true,
     teamClock:  true,
@@ -1730,7 +1829,7 @@ function teamClockIn(){
   DB.timeEntries.push(entry);
   saveDB();
   if (typeof _pushTimeEntryToSupabase==='function') _pushTimeEntryToSupabase(entry);
-  showToast(tech+' clocked in','success');
+  showToast(tech+' clocked in'+(_woLbl ? ' — '+_woLbl : ''),'success');
   _renderTeamClockState();
   if (typeof loadTimesheets==='function') loadTimesheets();
 }
@@ -2200,7 +2299,9 @@ function _timeEntryToRow(e) {
     deleted_by:     e.deletedBy || null,
     deleted_at:     e.deletedAt || null,
     // clock-based model (preserved for clock entries; null for manual)
-    user_id:        e.userId || (_currentUser ? _currentUser.id : null),
+    // r412 (rule 90): an entry made FOR someone (crew clock) carries that person's login — or null when they have none —
+    // never the clicker's. Only an entry with no userId key at all (the person's own clock / timesheet) falls back to me.
+    user_id:        (Object.prototype.hasOwnProperty.call(e, 'userId') ? (e.userId || null) : (_currentUser ? _currentUser.id : null)),
     team_member_id: e.teamMemberId || null,
     clock_in:       e.clockIn || null,
     clock_out:      e.clockOut || null,

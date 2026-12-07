@@ -854,6 +854,9 @@ function qqCollectDraft(){
   };
 }
 function saveQQDraft(){
+  // r412: only an UNSAVED quote has a draft. A save clears the draft, but a draft save scheduled just before it (350 ms
+  // after the last keystroke) used to land afterwards → the next app start asked to "recover" an already-saved quote.
+  if (typeof _qqDirty !== 'undefined' && !_qqDirty) return;
   try{ localStorage.setItem(QQ_DRAFT_KEY, JSON.stringify(qqCollectDraft())); }catch(e){ console.warn('QQ draft save failed', e); }
 }
 function scheduleQQDraftSave(){
@@ -862,6 +865,7 @@ function scheduleQQDraftSave(){
   _qqDraftTimer = setTimeout(function(){ saveQQDraft(); }, 350);
 }
 function clearQQDraft(){
+  clearTimeout(_qqDraftTimer);   // r412: cancel a draft save still waiting to run
   try{ localStorage.removeItem(QQ_DRAFT_KEY); }catch(e){}
 }
 function qqHasRecoverableDraft(){
@@ -6419,7 +6423,7 @@ function renderTeam() {
     }
     return '<tr'+(isInactive?' style="opacity:.62"':'')+'>'+
       '<td style="font-weight:700;font-size:13px">'+escHtml(t.name||'')+'</td>'+
-      '<td style="font-size:12px;color:#546e7a">'+escHtml(t.role||'')+'</td>'+
+      '<td style="font-size:12px;color:#546e7a">'+escHtml(t.title||'')+'</td>'+   /* r412: the Job Title (was t.role = the access level) */
       '<td><span style="background:#e3f2fd;color:#1565c0;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700">'+escHtml(accessLbl)+'</span></td>'+
       '<td style="font-size:12px">'+escHtml(t.email||'—')+'</td>'+
       '<td class="team-rate-col">'+(canViewPay ? '$'+escHtml(String(t.rate||'0'))+'/hr' : '—')+'</td>'+

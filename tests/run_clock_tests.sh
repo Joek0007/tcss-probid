@@ -140,4 +140,5 @@ echo "── r408 a save during a sync still reaches the cloud ──"; node tes
 echo "── r409 step 5 client: refresh by permission, saved copy per person ──"; node tests/step5_client_cache_owner_r409.test.js
 echo "── r410 quotes follow the matrix; letterhead carries quote → WO → invoice ──"; node tests/quotes_matrix_letterhead_r410.test.js
 echo "── r411 made by the signed-in person; the bill belongs to whoever sends it ──"; node tests/signed_in_person_invoice_company_r411.test.js
+echo "── r412 clock a teammate; a technician sees their own time ──"; node tests/clock_teammate_own_records_r412.test.js
 echo "✅ all tests passed"

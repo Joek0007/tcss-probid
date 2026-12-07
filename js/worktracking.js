@@ -7914,6 +7914,16 @@ function selectCustomer(id) {
   var txEl=document.getElementById('qq-tx');
   if(txEl){ if(cust.taxExempt) txEl.value='0'; else if(cust.defaultTaxRate!=null) txEl.value=cust.defaultTaxRate; }
   closeCustomerDropdown();
+  // r412 (rule 67): picking the customer on a NEW quote (no number yet) puts it on that customer's company letterhead,
+  // the same rule as a quote started from the customer's profile or a lead. A saved quote keeps its letterhead.
+  (function(){
+    var _num = ((document.getElementById('qq-num')||{}).value||'').trim(), _qid = ((document.getElementById('qq-id')||{}).value||'').trim();
+    var _bs = document.getElementById('qq-brand');
+    if (!_num && !_qid && cust.ownerCo && _bs && _bs.value !== cust.ownerCo && Array.prototype.some.call(_bs.options, function(o){ return o.value === cust.ownerCo; }) && typeof _applyBrandPickerGate === 'function') {
+      _applyBrandPickerGate(cust.ownerCo);
+      var _lr = document.getElementById('qq-lr'); if (_lr && typeof companyLaborRate === 'function') _lr.value = companyLaborRate(cust.ownerCo, 'Standard');
+    }
+  })();
   // Fire office alert if scoped to quotes
   var isOffice = typeof _currentUser!=='undefined'&&_currentUser&&['owner','manager','back_office','estimator'].includes(_currentUser.role);
   var quoteAlert = (cust.moduleAlerts && cust.moduleAlerts.quote) || '';

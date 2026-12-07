@@ -992,6 +992,68 @@ async function _woReconcileOutsideWindow(list){
 
 // Map a time_entries DB row -> in-memory shape. Shared by the sync pull and on-demand
 // fetchers. (Delete-tombstone from DB.deletedIds is applied by the caller.)
+// r412: one mapper for a cloud work-day row → the local record (office full download AND a technician's own download).
+function _mapWorkDayRow(w){
+    return {
+      id: w.id, techName: w.tech_name||null, techId: w.tech_id||null, date: w.work_date||null,
+      totalPaidMins: w.total_paid_mins, onsiteMins: w.onsite_mins, travelMins: w.travel_mins,
+      breakMins: w.break_mins, lunchMins: w.lunch_mins, officeMins: w.office_mins,
+      ptoMins: w.pto_mins, vacationMins: w.vacation_mins, holidayMins: w.holiday_mins,
+      jobName: w.job_name||'', jobId: w.job_id||null, dayType: w.day_type||null,
+      approved: (w.approved!=null)?!!w.approved:undefined, approvedBy: w.approved_by||null,
+      lunchFlagged: !!w.lunch_flagged, hasManualEntries: !!w.has_manual_entries,
+      autoStopped: !!w.auto_stopped,  // r49: 24h runaway cap flag
+
+      corrected: !!w.corrected, corrections: w.corrections||null, events: w.events||null,
+      segments: w.segments||null,   // #2: per-destination hour breakdown
+      // r46: field-tech work note + its lock + audit (see _workDayToRow).
+      workNote: w.work_note||'', noteLocked: !!w.note_locked, noteAudit: w.note_audit||null,
+      // r48: day lock + processed-reopen + lock audit.
+      dayLocked: !!w.day_locked, payrollUnlocked: !!w.payroll_unlocked, lockAudit: w.lock_audit||null,
+      _synced: true   // r355: confirmed by the cloud
+    };
+}
+
+// r412 (Dawn 2026-12-06, 'clock a teammate … PT has no time showing'): a technician's phone never downloaded day
+// records or time entries (both sit in the office-only part of the sync), so My Hours / the timesheet showed only shifts
+// that phone clocked itself — time the office or a crew lead entered for them (team clock, manual entry, corrections) was
+// invisible to them. Download THIS person's own records (by name, last 60 days + any still-open entry) and merge them
+// the same way the office download does: cloud copy wins, never-sent local rows are kept, other people's rows untouched.
+async function _pullMyTimeRecords(delTime){
+  if (typeof _sb === 'undefined' || !_sb || typeof _currentUser === 'undefined' || !_currentUser) return;
+  var me = _currentUser.full_name || ''; if (!me) return;
+  var since = new Date(Date.now() - 60*86400000).toISOString().slice(0,10);
+  delTime = delTime || [];
+  var wd = await _sb.from('app_work_days').select('*').eq('tech_name', me).gte('work_date', since);
+  if (!wd.error && Array.isArray(wd.data)) {
+    var cloudIds = new Set(wd.data.map(function(w){ return String(w.id); }));
+    var keep = (DB.workDays||[]).filter(function(w){
+      if (!w || !w.id) return false;
+      if (w.techName !== me || (w.date && w.date < since)) return true;          // not in this download's range
+      return !cloudIds.has(String(w.id)) && _keepCloudMissing('app_work_days', w);  // r355: an unsent local row only
+    });
+    var mapped = wd.data.map(_mapWorkDayRow);
+    mapped.forEach(function(m){ if (m && m.id) _officeMarkSynced('app_work_days', m); });
+    DB.workDays = mapped.concat(keep);
+  }
+  var te1 = await _sb.from('time_entries').select('*').eq('tech_name', me).gte('entry_date', since);
+  var te2 = await _sb.from('time_entries').select('*').eq('tech_name', me).is('end_time', null);
+  if (!te1.error && !te2.error) {
+    var seen = {}, rows = [];
+    (te1.data||[]).concat(te2.data||[]).forEach(function(r){ if (!seen[r.id]) { seen[r.id] = 1; rows.push(r); } });
+    var tIds = new Set(rows.map(function(t){ return String(t.id); }));
+    var keepT = (DB.timeEntries||[]).filter(function(t){
+      if (!t || !t.id) return false;
+      if (tIds.has(String(t.id))) return false;
+      if (t.techName !== me) return true;                       // someone else's row on this device — untouched
+      return t._synced !== true;                                // mine: keep only never-sent rows
+    });
+    var mappedT = rows.map(function(t){ var m = _mapTimeRow(t); m._synced = true; if (delTime.indexOf(String(t.id)) >= 0) m.deleted = true; return m; });
+    mappedT.forEach(function(m){ if (m && m.id) _officeMarkSynced('time_entries', m); });
+    DB.timeEntries = mappedT.concat(keepT);
+  }
+}
+
 function _mapTimeRow(t){
   return {
     id: t.id,
@@ -2010,26 +2072,7 @@ async function _syncAllFromCloudImpl(silent) {
       else if (wdRows) {
         var cloudWdIds = new Set(wdRows.map(function(w){ return String(w.id); }));
         var localOnlyWd = (DB.workDays||[]).filter(function(w){ return w.id && !cloudWdIds.has(String(w.id)) && _keepCloudMissing('app_work_days', w); });   // r355
-        var _mappedWd = wdRows.map(function(w){
-          return {
-            id: w.id, techName: w.tech_name||null, techId: w.tech_id||null, date: w.work_date||null,
-            totalPaidMins: w.total_paid_mins, onsiteMins: w.onsite_mins, travelMins: w.travel_mins,
-            breakMins: w.break_mins, lunchMins: w.lunch_mins, officeMins: w.office_mins,
-            ptoMins: w.pto_mins, vacationMins: w.vacation_mins, holidayMins: w.holiday_mins,
-            jobName: w.job_name||'', jobId: w.job_id||null, dayType: w.day_type||null,
-            approved: (w.approved!=null)?!!w.approved:undefined, approvedBy: w.approved_by||null,
-            lunchFlagged: !!w.lunch_flagged, hasManualEntries: !!w.has_manual_entries,
-            autoStopped: !!w.auto_stopped,  // r49: 24h runaway cap flag
-
-            corrected: !!w.corrected, corrections: w.corrections||null, events: w.events||null,
-            segments: w.segments||null,   // #2: per-destination hour breakdown
-            // r46: field-tech work note + its lock + audit (see _workDayToRow).
-            workNote: w.work_note||'', noteLocked: !!w.note_locked, noteAudit: w.note_audit||null,
-            // r48: day lock + processed-reopen + lock audit.
-            dayLocked: !!w.day_locked, payrollUnlocked: !!w.payroll_unlocked, lockAudit: w.lock_audit||null,
-            _synced: true   // r355: confirmed by the cloud
-          };
-        });
+        var _mappedWd = wdRows.map(_mapWorkDayRow);   // r412: one shared mapper (office + a technician's own download)
         _mappedWd.forEach(function(m){ if(m&&m.id) _officeMarkSynced('app_work_days', m); });  // r76: seed changed-only baseline
         DB.workDays = _mappedWd.concat(localOnlyWd);
       }
@@ -2464,6 +2507,8 @@ async function _syncAllFromCloudImpl(silent) {
     } catch(e) { errors.push('rfqs: '+e.message); }
 
     } // r409: end full-office pull (part 3)
+    // r412: a technician gets their OWN day records + time entries (the full download above is office-only)
+    if (!_fullPull) { try { await _pullMyTimeRecords(delTime); } catch(e) { errors.push('my time records: '+(e.message||e)); } }
   }
 
   // r39 FIELD-TECH WORK ORDERS: helper_tech / lead_tech are intentionally excluded from the office

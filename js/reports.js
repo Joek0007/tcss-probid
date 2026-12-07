@@ -289,7 +289,7 @@ function getQData(id) {
     envLabel: envLabel,
     dt:  (document.getElementById('qq-dt')||{}).value || '',
     vu:  (document.getElementById('qq-vu')||{}).value || '',
-    rep: (document.getElementById('qq-rep')||{}).value || '',
+    rep: (document.getElementById('qq-rep')||{}).value || (existing ? '' : ((typeof _currentUser!=='undefined' && _currentUser && _currentUser.full_name) || '')),   // r412: a new quote with a blank rep = the signed-in person
     // r411: the rep's LOGIN id (rule 62: quotes use sales_rep_id as their assigned person) — a new quote takes the signed-in
     // person; an existing quote keeps the one it has.
     salesRepId: (existing && existing.salesRepId) || (existing ? null : ((typeof coActorId==='function') ? coActorId() : null)),

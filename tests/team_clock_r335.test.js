@@ -25,10 +25,11 @@ global._currentUser={ full_name:'Test Owner', id:'u1' };
 var pushedTE=[], pushedWD=[];
 global._pushTimeEntryToSupabase=function(e){ pushedTE.push(e.id); };
 global._pushWorkDayToCloud=function(d){ pushedWD.push(d.id+':'+d.totalPaidMins); };
-var els={ 'tc-team-tech':{value:'Marcus Pineda'}, 'tc-team-state':{innerHTML:''}, 'tc-team-actions':{innerHTML:''} };
+var els={ 'tc-team-tech':{value:'Marcus Pineda'}, 'tc-team-job':{value:'office', style:{}, innerHTML:''}, 'tc-team-state':{innerHTML:''}, 'tc-team-actions':{innerHTML:''} };   // r412: a work order (here Office / Shop) is now required
+global._tcPeople=[]; global._tcFillJobs=function(){};
 global.document={ getElementById:function(id){ return els[id]||null; } };
 load(field,['_tcNowHHMM','_tcHHMMtoMins','_tcYesterdayISO','_isOpenTeamEntry','_openTeamShifts','_findOpenTeamShift','_renderTeamClockState',
-  'teamClockIn','teamClockOut','_teamClockSplit','_isClockEntry','_manualDayId','_rebuildDaySummary','_pushManualDay']);
+  '_tcLoginIdFor','teamClockIn','teamClockOut','_teamClockSplit','_isClockEntry','_manualDayId','_rebuildDaySummary','_pushManualDay']);
 global._dayEditBlockMsg=function(){ return null; };
 
 // split math
