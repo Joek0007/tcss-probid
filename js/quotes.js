@@ -6246,6 +6246,33 @@ var _accessLabels = {
 // Build the Access Level <select> (#m-tmaccess) from ALL roles — built-ins plus any
 // custom role the owner added in Settings → Roles (getRoles() reads DB.settings.customRoles).
 // Any new role appears here automatically; no hardcoded list to maintain. Names only.
+// r423: what the Access Level box showed when the Edit form opened, and whether the owner changed it since.
+// Save changes a person's LOGIN role only when the owner actually changed the box (rule 99).
+var _tmAccessOpened = null, _tmAccessTouched = false;
+function _tmAccessChanged(){ return _tmAccessOpened === null || _tmAccessTouched; }
+// If the member has a login, show the login's role (the truth) — unless the owner already touched the box.
+function _tmShowLoginRole(t){
+  if (!t || !t.email || typeof _lookupLoginRole !== 'function') return;
+  var id = t.id;
+  _lookupLoginRole(t.email).then(function(role){
+    if (!role || _tmAccessTouched) return;
+    var idEl = document.getElementById('m-tmid'); if (!idEl || String(idEl.value) !== String(id)) return;   // another person opened since
+    var sel = document.getElementById('m-tmaccess'); if (!sel) return;
+    if ([].some.call(sel.options, function(o){ return o.value === role; })) { sel.value = role; _tmAccessOpened = role; }
+  });
+}
+function _lookupLoginRole(email){
+  if (!email || typeof _sb === 'undefined' || !_sb) return Promise.resolve(null);
+  var em = String(email).trim().toLowerCase();
+  function pick(rows){ var r = (rows||[]).find(function(x){ return String(x.email||'').trim().toLowerCase() === em; }); return r ? (r.role || null) : null; }
+  if (window._uapRows && _uapRows.length) { var hit = pick(_uapRows); if (hit) return Promise.resolve(hit); }
+  return _sb.rpc('list_user_profiles').then(function(res){
+    if (res && !res.error && res.data) { _uapRows = res.data; return pick(res.data); }
+    return null;
+  }).catch(function(){ return null; });
+}
+document.addEventListener('change', function(e){ if (e.target && e.target.id === 'm-tmaccess') _tmAccessTouched = true; }, true);
+
 function _populateAccessDropdown(selectedVal) {
   var sel = document.getElementById('m-tmaccess');
   if (!sel) return;
@@ -6799,6 +6826,7 @@ function newTeamMemberV2() {
   });
   var el=document.getElementById('m-tmrate');        if(el)  el.value=65;
   _populateAccessDropdown('helper_tech');
+  _tmAccessOpened = null; _tmAccessTouched = false;   // r423: a new member's level is always applied
   var sv=document.getElementById('m-tm-show-vacation');if(sv)sv.checked=false;
   var sp=document.getElementById('m-tm-show-pto');   if(sp)  sp.checked=false;
   var sms=document.getElementById('m-tm-sms-enabled'); if(sms) sms.checked=true;
@@ -6827,7 +6855,12 @@ function editTeamMemberV2(id) {
   sv('m-tmname',t.name); sv('m-tmrole',t.title||'');   /* r411: Job Title has its own field (was t.role = access level) */ sv('m-tmph',t.phone||''); sv('m-tmem',t.email||'');
   sv('m-tmrate',t.rate||65); sv('m-tmid',t.id); sv('m-tmhire',t.hireDate||'');
   sv('m-tm-invited',t.invitedAt||'');
-  _populateAccessDropdown(t.access||t.systemRole||'helper_tech');
+  // r423 (Addendum 4 rule 99): open on the person's REAL access level. Rows downloaded from the cloud carry only
+  // `role` (no access/systemRole) — the old fallback opened them on Helper Tech and a plain Save demoted the login.
+  var _tmOpenRole = t.access||t.systemRole||t.role||'helper_tech';
+  _populateAccessDropdown(_tmOpenRole);
+  _tmAccessOpened = _tmOpenRole; _tmAccessTouched = false;
+  _tmShowLoginRole(t);
   var sv2=document.getElementById('m-tm-show-vacation'); if(sv2) sv2.checked=!!t.showVacation;
   var sp=document.getElementById('m-tm-show-pto');       if(sp)  sp.checked=!!t.showPTO;
   var sms2=document.getElementById('m-tm-sms-enabled'); if(sms2) sms2.checked=(t.smsEnabled!==false);
@@ -6929,6 +6962,7 @@ async function _syncLoginRoleFromTeam(data) {
   try {
     if (!_sb || !data || !data.email) return;
     if (!(_currentUser && _currentUser.role==='owner')) return;      // role change is owner-only
+    if (typeof _tmAccessChanged === 'function' && !_tmAccessChanged()) return;   // r423: box not changed → login role untouched
     var role = data.access || data.systemRole;
     if (_LOGIN_ROLES.indexOf(role) < 0) return;                       // custom/legacy: roster only
     var res = await _sb.rpc('set_role_by_email', { p_email: data.email, p_role: role });

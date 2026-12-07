@@ -150,4 +150,5 @@ echo "── r419 POs + vendors enforced ──"; node tests/perm_po_r419.test.j
 echo "── r420 late download keeps local write ──"; node tests/late_download_keeps_local_write_r420.test.js
 echo "── r421 contracts + managed services enforced ──"; node tests/perm_ctr_ms_r421.test.js
 echo "── r422 inventory + price catalog enforced ──"; node tests/perm_inv_r422.test.js
+echo "── r423 Team edit keeps the real role ──"; node tests/team_edit_keeps_role_r423.test.js
 echo "✅ all tests passed"
