@@ -122,9 +122,14 @@ function _ctSortVal(c, f){
   }
   return '';
 }
+// r421 (Addendum 4 rule 97): contract buttons follow the central matrix; the database enforces the same keys.
+function _ctrCan(k){ return typeof hasPermission !== 'function' || hasPermission(k); }
+
 function renderContracts() {
   var list = document.getElementById('contract-list');
   if (!list) return;
+  var _cNew = document.querySelector('#page-contracts [onclick="openNewContract()"]'); if (_cNew) _cNew.style.display = _ctrCan('contract.edit') ? '' : 'none';   // r421
+  var _cDel = _ctrCan('contract.delete');
 
   var search = ((document.getElementById('contract-search')||{}).value||'').trim().toLowerCase();
   var fType  = (document.getElementById('contract-filter-type')||{}).value||'';
@@ -175,7 +180,7 @@ function renderContracts() {
         +(c.dateExpires?'<div style="color:'+(isExpiringSoon?'#c62828':'#90a4ae')+'">Exp: '+c.dateExpires+(isExpiringSoon?' ⚠':'')+'</div>':'')
       +'</div>'
       +'<div style="font-size:11px;color:#1565c0">'+(wo?escHtml(wo.woNumber||''):'')+'</div>'
-      +'<div style="font-size:18px;font-weight:700;color:#90a4ae;cursor:pointer" onclick="event.stopPropagation();contractMenu(\''+escHtml(c.id)+'\')">⋮</div>'
+      +(_cDel?'<div style="font-size:18px;font-weight:700;color:#90a4ae;cursor:pointer" onclick="event.stopPropagation();contractMenu(\''+escHtml(c.id)+'\')">⋮</div>':'<div></div>')
     +'</div>';
   }).join('');
 
@@ -184,6 +189,7 @@ function renderContracts() {
 
 // ── Open new contract modal ────────────────────────────────────────────────────
 function openNewContract() {
+  if (!_ctrCan('contract.edit')) { showToast('You can view contracts but not change them (no "Create / Edit Legal Contracts" permission)','error',4000); return; }   // r421
   _contractCurrentId = null;
   _contractOpenedStatus = null;
   document.getElementById('contract-modal-title').textContent = 'New Contract';
@@ -231,7 +237,8 @@ function openContractModal(id) {
   _populateContractParentSelect(c.parentContractId);
   document.getElementById('contract-co-section').style.display = c.type==='change_order'?'':'none';
   document.getElementById('contract-print-btn').style.display = '';
-  var _snb = document.getElementById('contract-savenew-btn'); if (_snb) _snb.style.display = '';
+  var _snb = document.getElementById('contract-savenew-btn'); if (_snb) _snb.style.display = _ctrCan('contract.edit') ? '' : 'none';
+  var _csv = document.querySelector('#modal-contract [onclick="saveContract()"]'); if (_csv) _csv.style.display = _ctrCan('contract.edit') ? '' : 'none';   // r421: view only without contract.edit
   openModal('modal-contract');
   // Prev/next arrows — step through contracts by number
   if (typeof showDocNav === 'function') showDocNav('contract', id, openContractModal, null, 'modal-contract');
@@ -277,6 +284,7 @@ function contractTypeChanged() {
 
 // ── Save contract ──────────────────────────────────────────────────────────────
 async function saveContract() {
+  if (!_ctrCan('contract.edit')) { showToast('You can view contracts but not change them (no "Create / Edit Legal Contracts" permission)','error',4000); return; }   // r421
   var type   = document.getElementById('contract-type').value;
   var client = document.getElementById('contract-client').value.trim();
   if (!type || !client) { showToast('Type and Client are required','warning',2500); return; }
@@ -334,6 +342,7 @@ async function saveContract() {
 // id + number — the way you "use" a template without consuming it. A template cloned this
 // way becomes a draft; signed/executed dates are cleared (a fresh contract isn't signed yet).
 function duplicateContract() {
+  if (!_ctrCan('contract.edit')) { showToast('You can view contracts but not change them (no "Create / Edit Legal Contracts" permission)','error',4000); return; }   // r421
   var type   = document.getElementById('contract-type').value;
   var client = document.getElementById('contract-client').value.trim();
   if (!type || !client) { showToast('Type and Client are required','warning',2500); return; }
@@ -375,7 +384,7 @@ function duplicateContract() {
 async function contractMenu(id) {
   var c = (DB.contracts||[]).find(function(x){return x.id===id;});
   if (!c) return;
-  if (typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()) { showToast('Only owner, manager, or office staff can delete contracts','error'); return; }
+  if (!_ctrCan('contract.delete')) { showToast('You do not have permission to delete contracts','error'); return; }   // r421: the matrix, not role names
   if (!(await showConfirm('Delete contract '+c.number+'? This cannot be undone.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.contracts = (DB.contracts||[]).filter(function(x){return x.id!==id;});
   // Single-writer delete: tombstone here, then hand off to pushAllToCloud, which performs

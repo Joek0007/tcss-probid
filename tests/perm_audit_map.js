@@ -70,8 +70,10 @@ const MAP = {
   po_attachments:      { module: 'Purchase orders',  select: K('page.purchaseorders'), insert: ANY('po.attach_field', 'po.edit'), update: (e, r) => e('page.purchaseorders', r) && (e('po.review_slips', r) || e('po.edit', r)), delete: ALL('page.purchaseorders', 'po.delete') },
   // vendors: read by anyone whose work uses the vendor pickers (Vendors page, POs, RFQs, WO parts, inventory) — not techs (Joe 12/07).
   vendors:             { module: 'Vendors',          select: V_SEE, insert: K('vendor.edit'), update: (e, r) => V_SEE(e, r) && (e('vendor.edit', r) || e('vendor.delete', r)), delete: (e, r) => V_SEE(e, r) && e('vendor.delete', r) },
-  contracts:           { module: 'Legal contracts',  select: K('page.contracts'), insert: K('contract.edit'), update: K('contract.edit'), delete: K('contract.delete') },
-  recurring_contracts: { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: K('ms.edit'),       delete: K('ms.delete') },
+  // r421: changing / deleting needs to SEE it too (Postgres reads the row first)
+  contracts:           { module: 'Legal contracts',  select: K('page.contracts'), insert: K('contract.edit'), update: ALL('page.contracts', 'contract.edit'), delete: ALL('page.contracts', 'contract.delete') },
+  recurring_contracts: { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: ALL('page.recurring', 'ms.edit'),       delete: ALL('page.recurring', 'ms.delete') },
+  recurring_invoices:  { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: ALL('page.recurring', 'ms.edit'),       delete: ALL('page.recurring', 'ms.delete') },
   inventory:           { module: 'Inventory',        select: K('page.inventory'), insert: K('inventory.edit'), update: K('inventory.edit'), delete: K('inventory.edit') },
   // another person's time (your own is always yours)
   time_entries:        { module: 'Time',             select: K('time.viewall'), insert: ANY('time.clockteam', 'time.correct'), update: K('time.correct'), delete: K('time.correct') },
@@ -105,6 +107,10 @@ const WO_EXTRA = [
   { t: 'purchase_orders', a: 'select', assigned: true, rule: (e, r) => e('page.purchaseorders', r) || (e('po.attach_field', r) && e('page.workorders', r)) },
   { t: 'vendors',      a: 'vendor_off',    rule: (e, r) => V_SEE(e, r) && e('vendor.delete', r) },
   { t: 'vendors',      a: 'vendor_rename', rule: (e, r) => V_SEE(e, r) && e('vendor.edit', r) },
+  // r421 — another company's contract / managed-service contract is the owner's; running billing needs the page AND "Edit Managed Services"
+  { t: 'contracts',           a: 'select', co: 'DCC', rule: (e, r) => r === 'owner' },
+  { t: 'recurring_contracts', a: 'select', co: 'DCC', rule: (e, r) => r === 'owner' },
+  { t: 'recurring_contracts', a: 'can_bill', rule: (e, r) => e('page.recurring', r) && e('ms.edit', r) },
 ];
 
 const PERSON_CASES = [
@@ -126,6 +132,10 @@ const PERSON_CASES = [
   { t: 'vendors', a: 'vendor_off', role: 'manager', ov: { 'vendor.delete': false } },
   { t: 'po_attachments', a: 'insert', role: 'helper_tech', ov: { 'po.attach_field': false } },
   { t: 'vendors', a: 'select', role: 'lead_tech', ov: { 'page.vendors': true } },   // a tech granted the Vendors page sees them
+  { t: 'contracts', a: 'delete', role: 'back_office', ov: { 'contract.delete': true } },            // r421
+  { t: 'recurring_contracts', a: 'delete', role: 'back_office', ov: { 'ms.delete': true } },
+  { t: 'recurring_contracts', a: 'can_bill', role: 'manager', ov: { 'ms.edit': false } },
+  { t: 'contracts', a: 'update', role: 'project_manager', ov: { 'contract.edit': true } },
 ];
 
 function buildCases(saved){

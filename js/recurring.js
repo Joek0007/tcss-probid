@@ -372,6 +372,7 @@ function _rcAutobillOn(){ return !!((DB.settings||{}).msAutobillOn); }
 // automatic run produce identical TAXED drafts into the tray and share the same no-double-bill guard
 // (ms_billing_log). Replaces the old client-side executeBillingRun (no tax, mailto). Nothing is emailed.
 async function rcGenerateNow(){
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   if (typeof _sb==='undefined' || !_sb){ if(typeof showToast==='function') showToast('Offline — can’t generate right now','warning',2800); return; }
   var today = (typeof getTodayISO==='function') ? getTodayISO() : new Date().toISOString().slice(0,10);
   if (!(await showConfirm('Generate draft invoices for every contract due as of today?\n\nThey land in the Ready-to-Send tray for review — nothing is emailed to a client.', { title:'Generate invoices', okLabel:'Generate' }))) return;   // r370: in-app dialog
@@ -511,6 +512,7 @@ async function _sendMSInvoice(inv, opts){
 
 // Build the list for a send, then open the confirmation dialog.
 function rcOpenSendConfirm(mode){
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   var ready=_rcReadyInvoices().filter(function(i){return i.status==='draft';});
   var list = (mode==='selected') ? ready.filter(function(i){return _rcSelected[i.id];}) : ready;
   if(!list.length){ if(typeof showToast==='function') showToast(mode==='selected'?'Nothing selected':'Nothing ready to send','info',2000); return; }
@@ -576,6 +578,7 @@ function rcSetSandbox(on){
 }
 
 async function rcDoSend(){
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   if(_rcSendInFlight) return;
   var list=(_rcPendingSend||[]).slice();
   if(!list.length){ _rcCloseSendConfirm(); return; }
@@ -706,7 +709,11 @@ function _rcSortVal(c, f){
   }
   return '';
 }
+// r421 (Addendum 4 rule 97): Managed Services buttons follow the central matrix; the database enforces the same keys.
+function _msCan(k){ return typeof hasPermission !== 'function' || hasPermission(k); }
+
 function renderRecurring() {
+  ['openNewRC()','rcGenerateNow()'].forEach(function(f){ var b=document.querySelector('#page-recurring [onclick="'+f+'"]'); if(b) b.style.display=_msCan('ms.edit')?'':'none'; });   // r421
   try {
     _rcCheckExpirations();
     var list = document.getElementById('rc-list');
@@ -796,7 +803,7 @@ function renderRecurring() {
 
       row.className = 'rc-list-row';
       row.dataset.rcid = c.id;
-      row.draggable = true;
+      row.draggable = _msCan('ms.edit');   // r421: reordering is an edit
       row.style.cssText = 'display:grid;grid-template-columns:24px 80px 1fr 120px 90px 110px 110px 110px 90px 80px 24px;padding:10px 16px;border-bottom:1px solid #f0f4f8;align-items:center;cursor:pointer;background:'+(dnb?'#fffde7':'');
 
       row.onmouseover = function(){ this.style.background='#f0f4ff'; };
@@ -823,7 +830,7 @@ function renderRecurring() {
         +'<div style="font-size:12px;font-weight:700;color:#2e7d32">$'+yearly.toFixed(2)+'</div>'
         +'<div style="font-size:11px;color:'+(c.contractEnd&&c.contractEnd<today?'#c62828':'#546e7a')+'">'+(c.contractEnd||'Open')+'</div>'
         +'<div><span style="background:'+stColor+'22;color:'+stColor+';padding:3px 8px;border-radius:5px;font-size:10px;font-weight:700;text-transform:capitalize">'+(c.status||'')+'</span></div>'
-        +'<div style="color:#90a4ae;font-size:16px;cursor:pointer" onclick="event.stopPropagation();rcMenu(\''+c.id+'\');">\u22EE</div>';
+        +(_msCan('ms.delete')?'<div style="color:#90a4ae;font-size:16px;cursor:pointer" onclick="event.stopPropagation();rcMenu(\''+c.id+'\');">\u22EE</div>':'<div></div>');
 
       wrap.appendChild(row);
     });
@@ -864,6 +871,7 @@ function _rcNextDates(c, count) {
 
 // ── Open new/edit modal ────────────────────────────────────────────────────────
 function openNewRC() {
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   _rcCurrentId = null;
   // Populate type select
   var rcTypeSel = document.getElementById('rc-type');
@@ -896,6 +904,7 @@ function openNewRC() {
 function openRCModal(id) {
   var c = (DB.recurringContracts||[]).find(function(x){return x.id===id;});
   if (!c) return;
+  var _rsv = document.querySelector('#modal-rc [onclick="saveRC()"]'); if (_rsv) _rsv.style.display = _msCan('ms.edit') ? '' : 'none';   // r421: view only without ms.edit
   _rcCurrentId = id;
   _rcLineItems = (c.lineItems||[]).map(function(i){return Object.assign({},i);});
   if (!_rcLineItems.length) _rcLineItems = [{id:'li-'+Date.now(),desc:'',qty:1,unitPrice:0}];
@@ -1050,6 +1059,7 @@ function _rcUpdateTermBadge(){
 }
 
 async function saveRC() {
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   var client = document.getElementById('rc-client').value.trim();
   var type   = document.getElementById('rc-type').value;
   if (!client || !type) { showToast('Client and Type are required','warning',2500); return; }
@@ -1106,7 +1116,7 @@ async function saveRC() {
 async function rcMenu(id) {
   var c = (DB.recurringContracts||[]).find(function(x){return x.id===id;});
   if (!c) return;
-  if (typeof _canDeleteOfficeRecords==='function' && !_canDeleteOfficeRecords()) { showToast('Only owner, manager, or office staff can delete contracts','error'); return; }
+  if (!_msCan('ms.delete')) { showToast('You do not have permission to delete managed services','error'); return; }   // r421: the matrix, not role names
   if (!(await showConfirm('Delete managed service contract '+c.number+' for '+c.client+'?\nThis cannot be undone.', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   DB.recurringContracts = (DB.recurringContracts||[]).filter(function(x){return x.id!==id;});
   // Single-writer delete: tombstone + hand off to pushAllToCloud (reliable .select('id')
@@ -1123,6 +1133,7 @@ async function rcMenu(id) {
 
 // ── BILLING RUN ────────────────────────────────────────────────────────────────
 function openBillingRun() {
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   var today = getTodayISO();
   document.getElementById('rc-run-date').value = today;
   // Default invoice date to 1st of current month
@@ -1256,6 +1267,7 @@ function rcRunUpdateTotal() {
 
 // ── Execute billing run ────────────────────────────────────────────────────────
 async function executeBillingRun() {
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   var runDate = document.getElementById('rc-run-date').value;
   if (!runDate) { showToast('Select a run date','warning',2000); return; }
   // Warn about contracts with no invoicing email
@@ -1654,6 +1666,7 @@ function renderMSSettings() {
 }
 
 function _saveMSSettings() {
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   if (!DB.msSettings) DB.msSettings = {};
   saveDB();
   if (typeof _pushSettingsToSupabase === 'function') _pushSettingsToSupabase();
@@ -2264,6 +2277,7 @@ function rcDrop(e, targetId) {
 
 // ── Do Not Bill toggle ────────────────────────────────────────────────────────
 function rcToggleDoNotBill(id) {
+  if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   var c = (DB.recurringContracts||[]).find(function(x){return x.id===id;});
   if (!c) return;
   c.doNotBill = !c.doNotBill;

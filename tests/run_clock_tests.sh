@@ -148,4 +148,5 @@ echo "── r416 work orders enforced ──"; node tests/perm_wo_r416.test.js
 echo "── r418 invoices enforced ──"; node tests/perm_inv_r418.test.js
 echo "── r419 POs + vendors enforced ──"; node tests/perm_po_r419.test.js
 echo "── r420 late download keeps local write ──"; node tests/late_download_keeps_local_write_r420.test.js
+echo "── r421 contracts + managed services enforced ──"; node tests/perm_ctr_ms_r421.test.js
 echo "✅ all tests passed"
