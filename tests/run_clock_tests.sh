@@ -141,4 +141,5 @@ echo "── r409 step 5 client: refresh by permission, saved copy per person �
 echo "── r410 quotes follow the matrix; letterhead carries quote → WO → invoice ──"; node tests/quotes_matrix_letterhead_r410.test.js
 echo "── r411 made by the signed-in person; the bill belongs to whoever sends it ──"; node tests/signed_in_person_invoice_company_r411.test.js
 echo "── r412 clock a teammate; a technician sees their own time ──"; node tests/clock_teammate_own_records_r412.test.js
+echo "── r413 double clock warnings ──"; node tests/double_clock_warning_r413.test.js
 echo "✅ all tests passed"

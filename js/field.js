@@ -1017,7 +1017,7 @@ function updateClockUI(){
   if(jobWrap)jobWrap.style.display=(_clockState.status==='out'||_clockState.status==='at_homebase')?'block':'none';
   if(daySumm)daySumm.style.display=_clockState.status!=='out'?'grid':'none';
   if(punchCard)punchCard.style.display=_clockState.todayEvents.length?'block':'none';
-  if(_clockState.status==='out'){var el=document.getElementById('clock-timer-display');if(el)el.textContent='0:00:00';}
+  if(_clockState.status==='out'){var el=document.getElementById('clock-timer-display');if(el)el.textContent='0:00:00';var _lb=document.getElementById('clock-timer-label');if(_lb)_lb.textContent='Start your day';}   // r413: label was left at the last state (e.g. "At Base") after End Day / Undo
   if(!btnGrid) return;
 
   // Build next-job options for a multi-job day (excludes the current destination).
@@ -1096,6 +1096,7 @@ function updateClockUI(){
   }
   _renderClockHours();
   renderPunchLog();
+  _renderTeamDupWarn(btnGrid);   // r413
 }
 
 function renderPunchLog(){
@@ -1721,6 +1722,32 @@ function _findOpenTeamShift(techName){
   // r335: today first, then a shift still open from before midnight (was today-only → an overnight shift could not be clocked out).
   return mine.find(function(e){ return e.date===today; }) || mine.find(function(e){ return e.date===yest; });
 }
+// r413 (found verifying r412 on staging: Test Tech's own clock was running AND a crew-clock shift was open — nothing warned):
+// while this person's OWN clock runs and someone also has them on the crew clock, say so on their screen — one must stop.
+function _renderTeamDupWarn(btnGrid){
+  try {
+    var old = document.getElementById('clock-team-dup-warn'); if (old) old.remove();
+    if (!btnGrid || _clockState.status === 'out' || typeof _findOpenTeamShift !== 'function' || !_currentUser) return;
+    var ts = _findOpenTeamShift(_currentUser.full_name); if (!ts) return;
+    var d = document.createElement('div'); d.id = 'clock-team-dup-warn';
+    d.style.cssText = 'background:#fff3e0;border:1px solid #ffb74d;border-radius:10px;padding:12px 14px;margin:0 0 10px;font-size:14px;color:#e65100;line-height:1.45';
+    d.innerHTML = '<b>⚠ You\'re on two clocks.</b> '+escHtml(ts.addedBy||'A teammate')+' also has you on the crew clock since '+escHtml(_tcFmt12(ts.startTime))+(ts.woLabel?' ('+escHtml(ts.woLabel)+')':'')+
+      '. The same time would count twice — end your own day, or ask them to clock you out.';
+    btnGrid.parentNode.insertBefore(d, btnGrid);
+  } catch(e){}
+}
+// r413: is this person already clocked in on their OWN phone? (an open clock session started in the last 24 hours)
+async function _tcOwnClockOpen(name){
+  try {
+    if (typeof _sb === 'undefined' || !_sb) return null;
+    var since = new Date(Date.now() - 24*3600000).toISOString();
+    var lid = _tcLoginIdFor(name);
+    var q = _sb.from('clock_sessions').select('id,clock_in_at,job_name,user_name,user_id').is('clock_out_at', null).gte('clock_in_at', since);
+    q = lid ? q.or('user_id.eq.'+lid+',user_name.eq.'+JSON.stringify(String(name))) : q.eq('user_name', name);
+    var r = await q.order('clock_in_at', { ascending:false }).limit(1);
+    return (r && !r.error && r.data && r.data[0]) || null;
+  } catch(e){ return null; }
+}
 // r412: the work orders a teammate can be clocked onto — their own assigned open WOs first, then Office / Shop, then every
 // other open work order (the crew lead may be on a job the person isn't assigned to yet).
 function _tcFillJobs(tech){
@@ -1789,7 +1816,7 @@ function _renderTeamClockState(){
     actEl.innerHTML = '<button class="btn btn-success" style="width:100%" onclick="teamClockIn()">Clock '+escHtml(tech)+' In Now</button>';
   }
 }
-function teamClockIn(){
+async function teamClockIn(){   // r413: async — checks the teammate's own clock first
   if (typeof hasPermission==='function' && !hasPermission('time.clockteam')) { showToast('You do not have permission to clock the team','error'); return; }
   var tech = (document.getElementById('tc-team-tech')||{}).value||'';
   if (!tech){ showToast('Select a teammate','error'); return; }
@@ -1802,6 +1829,13 @@ function teamClockIn(){
   var _isOffice = (_job === 'office');
   var _wo = _isOffice ? null : (DB.workOrders||[]).find(function(w){ return String(w.id)===String(_job); });
   var _woLbl = _isOffice ? 'Office / Shop' : (_wo ? ((_wo.woNumber||'') + (_wo.description ? ' · '+(typeof htmlToPlain==='function'?htmlToPlain(_wo.description):_wo.description).slice(0,60) : '')) : '');
+  // r413: already clocked in on their own phone? Clocking them in too would count the same time twice.
+  var _own = await _tcOwnClockOpen(tech);
+  if (_own) {
+    var _ownAt = new Date(_own.clock_in_at); var _ownHHMM = String(_ownAt.getHours()).padStart(2,'0')+':'+String(_ownAt.getMinutes()).padStart(2,'0');
+    if (!(await showConfirm(tech+' is already clocked in on their own phone since '+_tcFmt12(_ownHHMM)+(_own.job_name?' ('+_own.job_name+')':'')+'. Clocking them in here too would count the same time twice.\n\nClock them in anyway?', { title:'Already on the clock', okLabel:'Clock in anyway', cancelLabel:'Cancel' }))) return;
+  }
+  if (_findOpenTeamShift(tech)){ showToast(tech+' is already clocked in','warning'); return; }   // checked again after the wait
   var adder = _currentUser ? _currentUser.full_name : 'Unknown';
   var now = new Date().toISOString();
   var entry = {

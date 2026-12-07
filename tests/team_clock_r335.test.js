@@ -11,7 +11,7 @@ let pass=0, fail=0;
 function ok(n,c){ if(c){pass++;console.log('  ✓ '+n);} else {fail++;console.log('  ✗ '+n);} }
 function slice(src,name){ var i=src.indexOf('function '+name+'('); if(i<0) throw new Error('missing '+name); var d=0,j=src.indexOf('{',i);
   for(;j<src.length;j++){ if(src[j]==='{')d++; else if(src[j]==='}'&&--d===0)break; } return src.slice(i,j+1); }
-function load(src,names){ names.forEach(function(n){ eval('global.'+n+'='+slice(src,n).replace(/^function \w+/,'function')); }); }
+function load(src,names){ names.forEach(function(n){ var i=src.indexOf('function '+n+'('); var pre=(src.slice(Math.max(0,i-6),i)==='async ')?'async ':''; eval('global.'+n+'='+pre+slice(src,n).replace(/^function \w+/,'function')); }); }   // r413: keep async
 console.log('── r335 Clock Teammate ──');
 
 var TODAY='2026-12-04', NOW='00:20';
