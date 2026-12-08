@@ -38,26 +38,20 @@ function run(state, opts){
   return { html: box.innerHTML, api, calls };
 }
 (async () => {
+  // r441 (Joe + Dawn): one place to clock — the work order only says where he is, plus "Go to Time Clock".
   let r = run({ status: 'out' }, {});
-  ok('clocked out → "Start my day & go to this job"', /Start my day &amp; go to this job/.test(r.html) && /woClockGo\(\)/.test(r.html), r.html);
-  await r.api.woClockGo();
-  ok('… which starts the day with this job to travel to next', r.calls.length === 1 && r.calls[0][0] === 'start' && r.calls[0][1].id === 'wo-1' && /WO-9 · Change out UPS — Reeds Jewelers/.test(r.calls[0][1].name), JSON.stringify(r.calls));
-  r = run({ status: 'at_homebase' }, {}); await r.api.woClockGo();
-  ok('at base → "Travel to this job" → the clock\'s own travel step for this WO', /Travel to this job/.test(r.html) && r.calls[0][0] === 'travel' && r.calls[0][1] === 'wo-1');
-  r = run({ status: 'office', jobId: 'office' }, {});
-  ok('working at the office → "Travel to this job"', /Travel to this job/.test(r.html));
-  r = run({ status: 'traveling', jobId: 'wo-1', travelOutStart: new Date() }, {}); await r.api.woClockArrive();
-  ok('traveling to THIS job → "Arrived on site" → the clock\'s arrive step', /Arrived on site/.test(r.html) && r.calls[0][0] === 'arrive');
-  r = run({ status: 'onsite', jobId: 'wo-1', onsiteStart: new Date() }, {}); await r.api.woClockLeave();
-  ok('on site at THIS job → "On site since…" + "Leave site"', /On site since/.test(r.html) && /Leave site/.test(r.html) && r.calls[0][0] === 'leave');
+  ok('clocked out → "Not clocked in" + Go to Time Clock, no clock buttons', /Not clocked in/.test(r.html) && /Go to Time Clock/.test(r.html) && !/woClock(Go|Arrive|Leave)\(/.test(r.html), r.html);
+  r = run({ status: 'traveling', jobId: 'wo-1', travelOutStart: new Date() }, {});
+  ok('driving to THIS job → says so, no Arrive button here', /Driving here since/.test(r.html) && !/Arrived on site/.test(r.html));
+  r = run({ status: 'onsite', jobId: 'wo-1', onsiteStart: new Date() }, {});
+  ok('on site at THIS job → "On site here since…", no Leave button here', /On site here since/.test(r.html) && !/Leave site/.test(r.html));
   r = run({ status: 'onsite', jobId: 'wo-2', jobName: 'WO-8 job' }, {});
-  ok('on the clock for ANOTHER job → says so, no clock-in button (switch on the Time Clock)', /On the clock for WO-8 job/.test(r.html) && !/woClockGo/.test(r.html));
-  r = run({ status: 'lunch', jobId: 'wo-1' }, {});
-  ok('on lunch → says so', /On lunch/.test(r.html) && !/woClockGo/.test(r.html));
+  ok('on the clock for ANOTHER job → says which', /On the clock at WO-8 job/.test(r.html));
+  r = run({ status: 'returning', jobId: 'wo-1' }, {});
+  ok('after Leave site → "Heading back to base" (r440 said "switch jobs")', /Heading back to base/.test(r.html) && !/switch jobs/.test(r.html));
   ok('every state offers the Time Clock page', /goPage\('field'\)/.test(run({ status: 'out' }, {}).html));
   ok('closed work order → nothing', run({ status: 'out' }, { locked: true }).html === '');
   ok('no "Clock In / Out" permission → nothing', run({ status: 'out' }, { noClock: true }).html === '');
-
   ok('Start Day can carry the job to travel to (and ignores an onclick event)', /async function doStartDay\(afterJob\)/.test(field) && /if \(afterJob && \(typeof afterJob !== 'object' \|\| !afterJob\.id\)\) afterJob = null;/.test(field) && /if \(afterJob && typeof _beginTravel === 'function'\) _beginTravel\(afterJob\.id, afterJob\.name\);/.test(field));
   ok('the open work order follows every clock change', /function updateClockUI\(\)\{\s*try \{ if \(typeof _woClockRender === 'function'\) _woClockRender\(\); \}/.test(field) && /_woClockRender\(\);   \/\/ r440/.test(wo));
 

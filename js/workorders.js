@@ -1371,7 +1371,7 @@ function _applyWOPermissions(){
           if(!document.getElementById('wo-fieldonly-note')){
             var note=document.createElement('div'); note.id='wo-fieldonly-note';
             note.style.cssText='background:#e3f2fd;border:1px solid #bbdefb;border-radius:8px;padding:7px 12px;margin:0 0 10px;font-size:12.5px;color:#0d47a1';
-            note.textContent='ℹ You can change the status, log your work, check off the checklist and run timers. The job details are set by the office.';
+            note.textContent='ℹ You can change the status, write your field log and check off the checklist. Those save on their own, no Save button needed. The job details are set by the office.';
             var body=_wm.querySelector('.modal-body')||_wm; body.insertBefore(note, body.firstChild);
           }
         }
@@ -2760,7 +2760,7 @@ function renderWOLaborTab(woId) {
   var html = '<div style="margin-bottom:16px">';
 
   if (!entries.length) {
-    html += '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No labor logged yet. Use the timers at the bottom or add a manual entry.</div>';
+    html += '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No labor logged yet. Time from the Time Clock shows here; the office can add a manual entry.</div>';
     html += '<button class="btn btn-outline btn-sm" onclick="addWOLaborEntry()">+ Add Manual Entry</button>';
     return html + '</div>';
   }
@@ -2962,19 +2962,20 @@ function _woClockRender(){
   var wo = _woCurrentId && (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   var canClock = (typeof hasPermission!=='function') || hasPermission('time.clock');
   if (!wo || (typeof _isWOLocked==='function' && _isWOLocked(wo)) || !canClock || typeof _clockState==='undefined') { box.innerHTML=''; return; }
+  // r441 (Joe + Dawn): ONE place to clock — the Time Clock front screen. The work order only says where he is.
   var st = _clockState.status || 'out';
   var here = (typeof _clockCurrentWOId==='function') && _clockCurrentWOId() === wo.id;
-  var btn = function(cls, fn, label){ return '<button class="btn '+cls+' btn-sm" onclick="'+fn+'">'+label+'</button>'; };
-  var note = function(t){ return '<span style="font-size:12px;font-weight:700;color:#1565c0">'+escHtml(t)+'</span>'; };
-  var clockLink = btn('btn-ghost', "closeModal('modal-work-order');goPage('field')", '⏱ Time Clock');
-  var h = '';
-  if (st === 'out') h = btn('btn-success', 'woClockGo()', '▶ Start my day &amp; go to this job');
-  else if (st === 'at_homebase' || st === 'office') h = btn('btn-success', 'woClockGo()', '🚗 Travel to this job');
-  else if (here && st === 'traveling') h = note('🚗 Traveling here since '+_woClockFmt(_clockState.travelOutStart)) + btn('btn-success', 'woClockArrive()', '📍 Arrived on site');
-  else if (here && st === 'onsite') h = note('📍 On site since '+_woClockFmt(_clockState.onsiteStart)) + btn('btn-outline', 'woClockLeave()', 'Leave site');
-  else if (st === 'break' || st === 'lunch') h = note(st === 'lunch' ? '🍔 On lunch' : '☕ On break');
-  else h = note('On the clock for ' + (_clockState.jobName || 'another job') + ' — switch jobs on the Time Clock');
-  box.innerHTML = h + clockLink;
+  var note = function(t){ return '<span id="wo-clock-note" style="font-size:12px;font-weight:700;color:#1565c0">'+escHtml(t)+'</span>'; };
+  var t;
+  if (st === 'out') t = 'Not clocked in';
+  else if (here && st === 'traveling') t = '🚗 Driving here since '+_woClockFmt(_clockState.travelOutStart);
+  else if (here && st === 'onsite') t = '📍 On site here since '+_woClockFmt(_clockState.onsiteStart);
+  else if (here && (st === 'break' || st === 'lunch')) t = (st === 'lunch' ? '🍽 At lunch' : '⏸ On break')+' (this job)';
+  else if (st === 'returning') t = '🚗 Heading back to base';
+  else if (st === 'at_homebase') t = '🏠 At base';
+  else if (st === 'office') t = '🏢 Working at the office';
+  else t = 'On the clock at ' + (_clockState.jobName || 'another job');
+  box.innerHTML = note(t) + '<button class="btn btn-ghost btn-sm" onclick="closeModal(\'modal-work-order\');goPage(\'field\')">⏱ Go to Time Clock</button>';
 }
 async function woClockGo(){
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; }); if (!wo) return;

@@ -68,7 +68,7 @@ ok('dispatch.js carries ?v=r416 or later', _num((html.match(/js\/dispatch\.js\?v
 const wo = R('js/workorders.js');
 const ap = (wo.match(/function _applyWOPermissions\(\)\{[\s\S]*?\n\}/) || [''])[0];
 ok('no Edit WO Details → Save, site, team and company controls hidden/disabled', /\[onclick\*="saveWorkOrder"\],\[onclick\*="woSaveSiteFromWO"\],\[onclick\*="openTeamModal"\],\[onclick\*="woRemoveTech"\]/.test(ap) && /getElementById\('wo-co'\)/.test(ap));
-ok('…with a plain note of what they CAN do; note removed for editors', /wo-fieldonly-note/.test(ap) && /You can change the status, log your work/.test(ap) && /_n\.remove\(\)/.test(ap));
+ok('…with a plain note of what they CAN do; note removed for editors', /wo-fieldonly-note/.test(ap) && /You can change the status, write your field log/.test(ap) && /_n\.remove\(\)/.test(ap));
 ok('workorders.js carries ?v=r416 or later', _num((html.match(/js\/workorders\.js\?v=([a-z0-9]+)/)||[])[1]) >= 416);
 const _wo2 = R('js/workorders.js');
 ok('screen: parts form only with wo.parts_manage; otherwise "set Part(s) Needed + comment"', /!hasPermission\('wo\.parts_manage'\)/.test(_wo2) && /Need a part\? Set the status to <b>Part\(s\) Needed<\/b>/.test(_wo2));

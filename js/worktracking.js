@@ -7077,6 +7077,24 @@ function resolveLunchFlag(flagId, action) {
 // doNextJob / break+lunch / day_end) so a RESTORED day matches exactly what the tech had.
 // No DOM, no _sb here — so it can be unit-tested directly.
 function _reconstructClockState(events){
+// r441: an Undo never deletes a punch — it adds a closing punch noted "UNDO:". Drop that punch AND the one it
+// undid (the latest earlier break_start / lunch_start / job_change / return_office / clock_out), so the day
+// replays as if the mistaken tap never happened (no 0-minute lunch that trips the lunch flag, no stray travel).
+  var _CLOCK_UNDO_PAIRS = { break_end:['break_start'], lunch_end:['lunch_start'], clock_in:['job_change','return_office','clock_out'] };
+  function _clockDropUndone(events){
+  var out=[];
+  (events||[]).forEach(function(e){
+    var type=e.event_type||e.type, note=String(e.note||'');
+    if (note.indexOf('UNDO:')===0 && _CLOCK_UNDO_PAIRS[type]){
+      for (var i=out.length-1;i>=0;i--){
+        var t=out[i].event_type||out[i].type;
+        if (_CLOCK_UNDO_PAIRS[type].indexOf(t)>=0){ out.splice(i,1); return; }
+      }
+    }
+    out.push(e);
+  });
+  return out;
+}
   var s = {
     status:'out', sessionId:null, dayStart:null, homebaseStart:null,
     travelOutStart:null, travelOutMins:0, onsiteStart:null, onsiteMins:0,
@@ -7091,7 +7109,7 @@ function _reconstructClockState(events){
     s.breakStart=null; s.breakMins=0; s.lunchStart=null; s.lunchMins=0; s.lunchCount=0; s.onsiteBreakBase=0;
     s.sessionId=null; s.returnTo='base'; s.todayEvents=[]; s.homebaseStart=null; s.dayEnded=false;
   }
-  (events||[]).forEach(function(e){
+  _clockDropUndone(events||[]).forEach(function(e){
     var t = ms(e.timestamp);
     switch(e.event_type){
       case 'day_start':
@@ -7196,7 +7214,7 @@ async function restoreClockSession(opts){
     var floor=new Date(now.getFullYear(),now.getMonth(),now.getDate(),0,0,0,0).getTime();
     if (sess && sess.clock_in_at){ var ci=new Date(sess.clock_in_at).getTime()-60*60000; if(ci<floor) floor=ci; }
     var evRes = await _sb.from('time_events')
-      .select('event_type,timestamp,job_id,job_name,session_id')
+      .select('event_type,timestamp,job_id,job_name,session_id,note')
       .eq('user_id',uid).gte('timestamp', new Date(floor).toISOString())
       .order('timestamp',{ascending:true});
     if (evRes.error){ console.warn('[Clock restore] events error', evRes.error.message); return; }

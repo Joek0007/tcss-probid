@@ -378,7 +378,7 @@ async function doReturnToOffice(){
       return;
     }
     clearGeoAlert();
-    var now=new Date();
+    _clockSnapForUndo(); var now=new Date();
     _clockState.onsiteMins+=Math.round((now-(_clockState.onsiteStart||now))/60000);
     _clockState.travelBackStart=now; _clockState.returnTo='office';
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{status:'returning'}});
@@ -386,6 +386,7 @@ async function doReturnToOffice(){
     await logTimeEvent('return_office',lat,lng,acc,geo.reason==='out_of_range'?'Outside geofence':null);
     _clockState.status='returning';onClockStateChange('returning');
     _clockState.todayEvents.push({type:'return_office',time:now,lat:lat,lng:lng,label:'Left site — returning to office'});
+    _clockArmUndo('leave','Heading back to the office');   // r441
     updateClockUI();startClockTimer();
     showToast('Heading back to the office','success');
   });
@@ -445,13 +446,14 @@ async function doLeaveOnSite(){
       return;
     }
     clearGeoAlert();
-    var now=new Date();
+    _clockSnapForUndo(); var now=new Date();
     _clockState.onsiteMins+=Math.round((now-_clockState.onsiteStart)/60000);
-    _clockState.travelBackStart=now;
+    _clockState.travelBackStart=now; _clockState.returnTo='base';
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{status:'returning'}});
     await logTimeEvent('clock_out',lat,lng,acc,geo.reason==='out_of_range'?'Outside geofence':null);
     _clockState.status='returning';onClockStateChange('returning');
     _clockState.todayEvents.push({type:'clock_out',time:now,lat:lat,lng:lng,label:'Left Job Site',flagged:geo.reason==='out_of_range'});
+    _clockArmUndo('leave','Heading back to base');   // r441
     updateClockUI();showToast('Clocked out — traveling back','info');
   });
 }
@@ -873,13 +875,13 @@ function _writeClockSegmentEntries(destSegs, capTotalMins){
 }
 
 // NEXT JOB — Done at current site, heading to another job
-async function doNextJob(){
+async function doNextJob(pickId, pickName){   // r441: the "Where are you headed?" cards pass the job straight in
   var sel=document.getElementById('clock-next-job-select');
-  var nextId=sel?sel.value:'';
-  var nextName=sel&&sel.selectedIndex>0?sel.options[sel.selectedIndex].text:'';
+  var nextId=(typeof pickId==='string'&&pickId)?pickId:(sel?sel.value:'');
+  var nextName=(typeof pickId==='string'&&pickId)?(pickName||''):(sel&&sel.selectedIndex>0?sel.options[sel.selectedIndex].text:'');
   if(!nextId){showToast('Please select your next job','warning');return;}
   getGPS(async function(lat,lng,acc){
-    var now=new Date();
+    _clockSnapForUndo(); var now=new Date();
     _clockState.onsiteMins+=Math.round((now-(_clockState.onsiteStart||now))/60000);
     var prev=_clockState.jobName;
     _clockState.jobId=nextId;_clockState.jobName=nextName;
@@ -891,6 +893,7 @@ async function doNextJob(){
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{job_id:nextId,job_name:nextName,status:'traveling'}});
     await logTimeEvent('job_change',lat,lng,acc,'Left '+prev+' → '+nextName);
     _clockState.todayEvents.push({type:'job_change',time:now,lat:lat,lng:lng,label:'Left '+prev+' → '+nextName,jobId:nextId,jobName:nextName});
+    _clockArmUndo('leave','Heading to '+nextName);   // r441
     updateClockUI();startClockTimer();
     showToast('Heading to '+nextName,'success');
   });
@@ -956,9 +959,9 @@ function submitLunchFlag(){
 }
 
 // BREAK & LUNCH
-async function doBreakStart(){var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.breakStart=now;_clockState.status='break';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'on_break'}).eq('id',_clockState.sessionId);await logTimeEvent('break_start',null,null,null);_clockState.todayEvents.push({type:'break_start',time:now,label:'Break Started'});updateClockUI();showToast('Break started','info');}
+async function doBreakStart(){_clockSnapForUndo();var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.breakStart=now;_clockState.status='break';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'on_break'}).eq('id',_clockState.sessionId);await logTimeEvent('break_start',null,null,null);_clockState.todayEvents.push({type:'break_start',time:now,label:'Break Started'});_clockArmUndo('break','Break started');updateClockUI();showToast('Break started','info');}
 async function doBreakEnd(){var now=new Date();_clockState.breakMins+=Math.round((now-_clockState.breakStart)/60000);_clockState.breakStart=null;_clockState.status=_clockState.resumeStatus||'onsite';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'clocked_in',break_minutes:_clockState.breakMins}).eq('id',_clockState.sessionId);await logTimeEvent('break_end',null,null,null);_clockState.todayEvents.push({type:'break_end',time:now,label:'Break Ended'});updateClockUI();showToast('Back on the clock','success');}
-async function doLunchStart(){var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.lunchStart=now;_clockState.status='lunch';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'at_lunch'}).eq('id',_clockState.sessionId);await logTimeEvent('lunch_start',null,null,null);_clockState.todayEvents.push({type:'lunch_start',time:now,label:'Lunch Started'});updateClockUI();showToast('Lunch started','info');}
+async function doLunchStart(){_clockSnapForUndo();var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.lunchStart=now;_clockState.status='lunch';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'at_lunch'}).eq('id',_clockState.sessionId);await logTimeEvent('lunch_start',null,null,null);_clockState.todayEvents.push({type:'lunch_start',time:now,label:'Lunch Started'});_clockArmUndo('lunch','Lunch started');updateClockUI();showToast('Lunch started','info');}
 async function doLunchEnd(){
   getGPS(async function(lat,lng,acc){
     var now=new Date();
@@ -1005,6 +1008,122 @@ function formatMs(ms){var s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600)
 function formatMinutes(mins){var h=Math.floor(mins/60),m=mins%60;return h+'h '+m+'m';}
 
 // UI UPDATE
+// ── r441 "Chocolate" (Joe 12/08, Dawn + Lisa picked it): on site = Break · Lunch · Leave site.
+// Leave site asks "Where are you headed?" (another job, or home base). Break, Lunch and every Leave-site
+// choice get a 5-minute Undo. An Undo never deletes a punch (time_events are append-only): it adds a
+// closing event noted "UNDO:" and puts the screen back exactly as before; the day replay
+// (_reconstructClockState → _clockDropUndone) drops the undone pair so a reload reads the same.
+// The Undo bar lives on this device only — after a page reload it is gone (the office corrects then).
+var CLOCK_UNDO_MS = 5 * 60 * 1000;
+var _clockUndo = null;          // {kind, label, at, after:{status, jobId}, snap}
+var _clockUndoSnap = null;      // state captured just before the action
+var _clockLeavePick = false;    // "Where are you headed?" is showing (screen only — no punch yet)
+var _clockUndoBusy = false;
+function _clockSnapForUndo(){
+  var c=_clockState;
+  _clockUndoSnap = { status:c.status, jobId:c.jobId, jobName:c.jobName, onsiteStart:c.onsiteStart, onsiteMins:c.onsiteMins,
+    travelOutStart:c.travelOutStart, travelBackStart:c.travelBackStart, returnTo:c.returnTo, onsiteBreakBase:c.onsiteBreakBase,
+    resumeStatus:c.resumeStatus, breakStart:c.breakStart, lunchStart:c.lunchStart, evCount:(c.todayEvents||[]).length };
+}
+function _clockArmUndo(kind, label){
+  if (!_clockUndoSnap) return;
+  _clockUndo = { kind:kind, label:label, at:Date.now(), after:{ status:_clockState.status, jobId:_clockState.jobId }, snap:_clockUndoSnap };
+  _clockUndoSnap = null; _clockLeavePick = false;
+}
+function _clockUndoLeftMs(){
+  var u=_clockUndo; if (!u) return 0;
+  if (_clockState.status!==u.after.status || _clockState.jobId!==u.after.jobId) return 0;   // he has moved on — nothing to undo
+  return Math.max(0, CLOCK_UNDO_MS - (Date.now()-u.at));
+}
+async function undoClockAction(){
+  var u=_clockUndo;
+  if (_clockUndoBusy || !u || _clockUndoLeftMs()<=0){ _clockUndo=null; updateClockUI(); return; }
+  _clockUndoBusy=true;
+  try {
+    var c=_clockState, s=u.snap, now=new Date();
+    var endType = u.kind==='break' ? 'break_end' : (u.kind==='lunch' ? 'lunch_end' : 'clock_in');
+    // put the clock back first, so the closing punch carries the job he is back at
+    c.status=s.status; c.jobId=s.jobId; c.jobName=s.jobName; c.onsiteStart=s.onsiteStart; c.onsiteMins=s.onsiteMins;
+    c.travelOutStart=s.travelOutStart; c.travelBackStart=s.travelBackStart; c.returnTo=s.returnTo; c.onsiteBreakBase=s.onsiteBreakBase;
+    c.resumeStatus=s.resumeStatus; c.breakStart=s.breakStart; c.lunchStart=s.lunchStart;
+    if (typeof onClockStateChange==='function') onClockStateChange(c.status);
+    await logTimeEvent(endType, null, null, null, 'UNDO: '+u.label+' by mistake');
+    var sessPatch = { status: (c.status==='onsite'||c.status==='office') ? 'clocked_in' : c.status };
+    if (u.kind==='leave') { sessPatch.job_id=c.jobId; sessPatch.job_name=c.jobName; }
+    if (c.sessionId) await _clockSubmit({ kind:'session_update', id:c.sessionId, patch:sessPatch });
+    c.todayEvents = (c.todayEvents||[]).slice(0, s.evCount);   // the undone punch drops off today's list
+    _clockUndo=null;
+    updateClockUI(); startClockTimer();
+    showToast('Undone — '+u.label.toLowerCase()+' never happened','success');
+  } catch(e){ console.warn('[Clock] undo', e); showToast('Could not undo — ask the office to correct it','error'); }
+  finally { _clockUndoBusy=false; }
+}
+function _clockUndoBarHtml(){
+  var left=_clockUndoLeftMs(); if (!left) return '';
+  clearTimeout(window._clockUndoTimer);
+  window._clockUndoTimer = setTimeout(function(){ updateClockUI(); }, Math.min(left, 15000) + 300);
+  var m=Math.floor(left/60000), sec=Math.floor((left%60000)/1000);
+  return '<div id="clock-undo-bar" style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#263238;color:#fff;border-radius:12px;padding:12px 14px;margin-top:10px">'+
+    '<span style="font-weight:700;font-size:14px">'+escHtml(_clockUndo.label)+'</span>'+
+    '<button type="button" onclick="undoClockAction()" style="background:none;border:none;color:#ffd54f;font-weight:800;font-size:15px;cursor:pointer;padding:6px 4px">UNDO <span style="font-weight:600;font-size:12px">('+m+':'+String(sec).padStart(2,'0')+' left)</span></button></div>';
+}
+// Tap cards for picking a job: today's scheduled jobs first, then the rest; a search box when there are more than 5.
+function _clockJobSort(jobs){
+  var today=(typeof getTodayISO==='function')?getTodayISO():new Date().toISOString().split('T')[0];
+  return jobs.slice().sort(function(a,b){
+    var at=(a.scheduledDate===today)?0:1, bt=(b.scheduledDate===today)?0:1;
+    if (at!==bt) return at-bt;
+    return String(a.scheduledDate||'9999').localeCompare(String(b.scheduledDate||'9999'));
+  });
+}
+function _clockJobCardsHtml(jobs, onPick, selectedId, boxId){
+  var today=(typeof getTodayISO==='function')?getTodayISO():new Date().toISOString().split('T')[0];
+  jobs=_clockJobSort(jobs);
+  var search = jobs.length>5 ? '<input type="search" placeholder="Search your jobs…" aria-label="Search your jobs" oninput="_clockFilterCards(this.value,\''+boxId+'\')" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cfd8dc;border-radius:10px;font-size:14px;margin-bottom:8px">' : '';
+  return search+'<div id="'+boxId+'" style="display:flex;flex-direction:column;gap:8px">'+jobs.map(function(j){
+    var on = selectedId && j.id===selectedId;
+    var when = j.scheduledDate===today ? 'Today' : (j.scheduledDate ? 'Scheduled '+j.scheduledDate : '');
+    var hay = (_fieldJobLabel(j)+' '+(j.customer||'')+' '+(j.address||'')).toLowerCase();
+    return '<button type="button" class="clock-jobcard" data-hay="'+escHtml(hay)+'" onclick="'+onPick+'(\''+escHtml(j.id)+'\')" '+
+      'style="text-align:left;width:100%;min-height:56px;padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;'+
+      (on?'border:2px solid #1565c0;background:#e3f2fd;':'border:2px solid #cfd8dc;background:#fff;')+'">'+
+      '<div style="font-size:14px;font-weight:800;color:#0d1b2a">'+escHtml(_fieldJobLabel(j))+'</div>'+
+      '<div style="font-size:12px;color:#455a64">'+escHtml([j.customer, j.address].filter(Boolean).join(' · '))+'</div>'+
+      (when?'<div style="font-size:11px;font-weight:700;color:#1565c0;margin-top:2px">'+escHtml(when)+'</div>':'')+
+    '</button>';
+  }).join('')+'</div>';
+}
+function _clockFilterCards(q, boxId){
+  q=(q||'').toLowerCase().trim(); var box=document.getElementById(boxId); if(!box) return;
+  Array.prototype.forEach.call(box.querySelectorAll('.clock-jobcard'), function(b){ b.style.display = (!q || (b.getAttribute('data-hay')||'').indexOf(q)>=0) ? '' : 'none'; });
+}
+// Start-of-day / office pick: tapping a card selects it (the hidden drop-down keeps the value doStartTravel reads).
+function clockPickJob(id){
+  var selId = _clockState.status==='office' ? 'clock-office-job-select' : 'clock-job-select';
+  var sel=document.getElementById(selId);
+  if (sel){
+    if (!Array.prototype.some.call(sel.options, function(o){ return o.value===id; })){
+      var j=_getMyAssignedJobs().find(function(x){ return x.id===id; });
+      var o=document.createElement('option'); o.value=id; o.text=j?(_fieldJobLabel(j)+(j.customer?' — '+j.customer:'')):id; sel.appendChild(o);
+    }
+    sel.value=id;
+  }
+  window._clockPickedJobId=id;
+  updateClockUI();
+}
+// Leave site → "Where are you headed?"
+function clockLeaveOpen(){ _clockLeavePick=true; updateClockUI(); }
+function clockLeaveCancel(){ _clockLeavePick=false; updateClockUI(); }
+function clockLeaveToJob(id){
+  var j=_getMyAssignedJobs().find(function(x){ return x.id===id; });
+  if (!j){ showToast('That work order is no longer on your list','warning'); return; }
+  doNextJob(id, _fieldJobLabel(j)+(j.customer?' — '+j.customer:''));
+}
+function clockLeaveHome(){
+  if (_clockState.outOfTown) doLeaveOnSite();   // hotel base: the day ends when he gets there
+  else doReturnToOffice();                      // the office: on arrival he picks End day or keep working
+}
+
 function updateClockUI(){
   try { if (typeof _woClockRender === 'function') _woClockRender(); } catch(_e){}   // r440: an open work order shows the same clock
   var dot=document.getElementById('clock-dot');
@@ -1028,6 +1147,9 @@ function updateClockUI(){
   if(txt)txt.textContent=s.text;
   // Job wrap — show when out (to select job) or at_homebase (to pick a work order before traveling)
   if(jobWrap)jobWrap.style.display=(_clockState.status==='out'||_clockState.status==='at_homebase')?'block':'none';
+  // r441: the drop-down is replaced by tap cards; it stays in the page (hidden) as the value doStartTravel reads.
+  var _jsel=document.getElementById('clock-job-select');
+  if(_jsel){ _jsel.style.display='none'; var _jl=_jsel.previousElementSibling; if(_jl&&!_jl.id) _jl.style.display='none'; }
   if(daySumm)daySumm.style.display=_clockState.status!=='out'?'grid':'none';
   if(punchCard)punchCard.style.display=_clockState.todayEvents.length?'block':'none';
   if(_clockState.status==='out'){var el=document.getElementById('clock-timer-display');if(el)el.textContent='0:00:00';var _lb=document.getElementById('clock-timer-label');if(_lb)_lb.textContent='Start your day';}   // r413: label was left at the last state (e.g. "At Base") after End Day / Undo
@@ -1058,9 +1180,14 @@ function updateClockUI(){
   else if(_clockState.status==='at_homebase'){
     // #2 — the destination choice at the start of the day: stay and work at the office, or travel to
     // a work order (pick it in the selector above). No one has to fake a trip to work at the office.
+    var _hjobs=_getMyAssignedJobs(), _hsel=document.getElementById('clock-job-select'), _hpick=(_hsel&&_hsel.value)||'';
     btnGrid.innerHTML=
-      '<button class="clock-btn clock-in" onclick="doWorkAtOffice()" style="grid-column:1/-1;background:#00897b"><span class="btn-icon">🏢</span>Work at the Office</button>'+
-      '<button class="clock-btn clock-in" onclick="doStartTravel()" style="grid-column:1/-1;margin-top:8px"><span class="btn-icon">🚗</span>Travel to a Work Order</button>'+
+      (_hjobs.length
+        ? '<div style="grid-column:1/-1"><div style="font-size:11px;font-weight:800;color:#546e7a;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Your jobs</div>'+
+            _clockJobCardsHtml(_hjobs,'clockPickJob',_hpick,'clock-home-cards')+'</div>'+
+          '<button class="clock-btn clock-in" onclick="doStartTravel()" style="grid-column:1/-1;margin-top:8px;background:#1565c0"'+(_hpick?'':' disabled')+'><span class="btn-icon">🚗</span>'+(_hpick?'Drive to this job':'Tap a job above')+'</button>'
+        : '<div style="grid-column:1/-1;font-size:13px;color:#607d8b;padding:6px 0">No work orders are assigned to you right now.</div>')+
+      '<button class="clock-btn clock-in" onclick="doWorkAtOffice()" style="grid-column:1/-1;margin-top:8px;background:#00897b"><span class="btn-icon">🏢</span>Work at the Office</button>'+
       (_undoStartLeftMs() > 0 ? '<button id="clock-undo-start" class="btn btn-outline" onclick="undoStartDay()" style="grid-column:1/-1;margin-top:10px;width:100%">↩ Started by mistake? Undo</button>' : '');   // r412 (Dawn)
     if (_undoStartLeftMs() > 0) { clearTimeout(window._undoStartTimer); window._undoStartTimer = setTimeout(function(){ if (_clockState.status==='at_homebase') updateClockUI(); }, _undoStartLeftMs() + 500); }
   }
@@ -1070,21 +1197,35 @@ function updateClockUI(){
     btnGrid.innerHTML=
       '<button class="clock-btn break-start" onclick="doBreakStart()"><span class="btn-icon">⏸</span>Break</button>'+
       '<button class="clock-btn lunch-start" onclick="doLunchStart()"><span class="btn-icon">🍽</span>Lunch</button>'+
-      (officeJobOpts? officeJobSel+'<button class="clock-btn" onclick="doStartTravel()" style="background:#e3f2fd;color:#1565c0;border:2.5px solid #90caf9;grid-column:1/-1;min-height:72px;font-size:16px"><span class="btn-icon">🚗</span>Travel to a Work Order</button>':'')+
+      (officeJobOpts? '<div style="display:none">'+officeJobSel+'</div>'+
+         '<div style="grid-column:1/-1;margin-top:6px"><div style="font-size:11px;font-weight:800;color:#546e7a;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Go to a work order</div>'+
+           _clockJobCardsHtml(allJobs,'clockPickJob',window._clockPickedJobId||'','clock-office-cards')+'</div>'+
+         '<button class="clock-btn" onclick="doStartTravel()" style="background:#1565c0;color:#fff;grid-column:1/-1;min-height:64px;font-size:16px"'+(window._clockPickedJobId?'':' disabled')+'><span class="btn-icon">🚗</span>'+(window._clockPickedJobId?'Drive to this job':'Tap a job above')+'</button>':'')+
       '<button class="clock-btn clock-out" onclick="doArriveBack()" style="grid-column:1/-1;margin-top:4px"><span class="btn-icon">🏁</span>End Day</button>';
+    var _osel=document.getElementById('clock-office-job-select'); if(_osel&&window._clockPickedJobId) _osel.value=window._clockPickedJobId;   // r441: the card pick survives a re-draw
   }
   else if(_clockState.status==='traveling'){
     btnGrid.innerHTML='<button class="clock-btn clock-in" style="grid-column:1/-1;background:#1565c0" id="btn-arrive-site" onclick="doArriveOnSite()"><span class="btn-icon">📍</span>Arrive On Site — Clock In</button>';
   }
+  else if(_clockState.status==='onsite' && _clockLeavePick){
+    // r441 — "Where are you headed?": another job, or home base. Nothing is punched until he picks.
+    var _base = _clockState.outOfTown ? 'Your hotel (out-of-town base)' : 'The office';
+    btnGrid.innerHTML=
+      '<div style="grid-column:1/-1;font-size:18px;font-weight:800;color:#0d1b2a">Where are you headed?</div>'+
+      (otherJobs.length
+        ? '<div style="grid-column:1/-1"><div style="font-size:11px;font-weight:800;color:#546e7a;margin:6px 0;text-transform:uppercase;letter-spacing:.5px">Another work order</div>'+
+            _clockJobCardsHtml(otherJobs,'clockLeaveToJob','','clock-leave-cards')+'</div>'
+        : '')+
+      '<div style="grid-column:1/-1;font-size:11px;font-weight:800;color:#546e7a;margin-top:8px;text-transform:uppercase;letter-spacing:.5px">Home base</div>'+
+      '<button class="clock-btn" onclick="clockLeaveHome()" style="grid-column:1/-1;background:#e0f2f1;color:#00564d;border:2px solid #80cbc4;min-height:64px;flex-direction:column;align-items:flex-start;text-align:left"><span style="font-size:16px;font-weight:800">🏠 Back to home base</span><span style="font-size:12px;font-weight:600">'+escHtml(_base)+'</span></button>'+
+      '<button type="button" class="btn btn-ghost" onclick="clockLeaveCancel()" style="grid-column:1/-1;margin-top:6px;width:100%">Cancel — stay on site</button>';
+  }
   else if(_clockState.status==='onsite'){
+    // r441 — Chocolate: three big buttons. Leave site asks where he is headed.
     btnGrid.innerHTML=
       '<button class="clock-btn break-start" onclick="doBreakStart()"><span class="btn-icon">⏸</span>Break</button>'+
       '<button class="clock-btn lunch-start" onclick="doLunchStart()"><span class="btn-icon">🍽</span>Lunch</button>'+
-      (nextJobOpts
-        ? nextJobSel+'<button class="clock-btn" onclick="doNextJob()" style="background:#e3f2fd;color:#1565c0;border:2.5px solid #90caf9;grid-column:1/-1;min-height:80px;font-size:16px"><span class="btn-icon">➡️</span>Go to Next Job</button>'
-        : '')+
-      '<button class="clock-btn" onclick="doReturnToOffice()" style="grid-column:1/-1;margin-top:4px;background:#e0f2f1;color:#00695c;border:2px solid #80cbc4"><span class="btn-icon">🏢</span>Return to the Office</button>'+
-      '<button class="clock-btn clock-out" onclick="doLeaveOnSite()" style="grid-column:1/-1;margin-top:4px"><span class="btn-icon">🚗</span>Leave Site — End Day</button>';
+      '<button class="clock-btn" onclick="clockLeaveOpen()" style="grid-column:1/-1;background:#1565c0;color:#fff;min-height:80px;font-size:18px"><span class="btn-icon">🚗</span>Leave site</button>';
   }
   else if(_clockState.status==='break'){
     btnGrid.innerHTML='<button class="clock-btn break-end" style="grid-column:1/-1" onclick="doBreakEnd()"><span class="btn-icon">▶️</span>End Break — Back to Work</button>';
@@ -1094,10 +1235,15 @@ function updateClockUI(){
   }
   else if(_clockState.status==='returning'){
     // #2 — the "arrived" action lands where the tech is headed: back at the office to keep working, or home to end the day.
+    // r441 (Joe): arriving at the office he chooses — end the day, or keep working there. A hotel base ends the day.
     btnGrid.innerHTML=(_clockState.returnTo==='office')
-      ? '<button class="clock-btn clock-in" onclick="doArriveAtOffice()" style="grid-column:1/-1;background:#00897b"><span class="btn-icon">🏢</span>Arrived at the Office</button>'
+      ? '<button class="clock-btn clock-out" onclick="doArriveBack()" style="grid-column:1/-1"><span class="btn-icon">🏁</span>Arrived — End day</button>'+
+        '<button class="clock-btn clock-in" onclick="doArriveAtOffice()" style="grid-column:1/-1;margin-top:8px;background:#00897b"><span class="btn-icon">🏢</span>Arrived — keep working at the office</button>'
       : '<button class="clock-btn clock-in" onclick="doArriveBack()" style="grid-column:1/-1;background:#1565c0"><span class="btn-icon">🏁</span>Arrived Back — End Day</button>';
   }
+  if(_clockState.status!=='onsite') _clockLeavePick=false;
+  if(_clockState.status!=='office') window._clockPickedJobId=null;
+  btnGrid.insertAdjacentHTML('beforeend', _clockUndoBarHtml());   // r441: 5-minute Undo
   // "Open Work Order — Field Log" shortcut for the job the tech is clocked into.
   var woLinkEl=document.getElementById('clock-wo-link');
   if(woLinkEl){
@@ -1199,7 +1345,7 @@ function _paintFieldLogsDue(myName, today){
       return !logs.some(function(l){ return l.log_date===today && l.tech_name===myName; });
     }).map(function(id){
       var wo = (DB.workOrders||[]).find(function(w){ return w.id===id; });
-      return { id:id, num: wo?(wo.woNumber||'Work Order'):'Work Order', desc: wo?(wo.description||''):'' };
+      return { id:id, num: wo?(wo.woNumber||'Work Order'):'Work Order', desc: wo?((typeof stripHtmlToText==='function'?stripHtmlToText(wo.description):String(wo.description||'').replace(/<[^>]*>/g,' '))||''):'' };   // r441: was raw HTML (<p>)
     });
     if (!missing.length){ el.style.display='none'; el.innerHTML=''; return; }
     el.style.display='block';
