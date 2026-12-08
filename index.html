@@ -1824,41 +1824,41 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <span id="ds-rp-ytd"     onclick="setRevWonPeriod('ytd')"     title="Fiscal year to date"      style="cursor:pointer;font-size:9px;font-weight:800;color:#fff;background:#2e7d32;padding:2px 6px;border-radius:8px">YTD</span>
       </div>
     </div>
-    <div class="dash-stat-tile blue" onclick="goPage('workorders')">
+    <div class="dash-stat-tile blue" data-needs-perm="page.workorders" onclick="goPage('workorders')">
       <div class="dash-stat-icon">🔧</div>
       <div class="dash-stat-val" id="ds-active-jobs">0</div>
       <div class="dash-stat-lbl">Open Work Orders</div>
     </div>
-    <div class="dash-stat-tile purple" onclick="goPage('field')">
+    <div class="dash-stat-tile purple" data-needs-perm="time.clockteam" onclick="goPage('field')">
       <div class="dash-stat-icon">👷</div>
       <div class="dash-stat-val" id="ds-clocked-in">0</div>
       <div class="dash-stat-lbl">Clocked In</div>
     </div>
-    <div class="dash-stat-tile teal" onclick="goPage('worktracking')">
+    <div class="dash-stat-tile teal" data-needs-perm="page.worktracking" onclick="goPage('worktracking')">
       <div class="dash-stat-icon">✅</div>
       <div class="dash-stat-val" id="ds-wt-pct">—</div>
       <div class="dash-stat-lbl">Avg Project %</div>
     </div>
-    <div class="dash-stat-tile orange" onclick="goPage('tools')">
+    <div class="dash-stat-tile orange" data-needs-perm="page.tools" onclick="goPage('tools')">
       <div class="dash-stat-icon">🔩</div>
       <div class="dash-stat-val" id="ds-tools-out">0</div>
       <div class="dash-stat-lbl">Tools Out</div>
     </div>
-    <div class="dash-stat-tile red" onclick="goPage('quotes')">
+    <div class="dash-stat-tile red" data-needs-perm="quote.view" onclick="goPage('quotes')">
       <div class="dash-stat-icon">📅</div>
       <div class="dash-stat-val" id="ds-followups">0</div>
       <div class="dash-stat-lbl">Follow-Ups Due</div>
     </div>
-    <div class="dash-stat-tile" onclick="goPage('timesheet')">
+    <div class="dash-stat-tile" data-needs-perm="time.approveflag" onclick="goPage('timesheet')">
       <div class="dash-stat-icon">⚠</div>
       <div class="dash-stat-val" id="ds-flags">0</div>
       <div class="dash-stat-lbl">Open Flags</div>
     </div>
-    <div class="dash-stat-tile" onclick="goPage('workorders')" style="cursor:pointer">
+    <div class="dash-stat-tile" data-needs-perm="page.workorders" onclick="goPage('workorders')" style="cursor:pointer">
       <div class="dash-stat-icon">🔨</div>
       <div id="ds-wo-tile"><div class="dash-stat-val">—</div><div class="dash-stat-lbl">OPEN WOs</div></div>
     </div>
-    <div class="dash-stat-tile ds-rfq-tile" onclick="goPage('rfq')" style="cursor:pointer">
+    <div class="dash-stat-tile ds-rfq-tile" data-needs-perm="page.rfq" onclick="goPage('rfq')" style="cursor:pointer">
       <div class="dash-stat-icon">📝</div>
       <div id="ds-rfq-tile"><div class="dash-stat-val">0</div><div class="dash-stat-lbl">RFQs Awaiting</div></div>
     </div>
@@ -1871,7 +1871,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     <div class="dash-col-left">
 
       <!-- Field Activity -->
-      <div class="card dash-card" id="dash-field-card">
+      <div class="card dash-card" id="dash-field-card" data-needs-perm="time.clockteam">
         <div class="dash-card-head">
           <span class="dash-card-title">👷 Field Activity</span>
           <span>
@@ -1892,7 +1892,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       </div>
 
       <!-- Active Jobs -->
-      <div class="card dash-card">
+      <div class="card dash-card" data-needs-perm="page.workorders">
         <div class="dash-card-head">
           <span class="dash-card-title">🔧 Open Work Orders</span>
           <button class="btn btn-ghost btn-sm" onclick="goPage('workorders')">All Work Orders →</button>
@@ -1928,7 +1928,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       </div>
 
       <!-- Project Progress -->
-      <div class="card dash-card" id="dash-wt-card">
+      <div class="card dash-card" id="dash-wt-card" data-needs-perm="page.worktracking">
         <div class="dash-card-head">
           <span class="dash-card-title">✅ Project Progress</span>
           <button class="btn btn-ghost btn-sm" onclick="goPage('worktracking')">All Projects →</button>
@@ -1948,7 +1948,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       </div>
 
       <!-- Tools Overview -->
-      <div class="card dash-card">
+      <div class="card dash-card" data-needs-perm="page.tools">
         <div class="dash-card-head">
           <span class="dash-card-title">🔩 Tools</span>
           <button class="btn btn-ghost btn-sm" onclick="goPage('tools')">Manage →</button>
@@ -7518,9 +7518,9 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <button class="btn btn-outline" id="wo-btn-invoice" onclick="createWOInvoice()" style="display:none">🧾 Create Invoice</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-wt" onclick="wtOpenFromWorkOrder()" style="color:#7b1fa2;border-color:#ce93d8" title="Open or create Work Tracking project for this job">📋 Work Tracking</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-co" onclick="createChangeOrder(_woCurrentId)" style="color:#e65100;border-color:#ffb300" title="Create a linked change order for this work order">+ Change Order</button>
-        <button class="btn btn-success btn-sm" onclick="woStartTimer('work')" id="wo-timer-work-btn">▶ Work Timer</button>
-        <button class="btn btn-outline btn-sm" onclick="woStartTimer('travel')" id="wo-timer-travel-btn">🚗 Travel Timer</button>
-        <span id="wo-timer-display" style="font-size:13px;font-weight:700;color:#1565c0;min-width:80px"></span>
+        <!-- r440: the WO's own stopwatch is gone (it saved nothing while running and never reached the time clock or payroll).
+             This box drives the ONE time clock — same records as the Time Clock page. -->
+        <span id="wo-clock-box" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"></span>
       </div>
 
     </div>
@@ -8286,9 +8286,9 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r436"></script>
-<script src="js/quotes.js?v=r436"></script>
+<script src="js/quotes.js?v=r439"></script>
 <script src="js/sites.js?v=r373"></script>
-<script src="js/leads.js?v=r404"></script>
+<script src="js/leads.js?v=r439"></script>
 <script src="js/techleads.js?v=r399"></script>
 <script src="js/settingsave.js?v=r403"></script>
 <script src="js/savekey.js?v=r405"></script>
@@ -8299,7 +8299,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/collections_db.js?v=r357"></script>
 <script src="js/tools.js?v=r394"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
-<script src="js/field.js?v=r425"></script>
+<script src="js/field.js?v=r440"></script>
 <script src="js/crm.js?v=r430"></script>
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r432"></script>
@@ -8307,7 +8307,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/worktracking.js?v=r431"></script>
 <script src="js/payroll.js?v=r426"></script>
 <script src="js/calendar.js?v=r418"></script>
-<script src="js/workorders.js?v=r436"></script>
+<script src="js/workorders.js?v=r440"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r420"></script>
@@ -10090,7 +10090,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r437';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r440';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-07';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

@@ -164,4 +164,6 @@ echo "── r434 job + time leftovers dropped ──"; node tests/device_drops_
 echo "── r435 customers / contacts / quotes read ──"; node tests/cust_contacts_quotes_read_r435.test.js
 echo "── r436 work-order Bill To ──"; node tests/wo_bill_to_r436.test.js
 echo "── r437 sign-out this device only ──"; node tests/signout_this_device_only_r437.test.js
+echo "── r439 Test Eric run fixes ──"; node tests/eric_run_fixes_r439.test.js
+echo "── r440 work order uses the one time clock ──"; node tests/wo_clock_one_clock_r440.test.js
 echo "✅ all tests passed"

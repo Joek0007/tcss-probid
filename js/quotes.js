@@ -6607,6 +6607,9 @@ async function renderUserAccessPanel() {
   var body = document.getElementById('uap-body'); if (!body) return;
   if (res.error) { body.innerHTML = '<div style="color:#c62828">Could not load users: '+escHtml(res.error.message)+'<div style="margin-top:6px;color:#90a4ae;font-size:12px">If this keeps happening, your sign-in may have timed out — reload the page to refresh it.</div></div>'; return; }
   var rows = res.data || [];
+  // r439: the logins list just changed or was refreshed — re-read the people used by every "Assign to" picker so a login
+  // approved here shows up there without a page reload (Test Eric run 12/8).
+  try { if (typeof coLoadPeople === 'function') coLoadPeople(true); } catch(_e){}
   _uapRows = rows; // cache for the Customize Access editor (FULL list — keeps reactivate/uid lookups working)
   // Deactivated people are managed from the roster's Inactive view, not here. Hide any login
   // whose email belongs to a deactivated (is_active=false) team member so they stop showing as

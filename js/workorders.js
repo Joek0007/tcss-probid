@@ -270,7 +270,7 @@ function _woLockTabActions(){
   try {
     var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
     var locked = !!(wo && _isWOLocked(wo));
-    ['wo-timer-work-btn','wo-timer-travel-btn'].forEach(function(id){ var b=document.getElementById(id); if(b) b.style.display = locked ? 'none' : ''; });
+    _woClockRender();   // r440: the one time clock, from the work order
     if (!locked) return;
     var content = document.getElementById('wo-tab-content'); if (!content) return;
     if (_woTab==='comments' || _woTab==='photos') return;          // notes + documents stay open
@@ -2944,7 +2944,51 @@ async function deleteWOLabor(id) {
   if(_sb&&_currentUser&&typeof pushAllToCloud==='function') setTimeout(pushAllToCloud,300);
 }
 
-// ---- TIMERS ----
+// ---- r440: CLOCK ONTO THIS JOB (Dawn 12/8: a timer started on a work order "ended up nowhere") ----
+// The work order no longer has its own stopwatch. Its button drives the SAME time clock as the Time Clock page
+// (field.js: doStartDay → _beginTravel → doArriveOnSite → doLeaveOnSite), so time started here lands in the same
+// clock sessions, punches, My Hours, Timesheets and Payroll, survives a page refresh, and follows the same GPS rules.
+function _woClockJobName(wo){
+  try {
+    var j = (typeof _getMyAssignedJobs==='function' ? _getMyAssignedJobs() : []).find(function(x){ return x.id===wo.id; });
+    if (j && typeof _fieldJobLabel==='function') return _fieldJobLabel(j) + (j.customer ? ' — ' + j.customer : '');
+  } catch(e){}
+  var desc = String(wo.workRequested||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,40);
+  return (wo.woNumber||'Work order') + (desc ? ' · ' + desc : '') + (wo.customerName ? ' — ' + wo.customerName : '');
+}
+function _woClockFmt(d){ try { d = (d instanceof Date) ? d : new Date(d); return d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit' }); } catch(e){ return ''; } }
+function _woClockRender(){
+  var box = document.getElementById('wo-clock-box'); if (!box) return;
+  var wo = _woCurrentId && (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
+  var canClock = (typeof hasPermission!=='function') || hasPermission('time.clock');
+  if (!wo || (typeof _isWOLocked==='function' && _isWOLocked(wo)) || !canClock || typeof _clockState==='undefined') { box.innerHTML=''; return; }
+  var st = _clockState.status || 'out';
+  var here = (typeof _clockCurrentWOId==='function') && _clockCurrentWOId() === wo.id;
+  var btn = function(cls, fn, label){ return '<button class="btn '+cls+' btn-sm" onclick="'+fn+'">'+label+'</button>'; };
+  var note = function(t){ return '<span style="font-size:12px;font-weight:700;color:#1565c0">'+escHtml(t)+'</span>'; };
+  var clockLink = btn('btn-ghost', "closeModal('modal-work-order');goPage('field')", '⏱ Time Clock');
+  var h = '';
+  if (st === 'out') h = btn('btn-success', 'woClockGo()', '▶ Start my day &amp; go to this job');
+  else if (st === 'at_homebase' || st === 'office') h = btn('btn-success', 'woClockGo()', '🚗 Travel to this job');
+  else if (here && st === 'traveling') h = note('🚗 Traveling here since '+_woClockFmt(_clockState.travelOutStart)) + btn('btn-success', 'woClockArrive()', '📍 Arrived on site');
+  else if (here && st === 'onsite') h = note('📍 On site since '+_woClockFmt(_clockState.onsiteStart)) + btn('btn-outline', 'woClockLeave()', 'Leave site');
+  else if (st === 'break' || st === 'lunch') h = note(st === 'lunch' ? '🍔 On lunch' : '☕ On break');
+  else h = note('On the clock for ' + (_clockState.jobName || 'another job') + ' — switch jobs on the Time Clock');
+  box.innerHTML = h + clockLink;
+}
+async function woClockGo(){
+  var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; }); if (!wo) return;
+  if (typeof hasPermission==='function' && !hasPermission('time.clock')) { showToast('You do not have permission to clock in','error'); return; }
+  var job = { id: wo.id, name: _woClockJobName(wo) };
+  if ((_clockState.status||'out') === 'out') { if (typeof doStartDay==='function') await doStartDay(job); }   // start the day, then travel here
+  else if (typeof _beginTravel==='function') await _beginTravel(job.id, job.name);
+  setTimeout(_woClockRender, 400);
+}
+async function woClockArrive(){ if (typeof doArriveOnSite==='function') await doArriveOnSite(); setTimeout(_woClockRender, 400); }
+async function woClockLeave(){ if (typeof doLeaveOnSite==='function') await doLeaveOnSite(); setTimeout(_woClockRender, 400); }
+window._woClockRender = _woClockRender; window.woClockGo = woClockGo; window.woClockArrive = woClockArrive; window.woClockLeave = woClockLeave;
+
+// ---- TIMERS (r440: no longer on the screen — kept only so an old cached page that still calls them does nothing harmful) ----
 async function woStartTimer(type) {
   if (_woChildWriteBlocked(_woCurrentId, 'labor')) return;   // r366
   if (_woTimerInterval) { woStopTimer(); return; }

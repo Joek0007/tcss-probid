@@ -59,7 +59,7 @@ ok('day end sends each record to the cloud immediately', /_dayEndRecs\.forEach\(
   ok('the card shows only with time.clockteam', /field-team-clock-card'\);\s*if \(_tcc\) _tcc\.style\.display = \(typeof hasPermission==='function' && hasPermission\('time\.clockteam'\)\) \? '' : 'none';/.test(field));
 
   // B33: dashboard quote/revenue widgets need quote.view
-  ok('Total Quotes, Revenue Won and Quote Pipeline are tagged quote.view', (html.match(/data-needs-perm="quote\.view"/g)||[]).length===3 && /data-needs-perm="quote\.view" onclick="goPage\('quotes'\)">\s*<div class="dash-stat-icon">💰/.test(html));
+  ok('Total Quotes, Revenue Won and Quote Pipeline are tagged quote.view', (html.match(/data-needs-perm="quote\.view"/g)||[]).length>=3 /* r439: + Follow-Ups Due */ && /data-needs-perm="quote\.view" onclick="goPage\('quotes'\)">\s*<div class="dash-stat-icon">💰/.test(html));
   ok('renderDash hides tagged widgets without the permission', /function renderDash\(\) \{\s*\/\/ r340[\s\S]{0,400}\[data-needs-perm\][\s\S]{0,200}hasPermission\(el\.getAttribute\('data-needs-perm'\)\)/.test(reports));
 
   // r342 — live 2026-12-04: toast said '0m travel' while the saved record held 4 min travel

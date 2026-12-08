@@ -755,9 +755,10 @@ function ldOpen(id, stageId){
       (l && _ldNeedsReason(l) ? '<div style="margin-top:8px;font-size:12px;font-weight:700;color:#e65100">⚠ Lost automatically' + (l.lost_note ? ' (' + _ldcEsc(l.lost_note) + ')' : '') + ' — pick why it was lost above.</div>' : '') +
       (l && canEdit && l.status === 'open' ? '<div style="background:#e8f5e9;border-radius:6px;padding:8px;margin-top:10px"><label style="' + lab + ';margin-top:0">Turn this lead into…</label>' +
         '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
-          '<button class="btn btn-primary btn-sm" onclick="ldCreateQuote(\'' + l.id + '\')">📄 Create quote</button>' +
-          '<button class="btn btn-outline btn-sm" onclick="ldCreateWO(\'' + l.id + '\')">🔧 Create work order</button>' +
-          (!l.customer_id ? '<button class="btn btn-outline btn-sm" onclick="ldMakeCustomer(\'' + l.id + '\')">🏢 Make customer</button>' : '') +
+          // r439: only the actions this person may finish (Test Eric run 12/8: an estimator was offered Create work order)
+          (_ldCan('quote.create') ? '<button class="btn btn-primary btn-sm" onclick="ldCreateQuote(\'' + l.id + '\')">📄 Create quote</button>' : '') +
+          (_ldCan('wo.create') ? '<button class="btn btn-outline btn-sm" onclick="ldCreateWO(\'' + l.id + '\')">🔧 Create work order</button>' : '') +
+          (!l.customer_id && _ldCan('cust.edit') ? '<button class="btn btn-outline btn-sm" onclick="ldMakeCustomer(\'' + l.id + '\')">🏢 Make customer</button>' : '') +
         '</div><div style="font-size:11px;color:#558b2f;margin-top:4px">Uses this lead\'s customer (or makes one in ' + _ldcEsc(coShortName(l.owner_co)) + ', assigned to the lead\'s person). Save any changes to the lead first. The quote or work order links when you save it; after that the lead follows it.</div></div>' : '') +
       '<div><label style="' + lab + '">Assigned to</label>' + (canReassign
         ? '<select id="ld-f-asg" style="' + inp + '">' + _ldPeopleOptions(v.assigned_to, co) + '</select>'
@@ -930,6 +931,12 @@ function _ldCustMatches(l){
   var name = _ldNorm(_ldCustName(l)), em = _ldNorm(l.contact_email);
   var inCo = function(c){ return c && c.active !== false && (!c.ownerCo || c.ownerCo === l.owner_co); };
   var hits = (DB.customers || []).filter(function(c){ return inCo(c) && name && _ldNorm(c.name) === name; });
+  // r439: also names that contain each other ("TEST A" vs "TEST A — Eric's DCC customer", "Acme" vs "Acme Corp"), so the
+  // person is asked before a near-duplicate customer is made (Test Eric run 12/8). Exact matches stay first.
+  if (name.length >= 3) (DB.customers || []).forEach(function(c){
+    var cn = _ldNorm(c.name);
+    if (inCo(c) && cn && cn !== name && hits.indexOf(c) < 0 && (cn.indexOf(name) >= 0 || (cn.length >= 3 && name.indexOf(cn) >= 0))) hits.push(c);
+  });
   if (em) (DB.contacts || []).forEach(function(ct){
     if (_ldNorm(ct.email) !== em) return;
     var c = _ldCustById(ct.customerId);
@@ -945,7 +952,7 @@ function _ldAskCustomer(l, hits){
     var w = document.createElement('div');
     w.innerHTML = '<div class="modal-overlay open" id="modal-ld-cust" style="z-index:13000" data-no-backdrop-close="1"><div class="modal-box sm" style="max-width:460px">' +
       '<div class="modal-head"><h3>Is this an existing customer?</h3></div><div class="modal-body">' +
-      '<div style="font-size:13px;color:#546e7a;margin-bottom:8px">These customers in ' + _ldcEsc(coShortName(l.owner_co)) + ' match the lead\'s name or email:</div>' +
+      '<div style="font-size:13px;color:#546e7a;margin-bottom:8px">These customers in ' + _ldcEsc(coShortName(l.owner_co)) + ' match or look like the lead\'s name or email:</div>' +
       hits.map(function(c){ return '<button class="btn btn-outline" style="display:block;width:100%;text-align:left;margin-bottom:6px" data-cid="' + _ldcEsc(c.id) + '">🏢 Use <strong>' + _ldcEsc(c.name) + '</strong>' +
         (c.city ? ' <span style="color:#78909c">· ' + _ldcEsc(c.city) + '</span>' : '') + (c.accountNumber ? ' <span style="color:#78909c">· #' + _ldcEsc(c.accountNumber) + '</span>' : '') + '</button>'; }).join('') +
       '<button class="btn btn-primary" style="display:block;width:100%;margin-top:6px" id="ld-cust-new">+ Create a new customer "' + _ldcEsc(_ldCustName(l)) + '"</button>' +

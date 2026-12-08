@@ -24,6 +24,6 @@ ok('manual time entry save checks the target WO and the entry\'s current WO', /f
 ok('time entry delete checks the entry\'s WO', /_delEntry && typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked\(_delEntry\.woId \|\| _delEntry\.jobId, 'labor'\)\) return;/.test(field));
 ok('every tab render re-applies the closed-WO lock to its controls', /function switchWOTab\(tab\) \{\n  _switchWOTabInner\(tab\);\n  setTimeout\(_woLockTabActions, 0\);/.test(wo));
 ok('comments + documents stay open on a closed WO', /if \(_woTab==='comments' \|\| _woTab==='photos'\) return;/.test(wo));
-ok('Work/Travel Timer hidden on a closed WO', /\['wo-timer-work-btn','wo-timer-travel-btn'\]\.forEach\(function\(id\)\{ var b=document\.getElementById\(id\); if\(b\) b\.style\.display = locked \? 'none' : ''; \}\)/.test(wo));
+ok('Work/Travel Timer hidden on a closed WO (r440: the clock box renders nothing on a closed WO)', /_woClockRender\(\);   \/\/ r440/.test(wo) && /_isWOLocked==='function' && _isWOLocked\(wo\)\) \|\| !canClock/.test(wo));
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

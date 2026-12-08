@@ -214,7 +214,8 @@ function logTimeEvent(type,lat,lng,acc,note){
 }
 
 // PHASE 0 — START OF DAY (GPS required, must be at office/hotel)
-async function doStartDay() {
+async function doStartDay(afterJob) {   // r440: afterJob {id,name} = "Start my day & go to this job" from a work order
+  if (afterJob && (typeof afterJob !== 'object' || !afterJob.id)) afterJob = null;   // an onclick event is not a job
   // r412 (Dawn): someone already has this person on the clock (crew clock) — starting their own day too would count twice.
   var _ts = (typeof _findOpenTeamShift==='function' && _currentUser) ? _findOpenTeamShift(_currentUser.full_name) : null;
   if (_ts && !(await showConfirm((_ts.addedBy||'A teammate')+' already has you on the clock since '+_tcFmt12(_ts.startTime)+'. Starting your own day too would count the same time twice.\n\nStart your own day anyway?', { title:'You\'re already on the clock', okLabel:'Start my own day anyway', cancelLabel:'Cancel' }))) return;
@@ -244,6 +245,8 @@ async function doStartDay() {
     updateClockUI(); startClockTimer();
     showToast('Day started — select a job and start travel when ready', 'success');
     scheduleEodReminder();
+    if (afterJob && typeof _beginTravel === 'function') _beginTravel(afterJob.id, afterJob.name);   // r440
+    try { if (typeof _woClockRender === 'function') _woClockRender(); } catch(_e){}
   });
 }
 
@@ -1003,6 +1006,7 @@ function formatMinutes(mins){var h=Math.floor(mins/60),m=mins%60;return h+'h '+m
 
 // UI UPDATE
 function updateClockUI(){
+  try { if (typeof _woClockRender === 'function') _woClockRender(); } catch(_e){}   // r440: an open work order shows the same clock
   var dot=document.getElementById('clock-dot');
   var txt=document.getElementById('clock-status-text');
   var btnGrid=document.getElementById('clock-btn-grid');
