@@ -25,8 +25,11 @@ const pd = disp.match(/\{key:'lead\.submit'[^}]*defaults:\{([^}]*)\}/);
 const on = pd ? pd[1].split(',').map(s => s.split(':')).filter(x => x[1].trim() === '1').map(x => x[0].trim()).sort() : [];
 const dbArr = (sql.match(/app_perm_or_default\('lead\.submit', array\[([^\]]*)\]\)/) || [,''])[1].replace(/'/g, '').split(',').map(s => s.trim()).filter(Boolean).sort();
 ok('lead.submit permission exists in the one matrix', !!pd);
+// r432: the .sql file never ships (kept off the public site), so CI has no copy — check it only where it exists.
+if (sql) {
 ok('lead.submit defaults match the database array exactly (' + on.join(',') + ')', on.length > 0 && JSON.stringify(on) === JSON.stringify(dbArr));
 ok('every bonus/perm check in the SQL uses the same lead.submit roles', (sql.match(/'lead\.submit',\s*\n?\s*array\[[^\]]*\]/g) || []).every(m => m.replace(/\s+/g, ' ').includes("'owner','manager','estimator','lead_tech','helper_tech','project_manager'")));
+} else console.log('  (SQL file not in this copy — database checks skipped)');
 
 // Page wiring
 ok('PAGE_TITLES has myleads', /myleads:'My Leads'/.test(core));
@@ -80,12 +83,14 @@ ok('seed version 11 or later so existing companies get them once', /notifDefault
 ok('a lead bell for someone without Leads opens 💡 My Leads', /fallback:\{ page:'myleads'/.test(wt) && /m\.fallback && canPage\(m\.fallback\.page\)/.test(wt));
 
 // SQL file
+if (sql) {
 ok('prod SQL file has the RUN ON header', /^-- RUN ON: PROD/.test(sql));
 ok('referral link can only be written by the submit function', /fn_lead_referral_guard/.test(sql) && /probid\.lead_submit/.test(sql));
 ok('bonus table: RLS on, no client write policies', /alter table public\.lead_bonuses enable row level security/.test(sql) && !/on public\.lead_bonuses for (insert|update|delete|all) to authenticated/.test(sql));
 ok('flat bonus: earned when leaving a "Not started" status, never guessed without flags', /notStarted/.test(sql) && /if v_ns is null then return NEW; end if;/.test(sql));
 ok('% bonus: drafts and voids do not count; paid bonuses are not taken back', /not in \('void','draft'\)/.test(sql) && /b\.paid_at is null and not v_live/.test(sql));
 ok('lost bell is kind and gives no reason', /didn''t move forward this time\. Thanks for sending it/.test(sql) && !/lost_reason/.test(sql.slice(sql.indexOf('function public.fn_lead_referral_feedback'), sql.indexOf('trg_lead_referral_feedback'))));
+} else console.log('  (SQL file not in this copy — database checks skipped)');
 ok('no TCSS value hardwired in the new code', !/tcss|asheboro|Victoria|Dawn/i.test(tl + sql.replace(/-- .*$/mg, '')));
 
 // Build bumps

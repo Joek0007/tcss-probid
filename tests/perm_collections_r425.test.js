@@ -55,10 +55,13 @@ ok('Joe 12/07 (Chris Jackson): one helper tech can be granted "See Who\'s Out"',
    cases.some(c => c.t === 'app_collections' && c.a === 'select' && c.coll === 'absences' && c.role === 'helper_tech' && c.ov && c.ov['absence.view'] === true && c.expect));
 ok('payroll period reopen = Unlock Processed Payroll only', f('coll_retire', 'payrollLog', 'owner', false).expect && !f('coll_retire', 'payrollLog', 'manager', false).expect);
 
-const pa = R('migrations/r425-perm-audit-collections-STAGING.sql');
+const _paP = __dirname + '/../migrations/r425-perm-audit-collections-STAGING.sql';
+const pa = fs.existsSync(_paP) ? fs.readFileSync(_paP, 'utf8') : '';   // r432: .sql never ships — CI has no copy
+if (pa) {
 ok('audit tool tries the shared log as each user (flag_resolve / abs_status / coll_retire)',
    /'per_diem_payments','app_collections'\)/.test(pa) && /when 'app_collections' then format\('insert into public\.app_collections/.test(pa));
 ok('audit actions present', ['flag_resolve', 'abs_status', 'coll_retire'].every(a => pa.indexOf("a = '" + a + "'") >= 0));
+} else console.log('  (SQL file not in this copy — database checks skipped)');
 
 const wt = R('js/worktracking.js'), fld = R('js/field.js'), rep = R('js/reports.js');
 ok('who\'s-out card follows "See Who\'s Out" and is actually shown (office + field dashboards)',
