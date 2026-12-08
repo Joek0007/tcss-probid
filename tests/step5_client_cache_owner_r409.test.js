@@ -52,7 +52,7 @@ ok('no signed-in person → nothing happens', M('') === 'none');
 ok('checked as soon as the profile is known (online + offline profile), before the first sync', (auth.match(/_cacheOwnerCheck\(uid\)/g) || []).length === 2 && auth.indexOf('_cacheOwnerCheck(uid)') < auth.indexOf('async function _syncAllFromCloudImpl') + 999999);
 // r433: sign-out also asks about unsent changes / clears the device copy between the wait and the sign-out — the rule is the ORDER
 (function(){ const so = auth.slice(auth.indexOf('async function signOut()'), auth.indexOf('function _clearDeviceCopy'));
-  const w = so.search(/await Promise\.race\(\[Promise\.resolve\(pushAllToCloud\(\)\), new Promise\(function\(r\)\{ setTimeout\(r, 10000\); \}\)\]\)/), o = so.indexOf('await _sb.auth.signOut()');
+  const w = so.search(/await Promise\.race\(\[Promise\.resolve\(pushAllToCloud\(\)\), new Promise\(function\(r\)\{ setTimeout\(r, 10000\); \}\)\]\)/), o = so.indexOf('await _sb.auth.signOut(');   // r437: + { scope: 'local' }
   ok('sign-out waits (up to 10 s) for pending changes before signing out', w > 0 && o > w); })();
 ok('_cacheOwnerCheck declared once (rule 69)', (core.match(/function _cacheOwnerCheck\(/g) || []).length === 1 && !/function _cacheOwnerCheck\(/.test(auth));
 console.log(pass + ' passed, ' + fail + ' failed');

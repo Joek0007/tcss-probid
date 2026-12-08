@@ -1354,7 +1354,7 @@ async function signOut() {
     } else {
       try { _clearDeviceCopy(); } catch(e){}
     }
-    try { await _sb.auth.signOut(); } catch(e) {}
+    try { await _sb.auth.signOut({ scope: 'local' }); } catch(e) {}
   }
   window.location.reload();
 }
@@ -1526,7 +1526,7 @@ function _showPendingApprovalScreen(name) {
       '<p style="font-size:13px;color:#90a4ae;margin-top:16px">Please contact your administrator. Once you’re approved, refresh this page.</p>'+
       '<div style="margin-top:18px">'+
         '<button onclick="location.reload()" style="background:#1565c0;color:#fff;border:none;border-radius:8px;padding:10px 20px;font-size:14px;font-weight:700;cursor:pointer">↻ Refresh</button> '+
-        '<button onclick="(async function(){try{await _sb.auth.signOut();}catch(e){}location.reload();})()" style="background:none;border:1px solid #456;color:#cfd8e3;border-radius:8px;padding:10px 16px;font-size:14px;cursor:pointer">Sign out</button>'+
+        '<button onclick="(async function(){try{await _sb.auth.signOut({ scope: \'local\' });}catch(e){}location.reload();})()" style="background:none;border:1px solid #456;color:#cfd8e3;border-radius:8px;padding:10px 16px;font-size:14px;cursor:pointer">Sign out</button>'+
       '</div>'+
     '</div>';
 }
@@ -4895,7 +4895,7 @@ function _showSetPasswordGate(opts) {
   };
   if (btn) btn.onclick = submit;
   var signout = document.getElementById('spg-signout');
-  if (signout) signout.onclick = async function(){ try { await _sb.auth.signOut(); } catch(e){} location.reload(); };
+  if (signout) signout.onclick = async function(){ try { await _sb.auth.signOut({ scope: 'local' }); } catch(e){} location.reload(); };
   var pw2 = document.getElementById('spg-pw2');
   if (pw2) pw2.addEventListener('keydown', function(e){ if (e.key === 'Enter') submit(); });
   var pw1 = document.getElementById('spg-pw1');

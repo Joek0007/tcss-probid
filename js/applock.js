@@ -292,7 +292,7 @@
     _hideLock();
     clearLastActive();
     try { if (typeof signOut === 'function') { signOut(); return; } } catch (e) {}
-    try { _sb.auth.signOut(); } catch (e) {}
+    try { _sb.auth.signOut({ scope: 'local' }); } catch (e) {}
     location.reload();
   }
 
@@ -308,7 +308,7 @@
     if (hasCred && _lsGet(_lockedKey()) === '1') { showLock(); return; }
     var d = lockDecision(Date.now(), getLastActive(), conf, hasCred);
     if (d === 'quicklock') showLock();
-    else if (d === 'relogin') { clearLastActive(); try { _lsDel(_lockedKey()); } catch (e) {} try { if (typeof signOut === 'function') return signOut(); } catch (e) {} try { _sb.auth.signOut(); } catch (e) {} location.reload(); }
+    else if (d === 'relogin') { clearLastActive(); try { _lsDel(_lockedKey()); } catch (e) {} try { if (typeof signOut === 'function') return signOut(); } catch (e) {} try { _sb.auth.signOut({ scope: 'local' }); } catch (e) {} location.reload(); }
     // 'ok' -> nothing; refresh the stamp
     if (d === 'ok') markActive();
   }

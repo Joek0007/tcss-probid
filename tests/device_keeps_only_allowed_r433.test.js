@@ -79,7 +79,7 @@ ok('save-status line says when changes were refused', /not allowed to save — k
 // (4) sign-out
 const so = cut(auth, 'async function signOut()', '\nfunction updateUserBadge');
 ok('sign-out asks first when changes have not reached the cloud (Stay signed in / Sign out anyway)', /probid_unsent/.test(so) && /Stay signed in/.test(so) && /Sign out anyway/.test(so) && /startAutoSync\(\); \} catch\(e\)\{\} return;/.test(so));
-ok('nothing unsent → the device copy is cleared before signing out', /\} else \{\s*try \{ _clearDeviceCopy\(\); \}/.test(so) && so.indexOf('_clearDeviceCopy()') < so.indexOf('await _sb.auth.signOut()'));
+ok('nothing unsent → the device copy is cleared before signing out', /\} else \{\s*try \{ _clearDeviceCopy\(\); \}/.test(so) && so.indexOf('_clearDeviceCopy()') < so.indexOf('await _sb.auth.signOut('));
 ok('clearing removes the main copy + both backup snapshots and blocks a late re-save', /localStorage\.removeItem\(DB_KEY\)/.test(so) && /BACKUP_LASTGOOD_KEY, BACKUP_DAILY_KEY/.test(so) && /idbDel\(_bkKey\(b\)\)/.test(so) && /__probidNoPersist = true/.test(so));
 ok('the persist step honours the block', /if \(window\.__probidNoPersist\) \{ _persistPending = false; return; \}/.test(core) && /function idbDel\(key\)/.test(core));
 
