@@ -4186,12 +4186,14 @@ function reprintInvoice(invId) {
     if (_c2) invCust = _c2;
   }
   var _ib = (typeof _custBillTo==='function' && invCust && invCust.id) ? _custBillTo(invCust) : null;
-  sv('inv-bill-name',  inv.billName||invJob.customer||(invCust&&invCust.name)||'');
+  // r430: the account's Bill To (when set) fills an invoice that has no Bill To of its own — ahead of a job's site address.
+  var _ibAcct = !!(_ib && _ib.fromBillTo);
+  sv('inv-bill-name',  inv.billName||(_ibAcct?_ib.name:'')||invJob.customer||(invCust&&invCust.name)||'');
   sv('inv-bill-email', inv.billEmail||(invCust&&(invCust.invoicingEmail||invCust.email))||'');
-  sv('inv-bill-addr',  inv.billAddr||invJob.address||(_ib?_ib.addr:(invCust&&(invCust.street||invCust.address)))||'');
-  sv('inv-bill-city',  inv.billCity||(invCust&&invCust.city)||'');
-  sv('inv-bill-state', inv.billState||(invCust&&invCust.state)||'');
-  sv('inv-bill-zip',   inv.billZip||(invCust&&invCust.zip)||'');
+  sv('inv-bill-addr',  inv.billAddr||(_ibAcct?_ib.addr:'')||invJob.address||(_ib?_ib.addr:(invCust&&(invCust.street||invCust.address)))||'');
+  sv('inv-bill-city',  inv.billCity||(_ib?_ib.city:(invCust&&invCust.city))||'');
+  sv('inv-bill-state', inv.billState||(_ib?_ib.state:(invCust&&invCust.state))||'');
+  sv('inv-bill-zip',   inv.billZip||(_ib?_ib.zip:(invCust&&invCust.zip))||'');
   sv('inv-job-name',   invJob.name||'');
   sv('inv-job-addr',   invJob.address||'');
   sv('inv-job-num',    invJob.num||'');
@@ -4608,13 +4610,15 @@ function openInvoiceModal(job) {
   if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('inv', _resolveInvoiceBrand({ quoteId:quoteId||'', woId:(wo&&wo.id)||'' }));
 
   // Bill to — customer billing address
-  var billName = job.customer || (cust&&cust.name) || '';
+  // r430: the account's Bill To when set, else the customer address (as before)
+  var _nb = (cust && typeof _custBillTo==='function') ? _custBillTo(cust) : null;
+  var billName = (_nb && _nb.fromBillTo && _nb.name) || job.customer || (cust&&cust.name) || '';
   sv('inv-bill-name',  billName);
   sv('inv-bill-email', cust ? (cust.invoicingEmail||cust.email||'') : '');
-  sv('inv-bill-addr',  cust ? (cust.street||cust.address||'') : (job.address||''));
-  sv('inv-bill-city',  cust ? (cust.city||'') : '');
-  sv('inv-bill-state', cust ? (cust.state||'') : '');
-  sv('inv-bill-zip',   cust ? (cust.zip||'') : '');
+  sv('inv-bill-addr',  _nb ? _nb.addr : (job.address||''));
+  sv('inv-bill-city',  _nb ? _nb.city : '');
+  sv('inv-bill-state', _nb ? _nb.state : '');
+  sv('inv-bill-zip',   _nb ? _nb.zip : '');
 
   // Job info
   sv('inv-job-name', job.name||'');
@@ -5130,6 +5134,7 @@ function renderCustomers() {
     if (sort==='quotes-desc') return b._qct - a._qct;
     if (sort==='recent')      return (b.createdAt||'').localeCompare(a.createdAt||'');
     if (sort==='acct-asc')    return String(a.accountNumber||'~~~').localeCompare(String(b.accountNumber||'~~~'), undefined, {numeric:true});
+    if (sort==='acct-desc')   { var _ax=String(a.accountNumber||'').trim(), _bx=String(b.accountNumber||'').trim(); if (!_ax!==!_bx) return _ax?-1:1; return _bx.localeCompare(_ax, undefined, {numeric:true}); }   // r430: newest (highest) account # first, blanks last
     if (sort==='acct-noacct') { var _an=!(a.accountNumber&&String(a.accountNumber).trim()), _bn=!(b.accountNumber&&String(b.accountNumber).trim()); if (_an!==_bn) return _an?-1:1; return (a.name||'').localeCompare(b.name||''); }
     return (a.name||'').localeCompare(b.name||'');
   }
@@ -5276,6 +5281,25 @@ function setCustSort(val) {
   renderCustomers();
 }
 function _custFieldIds() { return ['m-cname','m-caccount','m-cphone','m-cemail','m-cinvoicing-contact','m-cinvoicing-email','m-cparts-markup','m-ctax-rate','m-cstreet','m-ccity','m-cstate','m-czip','m-cnotes','m-cid']; }
+// r430 — customer Bill To (where the bill goes; NULL = same as the customer address). Ticked "Same as" hides the fields.
+function custBillSameToggle(){
+  var same = !!(document.getElementById('m-cbill-same')||{}).checked, f = document.getElementById('m-cbill-fields');
+  if (f) f.style.display = same ? 'none' : '';
+  if (!same){ var n=document.getElementById('m-cbill-name'); if (n && !n.value) n.value = (document.getElementById('m-cname')||{}).value || ''; }
+}
+function _custBillLoad(c){
+  var b = (c && c.billTo && typeof c.billTo === 'object') ? c.billTo : null;
+  var set = function(id,v){ var el=document.getElementById(id); if (el) el.value = v || ''; };
+  set('m-cbill-name', b && b.name); set('m-cbill-street', b && b.street); set('m-cbill-city', b && b.city); set('m-cbill-state', b && b.state); set('m-cbill-zip', b && b.zip);
+  var cb = document.getElementById('m-cbill-same'); if (cb) cb.checked = !b;
+  var f = document.getElementById('m-cbill-fields'); if (f) f.style.display = b ? '' : 'none';
+}
+function _custBillRead(){
+  var cb = document.getElementById('m-cbill-same'); if (!cb || cb.checked) return null;
+  var g = function(id){ return String((document.getElementById(id)||{}).value||'').trim(); };
+  var b = { name:g('m-cbill-name'), street:g('m-cbill-street'), city:g('m-cbill-city'), state:g('m-cbill-state').toUpperCase(), zip:g('m-cbill-zip') };
+  return (b.street || b.city || b.zip) ? b : null;   // a Bill To with no address is the same as "same as the customer address"
+}
 function _custAddress(c) {
   // Build combined address from split fields for backward compat (quotes display, Supabase, etc)
   var parts = [c.street, c.city && c.state ? c.city+', '+c.state : (c.city||c.state||''), c.zip].filter(Boolean);
@@ -5608,6 +5632,7 @@ function newCustomer() {
   _custFieldIds().forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
   var sel=document.getElementById('m-cterms'); if(sel) sel.value='Due on Receipt';
   var _taxEl=document.getElementById('m-ctax-taxable'); if(_taxEl) _taxEl.checked=true;
+  _custBillLoad(null);   // r430
   _renderContactSection('new', '', '');
   if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', coMine().home);   // r373: defaults to the person's home company
   var _asgW = document.getElementById('m-casg-wrap'); if (_asgW) _asgW.innerHTML = '';   // r376: a new customer is assigned to its creator silently (rule 62)
@@ -5718,6 +5743,7 @@ function editCustomer(id) {
   sv('m-cinvoicing-contact',c.invoicingContact); sv('m-cinvoicing-email',c.invoicingEmail);
   var _pmEl=document.getElementById('m-cparts-markup'); if(_pmEl) _pmEl.value=(c.partsMarkupPct!=null?c.partsMarkupPct:'');
   sv('m-cstreet',c.street||(c.address&&!c.city?c.address:'')); sv('m-ccity',c.city||''); sv('m-cstate',c.state||''); sv('m-czip',c.zip||'');
+  _custBillLoad(c);   // r430
   sv('m-cnotes',c.notes); sv('m-cid',c.id); sv('m-caccount',c.accountNumber||'');
   var sel=document.getElementById('m-cterms'); if(sel) sel.value=c.defaultTerms||'Due on Receipt';
   var taxEl=document.getElementById(c.taxExempt?'m-ctax-exempt':'m-ctax-taxable'); if(taxEl) taxEl.checked=true;
@@ -5787,6 +5813,7 @@ function _buildCustomerData(id) {
     hotNoteOffice:    (document.getElementById('m-c-hotnote-office')||{}).value||'',
     invoicingContact: gv('m-cinvoicing-contact'),
     invoicingEmail:   gv('m-cinvoicing-email'),
+    billTo:           _custBillRead(),   // r430: null = same as the customer address
     accountNumber:    gv('m-caccount'),
     partsMarkupPct:   (function(){ var v=gv('m-cparts-markup'); return (v!=='' && !isNaN(parseFloat(v))) ? parseFloat(v) : null; })(),
     defaultTaxRate:   (function(){ var v=gv('m-ctax-rate'); return (v!=='' && !isNaN(parseFloat(v))) ? parseFloat(v) : null; })(),

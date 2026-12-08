@@ -3645,7 +3645,7 @@ async function createWOInvoice() {
     woNum:wo.woNumber||'',   // r343: printed on the invoice (Dawn: 'we don't know what WO it was')
     job:{ name:(typeof _invClean==='function'?_invClean(wo.description||''):(wo.description||'')), customer:wo.customerName||'' },
     billEmail:(function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return c?(c.invoicingEmail||c.email||''):''; })(),
-    billName:wo.customerName||_bt.name||'',
+    billName:(_bt.fromBillTo&&_bt.name)||wo.customerName||_bt.name||'',   // r430: the account's Bill To name when set
     billAddr:_bt.addr||'', billCity:_bt.city||'', billState:_bt.state||'', billZip:_bt.zip||'',
     customerId:wo.customerId||null,
     laborActualHrs:Math.round(actualHrs*100)/100,   // r314: internal only — the customer sees billed hours

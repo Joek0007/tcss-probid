@@ -3866,6 +3866,10 @@ function _billableLaborHours(actualHrs, cfg){
 // so the city line is never printed twice.
 function _custBillTo(c){
   if (!c) return { name:'', email:'', addr:'', city:'', state:'', zip:'' };
+  // r430: the account's own Bill To (where the bill goes) wins when it is set; fromBillTo tells callers it is not the site.
+  var b = (c.billTo && typeof c.billTo === 'object' && (c.billTo.street || c.billTo.city || c.billTo.zip)) ? c.billTo : null;
+  if (b) return { name: b.name || c.name || '', email: c.invoicingEmail || c.email || '', addr: String(b.street||'').trim(),
+                  city: b.city || '', state: b.state || '', zip: b.zip || '', fromBillTo: true };
   var street = c.street || c.address || '';
   if (!c.street && c.city) {
     var i = street.toLowerCase().indexOf(', ' + String(c.city).toLowerCase());

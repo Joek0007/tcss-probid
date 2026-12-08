@@ -1923,7 +1923,7 @@ async function _syncAllFromCloudImpl(silent) {
         // (deleted) was kept whenever the cached copy lacked _synced, and re-sent as active (deleted-but-active zombie).
         var localOnlyCusts = (DB.customers||[]).filter(function(c){ return c.id && !cloudCustIds.has(String(c.id)) && delC.indexOf(String(c.id)) < 0 && (!cCloudComplete || _keepCloudMissing('customers', c)); });
         var cloudCusts = custs.map(function(c) {
-          return { id:c.id, name:c.name, company:c.company, email:c.email, phone:c.phone, phone2:c.phone_alt, address:c.address, street:c.street||null, city:c.city, state:c.state, zip:c.zip, defaultTerms:c.default_terms||null, taxExempt:!!c.tax_exempt, defaultTaxRate:(c.default_tax_rate!=null?c.default_tax_rate:null), hotNoteTech:c.hot_note_tech||null, hotNoteOffice:c.hot_note_office||null, officeAlertScope:c.office_alert_scope||null, invoicingContact:c.invoicing_contact||null, invoicingEmail:c.invoicing_email||null, defaultContactId:c.default_contact_id||null, partsMarkupPct:(c.parts_markup_pct!=null?c.parts_markup_pct:null), moduleAlerts:c.module_alerts||null, accountNumber:(c.account_number!=null?c.account_number:null), notes:c.notes, active:c.is_active, ownerCo:c.owner_co||null, assignedTo:c.assigned_to||null, createdBy: c.created_by || null /* r410 */, createdAt:c.created_at, updatedAt:c.updated_at };   // r373: + ownerCo / assignedTo
+          return { id:c.id, name:c.name, company:c.company, email:c.email, phone:c.phone, phone2:c.phone_alt, address:c.address, street:c.street||null, city:c.city, state:c.state, zip:c.zip, defaultTerms:c.default_terms||null, taxExempt:!!c.tax_exempt, defaultTaxRate:(c.default_tax_rate!=null?c.default_tax_rate:null), hotNoteTech:c.hot_note_tech||null, hotNoteOffice:c.hot_note_office||null, officeAlertScope:c.office_alert_scope||null, invoicingContact:c.invoicing_contact||null, invoicingEmail:c.invoicing_email||null, billTo:c.bill_to||null /* r430 */, defaultContactId:c.default_contact_id||null, partsMarkupPct:(c.parts_markup_pct!=null?c.parts_markup_pct:null), moduleAlerts:c.module_alerts||null, accountNumber:(c.account_number!=null?c.account_number:null), notes:c.notes, active:c.is_active, ownerCo:c.owner_co||null, assignedTo:c.assigned_to||null, createdBy: c.created_by || null /* r410 */, createdAt:c.created_at, updatedAt:c.updated_at };   // r373: + ownerCo / assignedTo
         });
         cloudCusts.forEach(function(cc){ _markConfirmed('customers', cc); }); // r32 content snapshot + r372 persisted baseline
         DB.customers = _lwwMerge(cloudCusts, DB.customers, localOnlyCusts);  // r26: LWW (keep newer local edits)
@@ -2832,6 +2832,7 @@ async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
       office_alert_scope: c.officeAlertScope || null,
       invoicing_contact: c.invoicingContact || null,
       invoicing_email: c.invoicingEmail || null,
+      ...(('billTo' in c) ? { bill_to: c.billTo || null } : {}),   /* r430: only when present — an old cached copy can't wipe a Bill To */
       ...(('defaultContactId' in c) ? { default_contact_id: c.defaultContactId || null } : {}), /* r220: primary/default contact — now persisted to cloud (was local-only). Guard so a stale client lacking the field can't wipe it. */
       ...(('partsMarkupPct' in c) ? { parts_markup_pct: (c.partsMarkupPct!=null && c.partsMarkupPct!=='') ? c.partsMarkupPct : null } : {}), /* stale client lacking the field must not null the markup; a present value (even blank) still honors a real clear */
       module_alerts: c.moduleAlerts || null,
@@ -4020,6 +4021,7 @@ async function pushAllToCloud() {
           office_alert_scope: c.officeAlertScope || null,
           invoicing_contact: c.invoicingContact || null,
           invoicing_email:   c.invoicingEmail || null,
+          ...(('billTo' in c) ? { bill_to: c.billTo || null } : {}),   /* r430 */
           ...(('defaultContactId' in c) ? { default_contact_id: c.defaultContactId || null } : {}), /* r220: primary/default contact persisted (bulk-sync path) */
           ...(('partsMarkupPct' in c) ? { parts_markup_pct: (c.partsMarkupPct!=null && c.partsMarkupPct!=='') ? c.partsMarkupPct : null } : {}), /* same stale-client guard as account_number */
           module_alerts:     c.moduleAlerts || null,

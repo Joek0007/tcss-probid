@@ -418,6 +418,9 @@ function renderCPOverview(customer, quotes, jobs, contacts, projects) {
       (customer.phone?'<div>📞 <a href="tel:'+escHtml(customer.phone)+'" style="color:#1565c0">'+escHtml(customer.phone)+'</a></div>':'')+
       (customer.email?'<div>✉️ <a href="mailto:'+escHtml(customer.email)+'" style="color:#1565c0">'+escHtml(customer.email)+'</a></div>':'')+
       (customer.address?'<div>📍 '+escHtml(customer.address)+'</div>':'')+
+      (function(){ var b=customer.billTo; if(!b||typeof b!=='object'||!(b.street||b.city||b.zip)) return '';   // r430: where the bill goes
+        var line=[b.street, [b.city,b.state].filter(Boolean).join(', '), b.zip].filter(Boolean).join(' ');
+        return '<div style="margin-top:4px">🧾 <b>Bill To:</b> '+escHtml(b.name||customer.name||'')+(line?' — '+escHtml(line):'')+'</div>'; })()+
       '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #e0e7ef;display:flex;gap:10px;flex-wrap:wrap">'+
         '<div style="background:#e3f2fd;border:1px solid #90caf9;border-radius:8px;padding:8px 14px;min-width:120px">'+
           '<span style="font-size:10px;font-weight:700;color:#1565c0;text-transform:uppercase;letter-spacing:.5px">💳 Payment Terms</span><br>'+
