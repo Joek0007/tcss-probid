@@ -48,11 +48,13 @@ const CAT_SEE = (e, r) => r === 'owner' || ANY('page.catalog', 'quote.create', '
 const PO_CHG = (eff, r) => eff('page.purchaseorders', r) && (eff('po.edit', r) || eff('po.receive', r));
 const WO_ALL = (eff, r) => eff('page.workorders', r) && !eff('wo.view_assigned_only', r);   // sees every WO, not just assigned
 const SEE = k => (eff, r) => eff(k, r) && WO_ALL(eff, r);
+// r435: reading customers / contacts / quotes also follows the EDIT key (someone granted edit alone can see what they edit);
+// a tech also reads the customer + contacts of work orders assigned to him (proved by a separate DB test, not a case here).
 const MAP = {
-  customers:           { module: 'Customers',        select: K('cust.view'),  insert: K('cust.edit'),    update: K('cust.edit'),    delete: 'skip' },   // hidden (soft delete), never hard-deleted
-  contacts:            { module: 'Customers',        select: K('cust.view'),  insert: K('contact.edit'), update: K('contact.edit'), delete: 'skip' },   // hidden (soft delete), never hard-deleted
-  quotes:              { module: 'Quotes',           select: K('quote.view'), insert: K('quote.create'), update: K('quote.create'), delete: 'skip' },
-  quote_line_items:    { module: 'Quotes',           select: K('quote.view'), insert: K('quote.create'), update: K('quote.create'), delete: K('quote.create') },
+  customers:           { module: 'Customers',        select: ANY('cust.view', 'cust.edit'),  insert: K('cust.edit'),    update: K('cust.edit'),    delete: 'skip' },   // hidden (soft delete), never hard-deleted
+  contacts:            { module: 'Customers',        select: ANY('cust.view', 'contact.edit'),  insert: K('contact.edit'), update: K('contact.edit'), delete: 'skip' },   // hidden (soft delete), never hard-deleted
+  quotes:              { module: 'Quotes',           select: ANY('quote.view', 'quote.create'), insert: K('quote.create'), update: K('quote.create'), delete: 'skip' },
+  quote_line_items:    { module: 'Quotes',           select: ANY('quote.view', 'quote.create'), insert: K('quote.create'), update: K('quote.create'), delete: K('quote.create') },
   // r416: editing / deleting an existing WO (or a child of one) also needs to SEE it — a person limited to assigned WOs
   // can only change the ones they're on (rows here are unassigned; assigned cases are in WO_EXTRA below).
   work_orders:         { module: 'Work orders',      select: WO_ALL, select_assigned: K('page.workorders'), insert: K('wo.create'), update: SEE('wo.edit'), delete: SEE('wo.delete') },

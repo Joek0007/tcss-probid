@@ -551,9 +551,10 @@ function _keepCloudMissing(table, rec){
 // tables are no longer pulled for him, so the change snapshot never knew them and every row looked "never sent" — about
 // 264,000 refused saves in 12 hours, every cycle. Same permission keys the database uses (PERM_DEFS / perm_audit_map).
 var _GATED = [
-  { coll: 'customers',          table: 'customers',           view: 'cust.view',      write: 'cust.edit' },
-  { coll: 'contacts',           table: 'contacts',            view: 'cust.view',      write: 'contact.edit' },
-  { coll: 'quotes',             table: 'quotes',              view: 'quote.view',     write: 'quote.create' },
+  // r435: a tech keeps the customers + contacts of his own jobs (the database sends him only those) — page.workorders
+  { coll: 'customers',          table: 'customers',           view: ['cust.view', 'cust.edit', 'page.workorders'],    write: 'cust.edit' },
+  { coll: 'contacts',           table: 'contacts',            view: ['cust.view', 'contact.edit', 'page.workorders'], write: 'contact.edit' },
+  { coll: 'quotes',             table: 'quotes',              view: ['quote.view', 'quote.create'],                  write: 'quote.create' },
   { coll: 'invoices',           table: 'invoices',            view: 'page.invoices',  write: 'invoice.edit' },
   { coll: 'recurringContracts', table: 'recurring_contracts', view: 'page.recurring', write: 'ms.edit' },
   { coll: 'contracts',          table: 'contracts',           view: 'page.contracts', write: 'contract.edit' }
@@ -571,7 +572,7 @@ function _dropUnviewable(){
   try {
     if (typeof hasPermission !== 'function' || typeof _currentUser === 'undefined' || !_currentUser || typeof DB === 'undefined' || !DB) return 0;
     _GATED.forEach(function(g){
-      if (hasPermission(g.view)) return;
+      if ([].concat(g.view).some(function(k){ return hasPermission(k); })) return;
       var arr = DB[g.coll]; if (!Array.isArray(arr) || !arr.length) return;
       var keep = arr.filter(function(r){ return r && r._synced !== true && typeof r._sh !== 'string'; });
       dropped += arr.length - keep.length;
@@ -600,6 +601,7 @@ function _dropUnviewable(){
       var _mine = function(n){ return _me && String(n || '').trim().toLowerCase() === _me; };
       var _yday = new Date(Date.now() - 86400000); var _ydayIso = _yday.getFullYear() + '-' + String(_yday.getMonth() + 1).padStart(2, '0') + '-' + String(_yday.getDate()).padStart(2, '0');
       var _crew = hasPermission('time.clockteam');
+      var _td = new Date(); var _todayIso = _td.getFullYear() + '-' + String(_td.getMonth() + 1).padStart(2, '0') + '-' + String(_td.getDate()).padStart(2, '0');
       var te = DB.timeEntries;
       if (Array.isArray(te) && te.length) {
         var teK = te.filter(function(r){ return r && (_mine(r.techName) || _mine(r.addedBy)); });   // someone else's unsent shift can only be one I added
@@ -607,7 +609,7 @@ function _dropUnviewable(){
       }
       var wd = DB.workDays;
       if (Array.isArray(wd) && wd.length) {
-        var wdK = wd.filter(function(r){ return r && (_mine(r.techName) || (_crew && String(r.date || '') >= _ydayIso)); });   // day records carry no _synced flag (snapshot only)
+        var wdK = wd.filter(function(r){ var d = String((r && r.date) || ''); return r && (_mine(r.techName) || (_crew && d >= _ydayIso && d <= _todayIso)); });   // r435: yesterday…today only (not teammates' future time off)   // day records carry no _synced flag (snapshot only)
         if (wdK.length !== wd.length) { dropped += wd.length - wdK.length; DB.workDays = wdK; if (DB._refused) delete DB._refused.app_work_days; }
       }
     }
@@ -1918,7 +1920,10 @@ async function _syncAllFromCloudImpl(silent) {
   // customers, and the keep rule drops the rest from the screen. Before, technicians never pulled them, so their lists were
   // whatever this browser had cached (measured 2026-12-06: Test Tech saw all 2,009 customers the API no longer gave him).
   var _fullPull = (_currentUser.role !== 'helper_tech' && _currentUser.role !== 'lead_tech');
-  var _custPull = _fullPull || (typeof hasPermission === 'function' && hasPermission('cust.view'));
+  // r435: a tech (no View Customers) also downloads customers + contacts — the database returns only the ones on work
+  // orders assigned to him (Joe 2026-12-08), which the work-order cards need for the customer's phone.
+  var _custPull = _fullPull || (typeof hasPermission === 'function' && (hasPermission('cust.view') || hasPermission('cust.edit') || hasPermission('page.workorders')));
+  var _custAll = _fullPull || (typeof hasPermission === 'function' && (hasPermission('cust.view') || hasPermission('cust.edit')));   // sees the whole (company-scoped) list
   if (_custPull) {
     if (_fullPull) { // r409: quotes stay office-only until the quotes table gets its own filter (rule 60)
 
@@ -2053,7 +2058,7 @@ async function _syncAllFromCloudImpl(silent) {
         var cloudCustIds = new Set(custs.map(function(c){ return String(c.id); }));
         // Complete = fetched with no error AND non-empty. Pagination now returns the
         // FULL set, so completeness no longer depends on being under the 1000 cap.
-        var cCloudComplete = custs.length > 0;
+        var cCloudComplete = custs.length > 0 || !_custAll;   // r435: for a tech an empty answer is real (no customers on his jobs)
         // r372: same keep-rule as every other synced table (rule 61) — before, a customer the cloud no longer returns
         // (deleted) was kept whenever the cached copy lacked _synced, and re-sent as active (deleted-but-active zombie).
         var localOnlyCusts = (DB.customers||[]).filter(function(c){ return c.id && !cloudCustIds.has(String(c.id)) && delC.indexOf(String(c.id)) < 0 && (!cCloudComplete || _keepCloudMissing('customers', c)); });
@@ -2123,7 +2128,7 @@ async function _syncAllFromCloudImpl(silent) {
         conts = conts.filter(function(c){ return delCt.indexOf(String(c.id)) < 0; });
         var cloudContIds = new Set(conts.map(function(c){ return String(c.id); }));
         // Complete = non-empty (pagination returns the full set); no longer 1000-capped.
-        var ctCloudComplete = conts.length > 0;
+        var ctCloudComplete = conts.length > 0 || !_custAll;   // r435
         var localOnlyConts = (DB.contacts||[]).filter(function(c){ return c.id && !cloudContIds.has(String(c.id)) && delCt.indexOf(String(c.id)) < 0 && (!ctCloudComplete || _keepCloudMissing('contacts', c)); });   // r372 (rule 61)
         var cloudConts = conts.map(function(c) {
           return {

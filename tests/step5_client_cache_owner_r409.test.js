@@ -10,7 +10,8 @@ function ok(n, c, x){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++
 console.log('── r409 step 5 client: refresh by permission, saved copy per person ──');
 
 // (1) the refresh gate
-const gate = auth.indexOf("var _custPull = _fullPull || (typeof hasPermission === 'function' && hasPermission('cust.view'));");
+// r435: the gate also lets a tech download his own jobs' customers (page.workorders) — the rule checked is "office or a matrix key"
+const gate = auth.search(/var _custPull = _fullPull \|\| \(typeof hasPermission === 'function' && \(hasPermission\('cust\.view'\)/);
 ok('refresh gate: full office pull for office roles; customers/contacts for anyone with cust.view', gate > 0 && /var _fullPull = \(_currentUser\.role !== 'helper_tech' && _currentUser\.role !== 'lead_tech'\);/.test(auth) && auth.indexOf('if (_custPull) {', gate) > 0);
 const seg = auth.slice(gate, auth.indexOf('    } // r409: end full-office pull (part 3)'));
 const iQuotes = seg.indexOf('// 2. Quotes'), iEnd1 = seg.indexOf('} // r409: end full-office pull (part 1)'), iCust = seg.indexOf('// 3. Customers');

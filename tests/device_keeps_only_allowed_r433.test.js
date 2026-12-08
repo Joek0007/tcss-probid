@@ -23,7 +23,7 @@ function make(perms){
 
 // every gated key exists in the one matrix (rule 70)
 const e0 = make({});
-const keys = []; e0.api._GATED.forEach(g => { keys.push(g.view, g.write); });
+const keys = []; e0.api._GATED.forEach(g => { [].concat(g.view, g.write).forEach(k => keys.push(k)); });   // r435: view may be a list
 ok('every permission key used is in PERM_DEFS', keys.every(k => disp.indexOf("{key:'" + k + "'") >= 0), keys.filter(k => disp.indexOf("{key:'" + k + "'") < 0).join(','));
 
 // (1) lead tech with nothing → leftovers removed, brand-new unsent work kept
@@ -33,7 +33,7 @@ e1.DB.customers.push({ id: 'cNEW', name: 'typed offline, never sent' });
 e1.DB.contacts = Array.from({ length: 2504 }, (_, i) => ({ id: 'k' + i, _synced: true }));
 e1.DB.invoices = Array.from({ length: 1559 }, (_, i) => ({ id: 'i' + i, _synced: true }));
 e1.DB.recurringContracts = Array.from({ length: 276 }, (_, i) => ({ id: 'r' + i, _synced: true }));
-e1.DB.workOrders = [{ id: 'w1', _synced: true }];
+e1.DB.workOrders = [{ id: 'w1', _synced: true }];   // (r435: no page.workorders in this person's set → customers still dropped)
 e1.DB._refused = { customers: { c1: 'h' } };
 const n = e1.api._dropUnviewable();
 ok('Test Tech\'s leftovers are removed (2,008 + 2,504 + 1,559 + 276)', n === 2008 + 2504 + 1559 + 276, n);

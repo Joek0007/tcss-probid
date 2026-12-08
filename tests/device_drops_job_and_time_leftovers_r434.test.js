@@ -33,14 +33,14 @@ e.DB.woLabor = [{ id: 'l1', woId: 'old', _synced: true }, { id: 'l2', woId: 'w2'
 e.DB.woParts = [{ id: 'p1', woId: 'old', _synced: true }];
 e.DB.woChecklist = [{ id: 'c1', woId: 'w1', _synced: true }];
 e.DB.timeEntries = [{ id: 't1', techName: 'Test Tech' }, { id: 't2', techName: 'Marcus Pineda', addedBy: 'Test Tech' }, { id: 't3', techName: 'Marcus Pineda', addedBy: 'Lisa' }, { id: 't4', techName: 'test tech ' }];
-e.DB.workDays = [{ id: 'd1', techName: 'Test Tech', date: old }, { id: 'd2', techName: 'Larry Voncannon', date: old }, { id: 'd3', techName: 'Marcus Pineda', date: yday }, { id: 'd4', techName: 'Lisa Lammonds', date: '2026-11-18' }];
+e.DB.workDays = [{ id: 'd1', techName: 'Test Tech', date: old }, { id: 'd2', techName: 'Larry Voncannon', date: old }, { id: 'd3', techName: 'Marcus Pineda', date: yday }, { id: 'd4', techName: 'Lisa Lammonds', date: '2026-11-18' }, { id: 'd5', techName: 'Lisa Lammonds', date: '2099-12-22' }];   // d5 = r435: a teammate's future time off
 e.DB._refused = { wo_expenses: { x1: 'h' }, app_work_days: { d2: 'h' } };
 e.api._dropUnviewable();
 ok('job expenses of work orders not on the device are removed (8,000)', e.DB.woExpenses.length === 2 && e.DB.woExpenses[0].id === 'mine1');
 ok('a never-sent expense is kept even if its WO is not here', e.DB.woExpenses.some(r => r.id === 'new1'));
 ok('labor / parts / checklist follow the same rule', e.DB.woLabor.map(r => r.id).join() === 'l2' && e.DB.woParts.length === 0 && e.DB.woChecklist.length === 1);
 ok('time: my own (name, any case) + shifts I added stay; someone else\'s goes', e.DB.timeEntries.map(r => r.id).join() === 't1,t2,t4', e.DB.timeEntries.map(r => r.id).join());
-ok('day records: mine + (crew clock) teammates\' from yesterday/today stay; older teammates\' go', e.DB.workDays.map(r => r.id).join() === 'd1,d3', e.DB.workDays.map(r => r.id).join());
+ok('day records: mine + (crew clock) teammates\' from yesterday/today stay; older AND future teammates\' go', e.DB.workDays.map(r => r.id).join() === 'd1,d3', e.DB.workDays.map(r => r.id).join());
 ok('refusal memory for those tables is cleared', !e.DB._refused.wo_expenses && !e.DB._refused.app_work_days);
 
 const e2 = make({ 'page.workorders': true, 'wo.view_assigned_only': true });
