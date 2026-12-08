@@ -821,7 +821,7 @@ function renderWorkOrders() {
       +'<div style="overflow:hidden"><div style="font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+(wo.brand==='DCC'?'<span style="background:#f3e5f5;color:#6a1b9a;border:1px solid #e1bee7;border-radius:4px;font-size:9px;font-weight:800;padding:1px 5px;margin-right:5px;vertical-align:middle">DCC</span>':'')+(wo.vehicleId?('🚚 '+escHtml(_woVehLabel(wo.vehicleId))):escHtml(wo.customerName||'—'))+'</div>'+(wo.vehicleId?'':phoneLine)+'</div>'
       +'<div style="overflow:hidden"><div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHtml(stripHtmlToText(wo.description).substring(0,60))+'</div>'+schedHtml+'</div>'
       +'<div>'+techHtml+'</div>'
-      +'<div style="min-width:0"><span class="wo-status-badge" data-woid="'+escHtml(wo.id)+'" title="'+escHtml(wo.status||'')+'" style="display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;background:'+_woSoftBg(stColor)+';color:'+_woBadgeInk(stColor)+';padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden"><span style="width:7px;height:7px;border-radius:50%;background:'+stColor+';flex:0 0 auto"></span><span style="overflow:hidden;text-overflow:ellipsis">'+escHtml(wo.status||'')+'</span></span></div>'
+      +'<div style="min-width:0"><span class="wo-status-badge" data-woid="'+escHtml(wo.id)+'" title="'+escHtml(wo.status||'')+' — open the work order to change status'+'" style="display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;background:'+_woSoftBg(stColor)+';color:'+_woBadgeInk(stColor)+';padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden"><span style="width:7px;height:7px;border-radius:50%;background:'+stColor+';flex:0 0 auto"></span><span style="overflow:hidden;text-overflow:ellipsis">'+escHtml(wo.status||'')+'</span></span></div>'
       +'<div style="display:flex;align-items:center;gap:4px">'+prDot+'</div>'
       +'<div>'+menuHtml+'</div>'
     +'</div>';
@@ -1019,24 +1019,9 @@ function toggleWOMenu(woId) {
   if (!isOpen) m.style.display = 'block';
 }
 
-function cycleWOStatus(woId) {
-  var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
-  if (!wo) return;
-  // r54: a closed WO is locked — reopen (with rights) to change it.
-  if (typeof _isWOLocked==='function' && _isWOLocked(wo)) { showToast('This work order is closed — reopen it to change status','info'); return; }
-  // r54: cycle only through the statuses this user may set (office = all; field tech = mobile-only).
-  var statuses = (typeof _statusesSettableByUser==='function') ? _statusesSettableByUser() : _getWOStatuses();
-  if (!statuses.length) { showToast('You do not have permission to change work order status','error'); return; }
-  var idx = statuses.findIndex(function(s){ return s.id===wo.status; });
-  var next = statuses[(idx+1) % statuses.length];
-  if (!next) return;
-  wo.status = next.id;
-  saveDB();
-  if (typeof _pushWOToCloud==='function') _pushWOToCloud(wo);
-  else if (typeof _sb!=='undefined'&&_sb) _sb.from('work_orders').update({status:next.id}).eq('id',woId).then(function(){});
-  renderWorkOrders();
-  showToast('Status → '+next.id,'success',2000);
-}
+// r431: the one-tap status cycle on the list's status pill is GONE (Dawn 12-7: a tech tapped it and put two
+// unfinished WOs into "Ready For Office-Review" — which also emailed the office). A tap on the pill now just opens
+// the work order; status is changed only inside the WO, from the status dropdown, where you can see what you pick.
 
 // Wire up event delegation for the WO list
 function _wireWOListEvents() {
@@ -1049,9 +1034,9 @@ function _wireWOListEvents() {
     var numLink = e.target.closest('.wo-num-link');
     if (numLink) { e.stopPropagation(); openWorkOrder(numLink.dataset.woid); return; }
 
-    // Status badge → cycle status
+    // Status badge → open the WO (r431: no more tap-to-cycle)
     var badge = e.target.closest('.wo-status-badge');
-    if (badge) { e.stopPropagation(); cycleWOStatus(badge.dataset.woid); return; }
+    if (badge) { e.stopPropagation(); openWorkOrder(badge.dataset.woid); return; }
 
     // Menu button
     var menuBtn = e.target.closest('.wo-menu-btn');

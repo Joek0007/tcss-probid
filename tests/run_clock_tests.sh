@@ -157,4 +157,5 @@ echo "── r426 absence alert through the one engine ──"; node tests/absen
 echo "── r427 Word scope paste keeps tables + numbering ──"; node tests/scope_paste_word_table_r427.test.js
 echo "── r429 scope box: cleared really means cleared ──"; node tests/scope_clear_leftovers_r429.test.js
 echo "── r430 customer Bill To + newest account sort ──"; node tests/customer_bill_to_r430.test.js
+echo "── r431 WO status pill opens, alert emails own sender ──"; node tests/wo_status_tap_and_alert_from_r431.test.js
 echo "✅ all tests passed"

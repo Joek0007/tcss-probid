@@ -8486,7 +8486,7 @@ function loadSettings() {
   if (csKeyEl) csKeyEl.placeholder = s.csKey ? '••••• (key saved)' : 'API key from ClickSend dashboard';
   sv('s-csfrom', s.csFrom||'');   // r360: no hard-coded tenant
   // r360: Email sending card
-  sv('s-mg-domain', s.mgDomain||''); sv('s-mg-from', s.mgFrom||''); sv('s-mg-qfrom', s.mgQuoteFrom||'');
+  sv('s-mg-domain', s.mgDomain||''); sv('s-mg-from', s.mgFrom||''); sv('s-mg-qfrom', s.mgQuoteFrom||''); sv('s-mg-nfrom', s.notifFrom||'');   // r431
   var mgKeyEl = document.getElementById('s-mg-key');
   if (mgKeyEl) { mgKeyEl.value=''; mgKeyEl.placeholder = s.mgKey ? '••••• (key saved)' : 'key-xxxxxxxxxxxx'; }
   if (typeof _renderMailStatus==='function') _renderMailStatus();
@@ -8757,11 +8757,13 @@ function _renderMailStatus(){
 function saveEmailSendSettings(){
   function gv(id){ var el=document.getElementById(id); return el ? el.value.trim() : ''; }
   DB.settings = DB.settings || {};
-  var dom = gv('s-mg-domain').toLowerCase().replace(/^@/,''), from = gv('s-mg-from'), qfrom = gv('s-mg-qfrom'), key = gv('s-mg-key');
+  var dom = gv('s-mg-domain').toLowerCase().replace(/^@/,''), from = gv('s-mg-from'), qfrom = gv('s-mg-qfrom'), nfrom = gv('s-mg-nfrom'), key = gv('s-mg-key');
   if (dom && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dom)) { showToast('Sending domain looks wrong — e.g. yourcompany.com','error',5000); return; }
   if (from && !(typeof isValidEmail==='function' ? isValidEmail(_mailAddrOf(from)) : /@/.test(from))) { showToast('Default From needs a valid address, e.g. Invoicing <invoicing@'+(dom||'yourcompany.com')+'>','error',6000); return; }
   if (from && dom && _mailDomOf(from) !== dom) { showToast('The From address must be on the sending domain ('+dom+') or Mailgun will refuse it','error',6000); return; }
   if (qfrom && (!/@/.test(qfrom) || (dom && _mailDomOf(qfrom) !== dom))) { showToast('Proposals From must be an address on the sending domain ('+(dom||'yourcompany.com')+')','error',6000); return; }
+  if (nfrom && (!/@/.test(nfrom) || (dom && _mailDomOf(nfrom) !== dom))) { showToast('Alert emails From must be an address on the sending domain ('+(dom||'yourcompany.com')+')','error',6000); return; }
+  DB.settings.notifFrom = nfrom;   // r431: alert-email sender, separate from the invoice sender
   DB.settings.mgDomain = dom;
   DB.settings.mgQuoteFrom = qfrom;
   DB.settings.mgFrom = from;
