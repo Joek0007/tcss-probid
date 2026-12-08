@@ -1489,7 +1489,8 @@ function _wlIsNumbered(el){
   return /^(\d{1,3}|[a-z]|[ivxlcm]{1,6})[.)]\s+\S/i.test(t);
 }
 function _wlStripMarker(li){
-  function dropLeadWs(){ while (li.firstChild && li.firstChild.nodeType === 3 && !li.firstChild.nodeValue.replace(/ /g,'').trim()) li.removeChild(li.firstChild); }
+  // r427: also drop comment nodes — Word's <![if !supportLists]> markers parse as comments and sat in front of the bullet glyph
+  function dropLeadWs(){ while (li.firstChild && ((li.firstChild.nodeType === 3 && !li.firstChild.nodeValue.replace(/ /g,'').trim()) || li.firstChild.nodeType === 8)) li.removeChild(li.firstChild); }
   dropLeadWs();
   // remove a leading element that is only the marker (Symbol / mso-list:Ignore span, or a lone glyph/number)
   var f = li.firstChild;
@@ -1516,6 +1517,9 @@ function _normalizeWordLists(container){
     if (child.nodeType === 1 && _wlIsItem(child)){
       var ordered = _wlIsNumbered(child);
       var list = document.createElement(ordered ? 'ol' : 'ul');
+      // r427: keep Word's numbering — a list that continues across headings (1–2 under one heading, 3–4 under the
+      // next) must not restart at 1. Read the first item's number before its marker is stripped.
+      if (ordered){ var _m=((child.textContent||'').replace(/\u00a0/g,' ').replace(/^\s+/,'')).match(/^(\d{1,3})[.)]/); if (_m && +_m[1] > 1) list.setAttribute('start', String(+_m[1])); }
       var next;
       while (child && child.nodeType === 1 && _wlIsItem(child)){
         next = child.nextSibling;
@@ -1544,6 +1548,7 @@ function cleanScopeHtml(raw){
             .replace(/\t/g,' ').replace(/\r\n?|\n/g,'<br>');
   }
   s = s.replace(/<!--[\s\S]*?-->/g,'')
+       .replace(/<!\[(?:if[^\]]*|endif)\]>/gi,'')                     // r427: Word's <![if !supportLists]> / <![endif]> tokens (not comments)
        .replace(/<(script|style|xml|title)\b[\s\S]*?<\/\1>/gi,'')
        .replace(/<\/?[a-z]+:[^>]*>/gi,'');
   var root = document.createElement('div');
@@ -1587,6 +1592,7 @@ function cleanScopeHtml(raw){
     var tag = n.tagName.toUpperCase();
     if (tag==='BR') return '<br>';
     if (tag==='HR') return '<hr>';
+    if (tag==='TABLE') return tableHtml(n);                                  // r427: keep pasted tables (Word / Excel / Google Docs)
     var map = MAP[tag];
     if (!map){
       // Unmapped wrappers: keep their inline styling (color/highlight/size/weight) via a
@@ -1613,7 +1619,60 @@ function cleanScopeHtml(raw){
     if (!visible && map!=='ul' && map!=='ol' && map!=='li') return '';
     if ((map==='ul'||map==='ol') && !/<li\b/i.test(inner)) return inner;
     var sty = safeStyle(n);
-    return (sty ? '<'+map+' style="'+sty+'">' : '<'+map+'>') + inner + '</'+map+'>';
+    var st0 = (map==='ol') ? parseInt(n.getAttribute('start'),10) : 0;           // r427: numbered list keeps its starting number
+    var extra = (st0 > 1 && st0 < 1000) ? ' start="'+st0+'"' : '';
+    return (sty ? '<'+map+extra+' style="'+sty+'">' : '<'+map+extra+'>') + inner + '</'+map+'>';
+  }
+  // r427 — a pasted TABLE keeps its rows and columns (it was unwrapped into one line per cell, so a 2-column price
+  // table came out stacked). Output is a clean table at full width: column widths follow the source's cell widths as
+  // percentages, colspan / rowspan kept, cell text alignment + bold kept, everything else (Word borders, mso styles,
+  // fixed widths) dropped and re-drawn. Paragraphs inside a cell become line breaks.
+  function cellAlign(td){
+    var a=(td.getAttribute('align')||'').toLowerCase();
+    var st=(td.style && td.style.textAlign)||'';
+    if (!a && !st){ var p=td.querySelector && td.querySelector('p,div'); if (p){ a=(p.getAttribute('align')||'').toLowerCase(); st=(p.style&&p.style.textAlign)||''; } }
+    var v=(st||a).toLowerCase();
+    return (v==='right'||v==='center') ? v : '';
+  }
+  function cellHtml(td){
+    var parts=[];
+    for (var i=0;i<td.childNodes.length;i++){
+      var c=td.childNodes[i];
+      if (c.nodeType===1 && /^(P|DIV)$/.test(c.tagName.toUpperCase())){ var t=kids(c).trim(); if (t) parts.push(t); }
+      else { var o=node(c).trim(); if (o) parts.push(o); }
+    }
+    return parts.join('<br>');
+  }
+  function tableHtml(t){
+    var rows=[]; (function walk(el){ for (var i=0;i<el.children.length;i++){ var c=el.children[i], tg=c.tagName.toUpperCase();
+      if (tg==='TR') rows.push(c); else if (tg==='THEAD'||tg==='TBODY'||tg==='TFOOT') walk(c); } })(t);
+    if (!rows.length) return kids(t);
+    // column widths: the row with the most cells (no colspan) whose cells all carry a width (Word: width="457") → percentages
+    var widths=null, best=0;
+    rows.forEach(function(r){ var cs=[], ok=true;
+      for (var i=0;i<r.children.length;i++){ var c=r.children[i]; if(!/^T[DH]$/.test(c.tagName.toUpperCase())) continue;
+        if ((parseInt(c.getAttribute('colspan'),10)||1)>1) ok=false;
+        cs.push(parseFloat(c.getAttribute('width')) || parseFloat((c.style&&c.style.width)||'') || 0); }
+      if (ok && cs.length>best && cs.every(function(x){return x>0;})){ best=cs.length; widths=cs; } });
+    var total = widths ? widths.reduce(function(a,b){return a+b;},0) : 0;
+    var out='<table class="scope-tbl" style="width:100%;border-collapse:collapse">';
+    if (widths && total>0) out += '<colgroup>' + widths.map(function(w){ return '<col style="width:'+(Math.round(w/total*1000)/10)+'%">'; }).join('') + '</colgroup>';
+    rows.forEach(function(r){
+      var cells='';
+      for (var i=0;i<r.children.length;i++){
+        var c=r.children[i], tg=c.tagName.toUpperCase(); if (!/^T[DH]$/.test(tg)) continue;
+        var att='', cspan=parseInt(c.getAttribute('colspan'),10)||1, rspan=parseInt(c.getAttribute('rowspan'),10)||1;
+        if (cspan>1) att+=' colspan="'+cspan+'"'; if (rspan>1) att+=' rowspan="'+rspan+'"';
+        var al=cellAlign(c);
+        var sty='border:1px solid #9aa7b4;padding:4px 8px;vertical-align:top'+(al?';text-align:'+al:'');
+        var bg=c.style && c.style.backgroundColor;
+        if (bg && /^(#[0-9a-f]{3,8}|rgb\([^)]*\))$/i.test(bg) && !/^(#fff(fff)?|rgb\(255,\s*255,\s*255\))$/i.test(bg)) sty+=';background-color:'+bg;
+        var tagOut = tg==='TH' ? 'th' : 'td';
+        cells += '<'+tagOut+att+' style="'+sty+'">'+cellHtml(c)+'</'+tagOut+'>';
+      }
+      if (cells) out += '<tr>'+cells+'</tr>';
+    });
+    return out+'</table>';
   }
   var html = kids(root);
   html = html.replace(/(\s*<br>\s*){3,}/gi,'<br><br>')
@@ -2155,6 +2214,7 @@ function buildPrintHTML(q, mode) {
   '.scope-box p{margin:6px 0}' +
   '.scope-box ul,.scope-box ol{padding-left:22px;margin:4px 0}' +
   '.scope-box li{margin:3px 0}' +
+  '.scope-box table.scope-tbl{margin:8px 0;background:#fff}.scope-box .scope-tbl tr{page-break-inside:avoid;break-inside:avoid}' +   // r427: pasted tables (a price row never splits across pages)
   '.scope-box strong{font-weight:700}' +
   '.scope-box em{font-style:italic}' +
   '.scope-box blockquote{margin:6px 0 6px 14px;padding-left:12px;border-left:3px solid #cfd8dc;color:#546e7a}' +
