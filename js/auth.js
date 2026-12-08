@@ -542,7 +542,79 @@ function _keepCloudMissing(table, rec){
   return _officeHashFor(table, rec) !== base;
 }
 
+// r433 — a device keeps only what its person may SEE and sends only what they may WRITE (Joe 2026-12-08).
+// Measured on staging: after Test Tech went from office back to lead tech, his browser still held 2,008 customers, 2,504
+// contacts, 8,006 job expenses, 1,559 invoices and 276 managed-services contracts downloaded under the wider role. Those
+// tables are no longer pulled for him, so the change snapshot never knew them and every row looked "never sent" — about
+// 264,000 refused saves in 12 hours, every cycle. Same permission keys the database uses (PERM_DEFS / perm_audit_map).
+var _GATED = [
+  { coll: 'customers',          table: 'customers',           view: 'cust.view',      write: 'cust.edit' },
+  { coll: 'contacts',           table: 'contacts',            view: 'cust.view',      write: 'contact.edit' },
+  { coll: 'quotes',             table: 'quotes',              view: 'quote.view',     write: 'quote.create' },
+  { coll: 'invoices',           table: 'invoices',            view: 'page.invoices',  write: 'invoice.edit' },
+  { coll: 'recurringContracts', table: 'recurring_contracts', view: 'page.recurring', write: 'ms.edit' },
+  { coll: 'contracts',          table: 'contracts',           view: 'page.contracts', write: 'contract.edit' }
+];
+function _gatedFor(table){ for (var i = 0; i < _GATED.length; i++) if (_GATED[i].table === table || _GATED[i].coll === table) return _GATED[i]; return null; }
+function _canPushTable(table){
+  var g = _gatedFor(table);
+  if (!g || typeof hasPermission !== 'function') return true;
+  return hasPermission(g.write);
+}
+// (1) Drop the downloaded copies of every table the signed-in person can no longer view. A row that was never confirmed
+// by the cloud (a brand-new local record) is kept — it is someone's unsent work, never thrown away here.
+function _dropUnviewable(){
+  var dropped = 0;
+  try {
+    if (typeof hasPermission !== 'function' || typeof _currentUser === 'undefined' || !_currentUser || typeof DB === 'undefined' || !DB) return 0;
+    _GATED.forEach(function(g){
+      if (hasPermission(g.view)) return;
+      var arr = DB[g.coll]; if (!Array.isArray(arr) || !arr.length) return;
+      var keep = arr.filter(function(r){ return r && r._synced !== true && typeof r._sh !== 'string'; });
+      dropped += arr.length - keep.length;
+      DB[g.coll] = keep;
+      if (DB._refused) delete DB._refused[g.table];
+      if (_officeSnap && _officeSnap[g.table]) _officeSnap[g.table] = {};
+    });
+    if (dropped) {
+      console.log('[r433] removed ' + dropped + ' downloaded record(s) this person can no longer view from this device');
+      try { if (typeof _scheduleLocalPersist === 'function') _scheduleLocalPersist(); } catch(e){}
+    }
+  } catch(e){ console.warn('[r433] dropUnviewable', e && e.message); }
+  return dropped;
+}
+// (3) Safety net: a row the DATABASE refused (no permission) is not sent again until it changes. Without this every
+// refused row was re-sent on every cycle forever.
+function _isRefusal(err){
+  if (!err) return false;
+  var c = String(err.code || ''), m = String(err.message || err);
+  return c === '42501' || /row-level security|permission denied/i.test(m);
+}
+function _refusedSame(table, id, h){
+  var m = (typeof DB !== 'undefined' && DB && DB._refused) ? DB._refused[table] : null;
+  return !!(m && Object.prototype.hasOwnProperty.call(m, String(id)) && m[String(id)] === h);
+}
+function _noteRefusal(table, rec, err){
+  try {
+    if (!rec || rec.id == null) return false;
+    var id = String(rec.id);
+    if (!err) { if (DB._refused && DB._refused[table]) delete DB._refused[table][id]; return false; }
+    if (!_isRefusal(err)) return false;
+    DB._refused = DB._refused || {};
+    DB._refused[table] = DB._refused[table] || {};
+    DB._refused[table][id] = _officeHashFor(table, rec);
+    return true;
+  } catch(e){ return false; }
+}
+function _refusedCount(){
+  var n = 0;
+  try { var r = (typeof DB !== 'undefined' && DB && DB._refused) || {}; Object.keys(r).forEach(function(t){ n += Object.keys(r[t] || {}).length; }); } catch(e){}
+  return n;
+}
+
 function _officeDirty(table, rec){
+  if (rec && rec.id != null && typeof DB !== 'undefined' && DB && DB._refused && DB._refused[table] && Object.prototype.hasOwnProperty.call(DB._refused[table], String(rec.id))
+      && _refusedSame(table, rec.id, _officeHashFor(table, rec))) return false;   // r433: refused, unchanged since → don't resend
   if (!rec || rec.id==null || !_officeSnap[table]) return true;   // no id / unknown table → push (safe)
   var prev = _officeSnap[table][String(rec.id)];
   if (prev === undefined) return true;                            // never confirmed in sync → push
@@ -1231,9 +1303,36 @@ async function signOut() {
     // r409: wait (up to 10 s) for pending changes to reach the cloud — the saved copy is now per person, so changes left
     // unsent here would be set aside when the next person signs in on this browser
     try { await Promise.race([Promise.resolve(pushAllToCloud()), new Promise(function(r){ setTimeout(r, 10000); })]); } catch(e) {}
+    // r433: signing out clears this device's copy of company data — unless changes still haven't reached the cloud.
+    // Then the person chooses: stay signed in, or sign out and KEEP the copy (it stays theirs; the next sign-in here sends
+    // it; anyone else signing in here gets it set aside, never shown or sent — r409).
+    var _unsentN = 0, _pending = false;
+    try { var _u = JSON.parse(localStorage.getItem(_envKey('probid_unsent')) || 'null'); _unsentN = (_u && _u.n) || 0; } catch(e){}
+    try { _pending = localStorage.getItem(_envKey('probid_pendingPush')) === '1'; } catch(e){}
+    if (_unsentN || _pending) {
+      var _go = (typeof showConfirm === 'function')
+        ? await showConfirm((_unsentN ? _unsentN + ' change(s)' : 'Some changes') + ' on this device haven’t reached the cloud yet.\n\nIf you sign out now they stay on this device and are sent the next time you sign in here.', { title: 'Not everything is saved to the cloud', okLabel: 'Sign out anyway', cancelLabel: 'Stay signed in' })
+        : true;
+      if (!_go) { try { startAutoSync(); } catch(e){} return; }
+    } else {
+      try { _clearDeviceCopy(); } catch(e){}
+    }
     try { await _sb.auth.signOut(); } catch(e) {}
   }
   window.location.reload();
+}
+// r433: remove this device's saved copy of company data (the main cache + the two backup snapshots). The cloud is the
+// record; the next sign-in downloads what that person may see. Called only when nothing is waiting to be sent.
+function _clearDeviceCopy(){
+  try { window.__probidNoPersist = true; } catch(e){}   // nothing may write the copy back before the page reloads
+  try { localStorage.removeItem(DB_KEY); } catch(e){}
+  try { localStorage.removeItem(_envKey('probid_unsent')); localStorage.removeItem(_envKey('probid_pendingPush')); } catch(e){}
+  try {
+    [BACKUP_LASTGOOD_KEY, BACKUP_DAILY_KEY].forEach(function(b){
+      try { localStorage.removeItem(_bkAtKey(b)); } catch(e){}
+      if (typeof idbDel === 'function') idbDel(_bkKey(b)).catch(function(){});
+    });
+  } catch(e){}
 }
 
 function updateUserBadge(profile) {
@@ -1679,6 +1778,7 @@ async function _syncAllFromCloudImpl(silent) {
   var _syncRole = _currentUser ? _currentUser.role : null;
   if (!_sb || !_currentUser) return;
   _ensureSaveDBWrapped();   // (build gr) so local blob changes are tracked for anti-clobber
+  _dropUnviewable();   // r433: this device keeps only what its person may see (permissions can change between syncs)
   // PERF: if a local cache already exists (every hard refresh / re-login), never block the
   // screen with the sync overlay. Show the cached data instantly and refresh in the
   // background — exactly like the 15-minute auto-sync. Only a genuinely empty first load
@@ -3633,7 +3733,10 @@ async function pushAllToCloud() {
   // status still read "Saved". Collect every write failure here and reflect it honestly
   // in the final status instead of always claiming success.
   var _pushErrors = [];
-  function _pushErr(label, res) { if (res && res.error) _pushErrors.push(label + ': ' + (res.error.message || res.error)); return res; }
+  function _pushErr(label, res, table, rec) {
+    if (table && rec) _noteRefusal(table, rec, res && res.error);   // r433: remember a refused row (cleared when a save succeeds)
+    if (res && res.error) _pushErrors.push(label + ': ' + (res.error.message || res.error)); return res;
+  }
   try {
     // First — process any pending deletions so they don't get restored by upserts below
     if (DB.deletedIds) {
@@ -3888,7 +3991,7 @@ async function pushAllToCloud() {
           ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
           created_by: q.createdBy || _currentUser.id   // r410: the creator stays the creator
         });
-        _pushErr('quote '+(q.num||qId), _qUp);
+        _pushErr('quote '+(q.num||qId), _qUp, 'quotes', q);
 
         // Push line items ATOMICALLY (SF-1). replace_quote_line_items deletes+reinserts
         // in one transaction, so a failed insert rolls back and the quote keeps its pricing.
@@ -3992,8 +4095,9 @@ async function pushAllToCloud() {
     if (needsSave) { try { saveDB(); } catch(e) {} }
 
     // Push customers
+    var _r433Cust = _canPushTable('customers');   // r433: no Edit Customers → this device sends no customer rows
     for (var c of (DB.customers || [])) {
-      if (!c) continue;
+      if (!c || !_r433Cust) continue;
       if (!_officeSnapReady) continue;               // r34: gate until first pull rebuilt the snapshot
       if (!_officeDirty('customers', c)) continue;   // r32: unchanged since last sync → skip
       try {
@@ -4031,7 +4135,7 @@ async function pushAllToCloud() {
           ...(c.assignedTo ? { assigned_to: c.assignedTo } : {}),
           created_by: c.createdBy || _currentUser.id   // r410: the creator stays the creator
         });
-        _pushErr('customer '+(c.name||cId), _cUp);
+        _pushErr('customer '+(c.name||cId), _cUp, 'customers', c);
         if (!(_cUp && _cUp.error)) _markConfirmed('customers', c, _cSentH2);   // r32 + r372 persisted baseline
       } catch(cErr) {
         console.warn('[Push] Customer error for', c.name, cErr);
@@ -4068,7 +4172,9 @@ async function pushAllToCloud() {
     }
 
     // Push contacts
+    var _r433Ct = _canPushTable('contacts');   // r433
     for (var ct of (DB.contacts || [])) {
+      if (!_r433Ct) continue;
       if (!ct || !ct.name) continue;
       if (!_officeSnapReady) continue;               // r34: gate until first pull rebuilt the snapshot
       if (!_officeDirty('contacts', ct)) continue;   // r32: unchanged since last sync → skip
@@ -4098,7 +4204,7 @@ async function pushAllToCloud() {
         var ctRes = await _sb.from('contacts').upsert(ctFull);
         if (ctRes.error && ctRes.error.message && ctRes.error.message.includes('column')) {
           var _ctB = await _sb.from('contacts').upsert(ctBase);
-          _pushErr('contact '+(ct.name||ctId), _ctB);
+          _pushErr('contact '+(ct.name||ctId), _ctB, 'contacts', ct);
           if (!(_ctB && _ctB.error)) _markConfirmed('contacts', ct, _ctSentH2);   // r32 + r372
         } else if (ctRes.error) {
           console.warn('[Push] Contact error for', ct.name, ctRes.error.message);
@@ -4136,6 +4242,7 @@ async function pushAllToCloud() {
         var teRow = (typeof _timeEntryToRow === 'function') ? _timeEntryToRow(te) : null;
         if (!teRow) continue;
         var { error: teErr } = await _sb.from('time_entries').upsert(teRow, {onConflict:'id'});
+        _noteRefusal('time_entries', te, teErr);   // r433
         if (teErr) { console.warn('[Push] Time entry error:', teErr.message); _pushErrors.push('time entry '+(te.id)+': '+teErr.message); }
         else if (typeof _writesBlocked!=='function' || !_writesBlocked()) { te._synced = true; _officeMarkSynced('time_entries', te); }  // r76
       } catch(teCatch) { console.warn('[Push] Time entry error:', teCatch.message||teCatch); }
@@ -4154,6 +4261,7 @@ async function pushAllToCloud() {
         // #2: schema-safe — never let the new `segments` column block a payroll write (see _wdUpsertSafe).
         var _wdRes = (typeof _wdUpsertSafe==='function') ? await _wdUpsertSafe(wdRow) : await _sb.from('app_work_days').upsert(wdRow, {onConflict:'id'});
         var wdErr = _wdRes && _wdRes.error;
+        _noteRefusal('app_work_days', wd, wdErr);   // r433
         if (wdErr) { console.warn('[Push] Work day error:', wdErr.message); _pushErrors.push('work day '+(wd.id)+': '+wdErr.message); }
         else if (typeof _writesBlocked!=='function' || !_writesBlocked()) { _officeMarkSynced('app_work_days', wd); }  // r76
       } catch(wdCatch) { console.warn('[Push] Work day error:', wdCatch.message||wdCatch); }
@@ -4167,7 +4275,9 @@ async function pushAllToCloud() {
     // `data` jsonb, a long-open stale tab could revert an entire invoice (status, due date, line items)
     // over an edit made elsewhere — the worst place for the clobber, since this is the money entity.
     var _invTomb = (DB.deletedIds && DB.deletedIds.invoices) || [];
+    var _r433Inv = _canPushTable('invoices');   // r433
     for (var inv0 of (DB.invoices || [])) {
+      if (!_r433Inv) continue;
       if (!inv0 || !inv0.id) continue;
       if (!_officeSnapReady) continue;                         // no invoice sweep before the first pull rebuilt the snapshot
       if (_invTomb.indexOf(String(inv0.id)) >= 0) continue;    // being deleted → don't re-create via upsert
@@ -4188,6 +4298,7 @@ async function pushAllToCloud() {
         };
         _lwBegin('invoices', inv0.id);   // r420
         var { error: invErr } = await Promise.resolve(_sb.from('app_invoices').upsert(_invRow, {onConflict:'id'})).finally(function(){ _lwEnd('invoices', inv0.id); });
+        _noteRefusal('invoices', inv0, invErr);   // r433
         if (invErr) { console.warn('[Push] Invoice error:', invErr.message); _pushErrors.push('invoice '+(inv0.id)+': '+invErr.message); }
         else { inv0._synced = true; _officeMarkSynced('invoices', inv0); }  // pushed → clean; load-on-demand bounding may drop it from memory
       } catch(invCatch) { console.warn('[Push] Invoice error:', invCatch.message||invCatch); }
@@ -4347,7 +4458,7 @@ async function pushAllToCloud() {
           source:       wp.source||null,
           from_location:wp.fromLocation||null,
           created_at:   wp.createdAt||new Date().toISOString()
-        }, {onConflict:'id'}));
+        }, {onConflict:'id'}), 'wo_parts', wp);
         if (!(_wpRes && _wpRes.error) && (typeof _writesBlocked!=='function' || !_writesBlocked())) { wp._synced = true; _officeMarkSynced('wo_parts', wp); }  // r41 + r75
       } catch(wpErr) { console.warn('[Push] WO part:', wpErr.message||wpErr); }
     }
@@ -4376,7 +4487,7 @@ async function pushAllToCloud() {
           rate:       (wl.rate!=null)?wl.rate:null,
           notes:      wl.notes||null,
           created_at: wl.createdAt||new Date().toISOString()
-        }, {onConflict:'id'}));
+        }, {onConflict:'id'}), 'wo_labor', wl);
         if (!(_wlRes && _wlRes.error) && (typeof _writesBlocked!=='function' || !_writesBlocked())) { wl._synced = true; _officeMarkSynced('wo_labor', wl); }  // r41 + r75
       } catch(wlErr) { console.warn('[Push] WO labor:', wlErr.message||wlErr); }
     }
@@ -4399,7 +4510,7 @@ async function pushAllToCloud() {
           receipt_url:   we.receiptUrl||null,
           receipt_doc_id:we.receiptDocId||null,
           created_at:    we.createdAt||new Date().toISOString()
-        }, {onConflict:'id'}));
+        }, {onConflict:'id'}), 'wo_expenses', we);
         // r40: mark confirmed-in-cloud so the full-replace expense pull preserves it correctly.
         if (!(_weRes && _weRes.error) && (typeof _writesBlocked!=='function' || !_writesBlocked())) { we._synced = true; _officeMarkSynced('wo_expenses', we); }  // r40 + r75
       } catch(weErr) { console.warn('[Push] WO expense:', weErr.message||weErr); }
@@ -4419,7 +4530,7 @@ async function pushAllToCloud() {
           completed_by: wc.completedBy||null,
           completed_at: wc.completedAt||null,
           created_at:   wc.createdAt||new Date().toISOString()
-        }, {onConflict:'id'}));
+        }, {onConflict:'id'}), 'wo_checklist', wc);
         if (!(_wcRes && _wcRes.error) && (typeof _writesBlocked!=='function' || !_writesBlocked())) { wc._synced = true; _officeMarkSynced('wo_checklist', wc); }  // r41 + r75
       } catch(wcErr) { console.warn('[Push] WO checklist:', wcErr.message||wcErr); }
     }
@@ -4430,8 +4541,9 @@ async function pushAllToCloud() {
     // contract would be re-billed (a double invoice). Gating on _officeDirty means an unedited contract is
     // never pushed, so the server's billing dates survive; a contract the user actually edited still syncs.
     var _rcTomb = (DB.deletedIds && DB.deletedIds.recurringContracts) || [];
+    var _r433Rc = _canPushTable('recurring_contracts');   // r433
     for (var rc of (DB.recurringContracts||[])) {
-      if (!rc || !rc.id) continue;
+      if (!rc || !rc.id || !_r433Rc) continue;
       if (!_officeSnapReady) continue;                          // no sweep before the first pull rebuilt the snapshot
       if (_rcTomb.indexOf(String(rc.id)) >= 0) continue;        // being deleted → don't re-create via upsert
       if (!_officeDirty('recurring_contracts', rc)) continue;   // unchanged locally → skip (prevents billing-date revert)
@@ -4448,7 +4560,7 @@ async function pushAllToCloud() {
           renewal_mode:rc.renewalMode||'perpetual', delivery_mode:rc.deliveryMode||'send',
           payments_total:(rc.paymentsTotal!=null?rc.paymentsTotal:null), payments_made:parseInt(rc.paymentsMade,10)||0,
           price_history:rc.priceHistory||[], created_at:rc.createdAt||new Date().toISOString()
-        }));
+        }), 'recurring_contracts', rc);
         if (!(_rcRes && _rcRes.error) && (typeof _writesBlocked!=='function' || !_writesBlocked())) { rc._synced = true; _officeMarkSynced('recurring_contracts', rc); }
       } catch(rcErr) { console.warn('[Push] RC:', rcErr.message||rcErr); }
     }
@@ -4457,7 +4569,9 @@ async function pushAllToCloud() {
     // via a fire-and-forget upsert on save, with no retry — a failed save left the record
     // stranded on one device. Re-pushing them here, like every other table, makes the sync
     // self-healing: any contract not yet in the cloud is retried on the next sync.
+    var _r433Ctr = _canPushTable('contracts');   // r433
     for (var ctr of (DB.contracts||[])) {
+      if (!_r433Ctr) continue;
       try {
         var _ctrRow = _contractRow(ctr);
         if (!_rowDirty('contracts', ctr.id, _ctrRow)) continue;   // r347 changed-only
@@ -5001,6 +5115,12 @@ function _pushOutcome(errs, snapReady){
       localStorage.removeItem(_envKey('probid_pendingPush'));
       localStorage.removeItem(_envKey('probid_unsent'));
       _pushRetryN = 0; clearTimeout(_pushRetryTimer); _pushRetryTimer = null;
+    }
+    // r433: rows the database refused are not retried; say so once, in the save-status line (until they change or go away)
+    var _rfN = _refusedCount();
+    if (_rfN && !(errs && errs.length)) {
+      var _rfEl = document.getElementById('dash-last-updated');
+      if (_rfEl) { _rfEl.textContent = '⚠ ' + _rfN + ' change(s) you’re not allowed to save — kept on this device only'; _rfEl.title = 'The database refused these (no permission). Ask the office if they should be saved.'; }
     }
   } catch(e){ console.warn('[Sync] pushOutcome', e && e.message); }
 }

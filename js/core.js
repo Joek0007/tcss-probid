@@ -407,6 +407,7 @@ function _scheduleLocalPersist(){
 }
 function _doLocalPersist(){
   _persistTimer = null;
+  if (window.__probidNoPersist) { _persistPending = false; return; }   // r433: signing out — the copy was just cleared
   if (!_persistPending) return;
   _persistPending = false; _persistInFlight = true;
   _dbPackAsync(DB, 'cache').then(function(packed){
@@ -507,6 +508,14 @@ function idbSet(key, val){
   return _idbOpen().then(function(db){ return new Promise(function(resolve, reject){
     var tx = db.transaction(_IDB_STORE, 'readwrite');
     tx.objectStore(_IDB_STORE).put(val, key);
+    tx.oncomplete = function(){ resolve(true); };
+    tx.onerror    = function(){ reject(tx.error); };
+  }); });
+}
+function idbDel(key){   // r433: used by sign-out to clear the backup snapshots
+  return _idbOpen().then(function(db){ return new Promise(function(resolve, reject){
+    var tx = db.transaction(_IDB_STORE, 'readwrite');
+    tx.objectStore(_IDB_STORE).delete(key);
     tx.oncomplete = function(){ resolve(true); };
     tx.onerror    = function(){ reject(tx.error); };
   }); });
