@@ -401,6 +401,9 @@ function _rowHash(row){
 }
 function _rowSynced(table, id, row){ if (_rowSnap[table] && id != null) _rowSnap[table][String(id)] = _rowHash(row); }
 function _rowDirty(table, id, row){
+  // r434: a row the database refused is not re-sent until its content changes (same memory as _officeDirty, r433)
+  if (id != null && typeof DB !== 'undefined' && DB && DB._refused && DB._refused[table] && Object.prototype.hasOwnProperty.call(DB._refused[table], String(id))
+      && DB._refused[table][String(id)] === _rowHash(row)) return false;
   if (!_rowSnap[table] || id == null) return true;
   var prev = _rowSnap[table][String(id)];
   return prev === undefined || prev !== _rowHash(row);
@@ -576,6 +579,38 @@ function _dropUnviewable(){
       if (DB._refused) delete DB._refused[g.table];
       if (_officeSnap && _officeSnap[g.table]) _officeSnap[g.table] = {};
     });
+    // r434: job children (expenses / labor / parts / checklist) of work orders this device no longer holds, for a person who
+    // can't see every work order (assigned-only or no Work Orders page). Measured: Test Tech kept 8,006 job expenses → the
+    // first cycle after r433 sent each once (17 min of refusals) before the memory stopped them.
+    var _confirmed = function(r){ return r && (r._synced === true || typeof r._sh === 'string'); };
+    var _seesAllWOs = hasPermission('page.workorders') && !hasPermission('wo.view_assigned_only');
+    if (!_seesAllWOs) {
+      var _woIds = {}; (DB.workOrders || []).forEach(function(w){ if (w && w.id != null) _woIds[String(w.id)] = 1; });
+      [['woExpenses','wo_expenses'],['woLabor','wo_labor'],['woParts','wo_parts'],['woChecklist','wo_checklist']].forEach(function(p){
+        var arr = DB[p[0]]; if (!Array.isArray(arr) || !arr.length) return;
+        var keep = arr.filter(function(r){ return !_confirmed(r) || _woIds[String(r.woId != null ? r.woId : r.wo_id)]; });
+        if (keep.length !== arr.length) { dropped += arr.length - keep.length; DB[p[0]] = keep; if (DB._refused) delete DB._refused[p[1]]; }
+      });
+    }
+    // r434: other people's time records, for a person who can't see everyone's time. Kept: my own (by name — rule 100),
+    // shifts I added (crew clock), and — with Clock Team In/Out — teammates' day records from today / yesterday (the ones a
+    // crew clock-out rebuilds).
+    if (!hasPermission('time.viewall') && !hasPermission('time.correct')) {
+      var _me = String((_currentUser && _currentUser.full_name) || '').trim().toLowerCase();
+      var _mine = function(n){ return _me && String(n || '').trim().toLowerCase() === _me; };
+      var _yday = new Date(Date.now() - 86400000); var _ydayIso = _yday.getFullYear() + '-' + String(_yday.getMonth() + 1).padStart(2, '0') + '-' + String(_yday.getDate()).padStart(2, '0');
+      var _crew = hasPermission('time.clockteam');
+      var te = DB.timeEntries;
+      if (Array.isArray(te) && te.length) {
+        var teK = te.filter(function(r){ return r && (_mine(r.techName) || _mine(r.addedBy)); });   // someone else's unsent shift can only be one I added
+        if (teK.length !== te.length) { dropped += te.length - teK.length; DB.timeEntries = teK; if (DB._refused) delete DB._refused.time_entries; }
+      }
+      var wd = DB.workDays;
+      if (Array.isArray(wd) && wd.length) {
+        var wdK = wd.filter(function(r){ return r && (_mine(r.techName) || (_crew && String(r.date || '') >= _ydayIso)); });   // day records carry no _synced flag (snapshot only)
+        if (wdK.length !== wd.length) { dropped += wd.length - wdK.length; DB.workDays = wdK; if (DB._refused) delete DB._refused.app_work_days; }
+      }
+    }
     if (dropped) {
       console.log('[r433] removed ' + dropped + ' downloaded record(s) this person can no longer view from this device');
       try { if (typeof _scheduleLocalPersist === 'function') _scheduleLocalPersist(); } catch(e){}
@@ -594,7 +629,7 @@ function _refusedSame(table, id, h){
   var m = (typeof DB !== 'undefined' && DB && DB._refused) ? DB._refused[table] : null;
   return !!(m && Object.prototype.hasOwnProperty.call(m, String(id)) && m[String(id)] === h);
 }
-function _noteRefusal(table, rec, err){
+function _noteRefusal(table, rec, err, hashOverride){
   try {
     if (!rec || rec.id == null) return false;
     var id = String(rec.id);
@@ -602,7 +637,7 @@ function _noteRefusal(table, rec, err){
     if (!_isRefusal(err)) return false;
     DB._refused = DB._refused || {};
     DB._refused[table] = DB._refused[table] || {};
-    DB._refused[table][id] = _officeHashFor(table, rec);
+    DB._refused[table][id] = (hashOverride != null) ? hashOverride : _officeHashFor(table, rec);
     return true;
   } catch(e){ return false; }
 }
@@ -3733,8 +3768,8 @@ async function pushAllToCloud() {
   // status still read "Saved". Collect every write failure here and reflect it honestly
   // in the final status instead of always claiming success.
   var _pushErrors = [];
-  function _pushErr(label, res, table, rec) {
-    if (table && rec) _noteRefusal(table, rec, res && res.error);   // r433: remember a refused row (cleared when a save succeeds)
+  function _pushErr(label, res, table, rec, rowH) {
+    if (table && rec) _noteRefusal(table, rec, res && res.error, rowH);   // r433: remember a refused row (cleared when a save succeeds)
     if (res && res.error) _pushErrors.push(label + ': ' + (res.error.message || res.error)); return res;
   }
   try {
@@ -4311,7 +4346,7 @@ async function pushAllToCloud() {
       try {
         var _invMRow = _inventoryRow(inv);
         if (!_rowDirty('inventory', inv.id, _invMRow)) continue;
-        var _invMRes = _pushErr('inventory '+(inv.name||inv.id), await _sb.from('inventory').upsert(_invMRow, {onConflict:'id'}));
+        var _invMRes = _pushErr('inventory '+(inv.name||inv.id), await _sb.from('inventory').upsert(_invMRow, {onConflict:'id'}), 'inventory', inv, _rowHash(_invMRow));   // r434
         if (_invMRes && !_invMRes.error) _rowSynced('inventory', inv.id, _invMRow);
       } catch(invErr) { console.warn('[Push] Inventory:', invErr.message||invErr); }
     }
@@ -4575,7 +4610,7 @@ async function pushAllToCloud() {
       try {
         var _ctrRow = _contractRow(ctr);
         if (!_rowDirty('contracts', ctr.id, _ctrRow)) continue;   // r347 changed-only
-        var _ctrRes = _pushErr('contract '+(ctr.number||ctr.id), await _sb.from('contracts').upsert(_ctrRow, {onConflict:'id'}));
+        var _ctrRes = _pushErr('contract '+(ctr.number||ctr.id), await _sb.from('contracts').upsert(_ctrRow, {onConflict:'id'}), 'contracts', ctr, _rowHash(_ctrRow));   // r434
         if (_ctrRes && !_ctrRes.error) _rowSynced('contracts', ctr.id, _ctrRow);
       } catch(ctrErr) { console.warn('[Push] contract:', ctrErr.message||ctrErr); }
     }
