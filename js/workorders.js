@@ -1023,6 +1023,36 @@ function toggleWOMenu(woId) {
 // unfinished WOs into "Ready For Office-Review" — which also emailed the office). A tap on the pill now just opens
 // the work order; status is changed only inside the WO, from the status dropdown, where you can see what you pick.
 
+// r432 — Status history on the work order: every status change as the DATABASE recorded it (trg_wo_status_history),
+// newest first: when, who, from → to. Office only (audit.view — the database refuses the read for everyone else).
+function _woHistVal(v){ if (v == null) return ''; try { var j = JSON.parse(v); return (typeof j === 'string') ? j : String(v); } catch(e){ return String(v); } }
+async function _woLoadStatusHistory(woId){
+  var box = document.getElementById('wo-status-history'), body = document.getElementById('wo-status-history-body'), cnt = document.getElementById('wo-status-history-count');
+  if (!box || !body) return;
+  box.style.display = 'none'; box.open = false; body.innerHTML = ''; if (cnt) cnt.textContent = '';
+  box.setAttribute('data-woid', woId || '');
+  if (!woId || !(typeof hasPermission === 'function' && hasPermission('audit.view'))) return;
+  if (typeof _sb === 'undefined' || !_sb) return;
+  box.style.display = '';
+  body.innerHTML = '<div style="color:#90a4ae;padding:4px 0">Loading…</div>';
+  var res;
+  try { res = await _sb.from('probid_audit').select('created_at,actor_name,old_value,new_value,note').eq('record_type','work_order').eq('record_id', woId).eq('event','wo_status_changed').order('created_at', { ascending:false }).limit(100); }
+  catch(e){ res = { error: e }; }
+  if (box.getAttribute('data-woid') !== woId) return;   // another WO was opened meanwhile
+  if (!res || res.error) { body.innerHTML = '<div style="color:#c62828;padding:4px 0">Couldn’t load the history (' + escHtml((res && res.error && res.error.message) || 'offline') + ').</div>'; return; }
+  var rows = res.data || [];
+  if (cnt) cnt.textContent = '(' + rows.length + ')';
+  if (!rows.length) { body.innerHTML = '<div style="color:#90a4ae;padding:4px 0">No status changes recorded yet.</div>'; return; }
+  body.innerHTML = rows.map(function(r){
+    var when = r.created_at ? new Date(r.created_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' }) : '';
+    var from = _woHistVal(r.old_value), to = _woHistVal(r.new_value);
+    return '<div style="display:flex;gap:10px;padding:5px 0;border-top:1px solid #eef2f7">'
+      + '<span style="min-width:150px;color:#78909c">' + escHtml(when) + '</span>'
+      + '<span style="min-width:120px;font-weight:600">' + escHtml(r.actor_name || '') + '</span>'
+      + '<span>' + escHtml(from || '(none)') + ' → <b>' + escHtml(to || '(none)') + '</b></span></div>';
+  }).join('');
+}
+
 // Wire up event delegation for the WO list
 function _wireWOListEvents() {
   var body = document.getElementById('wo-list-body');
@@ -1123,6 +1153,7 @@ function openNewWorkOrder() {
   window._newWOLeadId = null;   // r384: only Leads → Create work order sets this (after this reset)
   window._convertingIssueId = null; // clear any stale vehicle-issue conversion link
   _woClearLockUI();   // r343: never inherit a closed WO's view-only lock / banner
+  if (typeof _woLoadStatusHistory==='function') _woLoadStatusHistory(null);   // r432: a new WO has no history (hide the last one's)
   // r343: same reset openWorkOrder has had since r56 — a locked rich-text box (contenteditable=false) was skipped by
   // the clear below, so the PREVIOUS order's Work Requested / Work Performed text showed on the new order.
   ['wo-description','wo-work-performed'].forEach(function(rid){
@@ -1398,6 +1429,7 @@ function openWorkOrder(id) {
   }
   var closedEl = document.getElementById('wo-closed-date');
   if (closedEl) closedEl.value = wo.dateClosed || '—';
+  _woLoadStatusHistory(wo.id);   // r432
   sv('wo-labor-rate',     wo.laborRate||'');
   sv('wo-tax-rate',       wo.taxRate||'');
   sv('wo-internal-notes', wo.internalNotes||'');

@@ -4318,12 +4318,10 @@ async function _pushAuditEntry(entry) {
 }
 
 // Convenience wrappers for common events
-function auditWOStatus(woId, woNumber, oldStatus, newStatus) {
-  auditLog('wo_status_changed', 'work_order', woId, {
-    old: oldStatus, new: newStatus,
-    note: woNumber + ': ' + oldStatus + ' → ' + newStatus
-  });
-}
+// r432: work-order status changes are recorded BY THE DATABASE (trg_wo_status_history: who, from, to, when) — whatever
+// device or path made the change, even offline saves that reach the cloud later. The app no longer writes its own copy
+// (it was best-effort: lost when offline or when the insert failed, and missing for any path that skipped it).
+function auditWOStatus(woId, woNumber, oldStatus, newStatus) { /* recorded by the database (r432) */ }
 
 function auditWOTechAssigned(woId, woNumber, techName) {
   auditLog('wo_tech_assigned', 'work_order', woId, {
@@ -4361,6 +4359,11 @@ function auditPermChange(roleId, permKey, oldVal, newVal) {
 // Falls back to whatever is local if the fetch fails (offline).
 async function loadAuditLogFromCloud() {
   var el = document.getElementById('audit-log-content');
+  // r432: reading the audit log is office-only (audit.view, enforced by the database) — say so instead of an empty list.
+  if (el && typeof hasPermission === 'function' && !hasPermission('audit.view')) {
+    el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">Viewing the audit log needs the “See Audit Log & Status History” permission (Settings → Permissions).</div>';
+    return;
+  }
   if (el && !(DB.auditLog && DB.auditLog.length)) {
     el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">Loading audit history…</div>';
   }

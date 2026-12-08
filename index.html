@@ -7440,6 +7440,12 @@ body.role-lead-tech .page-settings-btn{display:none!important}
             </div>
           </div>
 
+          <!-- r432: status history (recorded by the database; office only — audit.view) -->
+          <details id="wo-status-history" style="display:none;margin-bottom:12px;border:1px solid #e0e7ef;border-radius:6px;background:#fafcff">
+            <summary style="cursor:pointer;padding:8px 10px;font-size:12px;font-weight:700;color:#546e7a">🕘 Status history <span id="wo-status-history-count" style="font-weight:400;color:#90a4ae"></span></summary>
+            <div id="wo-status-history-body" style="padding:4px 10px 10px;font-size:12px;color:#37474f"></div>
+          </details>
+
           <!-- Labor + Tax -->
           <div class="wo-fleet-hide" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
             <div><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">Labor Rate ($/hr)</label><input type="number" id="wo-labor-rate" min="0" step="0.01" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></div>
@@ -8259,7 +8265,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r430"></script>
+<script src="js/core.js?v=r432"></script>
 <script src="js/quotes.js?v=r430"></script>
 <script src="js/sites.js?v=r373"></script>
 <script src="js/leads.js?v=r404"></script>
@@ -8276,12 +8282,12 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/field.js?v=r425"></script>
 <script src="js/crm.js?v=r430"></script>
 <script src="js/vehicles.js?v=r370"></script>
-<script src="js/dispatch.js?v=r425"></script>
+<script src="js/dispatch.js?v=r432"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
 <script src="js/worktracking.js?v=r431"></script>
 <script src="js/payroll.js?v=r426"></script>
 <script src="js/calendar.js?v=r418"></script>
-<script src="js/workorders.js?v=r431"></script>
+<script src="js/workorders.js?v=r432"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r420"></script>
@@ -10064,7 +10070,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r431';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r432';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-07';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

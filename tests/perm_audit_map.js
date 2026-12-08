@@ -76,6 +76,8 @@ const MAP = {
   contracts:           { module: 'Legal contracts',  select: K('page.contracts'), insert: K('contract.edit'), update: ALL('page.contracts', 'contract.edit'), delete: ALL('page.contracts', 'contract.delete') },
   recurring_contracts: { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: ALL('page.recurring', 'ms.edit'),       delete: ALL('page.recurring', 'ms.delete') },
   recurring_invoices:  { module: 'Managed services', select: K('page.recurring'), insert: K('ms.edit'),       update: ALL('page.recurring', 'ms.edit'),       delete: ALL('page.recurring', 'ms.delete') },
+  // r432 — the audit log: reading is office-only (audit.view); every active person may write their own lines.
+  probid_audit:        { module: 'Audit log',        select: K('audit.view'),  insert: () => true },
   // r422: stock lives on the catalog; the inventory table is a mirror written by whoever moves stock
   inventory:           { module: 'Inventory',        select: STOCK, insert: STOCK, update: STOCK, delete: STOCK },
   catalog:             { module: 'Inventory',        select: CAT_SEE, insert: ANY('settings.catalog', 'inventory.edit', 'wo.parts_manage'), update: (e, r) => CAT_SEE(e, r) && (e('settings.catalog', r) || e('inventory.edit', r)), delete: (e, r) => CAT_SEE(e, r) && e('settings.catalog', r) },
@@ -198,6 +200,8 @@ const TIME_FLAGS = ['assigned', 'added', 'manual', 'closed', 'state', 'stamped',
 const sameFlags = (x, y) => TIME_FLAGS.every(f => (x[f] || undefined) === (y[f] || undefined));
 
 const PERSON_CASES = [
+  { t: 'probid_audit', a: 'select', role: 'lead_tech', ov: { 'audit.view': true } },     // r432: one tech allowed to read the audit log
+  { t: 'probid_audit', a: 'select', role: 'manager',   ov: { 'audit.view': false } },
   { t: 'customers', a: 'update', role: 'helper_tech', ov: { 'cust.edit': true } },
   { t: 'customers', a: 'update', role: 'manager', ov: { 'cust.edit': false } },
   { t: 'work_orders', a: 'update', role: 'helper_tech', ov: { 'wo.edit': true } },
