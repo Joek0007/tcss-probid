@@ -2156,7 +2156,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
               data-placeholder="Describe the scope of work..."
               onfocus="qqNotesShowToolbar()"
               onblur="qqNotesHideToolbar(event)"
-              oninput="setQQDirty&&setQQDirty(true,'notes edit');qqNotesUpdatePlaceholder()"
+              oninput="qqNotesWipeLeftovers(this);setQQDirty&&setQQDirty(true,'notes edit');qqNotesUpdatePlaceholder()"
               onpaste="qqNotesPaste(event)"
             ></div>
           </div>
@@ -9739,6 +9739,31 @@ function qqNotesUpdatePlaceholder() {
 // r246: clean Word / Google-Docs / web markup ON PASTE into the Scope editor, so bullets land as real,
 // consistent lists instead of Word's "MsoListBullet" paragraph soup. Reuses cleanScopeHtml (same normalizer
 // the proposal/PDF/portal render through), so what you paste matches what prints.
+// r429 — "cleared" really means cleared. Select-all + Delete in a contenteditable box removes the text but can keep
+// the outermost containers (Q-2067, 12/7: a Word border wrapper from an old paste stayed, drew a navy line under the
+// whole scope and could not be deleted; the new paste went inside it). The box counts as empty when it has no visible
+// text and no table / picture / divider line; an empty box holding leftover markup is wiped clean.
+function _qqNotesBlank(el){
+  if (!el) return false;
+  if ((el.textContent || '').replace(/\u00a0/g, ' ').trim()) return false;
+  return !el.querySelector('img,table,hr');
+}
+function qqNotesWipeLeftovers(el){
+  try {
+    if (!el || !_qqNotesBlank(el)) return;
+    var h = (el.innerHTML || '').replace(/\s+/g, '');
+    if (h && h !== '<br>') el.innerHTML = '';
+  } catch (_) {}
+}
+function _qqNotesAllSelected(el){
+  try {
+    var sel = window.getSelection && window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return false;
+    if (!el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return false;
+    var all = (el.textContent || '').replace(/\s+/g, ''), picked = sel.toString().replace(/\s+/g, '');
+    return !!all && picked === all;
+  } catch (_) { return false; }
+}
 function qqNotesPaste(e) {
   try {
     var cd = e.clipboardData || window.clipboardData;
@@ -9747,6 +9772,15 @@ function qqNotesPaste(e) {
     if (!data) return;
     var clean = (typeof cleanScopeHtml === 'function') ? cleanScopeHtml(data) : data;
     e.preventDefault();
+    // r429: pasting into an empty box, or over everything in it (Ctrl+A then paste), starts from a truly empty box —
+    // no leftover containers from an older paste wrap the new content.
+    var _box = (e.currentTarget && e.currentTarget.nodeType === 1) ? e.currentTarget : document.getElementById('qq-notes');
+    if (_box && (_qqNotesBlank(_box) || _qqNotesAllSelected(_box))) {
+      _box.innerHTML = '';
+      _box.focus();
+      var _r = document.createRange(); _r.setStart(_box, 0); _r.collapse(true);
+      var _s = window.getSelection(); _s.removeAllRanges(); _s.addRange(_r);
+    }
     document.execCommand('insertHTML', false, clean);
     if (typeof setQQDirty === 'function') setQQDirty(true, 'notes paste');
     if (typeof qqNotesUpdatePlaceholder === 'function') qqNotesUpdatePlaceholder();
@@ -10011,7 +10045,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r428';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r429';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-07';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

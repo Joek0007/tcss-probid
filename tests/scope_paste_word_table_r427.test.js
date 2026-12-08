@@ -12,7 +12,7 @@ const FIX = fs.readFileSync(__dirname + '/fixtures/aegis_q2067_word_paste.html',
 
 function cut(src, startMark, endMark){ const a = src.indexOf(startMark), b = src.indexOf(endMark, a); if (a < 0 || b < 0) throw new Error('marker not found: ' + startMark); return src.slice(a, b); }
 const CLEANER = cut(Q, 'var _WL_GLYPH', '// Like cleanScopeHtml, but PRESERVES');
-const PASTE = cut(HTML, 'function qqNotesPaste(e) {', '// Apply placeholder + rich-text editor styles via CSS');
+const PASTE = cut(HTML, 'function _qqNotesBlank(el){', '// Apply placeholder + rich-text editor styles via CSS');   // r429: helpers sit just above qqNotesPaste
 
 let pass = 0, fail = 0;
 function ok(n, c, x){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n + (x ? ' — ' + x : '')); } }

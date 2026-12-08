@@ -155,4 +155,5 @@ echo "── r424 time enforced in the database ──"; node tests/perm_time_r4
 echo "── r425 shared log table enforced ──"; node tests/perm_collections_r425.test.js
 echo "── r426 absence alert through the one engine ──"; node tests/absence_alert_engine_r426.test.js
 echo "── r427 Word scope paste keeps tables + numbering ──"; node tests/scope_paste_word_table_r427.test.js
+echo "── r429 scope box: cleared really means cleared ──"; node tests/scope_clear_leftovers_r429.test.js
 echo "✅ all tests passed"
