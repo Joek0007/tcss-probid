@@ -51,7 +51,7 @@ function ok(n, c, x){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++
      /billTo:c\.bill_to\|\|null/.test(auth) && (auth.match(/\(\('billTo' in c\) \? \{ bill_to: c\.billTo \|\| null \} : \{\}\)/g) || []).length === 2);
   ok('invoice editor: an invoice\'s own Bill To still wins; else the account Bill To, ahead of a job\'s site address',
      /sv\('inv-bill-addr',  inv\.billAddr\|\|\(_ibAcct\?_ib\.addr:''\)\|\|invJob\.address/.test(q) && /sv\('inv-bill-name',  inv\.billName\|\|\(_ibAcct\?_ib\.name:''\)/.test(q));
-  ok('new invoice from a job + work-order invoice use the account Bill To', /var _nb = \(cust && typeof _custBillTo==='function'\) \? _custBillTo\(cust\) : null;/.test(q) && /billName:\(_bt\.fromBillTo&&_bt\.name\)\|\|wo\.customerName/.test(wo));
+  ok('new invoice from a job + work-order invoice use the account Bill To', /\(\(cust && typeof _custBillTo==='function'\) \? _custBillTo\(cust\) : null\)/.test(q) /* r436: the WO's own Bill To first */ && /billName:\(_bt\.fromBillTo&&_bt\.name\)\|\|wo\.customerName/.test(wo));
   ok('customer profile shows the Bill To when set', /🧾 <b>Bill To:<\/b>/.test(crm));
 
   // sort: newest (highest) account # first, blanks last

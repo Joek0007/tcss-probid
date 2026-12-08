@@ -1148,6 +1148,43 @@ function _woShowFleet(show){
 }
 
 // ---- OPEN / NEW ----
+// r436 — Bill To for ONE work order. Default (box unticked) = the customer's Bill To, shown on the line above the
+// tick box; ticked = this job's own Bill To (wo.billTo), used by every invoice made from the WO (_woBillTo).
+function _woBillDefaultText(){
+  var cid = (document.getElementById('wo-customer-id')||{}).value || '';
+  var cust = cid ? (DB.customers||[]).find(function(c){ return c.id===cid; }) : null;
+  if (!cust) return 'Default: the customer’s Bill To (pick the customer first)';
+  var b = (typeof _custBillTo==='function') ? _custBillTo(cust) : {};
+  var line = [b.addr, [b.city, b.state].filter(Boolean).join(', '), b.zip].filter(Boolean).join(' ');
+  return 'Default: ' + (b.name || cust.name || '') + (line ? ' — ' + line : '') + (b.fromBillTo ? ' (account Bill To)' : ' (customer address)');
+}
+function _woBillRefresh(){
+  var d = document.getElementById('wo-bill-default'); if (d) d.textContent = _woBillDefaultText();
+}
+function woBillToggle(){
+  var own = !!(document.getElementById('wo-bill-own')||{}).checked, f = document.getElementById('wo-bill-fields');
+  if (f) f.style.display = own ? '' : 'none';
+  if (own) { try { var n = document.getElementById('wo-bill-name'); if (n && !n.value) n.focus(); } catch(e){} }
+  // (the tick box's change event marks the WO unsaved through the modal's own listener)
+}
+function _woBillLoad(wo){
+  var b = (wo && typeof _woHasBillTo==='function' && _woHasBillTo(wo)) ? wo.billTo : null;
+  var set = function(id,v){ var el=document.getElementById(id); if (el) el.value = v || ''; };
+  set('wo-bill-name', b && b.name); set('wo-bill-street', b && b.street); set('wo-bill-city', b && b.city);
+  set('wo-bill-state', b && b.state); set('wo-bill-zip', b && b.zip); set('wo-bill-email', b && b.email);
+  var cb = document.getElementById('wo-bill-own'); if (cb) cb.checked = !!b;
+  var f = document.getElementById('wo-bill-fields'); if (f) f.style.display = b ? '' : 'none';
+  _woBillRefresh();
+}
+// The Bill To the form says to save: null = the customer's (unticked, or ticked with no address — same rule as r430).
+function _woBillRead(){
+  var cb = document.getElementById('wo-bill-own'); if (!cb || !cb.checked) return null;
+  var g = function(id){ return String((document.getElementById(id)||{}).value||'').trim(); };
+  var b = { name:g('wo-bill-name'), street:g('wo-bill-street'), city:g('wo-bill-city'), state:g('wo-bill-state').toUpperCase(), zip:g('wo-bill-zip'), email:g('wo-bill-email') };
+  return (b.street || b.city || b.zip) ? b : null;
+}
+window.woBillToggle = woBillToggle; window._woBillLoad = _woBillLoad; window._woBillRead = _woBillRead; window._woBillRefresh = _woBillRefresh;
+
 function openNewWorkOrder() {
   _woCurrentId = null;
   window._newWOLeadId = null;   // r384: only Leads → Create work order sets this (after this reset)
@@ -1176,6 +1213,7 @@ function openNewWorkOrder() {
     }
   });
   if (typeof renderAssignedTechs==='function') renderAssignedTechs(null);   // r343: don't show the previous WO's team/hours
+  _woBillLoad(null);   // r436: a new WO bills to the customer until someone ticks 'Bill this job to someone else'
   var reqEl=document.getElementById('wo-date-requested'); if(reqEl) reqEl.value=today;
   document.getElementById('wo-modal-title').textContent='New Work Order';
   document.getElementById('wo-modal-num').textContent='';
@@ -1303,16 +1341,18 @@ function _applyWOPermissions(){
     try {
       var lb=document.getElementById('wo-labor-rate'); if(lb&&lb.closest&&lb.closest('div')) lb.closest('div').style.display=canFin?'':'none';
       var tx=document.getElementById('wo-tax-rate');   if(tx&&tx.closest&&tx.closest('div')) tx.closest('div').style.display=canFin?'':'none';
+      var bb=document.getElementById('wo-bill-box'); if(bb) bb.style.display=canFin?'':'none';   // r436: billing info
       var ib=document.getElementById('wo-btn-invoice');     if(ib)  ib.style.display=canInv?'':'none';
       var ib2=document.getElementById('wo-btn-invoice-top');if(ib2) ib2.style.display=canInv?'':'none';
       var cb=document.getElementById('wo-btn-co');          if(cb)  cb.style.display=canCO?'':'none';
       if(!canEdit){
         // Plain inputs → read-only + greyed.
-        ['wo-site-addr','wo-site-city','wo-site-state','wo-site-zip','wo-ref-num','wo-po-number','wo-scheduled-date','wo-scheduled-time','wo-date-requested','wo-date-followup'].forEach(function(idv){
+        ['wo-site-addr','wo-site-city','wo-site-state','wo-site-zip','wo-ref-num','wo-po-number','wo-scheduled-date','wo-scheduled-time','wo-date-requested','wo-date-followup',
+         'wo-bill-name','wo-bill-street','wo-bill-city','wo-bill-state','wo-bill-zip','wo-bill-email'].forEach(function(idv){   // r436: + Bill To
           var el=document.getElementById(idv); if(el){ try{el.readOnly=true;}catch(e){} el.style.background='#f5f5f5'; }
         });
         // Selects / customer+contact pickers → disabled.
-        ['wo-service-type','wo-priority','wo-customer-name','wo-contact-name'].forEach(function(idv){
+        ['wo-service-type','wo-priority','wo-customer-name','wo-contact-name','wo-bill-own'].forEach(function(idv){
           var el=document.getElementById(idv); if(el){ try{el.disabled=true;}catch(e){} el.style.background='#f5f5f5'; }
         });
         // Rich-text Description + Resolution/Work-Performed: readOnly has NO effect on a contenteditable
@@ -1414,6 +1454,7 @@ function openWorkOrder(id) {
   sv('wo-site-id',        wo.siteId||'');   // r341: saved job site link
   (function(){ var st=(typeof siteById==='function')?siteById(wo.siteId):null; var a=document.getElementById('wo-site-access'); if(a) a.textContent=(st&&st.accessNotes)?'🔑 '+st.accessNotes:''; })();
   if (typeof woSitesRefresh==='function') woSitesRefresh();
+  _woBillLoad(wo);   // r436
   sv('wo-date-requested', wo.dateRequested||'');
   sv('wo-date-followup',  wo.dateFollowup||'');
   sv('wo-scheduled-date', wo.scheduledDate||'');
@@ -1616,6 +1657,7 @@ async function saveWorkOrder() {
     siteState:    gv('wo-site-state'),
     siteZip:      gv('wo-site-zip'),
     siteId:       gv('wo-site-id'),   // r341
+    billTo:       _woBillRead(),      // r436: null = the customer's Bill To
     dateRequested:  gv('wo-date-requested'),
     dateFollowup:   gv('wo-date-followup'),
     scheduledDate:  gv('wo-scheduled-date'),
@@ -1668,7 +1710,10 @@ async function saveWorkOrder() {
     data.siteState  = _existingWO.siteState;  data.siteZip   = _existingWO.siteZip;
     data.siteId     = _existingWO.siteId;   // r341
     data.serviceType= _existingWO.serviceType; data.refNum   = _existingWO.refNum;
+    data.billTo     = _existingWO.billTo || null;   // r436
   }
+  // r436: the Bill To is billing information — a person who can't see it (no wo.view_financial) never changes it.
+  if (!isNew && _existingWO && typeof hasPermission==='function' && !hasPermission('wo.view_financial')) data.billTo = _existingWO.billTo || null;
 
   // r54: status defense-in-depth — a user can only save a status they're allowed to SET. A field tech
   // (mobile-only) or a no-permission user who somehow submits a disallowed status keeps the existing one.
@@ -1853,6 +1898,7 @@ function selectWOCustomer(id, name) {
     (function(){ var h=document.getElementById('wo-site-id'); var st=(h&&h.value&&typeof siteById==='function')?siteById(h.value):null; if (h && h.value && (!st || st.customerId!==cust.id)) h.value=''; })();
     if (typeof woSitesRefresh==='function') woSitesRefresh();
   }
+  _woBillRefresh();   // r436: the default line follows the customer; a job's own Bill To stays as typed
 
   // Selecting a customer clears any vehicle link (a WO is for a customer OR a vehicle)
   var vN=document.getElementById('wo-vehicle-name'); if(vN) vN.value='';
@@ -3640,7 +3686,8 @@ async function createWOInvoice() {
   var total=_r2w(subtotal+taxAmt);
   // r314: bill-to comes from the CUSTOMER record (address + billing email) — previously only the name was set,
   // so WO invoices had no address and the emailed PDF fell back to the typed send-to address.
-  var _bt=(typeof _custBillTo==='function') ? _custBillTo((DB.customers||[]).find(function(c){return c.id===wo.customerId;})) : {};
+  // r436: the WO's own Bill To ("Bill this job to someone else") wins; else the customer's (one rule: _woBillTo).
+  var _bt=(typeof _woBillTo==='function') ? _woBillTo(wo) : ((typeof _custBillTo==='function') ? _custBillTo((DB.customers||[]).find(function(c){return c.id===wo.customerId;})) : {});
   // Find or link job
   var job=(DB.jobs||[]).find(function(j){return j.customerId===wo.customerId;});
   if(!DB.invoices) DB.invoices=[];
@@ -3661,7 +3708,7 @@ async function createWOInvoice() {
     brand:(typeof _resolveInvoiceBrand==='function') ? _resolveInvoiceBrand({ quoteId:wo.quoteId||'', woId:woId }) : (wo.brand||null),
     woNum:wo.woNumber||'',   // r343: printed on the invoice (Dawn: 'we don't know what WO it was')
     job:{ name:(typeof _invClean==='function'?_invClean(wo.description||''):(wo.description||'')), customer:wo.customerName||'' },
-    billEmail:(function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return c?(c.invoicingEmail||c.email||''):''; })(),
+    billEmail:(_bt.fromWO && _bt.email) || (function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return c?(c.invoicingEmail||c.email||''):''; })(),   // r436: the job's billing email when set
     billName:(_bt.fromBillTo&&_bt.name)||wo.customerName||_bt.name||'',   // r430: the account's Bill To name when set
     billAddr:_bt.addr||'', billCity:_bt.city||'', billState:_bt.state||'', billZip:_bt.zip||'',
     customerId:wo.customerId||null,
@@ -3791,6 +3838,7 @@ async function _pushWOToCloud(wo) {
       reference_num: wo.refNum||null,
       site_address:  wo.siteAddr||null,
       site_id:       wo.siteId||null,   // r341
+      ...(('billTo' in wo) ? { bill_to: (wo.billTo && (wo.billTo.street||wo.billTo.city||wo.billTo.zip)) ? wo.billTo : null } : {}),   // r436: omit-on-absent — an old cached copy can't wipe it
       ...(wo.leadId ? { lead_id: wo.leadId } : {}),   // r384: the lead this WO was made from — omit-on-absent
       site_city:     wo.siteCity||null,
       site_state:    wo.siteState||null,
@@ -4800,6 +4848,7 @@ function confirmCreateChangeOrder(parentWoId) {
     sv('wo-site-zip',      parent.siteZip||'');
     sv('wo-site-id',       parent.siteId||'');   // r341: change order keeps the parent's saved site
     if (typeof woSitesRefresh==='function') woSitesRefresh();   // r342: build the picker for the parent's customer
+    if (parent.billTo) _woBillLoad({ billTo: parent.billTo }); else _woBillRefresh();   // r436: a change order bills like its parent
     sv('wo-labor-rate',    parent.laborRate||125);
     sv('wo-tax-rate',      parent.taxRate||0);
 

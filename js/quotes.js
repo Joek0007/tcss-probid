@@ -4186,10 +4186,13 @@ function reprintInvoice(invId) {
     if (_c2) invCust = _c2;
   }
   var _ib = (typeof _custBillTo==='function' && invCust && invCust.id) ? _custBillTo(invCust) : null;
+  // r436: an invoice with no Bill To of its own, made from a work order with its own Bill To, fills from the WO.
+  (function(){ var w = inv.woId && (DB.workOrders||[]).find(function(x){ return x.id===inv.woId; });
+    if (w && typeof _woHasBillTo==='function' && _woHasBillTo(w)) _ib = _woBillTo(w); })();
   // r430: the account's Bill To (when set) fills an invoice that has no Bill To of its own — ahead of a job's site address.
   var _ibAcct = !!(_ib && _ib.fromBillTo);
   sv('inv-bill-name',  inv.billName||(_ibAcct?_ib.name:'')||invJob.customer||(invCust&&invCust.name)||'');
-  sv('inv-bill-email', inv.billEmail||(invCust&&(invCust.invoicingEmail||invCust.email))||'');
+  sv('inv-bill-email', inv.billEmail||(_ib&&_ib.fromWO&&_ib.email)||(invCust&&(invCust.invoicingEmail||invCust.email))||'');
   sv('inv-bill-addr',  inv.billAddr||(_ibAcct?_ib.addr:'')||invJob.address||(_ib?_ib.addr:(invCust&&(invCust.street||invCust.address)))||'');
   sv('inv-bill-city',  inv.billCity||(_ib?_ib.city:(invCust&&invCust.city))||'');
   sv('inv-bill-state', inv.billState||(_ib?_ib.state:(invCust&&invCust.state))||'');
@@ -4611,10 +4614,12 @@ function openInvoiceModal(job) {
 
   // Bill to — customer billing address
   // r430: the account's Bill To when set, else the customer address (as before)
-  var _nb = (cust && typeof _custBillTo==='function') ? _custBillTo(cust) : null;
+  // r436: an invoice for a work order with its own Bill To ("Bill this job to someone else") fills from the WO.
+  var _nb = (wo && typeof _woHasBillTo==='function' && _woHasBillTo(wo)) ? _woBillTo(wo)
+          : ((cust && typeof _custBillTo==='function') ? _custBillTo(cust) : null);
   var billName = (_nb && _nb.fromBillTo && _nb.name) || job.customer || (cust&&cust.name) || '';
   sv('inv-bill-name',  billName);
-  sv('inv-bill-email', cust ? (cust.invoicingEmail||cust.email||'') : '');
+  sv('inv-bill-email', (_nb && _nb.fromWO && _nb.email) || (cust ? (cust.invoicingEmail||cust.email||'') : ''));
   sv('inv-bill-addr',  _nb ? _nb.addr : (job.address||''));
   sv('inv-bill-city',  _nb ? _nb.city : '');
   sv('inv-bill-state', _nb ? _nb.state : '');

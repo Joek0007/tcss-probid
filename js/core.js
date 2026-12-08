@@ -3887,7 +3887,24 @@ function _custBillTo(c){
   return { name: c.name || '', email: c.invoicingEmail || c.email || '', addr: String(street).trim(),
            city: c.city || '', state: c.state || '', zip: c.zip || '' };
 }
+// r436: where ONE work order's bill goes — the WO's own Bill To ("Bill this job to someone else") when it has an
+// address, else the customer's (_custBillTo). Every invoice made from a WO fills from this, so the rule lives here once.
+function _woHasBillTo(wo){
+  var b = wo && wo.billTo; return !!(b && typeof b === 'object' && (b.street || b.city || b.zip));
+}
+function _woBillTo(wo){
+  var cust = wo && wo.customerId ? (((typeof DB!=='undefined' && DB.customers)||[]).find(function(c){ return c.id===wo.customerId; })) : null;
+  if (_woHasBillTo(wo)) {
+    var b = wo.billTo;
+    return { name: b.name || (cust && cust.name) || wo.customerName || '',
+             email: b.email || (cust && (cust.invoicingEmail || cust.email)) || '',
+             addr: String(b.street||'').trim(), city: b.city || '', state: b.state || '', zip: b.zip || '',
+             fromBillTo: true, fromWO: true };
+  }
+  return _custBillTo(cust);
+}
 window._laborRoundingCfg = _laborRoundingCfg; window._billableLaborHours = _billableLaborHours; window._custBillTo = _custBillTo;
+window._woBillTo = _woBillTo; window._woHasBillTo = _woHasBillTo;
 
 // In-app confirmation modal (styled, matches the app) — a Promise-based replacement
 // for the native browser confirm(). Resolves true on the primary button, false on

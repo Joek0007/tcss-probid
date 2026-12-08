@@ -162,4 +162,5 @@ echo "── r432 status history in the database + audit log office-only ──"
 echo "── r433 device keeps only what its person may see / send ──"; node tests/device_keeps_only_allowed_r433.test.js
 echo "── r434 job + time leftovers dropped ──"; node tests/device_drops_job_and_time_leftovers_r434.test.js
 echo "── r435 customers / contacts / quotes read ──"; node tests/cust_contacts_quotes_read_r435.test.js
+echo "── r436 work-order Bill To ──"; node tests/wo_bill_to_r436.test.js
 echo "✅ all tests passed"
