@@ -191,6 +191,10 @@ function setWOStatus(wo, raw, opts){
   var id   = _normalizeWOStatusId(raw);
   var prev = wo.status;
   wo.status = id;
+  // r446: closing a work order (to a status set Open:off) stamps its closed date if it has none — the status
+  // dropdown / list badge used to close orders with no date (only the full Save stamped it).
+  try { if (prev !== id && !wo.dateClosed && typeof _getWOStatusDef === 'function' && _getWOStatusDef(id).open === false && _getWOStatusDef(prev||'').open !== false)
+          wo.dateClosed = (typeof getTodayISO === 'function') ? getTodayISO() : new Date().toISOString().slice(0,10); } catch(e){}
   if (prev !== id && typeof auditWOStatus === 'function') {
     try { auditWOStatus(wo.id, wo.woNumber || '', prev, id); } catch(e){}
   }
@@ -470,10 +474,16 @@ function _woClosedCss(){
     '#wo-lock-banner{position:sticky;top:0;z-index:20;background:#263238;color:#fff;border-radius:10px;padding:12px 16px;margin:0 0 12px;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:0 4px 14px rgba(0,0,0,.18)}'+
     '#wo-lock-banner b{font-weight:800;letter-spacing:.5px}'+
     '#wo-lock-banner button{background:#fff;color:#263238;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;white-space:nowrap}'+
-    '#modal-work-order.wo-closed input[data-wo-lock],#modal-work-order.wo-closed select[data-wo-lock],#modal-work-order.wo-closed textarea[data-wo-lock]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;-webkit-appearance:none;appearance:none;color:#1f3b57;cursor:default;opacity:1}'+
+    '#modal-work-order.wo-closed input[data-wo-lock]:not([type=checkbox]):not([type=radio]),#modal-work-order.wo-closed select[data-wo-lock],#modal-work-order.wo-closed textarea[data-wo-lock]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;-webkit-appearance:none;appearance:none;color:#1f3b57;cursor:default;opacity:1}'+
     '#modal-work-order.wo-closed [data-wo-lock-ce]{background:transparent!important;cursor:default}'+
     '#modal-work-order.wo-closed #wo-description-wrap,#modal-work-order.wo-closed #wo-work-performed-wrap{border-color:transparent!important}'+
-    '#modal-work-order.wo-closed .wo-rtf-resize{resize:none!important}';
+    '#modal-work-order.wo-closed .wo-rtf-resize{resize:none!important}'+
+    // r446: every locked rich box reads as text (its frame goes, its typing hint becomes a dash)
+    '#modal-work-order.wo-closed div:has(> [data-wo-lock-ce]){border-color:transparent!important;background:transparent!important}'+
+    '#modal-work-order.wo-closed [data-wo-lock-ce][data-empty="true"]:before{content:"—"!important}'+
+    // r446: actions that can't run on a closed order (the database / r366 refuse them) are hidden, not just inert
+    '#modal-work-order.wo-closed [onclick*="openTeamModal"],#modal-work-order.wo-closed [onclick*="woRemoveTech"],'+
+    '#modal-work-order.wo-closed [onclick*="woSaveSiteFromWO"],#modal-work-order.wo-closed [onclick*="addWOLaborEntry"]{display:none!important}';
   document.head.appendChild(st);
 }
 function _woClosedNudge(e){
@@ -1917,6 +1927,8 @@ function onWOStatusChange(status) {
     // already persisted, so even a "discard" on close leaves the saved status intact.)
     if (typeof renderWorkOrders==='function') renderWorkOrders();   // reflect it on the list (handed-off WO drops for techs)
     if (typeof showToast==='function') showToast('Status → '+wo.status,'success',1500);
+    // r446: closed from the dropdown → show it closed now (banner + read-only), unless other edits are still unsaved
+    if (typeof _isWOLocked==='function' && _isWOLocked(wo) && !(typeof _woDirty!=='undefined' && _woDirty) && typeof _applyWOLockUI==='function') _applyWOLockUI(wo);
   } catch(e){}
 }
 function onWOPriorityChange(val) {
