@@ -7357,7 +7357,7 @@ var TERM_CORE = [
   {text:"All changes to scope must be approved in writing before the affected work proceeds."},
   {text:"One-year warranty on labor; materials carry the manufacturer’s warranty."},
   {text:"This proposal is valid for 30 days from the date issued."},
-  {text:"Governing law and dispute resolution per Total Communications’ standard agreement."}
+  {text:"Governing law and dispute resolution per {company}’s standard agreement."}   // r448: was the TCSS name in code (rule 7); the proposal fills in the letterhead
 ];
 
 var TERM_TEMPLATES = {

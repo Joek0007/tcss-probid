@@ -68,12 +68,26 @@ ok('print CSS: heading keeps with next, blocks never split, box edges on each pa
 ok('scope is marked at render', /_pbMarkScope\(sanitizeScopePreserve\(q\.notes\)\)/.test(qsrc));
 ok('Acceptance block kept whole', /prop-section pb-section"><div class="prop-section-title">Acceptance/.test(qsrc));
 
+ok('r449: emailed PDF never pushes a block inside the letterhead / two-column block', /closest\('\.prop-header,\.prop-two-col'\)\) continue;/.test(qsrc));
+ok('r449: a heading is pushed only for the block right after it', /\(nr\.top - r\.bottom\) < 60\) push = true;/.test(qsrc));
+ok('r449: page height measured in the browser\'s own units (Text Size zoom)', /var _rw = div\.getBoundingClientRect\(\)\.width \|\| 609;/.test(qsrc) && /canvas\.height \/ _rh/.test(qsrc));
+
 // 5. small fixes
 ok('"mixed" summary wording reads as a sentence', /mixed:\s+\{ tone: 'with work coordinated across multiple functional areas'/.test(qsrc));
 const sa = qsrc.indexOf('function quoteSiteAddress('), sb = qsrc.indexOf('\n}\n', sa) + 3;
 const site = new Function(qsrc.slice(sa, sb) + '; return quoteSiteAddress;')();
 ok('street equal to city shows once', site({ adStreet: 'Wilmington', adCity: 'Wilmington' }) === 'Wilmington', site({ adStreet: 'Wilmington', adCity: 'Wilmington' }));
 ok('a normal address is unchanged', site({ adStreet: '1 Main St', adCity: 'Asheboro', adState: 'NC', adZip: '27205' }) === '1 Main St Asheboro, NC 27205');
+
+// 5b. r449: the standard payment-terms clause follows the quote's Payment Terms; {company} = letterhead
+const ta2 = qsrc.indexOf('function _termAlign('), tb2 = qsrc.indexOf('\n}\n', ta2) + 3;
+const align = new Function(qsrc.slice(ta2, tb2) + '; return _termAlign;')();
+ok('"Net 30 from invoice date." becomes the quote\'s terms, rest kept',
+   align('Payment terms: Net 30 from invoice date. Retainage per the prime contract where applicable.', { pt: 'Due on Receipt' }, 'X') === 'Payment terms: Due on Receipt. Retainage per the prime contract where applicable.');
+ok('no quote terms → clause unchanged', align('Payment terms: Net 30 from invoice date.', {}, 'X') === 'Payment terms: Net 30 from invoice date.');
+ok('{company} filled from the letterhead', align('per {company}’s standard agreement.', {}, 'Davis Coastal Cabling') === 'per Davis Coastal Cabling’s standard agreement.');
+ok('the core clause no longer names TCSS in code', !/Total Communications’ standard agreement/.test(R('js/worktracking.js')) && /\{company\}’s standard agreement/.test(R('js/worktracking.js')));
+ok('the Terms section uses the aligned text', /_termAlign\(c\.text, q, cname\)/.test(qsrc));
 
 // 6. Phases locked on a closed WO
 const ta = wosrc.indexOf('function wtGetProjData('), tb = wosrc.indexOf('\n}\n', wosrc.indexOf('function renderWOTrackingTab(')) + 3;

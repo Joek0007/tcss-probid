@@ -1799,6 +1799,13 @@ function _pbMarkScope(html){
     return '<div' + _pbAddClass(attrs, 'pb-keep') + '>' + inner + '</div>';
   });
 }
+// r448: a standard terms clause that names a payment term ("Payment terms: Net 30 from invoice date.") follows
+// the quote's own Payment Terms, so the proposal never says two different things; {company} = the letterhead.
+function _termAlign(text, q, cname){
+  var t = String(text||'');
+  if (q && q.pt) t = t.replace(/^(\s*payment terms:\s*)(net\s*\d{1,3}|due\s*(?:up)?on\s*receipt)\b[^.]*\./i, function(m, lead){ return lead + q.pt + '.'; });
+  return t.replace(/\{company\}/g, cname || '');
+}
 // r448: a short section (title + box, up to 10 list items and ~1,500 characters) is kept on one page — no
 // "Assumptions heading + one bullet" at the foot of a page. Long sections still flow across pages.
 function _pbKeepSmallSections(html){
@@ -1827,6 +1834,9 @@ function _pdfPaginate(root, pageH){
     var els = root.querySelectorAll(_PB_BLOCKS), moved = false;
     for (var i = 0; i < els.length && !moved; i++) {
       var el = els[i], r = el.getBoundingClientRect();
+      // r449: the letterhead and the two-column "Prepared for / Project details" block move as one piece —
+      // never push something inside them (it pushed "Project details" down its own column)
+      if (el.parentElement && el.parentElement.closest && el.parentElement.closest('.prop-header,.prop-two-col')) continue;
       var top = r.top - rootTop, bot = r.bottom - rootTop, h = bot - top;
       if (h <= 0 || h > pageH * 0.8) continue;
       var pageEnd = (Math.floor(top / pageH) + 1) * pageH;
@@ -1835,7 +1845,8 @@ function _pdfPaginate(root, pageH){
         for (var j = i + 1; j < els.length; j++) {                         // the next block that isn't inside the heading
           if (el.contains(els[j])) continue;
           var nr = els[j].getBoundingClientRect(), nb = nr.bottom - rootTop, nh = nr.bottom - nr.top;
-          if (nh > 0 && nh <= pageH * 0.8 && nb > pageEnd + 0.5) push = true;
+          // r449: only the block right after the heading counts (not one further down the page)
+          if (nh > 0 && nh <= pageH * 0.8 && nb > pageEnd + 0.5 && (nr.top - r.bottom) < 60) push = true;
           break;
         }
       }
@@ -2596,7 +2607,8 @@ table{font-size:12.5px}
     // when present. These fully own the Terms section; the legacy global T&C blob below is used only
     // by pre-feature quotes that have no proposalClauses.
     if (q.proposalClauses) {
-      var tNew = termClausesHtml(q.proposalClauses.terms);
+      // r448: the payment line follows the quote's own Payment Terms, and {company} = this letterhead's company
+      var tNew = termClausesHtml((q.proposalClauses.terms || []).map(function(c){ return c && c.text ? Object.assign({}, c, { text: _termAlign(c.text, q, cname) }) : c; }));
       if (!tNew) return '';
       return '<div class="prop-section"><div class="prop-section-title">Terms &amp; Conditions</div>' +
         '<div class="scope-box" style="font-size:12px">' + tNew + '</div></div>';
@@ -3406,11 +3418,15 @@ async function sendQuoteConfirmed(){
     var pageW = pdf.internal.pageSize.getWidth();
     var pageH = pdf.internal.pageSize.getHeight();
     var _mt = 22, _mb = 30;
-    var _pageDom = (pageH - _mt - _mb) * 609 / pageW;
+    // r449: measure in the units the browser reports (the app's Text Size zooms the page, so 609px on paper is
+    // not 609 in getBoundingClientRect) and map the page height onto the picture by the same ratio
+    var _rw = div.getBoundingClientRect().width || 609;
+    var _pageDom = (pageH - _mt - _mb) * _rw / pageW;
     try { _pdfPaginate(div, _pageDom); } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
+    var _rh = div.getBoundingClientRect().height;
     var canvas = await html2canvas(div, { scale:2, useCORS:true, backgroundColor:'#ffffff' });
     document.body.removeChild(div);
-    var _slice = Math.floor(_pageDom * canvas.width / 609), _pages = Math.max(1, Math.ceil((canvas.height - 2) / _slice));
+    var _slice = Math.floor(_pageDom * (_rh > 0 ? canvas.height / _rh : canvas.width / _rw)), _pages = Math.max(1, Math.ceil((canvas.height - 2) / _slice));
     var _footQ = String((q.num||'') + (q.cn ? ' · ' + q.cn : ''));
     for (var _pi = 0; _pi < _pages; _pi++) {
       if (_pi > 0) pdf.addPage();
