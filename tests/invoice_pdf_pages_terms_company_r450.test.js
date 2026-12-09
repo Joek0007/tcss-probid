@@ -12,11 +12,13 @@ ok('paging takes its own blocks (invoices have no proposal classes)', /var BLOCK
 ok('proposal email uses the builder', /pdf = await _pdfFromDiv\(div, \{ footer: String\(\(q\.num/.test(q));
 ok('invoice email uses the builder with invoice blocks', /pdf = await _pdfFromDiv\(div, \{ blocks:_PB_INV_BLOCKS/.test(q));
 ok('invoice marks Bill To, totals, payment note, footer strip as keep-together', (q.match(/data-pb-keep="1"/g) || []).length >= 4);
-ok('managed-services invoice email uses the builder', /pdf=await _pdfFromDiv\(div\.firstChild\|\|div,\{ blocks:'tr,\[data-pb-keep\]'/.test(rc));
+ok('managed-services invoice email uses the builder', /pdf=await _pdfFromDiv\(div,\{ blocks:'tr,\[data-pb-keep\]'/.test(rc));
 ok('managed-services invoice marks its boxes', (rc.match(/data-pb-keep="1"/g) || []).length >= 2);
 ok('no old "slice every page height" loops left', !/pdf\.addImage\(canvas\.toDataURL\('image\/jpeg',0\.95\),'JPEG',0,-y/.test(q + rc));
 ok('r451: a spacer row is never itself pushed (it chained into blank pages)', /if \(el\.hasAttribute && el\.hasAttribute\('data-pb-spacer'\)\) continue;/.test(q));
 ok('r451: heads:"" really means no headings (not the proposal list)', /HEADS = opts\.heads !== undefined \? opts\.heads : _PB_HEADS/.test(q));
+ok('r452: MS invoice header cells carry their dark background (the picture never painted the row\'s)', (rc.match(/<th style="background:#0d1b2a;padding:11px 14px;/g) || []).length >= 4);
+ok('r452: MS invoice PDF has side margins (padded 840px wrapper)', /width:840px;padding:0 40px;box-sizing:border-box/.test(rc) && /pdf=await _pdfFromDiv\(div,\{/.test(rc));
 const a = q.indexOf('function _termAlign('), b = q.indexOf('\n}\n', a) + 3;
 const align = new Function(q.slice(a, b) + '; return _termAlign;')();
 ok('old clause naming another company follows the letterhead',

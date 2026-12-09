@@ -478,12 +478,13 @@ async function _sendMSInvoice(inv, opts){
   try{
     await _rcEnsurePdfLibs();
     var div=document.createElement('div');
-    div.style.cssText='position:fixed;left:-9999px;top:0;width:760px;background:#fff';
+    // r452: side margins — the invoice (760px) sits inside 40px of white on each side, like the other invoice
+    div.style.cssText='position:fixed;left:-9999px;top:0;width:840px;padding:0 40px;box-sizing:border-box;background:#fff';
     div.innerHTML=_rcInvoiceHTML(inv);
     document.body.appendChild(div);
     // r450: the shared PDF builder (quotes.js) — no row / total / box cut by a page line, margins, page footer
     var pdf;
-    try { pdf=await _pdfFromDiv(div.firstChild||div,{ blocks:'tr,[data-pb-keep]', heads:'', skipInside:'', footer:String((inv.num||'')+(inv.clientName?' · '+inv.clientName:'')) }); }
+    try { pdf=await _pdfFromDiv(div,{ blocks:'tr,[data-pb-keep]', heads:'', skipInside:'', footer:String((inv.num||'')+(inv.clientName?' · '+inv.clientName:'')) }); }
     finally { if(div.parentNode) div.parentNode.removeChild(div); }
     var pdfBlob=pdf.output('blob');
     var emailHTML=_rcEmailCoverHTML(inv, opts.sandboxFor||null);
@@ -1492,11 +1493,11 @@ function _rcInvoiceHTML(inv) {
       +(inv.clientEmail?'<div style="font-size:12px;color:#546e7a;margin-top:2px">'+esc(inv.clientEmail)+'</div>':'')
     +'</div>'
     +'<table style="width:100%;border-collapse:collapse">'
-      +'<thead><tr style="background:#0d1b2a">'
-        +'<th style="padding:11px 14px;text-align:left;font-size:11px;color:#fff;text-transform:uppercase;letter-spacing:.4px">Description</th>'
-        +'<th style="padding:11px 14px;text-align:center;font-size:11px;color:#fff;text-transform:uppercase;width:60px">Qty</th>'
-        +'<th style="padding:11px 14px;text-align:right;font-size:11px;color:#fff;text-transform:uppercase;width:110px">Unit Price</th>'
-        +'<th style="padding:11px 14px;text-align:right;font-size:11px;color:#fff;text-transform:uppercase;width:110px">Amount</th>'
+      +'<thead><tr style="background:#0d1b2a">'   // r452: the colour is also on each cell — the PDF picture never painted the row's own background
+        +'<th style="background:#0d1b2a;padding:11px 14px;text-align:left;font-size:11px;color:#fff;text-transform:uppercase;letter-spacing:.4px">Description</th>'
+        +'<th style="background:#0d1b2a;padding:11px 14px;text-align:center;font-size:11px;color:#fff;text-transform:uppercase;width:60px">Qty</th>'
+        +'<th style="background:#0d1b2a;padding:11px 14px;text-align:right;font-size:11px;color:#fff;text-transform:uppercase;width:110px">Unit Price</th>'
+        +'<th style="background:#0d1b2a;padding:11px 14px;text-align:right;font-size:11px;color:#fff;text-transform:uppercase;width:110px">Amount</th>'
       +'</tr></thead><tbody>'+lineRows+'</tbody>'
       +'<tfoot>'
         +(_hasTax
@@ -1506,8 +1507,8 @@ function _rcInvoiceHTML(inv) {
               +'<td style="padding:2px 14px;text-align:right;font-size:13px;color:#546e7a">$'+taxAmt.toFixed(2)+'</td></tr>'
           : '')
         +'<tr style="background:#e3f2fd">'
-          +'<td colspan="3" style="padding:14px;text-align:right;font-size:14px;font-weight:700">Total Due:</td>'
-          +'<td style="padding:14px;text-align:right;font-size:22px;font-weight:900;color:#1565c0">$'+total.toFixed(2)+'</td>'
+          +'<td colspan="3" style="background:#e3f2fd;padding:14px;text-align:right;font-size:14px;font-weight:700">Total Due:</td>'
+          +'<td style="background:#e3f2fd;padding:14px;text-align:right;font-size:22px;font-weight:900;color:#1565c0">$'+total.toFixed(2)+'</td>'
         +'</tr>'
       +'</tfoot>'
     +'</table>'
