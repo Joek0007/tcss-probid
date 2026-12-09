@@ -1768,6 +1768,160 @@ window._imgMimeFromDataUrl=_imgMimeFromDataUrl;
 // =============================================
 // STAGE 3: buildPrintHTML() — PROFESSIONAL PROPOSAL
 // =============================================
+// r448: mark the blocks of a pasted scope for page breaks. A short paragraph whose text is all bold (a heading
+// pasted from Word: <p><b>…</b></p>) gets "pb-head" (stays with what follows); any other paragraph of up to
+// ~6 lines (incl. Word's numbered "1. …" paragraphs) gets "pb-keep" (never split). Works on the HTML string.
+function _pbText(h){ return String(h||'').replace(/<[^>]+>/g,'').replace(/&nbsp;|&#160;/gi,' ').replace(/&[a-z#0-9]+;/gi,'x').replace(/\s+/g,' ').trim(); }
+function _pbAddClass(attrs, cls){
+  attrs = attrs || '';
+  if (/\bclass\s*=\s*"/i.test(attrs)) return attrs.replace(/\bclass\s*=\s*"([^"]*)"/i, function(m,c){ return 'class="'+c+' '+cls+'"'; });
+  if (/\bclass\s*=\s*'/i.test(attrs)) return attrs.replace(/\bclass\s*=\s*'([^']*)'/i, function(m,c){ return "class='"+c+' '+cls+"'"; });
+  return attrs + ' class="' + cls + '"';
+}
+function _pbMarkScope(html){
+  function isHeadText(inner){ var t = _pbText(inner); return t && t.length <= 120 && !_pbText(inner.replace(/<(b|strong)\b[^>]*>[\s\S]*?<\/\1>/gi, '')); }
+  // 1) paragraphs (they never nest)
+  var out = String(html||'').replace(/<p(\s[^>]*)?>([\s\S]*?)<\/p>/gi, function(m, attrs, inner){
+    var text = _pbText(inner); if (!text) return m;
+    var cls = isHeadText(inner) ? 'pb-head' : (text.length <= 600 ? 'pb-keep' : '');
+    return cls ? '<p' + _pbAddClass(attrs, cls) + '>' + inner + '</p>' : m;
+  });
+  // 1b) a small pasted table (up to 12 rows — e.g. a price table) stays on one page
+  out = out.replace(/<table(\s[^>]*)?>((?:(?!<table\b)[\s\S])*?)<\/table>/gi, function(m, attrs, inner){
+    return ((inner.match(/<tr\b/gi) || []).length <= 12) ? '<table' + _pbAddClass(attrs, 'pb-keep') + '>' + inner + '</table>' : m;
+  });
+  // 2) innermost divs: a plain one is a paragraph; a wrapper holding only a heading (Word's bordered heading box) is a heading
+  return out.replace(/<div(\s[^>]*)?>((?:(?!<div\b)[\s\S])*?)<\/div>/gi, function(m, attrs, inner){
+    if (/<(table|ul|ol|li|h[1-6])\b/i.test(inner)) return m;
+    var text = _pbText(inner); if (!text) return m;
+    if (isHeadText(inner)) return '<div' + _pbAddClass(attrs, 'pb-head') + '>' + inner + '</div>';
+    if (/<p\b/i.test(inner) || text.length > 600) return m;
+    return '<div' + _pbAddClass(attrs, 'pb-keep') + '>' + inner + '</div>';
+  });
+}
+// r448: a short section (title + box, up to 10 list items and ~1,500 characters) is kept on one page — no
+// "Assumptions heading + one bullet" at the foot of a page. Long sections still flow across pages.
+function _pbKeepSmallSections(html){
+  var OPEN = '<div class="prop-section"><div class="prop-section-title">';
+  var s = String(html||''), out = '', i = 0;
+  while (true) {
+    var k = s.indexOf(OPEN, i); if (k < 0) { out += s.slice(i); break; }
+    var depth = 0, re = /<\/?div\b[^>]*>/gi, m, end = -1; re.lastIndex = k;
+    while ((m = re.exec(s))) { if (m[0][1] === '/') { depth--; if (depth === 0) { end = re.lastIndex; break; } } else depth++; }
+    if (end < 0) { out += s.slice(i); break; }
+    var sec = s.slice(k, end), lis = (sec.match(/<li\b/gi) || []).length, len = _pbText(sec).length;
+    out += s.slice(i, k) + ((lis <= 10 && len <= 1500) ? sec.replace(OPEN, '<div class="prop-section pb-section"><div class="prop-section-title">') : sec);
+    i = end;
+  }
+  return out;
+}
+// r448: the emailed PDF is a picture of the page, so the browser's break rules never apply. Before the picture,
+// push any block that would cross a page line (and a heading whose next block would) to the next page.
+var _PB_BLOCKS = '.prop-header,.prop-two-col,.prop-section-title,.pb-head,.pb-keep,.pb-section,.prop-wrap h1,.prop-wrap h2,.prop-wrap h3,.prop-wrap h4,.prop-wrap h5,.prop-wrap h6,.scope-box li,.scope-box tr,table.items-table tr,.pricing-summary-table,.exec-box p,.prop-wrap img';
+var _PB_HEADS  = '.prop-section-title,.pb-head,h1,h2,h3,h4,h5,h6';
+function _pdfPaginate(root, pageH){
+  if (!root || !(pageH > 50)) return 0;
+  var pushes = 0;
+  for (var guard = 0; guard < 600; guard++) {
+    var rootTop = root.getBoundingClientRect().top;
+    var els = root.querySelectorAll(_PB_BLOCKS), moved = false;
+    for (var i = 0; i < els.length && !moved; i++) {
+      var el = els[i], r = el.getBoundingClientRect();
+      var top = r.top - rootTop, bot = r.bottom - rootTop, h = bot - top;
+      if (h <= 0 || h > pageH * 0.8) continue;
+      var pageEnd = (Math.floor(top / pageH) + 1) * pageH;
+      var push = bot > pageEnd + 0.5;
+      if (!push && el.matches && el.matches(_PB_HEADS)) {
+        for (var j = i + 1; j < els.length; j++) {                         // the next block that isn't inside the heading
+          if (el.contains(els[j])) continue;
+          var nr = els[j].getBoundingClientRect(), nb = nr.bottom - rootTop, nh = nr.bottom - nr.top;
+          if (nh > 0 && nh <= pageH * 0.8 && nb > pageEnd + 0.5) push = true;
+          break;
+        }
+      }
+      if (!push || top >= pageEnd - 0.5) continue;
+      var gap = Math.ceil(pageEnd - top) + 1, sp;
+      if (el.tagName === 'TR') { sp = document.createElement('tr'); sp.innerHTML = '<td colspan="99" style="height:'+gap+'px;padding:0;border:0;background:transparent"></td>'; }
+      else { sp = document.createElement('div'); sp.style.cssText = 'height:'+gap+'px;margin:0;padding:0;border:0'; }
+      sp.setAttribute('data-pb-spacer','1');
+      el.parentNode.insertBefore(sp, el);
+      pushes++; moved = true;
+    }
+    if (!moved) break;
+  }
+  return pushes;
+}
+// r448: "check before sending" — reads the proposal as the customer will see it and lists what looks wrong.
+// Never changes anything. q = the quote, html = buildPrintHTML(q,'client').
+function _pscText(h){
+  return String(h||'').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<br\s*\/?>/gi,'\n')
+    .replace(/<\/(p|div|li|tr|h[1-6]|table|ul|ol)>/gi,'\n').replace(/<[^>]+>/g,' ')
+    .replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/g,'&').replace(/&rsquo;|&#39;|&#8217;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>')
+    .replace(/&[a-z#0-9]+;/gi,' ').replace(/[ \t]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{2,}/g,'\n').trim();
+}
+function _pscSections(html){
+  var out = {}, parts = String(html||'').split('<div class="prop-section-title">');
+  for (var i = 1; i < parts.length; i++) {
+    var e = parts[i].indexOf('</div>'); if (e < 0) continue;
+    var title = _pscText(parts[i].slice(0, e)).toLowerCase();
+    out[title] = (out[title] ? out[title] + '\n' : '') + _pscText(parts[i].slice(e + 6));
+  }
+  return out;
+}
+function _pscTerm(t){
+  t = String(t||'').toLowerCase();
+  var m = t.match(/\bnet\s*(\d{1,3})\b/); if (m) return 'net ' + parseInt(m[1],10);
+  if (/due\s*(up)?on\s*receipt/.test(t)) return 'due on receipt';
+  return '';
+}
+function quotePreSendCheck(q, html){
+  q = q || {}; var out = [];
+  var secs = _pscSections(html);
+  var scope = secs['scope of work'] || '', exec = secs['executive summary'] || '', terms = secs['terms & conditions'] || '';
+  var lines = scope.split('\n').map(function(l){ return l.trim(); }).filter(Boolean);
+  var isHead = function(re){ return lines.some(function(l){ return l.length <= 60 && re.test(l); }); };
+  if (lines.length && /^scope of work\b/i.test(lines[0]) && lines[0].length <= 40)
+    out.push('The Scope of Work starts with its own "Scope of Work" heading, so the title shows twice.');
+  if (secs['assumptions'] != null && isHead(/^(clarifications|assumptions|clarifications\s*(and|&)\s*assumptions)\b/i))
+    out.push('Your scope has its own Clarifications / Assumptions, and the standard Assumptions section is also on. Turn one off in Proposal sections so they don\'t disagree.');
+  if (secs['exclusions'] != null && isHead(/^exclusions\b/i))
+    out.push('Your scope has its own Exclusions, and the standard Exclusions section is also on. Turn one off in Proposal sections.');
+  if (terms && isHead(/^(terms(\s*(and|&)\s*conditions)?|payment terms)\b/i))
+    out.push('Your scope has its own Terms, and the standard Terms & Conditions section is also on. Turn one off in Proposal sections.');
+  var qpt = _pscTerm(q.pt), seen = {};
+  if (qpt) {
+    var re = /\bnet\s*\d{1,3}\b|due\s*(?:up)?on\s*receipt/gi, m, all = scope + '\n' + terms;
+    while ((m = re.exec(all))) { var t = _pscTerm(m[0]); if (t && t !== qpt && !seen[t]) { seen[t] = 1; out.push('Payment terms are "' + q.pt + '", but the proposal also says "' + m[0].replace(/\s+/g,' ') + '".'); } }
+  }
+  var nouns = { camera:'camera', door:'door', drop:'drop', reader:'reader' };
+  Object.keys(nouns).forEach(function(n){
+    var em = exec.match(new RegExp('\\b(\\d+)[- ](?:data\\s+)?' + n + 's?\\b', 'i')) || exec.match(new RegExp('\\((\\d+)\\s+(?:data\\s+)?' + n + 's?\\)', 'i'));
+    if (!em) return;
+    // counts written "(12) … cameras" (up to 4 words between) or "12 cameras" — not "125 ft for camera runs"
+    var said = parseInt(em[1], 10), max = 0, mm;
+    var r2 = new RegExp('\\((\\d+)\\)\\s+(?:[^\\s()]+\\s+){0,4}?' + n + 's?\\b|\\b(\\d+)\\s+' + n + 's?\\b', 'gi');
+    while ((mm = r2.exec(scope))) max = Math.max(max, parseInt(mm[1] || mm[2], 10));
+    if (max && said !== max && said < max) out.push('The Executive Summary says ' + said + ' ' + n + (said === 1 ? '' : 's') + ', but the scope mentions ' + max + '.');
+  });
+  var st = String(q.adStreet||'').trim(), ci = String(q.adCity||'').trim(), sa = String(q.adState||'').trim();
+  if (st && ci && st.toLowerCase() === ci.toLowerCase()) out.push('The job site street and city are both "' + ci + '".');
+  var loc = scope.match(/location:\s*([^\n]+)/i), lc = loc && loc[1].match(/([A-Za-z][A-Za-z .'-]*),\s*([A-Z]{2})\s+\d{5}/);
+  if (lc && ci) {
+    var city = lc[1].trim(), state = lc[2];
+    var cityOff = city.toLowerCase().indexOf(ci.toLowerCase()) < 0 && ci.toLowerCase().indexOf(city.toLowerCase()) < 0;
+    if (cityOff || (sa && sa.toUpperCase() !== state)) out.push('The job site says ' + ci + (sa ? ', ' + sa : '') + ', but the scope\'s Location says ' + city + ', ' + state + '.');
+  }
+  return out;
+}
+async function _quoteCheckBeforeOut(q, action){
+  try {
+    var issues = quotePreSendCheck(q, buildPrintHTML(q, 'client'));
+    if (!issues.length) return true;
+    return await showConfirm('Before this goes to the customer:\n\n• ' + issues.join('\n• ') + '\n\nNothing has been changed.',
+      { title:'Check before ' + (action === 'print' ? 'printing' : 'sending'), okLabel: action === 'print' ? 'Print anyway' : 'Continue', cancelLabel:'Go back and fix' });
+  } catch(e) { return true; }   // the check must never stop a send
+}
+
 function buildPrintHTML(q, mode) {
   mode = mode || 'client';
   const s = DB.settings || {};
@@ -1839,7 +1993,7 @@ function buildPrintHTML(q, mode) {
       office:    { tone: 'with minimal disruption to daily operations', reliability: 'reliable, professional-grade', coverage: 'thorough coverage of all critical areas' },
       warehouse: { tone: 'engineered for the demands of an industrial environment', reliability: 'heavy-duty, industrial-grade', coverage: 'comprehensive coverage across the full facility footprint' },
       exterior:  { tone: 'built to withstand outdoor and harsh-weather conditions', reliability: 'weather-rated, vandal-resistant', coverage: 'complete perimeter and exterior coverage' },
-      mixed:     { tone: 'coordinated across multiple functional areas', reliability: 'versatile, commercial-grade', coverage: 'consistent coverage throughout all zones' },
+      mixed:     { tone: 'with work coordinated across multiple functional areas',   /* r448: read 'will be completed coordinated…' */ reliability: 'versatile, commercial-grade', coverage: 'consistent coverage throughout all zones' },
       highcplx:  { tone: 'executed by our most experienced installation team', reliability: 'enterprise-grade, high-performance', coverage: 'fully integrated coverage across all systems' }
     };
     var ec = envContext[env] || envContext.office;
@@ -2192,7 +2346,14 @@ function buildPrintHTML(q, mode) {
 
   const propCSS = 'body{font-family:"Segoe UI",Arial,sans-serif;color:#1a1a2e;background:#fff;margin:0;padding:0}' +
   '.prop-wrap{max-width:900px;margin:0 auto;padding:30px 40px}' +
-  '@media print{.prop-wrap{padding:15px 25px}.no-print{display:none!important}}' +
+  '@media print{.prop-wrap{padding:0 12px}.no-print{display:none!important}}' +   // r448: the page margins come from @page (printQuote)
+  // r448: page breaks that look planned — a heading stays with what follows, short blocks / list items / rows /
+  // the price summary / the signature block never split, a split box keeps its edges on every page.
+  '.prop-section-title,.pb-head,.prop-wrap h1,.prop-wrap h2,.prop-wrap h3,.prop-wrap h4,.prop-wrap h5,.prop-wrap h6{break-after:avoid;page-break-after:avoid}' +
+  '.pb-keep,.scope-box li,.scope-box tr,table.items-table tr,.pricing-summary-table,.sig-block,.pb-section{break-inside:avoid;page-break-inside:avoid}' +
+  '.prop-wrap p{orphans:3;widows:3}' +
+  'table.items-table thead{display:table-header-group}' +
+  '.scope-box,.exec-box{-webkit-box-decoration-break:clone;box-decoration-break:clone}' +
   '.prop-header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1565c0;padding-bottom:18px;margin-bottom:22px}' +
   '.prop-company-name{font-size:26px;font-weight:900;color:#0d1b2a;letter-spacing:-0.5px}' +
   '.prop-company-sub{font-size:13px;color:#607d8b;margin-top:4px;line-height:1.6}' +
@@ -2332,7 +2493,7 @@ table{font-size:12.5px}
   })() +
 
   // SCOPE — preserve the pasted (Word/Docs) formatting so the proposal looks like the source doc.
-  (q.notes ? '<div class="prop-section"><div class="prop-section-title">Scope of Work</div><div class="scope-box">' + sanitizeScopePreserve(q.notes) + '</div></div>' : '') +
+  (q.notes ? '<div class="prop-section"><div class="prop-section-title">Scope of Work</div><div class="scope-box">' + _pbMarkScope(sanitizeScopePreserve(q.notes)) + '</div></div>' : '') +
 
   // EQUIPMENT & MATERIALS + LABOR — r104: rendered per the quote's itemization style
   // (combined [default] / split columns / summary band). Lump sum still wins when enabled.
@@ -2458,7 +2619,7 @@ table{font-size:12.5px}
   })() +
 
   // SIGNATURE BLOCK
-  '<div class="prop-section"><div class="prop-section-title">Acceptance</div>' +
+  '<div class="prop-section pb-section"><div class="prop-section-title">Acceptance</div>' +
   '<p style="font-size:12px;color:#546e7a;margin-bottom:8px">By signing below, customer acknowledges and accepts this proposal in its entirety.</p>' +
   '<div class="sig-block">' +
   '<div><div class="sig-line">Customer Signature &amp; Date</div><div style="margin-top:16px;font-size:12px;color:#546e7a">Printed Name: _________________________</div></div>' +
@@ -2467,6 +2628,7 @@ table{font-size:12.5px}
 
   '</div>';          // close prop-wrap
 
+  bodyContent = _pbKeepSmallSections(bodyContent);   // r448
   // Return full document for print, or body content for modal preview
   if (mode === '_bodyonly') return bodyContent;
   return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Proposal ' + escHtml(q.num||'') + ' - ' + escHtml(q.jn||'') + '</title></head><body>' + bodyContent + '</body></html>';
@@ -2638,11 +2800,14 @@ async function printQuote() {
     var numEl = document.getElementById('qq-num');
     if (numEl) numEl.value = q.num;
   }
+  if (!(await _quoteCheckBeforeOut(q, 'print'))) return;   // r448
   var html = buildPrintHTML(q, 'client');
   // Set document title so browser uses it as the suggested PDF filename
   var filename = _proposalFileBase(q);   // r312: brand-prefixed ("TCSS Proposal-…" / "DCC Proposal-…")
+  var _foot = String((q.num||'') + (q.cn ? ' · ' + q.cn : '')).replace(/[\\"]/g,'').replace(/[\r\n]+/g,' ');   // r448: page footer
   var fullHtml = '<!DOCTYPE html><html><head><meta charset="UTF-8">' +
     '<title>' + escHtml(filename) + '</title>' +
+    '<style>@page{size:letter;margin:0.5in 0.5in 0.6in;@bottom-center{content:"' + _foot + (_foot ? ' · ' : '') + 'Page " counter(page) " of " counter(pages);font:10px Arial,sans-serif;color:#78909c}}</style>' +   // r448
     `<style>@media print{body{margin:0}}
 
 
@@ -3059,8 +3224,9 @@ function _validEmail(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
 
 // Entry point (called by emailQuote / emailQuoteQQ / emailSavedQuote): opens the Review & Send modal.
 var _emailQuoteData = null;
-function fireEmailQuote(q) {
+async function fireEmailQuote(q) {
   if (!q) return;
+  if (!(await _quoteCheckBeforeOut(q, 'send'))) return;   // r448
   // Reuse the quote's EXISTING approval token so the portal link stays stable across re-sends.
   // Form-derived quote objects (getQData) don't carry approvalToken, which previously made every
   // send mint a NEW token — breaking any link already emailed. Pull it from the saved quote.
@@ -3231,18 +3397,31 @@ async function sendQuoteConfirmed(){
     var proposalHTML = buildPrintHTML(q, 'client');
     var div = document.createElement('div');
     div.style.cssText = 'position:fixed;left:-9999px;top:0;width:609px;background:#fff';
-    div.innerHTML = proposalHTML;
+    // r448: the emailed page is narrower than a Word table pasted at 6.5in — let such a table fit instead of running off the page
+    div.innerHTML = '<style>.scope-box table{max-width:100%!important}.scope-box table:not(.scope-tbl){width:100%!important}.scope-box table:not(.scope-tbl) td,.scope-box table:not(.scope-tbl) th{width:auto!important}</style>' + proposalHTML;
     document.body.appendChild(div);
-    var canvas = await html2canvas(div, { scale:2, useCORS:true, backgroundColor:'#ffffff' });
-    document.body.removeChild(div);
-
+    // r448: pages with margins + a footer, and no block cut by a page line (same rules as Print)
     var jspdf = window.jspdf || window.jsPDF;
     var pdf = new (jspdf.jsPDF||jspdf)({ orientation:'p', unit:'px', format:'a4' });
     var pageW = pdf.internal.pageSize.getWidth();
     var pageH = pdf.internal.pageSize.getHeight();
-    var imgH = (canvas.height * pageW) / canvas.width;
-    var y = 0;
-    while (y < imgH) { if (y>0) pdf.addPage(); pdf.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',0,-y,pageW,imgH); y += pageH; }
+    var _mt = 22, _mb = 30;
+    var _pageDom = (pageH - _mt - _mb) * 609 / pageW;
+    try { _pdfPaginate(div, _pageDom); } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
+    var canvas = await html2canvas(div, { scale:2, useCORS:true, backgroundColor:'#ffffff' });
+    document.body.removeChild(div);
+    var _slice = Math.floor(_pageDom * canvas.width / 609), _pages = Math.max(1, Math.ceil((canvas.height - 2) / _slice));
+    var _footQ = String((q.num||'') + (q.cn ? ' · ' + q.cn : ''));
+    for (var _pi = 0; _pi < _pages; _pi++) {
+      if (_pi > 0) pdf.addPage();
+      var _h = Math.min(_slice, canvas.height - _pi * _slice);
+      var _pc = document.createElement('canvas'); _pc.width = canvas.width; _pc.height = _h;
+      var _ctx = _pc.getContext('2d'); _ctx.fillStyle = '#ffffff'; _ctx.fillRect(0, 0, _pc.width, _h);
+      _ctx.drawImage(canvas, 0, _pi * _slice, canvas.width, _h, 0, 0, canvas.width, _h);
+      pdf.addImage(_pc.toDataURL('image/jpeg', 0.95), 'JPEG', 0, _mt, pageW, _h * pageW / canvas.width);
+      pdf.setFontSize(8); pdf.setTextColor(120, 144, 156);
+      pdf.text((_footQ ? _footQ + ' · ' : '') + 'Page ' + (_pi + 1) + ' of ' + _pages, pageW / 2, pageH - 12, { align:'center' });
+    }
     var pdfBlob = pdf.output('blob');
     var pdfName = _proposalFileBase(q) + '.pdf';   // r312: same name as Print/Save (was "<co>-Q-####.pdf")
 
@@ -5703,6 +5882,7 @@ function quoteSiteAddress(q){
   var st=(q.adStreet||'').trim(), ci=(q.adCity||'').trim(), sa=(q.adState||'').trim(), z=(q.adZip||'').trim();
   if (st||ci||sa||z){
     var cityLine = ci && sa ? ci+', '+sa : (ci||sa);
+    if (st && ci && st.toLowerCase() === ci.toLowerCase()) st = '';   // r448: "Wilmington Wilmington" — street holding the city shows once
     return [st, cityLine, z].filter(Boolean).join(' ');
   }
   return (q.ad||'').trim();

@@ -2372,12 +2372,21 @@ function wtGetProjData(projId) {
 function renderWOTrackingTab(woId) {
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
   if (!wo) return '<p>Work order not found.</p>';
+  // r448: a closed work order's Phases are view-only (no link / create / unlink)
+  var _phLocked = (typeof _isWOLocked==='function') && _isWOLocked(wo);
 
   var el = document.getElementById('wo-form-wrap');
   var projId = wo.wtProjectId || (el && el.getAttribute('data-wt-project')) || '';
   var proj = projId ? (DB.wtProjects||[]).find(function(p){ return p.id===projId; }) : null;
 
   // No project linked
+  if (!proj && _phLocked) {
+    return '<div style="text-align:center;padding:24px 12px" data-wo-id="' + woId + '" data-wo-phases-locked="1">' +
+      '<div style="font-size:32px;margin-bottom:8px">📊</div>' +
+      '<div style="font-size:14px;font-weight:700;color:#0d1b2a;margin-bottom:6px">No Work Tracking project linked</div>' +
+      '<div style="font-size:12px;color:#546e7a">This work order is closed — re-open it to link a project.</div>' +
+    '</div>';
+  }
   if (!proj) {
     var opts = (DB.wtProjects||[])
       .filter(function(p){ return !p.archived; })
@@ -2468,9 +2477,10 @@ function renderWOTrackingTab(woId) {
       '</div>' +
       '<div style="display:flex;gap:6px">' +
         '<button class="btn btn-primary btn-sm" onclick="woOpenWTProject()">Open Project</button>' +
-        '<button class="btn btn-ghost btn-sm" style="color:#c62828" onclick="woUnlinkWTProject()">✕ Unlink</button>' +
+        (_phLocked ? '' : '<button class="btn btn-ghost btn-sm" style="color:#c62828" onclick="woUnlinkWTProject()">✕ Unlink</button>') +
       '</div>' +
     '</div>' +
+    (_phLocked ? '<div data-wo-phases-locked="1" style="font-size:12px;color:#546e7a;margin:-4px 0 12px">🔒 This work order is closed — the project link can\'t be changed. Re-open it to change it.</div>' : '') +
     '<div style="margin-bottom:16px;padding:10px 12px;background:#f5f7fa;border-radius:8px">' +
       '<div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#546e7a;margin-bottom:6px">' +
         '<span>OVERALL PROGRESS</span><span>' + overallPct + '%</span>' +
@@ -2485,6 +2495,7 @@ function renderWOTrackingTab(woId) {
 
 // Use _woCurrentId since that's always the open WO
 function woLinkWTProject() {
+  if (typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked(_woCurrentId, 'its project link')) return;   // r448
   var sel = document.getElementById('wo-wt-link-sel');
   if (!sel || !sel.value) { showToast('Select a project first','warning',2000); return; }
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
@@ -2498,6 +2509,7 @@ function woLinkWTProject() {
 }
 
 function woUnlinkWTProject() {
+  if (typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked(_woCurrentId, 'its project link')) return;   // r448
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (!wo) return;
   wo.wtProjectId = null;
@@ -2522,6 +2534,7 @@ function woCreateWTProject() {
   // Was calling wtShowNewProjectWizard() — a function that does not exist, so this
   // button silently did nothing. Use the real wizard + the same pre-fill pattern as
   // wtOpenFromWorkOrder().
+  if (typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked(_woCurrentId, 'its project link')) return;   // r448
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (typeof goPage==='function') goPage('worktracking');
   setTimeout(async function(){
