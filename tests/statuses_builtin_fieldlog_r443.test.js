@@ -58,5 +58,7 @@ ok('Expand has Done + Esc, and closing the work order puts it back', /function w
 // --- job site picker ---
 ok('Job Site picker locked without Edit WO Details (and on a closed WO)', /'wo-site-pick'\]\.forEach/.test(wo) && /var noEdit = \(typeof hasPermission==='function' && !hasPermission\('wo\.edit'\)\);/.test(sites) && /sel\.disabled = !cid \|\| locked;/.test(sites));
 
+ok('r444: full-screen box keeps its toolbar in place (no pinned bar over the text) and hides the prev/next arrows', /contains\('wo-rtf-full'\)\) \{ _rtfUnfloat\(\); return; \}/.test(html) && /_dn\.style\.visibility = 'hidden'/.test(wo) && /_dn\.style\.visibility = '';/.test(wo));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -5550,6 +5550,8 @@ function woRtfExpand(id){
   wrap.insertBefore(bar, wrap.firstChild);
   ed._woPrevH = ed.style.height; ed.style.height = '';
   wrap.classList.add('wo-rtf-full');
+  if (typeof rtfFloatUpdate === 'function') { try { rtfFloatUpdate(); } catch(e){} }   // put a pinned toolbar back in place
+  var _dn = document.getElementById('doc-nav-arrows'); if (_dn) { _dn._woPrevDisp = _dn.style.display; _dn.style.visibility = 'hidden'; }   // prev/next arrows sit above the modal
   document.body.style.overflow = 'hidden';
   window._woRtfFullId = id;
   if (ed.getAttribute('contenteditable') === 'true') { try { ed.focus(); } catch(e){} }
@@ -5560,6 +5562,7 @@ function woRtfCollapse(id){
   if (bar) bar.remove();
   if (wrap) wrap.classList.remove('wo-rtf-full');
   if (ed && ed._woPrevH != null) ed.style.height = ed._woPrevH;
+  var _dn = document.getElementById('doc-nav-arrows'); if (_dn) _dn.style.visibility = '';
   document.body.style.overflow = '';
   window._woRtfFullId = null;
 }
