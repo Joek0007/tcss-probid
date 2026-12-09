@@ -458,7 +458,36 @@ function _woClearLockUI(){
     el.setAttribute('contenteditable','true'); el.style.background = el.dataset.woLockCe || ''; delete el.dataset.woLockCe;
   });
   modal.querySelectorAll('[onclick*="saveWorkOrder"]').forEach(function(b){ b.style.display=''; });
+  if (modal.classList) modal.classList.remove('wo-closed');   // r445
+  modal.querySelectorAll('[data-wo-lock-ph]').forEach(function(el){ if (el.dataset.woPh != null) { el.placeholder = el.dataset.woPh; delete el.dataset.woPh; } el.removeAttribute && el.removeAttribute('data-wo-lock-ph'); });
 }
+// r445 (Joe 2026-12-08): a closed work order must LOOK closed — a pinned dark banner with the status, close date and
+// Re-open; locked fields read as plain text (no borders / grey fill / arrows); a click on a locked field says why.
+function _woClosedCss(){
+  if (document.getElementById('wo-closed-css')) return;
+  var st = document.createElement('style'); st.id = 'wo-closed-css';
+  st.textContent =
+    '#wo-lock-banner{position:sticky;top:0;z-index:20;background:#263238;color:#fff;border-radius:10px;padding:12px 16px;margin:0 0 12px;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:0 4px 14px rgba(0,0,0,.18)}'+
+    '#wo-lock-banner b{font-weight:800;letter-spacing:.5px}'+
+    '#wo-lock-banner button{background:#fff;color:#263238;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;white-space:nowrap}'+
+    '#modal-work-order.wo-closed input[data-wo-lock],#modal-work-order.wo-closed select[data-wo-lock],#modal-work-order.wo-closed textarea[data-wo-lock]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;-webkit-appearance:none;appearance:none;color:#1f3b57;cursor:default;opacity:1}'+
+    '#modal-work-order.wo-closed [data-wo-lock-ce]{background:transparent!important;cursor:default}'+
+    '#modal-work-order.wo-closed #wo-description-wrap,#modal-work-order.wo-closed #wo-work-performed-wrap{border-color:transparent!important}'+
+    '#modal-work-order.wo-closed .wo-rtf-resize{resize:none!important}';
+  document.head.appendChild(st);
+}
+function _woClosedNudge(e){
+  var modal = document.getElementById('modal-work-order');
+  if (!modal || !modal.classList.contains('wo-closed')) return;
+  var t = e.target; if (!t || !t.closest) return;
+  if (!t.closest('[data-wo-lock],[data-wo-lock-ce]')) return;
+  var now = Date.now(); if (window._woClosedNudgeAt && now - window._woClosedNudgeAt < 3000) return;
+  window._woClosedNudgeAt = now;
+  var can = (typeof hasPermission==='function') && hasPermission('wo.reopen');
+  showToast(can ? 'This work order is closed — tap ↻ Re-open at the top to edit' : 'This work order is closed — ask someone who can re-open it', 'info');
+}
+document.addEventListener('mousedown', _woClosedNudge, true);
+document.addEventListener('touchstart', _woClosedNudge, {capture:true, passive:true});
 // When a WO is locked (closed), make the open modal view-only and offer Re-open to credentialed users.
 function _applyWOLockUI(wo){
   var modal = document.getElementById('modal-work-order'); if (!modal) return;
@@ -481,17 +510,27 @@ function _applyWOLockUI(wo){
       modal.querySelectorAll('[contenteditable="true"]').forEach(function(el){
         el.dataset.woLockCe = el.style.background||'';
         el.setAttribute('contenteditable','false'); el.style.background='#f5f5f5'; });
+      // r445: read-only reads as text — empty boxes show a dash instead of a typing hint
+      modal.querySelectorAll('[data-wo-lock]').forEach(function(el){
+        if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
+        if (el.dataset.woPh == null) el.dataset.woPh = el.placeholder || '';
+        if (el.setAttribute) el.setAttribute('data-wo-lock-ph', '1');
+        el.placeholder = '—';
+      });
+      if (typeof _woClosedCss==='function') _woClosedCss(); if (modal.classList) modal.classList.add('wo-closed');
       modal.querySelectorAll('[onclick*="saveWorkOrder"]').forEach(function(b){ b.style.display='none'; });
       // r56: a closed order can't be invoiced or get a change order either — hide those actions.
       ['wo-btn-invoice','wo-btn-invoice-top','wo-btn-co'].forEach(function(bid){ var b=document.getElementById(bid); if(b) b.style.display='none'; });
     } catch(e){}
   }, 360);
+  if (typeof _woClosedCss==='function') _woClosedCss();
   var banner = document.createElement('div');
   banner.id = 'wo-lock-banner';
-  banner.style.cssText = 'background:#fdeaea;border:1px solid #f3c6c6;border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:13px;color:#b71c1c;display:flex;justify-content:space-between;align-items:center;gap:10px';
-  banner.innerHTML = '<span>🔒 This work order is closed ('+escHtml(wo.status||'')+') — view only.</span>'+
-    (canReopen ? '<button class="btn btn-sm" style="background:#fff;border:1px solid #f3c6c6;color:#b71c1c;font-weight:700;white-space:nowrap" onclick="reopenWorkOrder(\''+escHtml(wo.id)+'\')">↻ Re-open</button>'
-               : '<span style="font-size:11px;color:#90a4ae;white-space:nowrap">Reopen permission required</span>');
+  var _cd = '';
+  try { if (wo.dateClosed) { var _d = (typeof calDate==='function') ? calDate(wo.dateClosed) : new Date(wo.dateClosed); if (_d && !isNaN(_d)) _cd = ' · closed ' + _d.toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}); } } catch(e){}
+  banner.innerHTML = '<span>🔒 <b>CLOSED</b> — '+escHtml(wo.status||'')+escHtml(_cd)+' · view only</span>'+
+    (canReopen ? '<button type="button" onclick="reopenWorkOrder(\''+escHtml(wo.id)+'\')">↻ Re-open</button>'
+               : '<span style="font-size:12px;color:#b0bec5;white-space:nowrap">Re-open needs permission</span>');
   var body = modal.querySelector('.modal-body') || modal;
   body.insertBefore(banner, body.firstChild);
 }
