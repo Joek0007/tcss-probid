@@ -181,7 +181,7 @@ function _invEmailBuild() {
          +'</table>'
        +'</td>'
      +'</tr></table>'
-     +'<div style="margin-top:34px">'
+     +'<div data-pb-keep="1" style="margin-top:34px">'
        +'<div style="font-size:10.5px;font-weight:700;letter-spacing:1px;color:#9aa4b2;text-transform:uppercase;margin-bottom:7px">Bill To</div>'
        +'<div style="font-size:15px;font-weight:700;color:#111827">'+esc(billName)+'</div>'
        +_acctLine
@@ -197,15 +197,15 @@ function _invEmailBuild() {
          +'<th style="padding:0 8px 11px;border-bottom:1.5px solid #e5e7eb;text-align:right;font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#9aa4b2;text-transform:uppercase;width:96px">Rate</th>'
          +'<th style="padding:0 0 11px;border-bottom:1.5px solid #e5e7eb;text-align:right;font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#9aa4b2;text-transform:uppercase;width:104px">Amount</th>'
        +'</tr></thead><tbody>'+lineRows+'</tbody></table>'
-     +'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-left:auto;margin-top:18px;width:300px">'
+     +'<table data-pb-keep="1" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-left:auto;margin-top:18px;width:300px">'
        +'<tr><td style="padding:5px 0;font-size:13px;color:#6b7280;text-align:left">Subtotal</td><td style="padding:5px 0;font-size:13px;color:#374151;text-align:right">'+_m(subtotal)+'</td></tr>'
        +(taxAmt>0?'<tr><td style="padding:5px 0;font-size:13px;color:#6b7280;text-align:left">Tax ('+pctTax(taxRate)+')</td><td style="padding:5px 0;font-size:13px;color:#374151;text-align:right">'+_m(taxAmt)+'</td></tr>':'')
        +'<tr><td style="padding:12px 0 0;border-top:2px solid #1f2937;font-size:14px;font-weight:800;color:#111827;text-align:left">Total Due</td>'
          +'<td style="padding:12px 0 0;border-top:2px solid #1f2937;font-size:18px;font-weight:800;color:#1565c0;text-align:right">'+_m(grandTotal)+'</td></tr>'
      +'</table>'
-     +'<div style="margin-top:38px;padding-top:18px;border-top:1px solid #eef1f4;font-size:12px;color:#6b7280;line-height:1.7"><span style="color:#111827;font-weight:700">Payment due upon receipt.</span> Make checks payable to <span style="color:#111827;font-weight:700">'+esc((co.cname||'Total Communications Systems & Solutions, Inc.').replace(/\.+$/,''))+'</span>.</div>'
+     +'<div data-pb-keep="1" style="margin-top:38px;padding-top:18px;border-top:1px solid #eef1f4;font-size:12px;color:#6b7280;line-height:1.7"><span style="color:#111827;font-weight:700">Payment due upon receipt.</span> Make checks payable to <span style="color:#111827;font-weight:700">'+esc((co.cname||'Total Communications Systems & Solutions, Inc.').replace(/\.+$/,''))+'</span>.</div>'
    +'</div>'
-   +'<div style="background:#f8fafc;border-top:1px solid #eef1f4;padding:16px 44px;text-align:center;font-size:11px;color:#9aa4b2">'+esc(co.cname||'')+' &nbsp;&middot;&nbsp; '+esc(co.cphone||'')+' &nbsp;&middot;&nbsp; '+esc(_remitEmail)+' &nbsp;&middot;&nbsp; Thank you for your business.</div>'
+   +'<div data-pb-keep="1" style="background:#f8fafc;border-top:1px solid #eef1f4;padding:16px 44px;text-align:center;font-size:11px;color:#9aa4b2">'+esc(co.cname||'')+' &nbsp;&middot;&nbsp; '+esc(co.cphone||'')+' &nbsp;&middot;&nbsp; '+esc(_remitEmail)+' &nbsp;&middot;&nbsp; Thank you for your business.</div>'
   +'</div>';
 
   var _coInvS0 = (typeof coLabel==='function' ? coLabel() : '');
@@ -314,21 +314,10 @@ async function sendInvoiceConfirmed() {
     div.innerHTML = invoiceHTML;
     document.body.appendChild(div);
 
-    var canvas = await html2canvas(div, { scale:2, useCORS:true, backgroundColor:'#ffffff' });
-    document.body.removeChild(div);
-
-    var jspdf = window.jspdf || window.jsPDF;
-    var pdf = new (jspdf.jsPDF||jspdf)({ orientation:'p', unit:'px', format:'a4' });
-    var pageW = pdf.internal.pageSize.getWidth();
-    var pageH = pdf.internal.pageSize.getHeight();
-    var imgW = pageW;
-    var imgH = (canvas.height * pageW) / canvas.width;
-    var y = 0;
-    while (y < imgH) {
-      if (y > 0) pdf.addPage();
-      pdf.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',0,-y,imgW,imgH);
-      y += pageH;
-    }
+    // r450: same paging as proposals — no line row / totals / payment note cut by a page line; margins; footer
+    var pdf;
+    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
+    finally { if (div.parentNode) div.parentNode.removeChild(div); }
 
     var pdfBlob = pdf.output('blob');
     var pdfName = parts.pdfName;   // r318: the same name the review screen showed
@@ -1804,7 +1793,10 @@ function _pbMarkScope(html){
 function _termAlign(text, q, cname){
   var t = String(text||'');
   if (q && q.pt) t = t.replace(/^(\s*payment terms:\s*)(net\s*\d{1,3}|due\s*(?:up)?on\s*receipt)\b[^.]*\./i, function(m, lead){ return lead + q.pt + '.'; });
-  return t.replace(/\{company\}/g, cname || '');
+  // r450: a quote saved (or copied) before r449 names a company in this clause — it always follows this letterhead
+  if (cname) t = t.replace(/(dispute resolution per\s+)(?!\{company\})([^.]+?)(?:’|')s?\s+standard agreement/i, function(m, lead){ return lead + '{company}’s standard agreement'; });
+  // "LLC.’s" reads badly — a possessive drops the name's last period
+  return t.replace(/\{company\}(?=’|')/g, String(cname||'').replace(/\.+$/,'')).replace(/\{company\}/g, cname || '');
 }
 // r448: a short section (title + box, up to 10 list items and ~1,500 characters) is kept on one page — no
 // "Assumptions heading + one bullet" at the foot of a page. Long sections still flow across pages.
@@ -1826,22 +1818,24 @@ function _pbKeepSmallSections(html){
 // push any block that would cross a page line (and a heading whose next block would) to the next page.
 var _PB_BLOCKS = '.prop-header,.prop-two-col,.prop-section-title,.pb-head,.pb-keep,.pb-section,.prop-wrap h1,.prop-wrap h2,.prop-wrap h3,.prop-wrap h4,.prop-wrap h5,.prop-wrap h6,.scope-box li,.scope-box tr,table.items-table tr,.pricing-summary-table,.exec-box p,.prop-wrap img';
 var _PB_HEADS  = '.prop-section-title,.pb-head,h1,h2,h3,h4,h5,h6';
-function _pdfPaginate(root, pageH){
+function _pdfPaginate(root, pageH, opts){
   if (!root || !(pageH > 50)) return 0;
+  opts = opts || {};   // r450: invoices pass their own blocks (no proposal classes there)
+  var BLOCKS = opts.blocks || _PB_BLOCKS, HEADS = opts.heads || _PB_HEADS, SKIP = opts.skipInside === undefined ? '.prop-header,.prop-two-col' : opts.skipInside;
   var pushes = 0;
   for (var guard = 0; guard < 600; guard++) {
     var rootTop = root.getBoundingClientRect().top;
-    var els = root.querySelectorAll(_PB_BLOCKS), moved = false;
+    var els = root.querySelectorAll(BLOCKS), moved = false;
     for (var i = 0; i < els.length && !moved; i++) {
       var el = els[i], r = el.getBoundingClientRect();
       // r449: the letterhead and the two-column "Prepared for / Project details" block move as one piece —
       // never push something inside them (it pushed "Project details" down its own column)
-      if (el.parentElement && el.parentElement.closest && el.parentElement.closest('.prop-header,.prop-two-col')) continue;
+      if (SKIP && el.parentElement && el.parentElement.closest && el.parentElement.closest(SKIP)) continue;
       var top = r.top - rootTop, bot = r.bottom - rootTop, h = bot - top;
       if (h <= 0 || h > pageH * 0.8) continue;
       var pageEnd = (Math.floor(top / pageH) + 1) * pageH;
       var push = bot > pageEnd + 0.5;
-      if (!push && el.matches && el.matches(_PB_HEADS)) {
+      if (!push && HEADS && el.matches && el.matches(HEADS)) {
         for (var j = i + 1; j < els.length; j++) {                         // the next block that isn't inside the heading
           if (el.contains(els[j])) continue;
           var nr = els[j].getBoundingClientRect(), nb = nr.bottom - rootTop, nh = nr.bottom - nr.top;
@@ -1862,6 +1856,35 @@ function _pdfPaginate(root, pageH){
   }
   return pushes;
 }
+// r450: ONE way to turn a rendered page into a PDF picture — proposals, invoices and managed-services invoices.
+// Blocks never cut by a page line (_pdfPaginate), top/bottom margins, a footer "<label> · Page X of Y".
+// Measures in the browser's own units (Text Size zoom — rule 121). The caller removes the element afterwards.
+async function _pdfFromDiv(el, opts){
+  opts = opts || {};
+  var jspdf = window.jspdf || window.jsPDF;
+  var pdf = new (jspdf.jsPDF||jspdf)({ orientation:'p', unit:'px', format:'a4' });
+  var pageW = pdf.internal.pageSize.getWidth(), pageH = pdf.internal.pageSize.getHeight();
+  var mt = opts.mt != null ? opts.mt : 22, mb = opts.mb != null ? opts.mb : 30;
+  var rw = el.getBoundingClientRect().width || 609;
+  var pageDom = (pageH - mt - mb) * rw / pageW;
+  try { _pdfPaginate(el, pageDom, opts); } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
+  var rh = el.getBoundingClientRect().height;
+  var canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff' });
+  var slice = Math.floor(pageDom * (rh > 0 ? canvas.height / rh : canvas.width / rw));
+  var pages = Math.max(1, Math.ceil((canvas.height - 2) / slice)), foot = String(opts.footer || '');
+  for (var pi = 0; pi < pages; pi++) {
+    if (pi > 0) pdf.addPage();
+    var h = Math.min(slice, canvas.height - pi * slice);
+    var pc = document.createElement('canvas'); pc.width = canvas.width; pc.height = h;
+    var ctx = pc.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, pc.width, h);
+    ctx.drawImage(canvas, 0, pi * slice, canvas.width, h, 0, 0, canvas.width, h);
+    pdf.addImage(pc.toDataURL('image/jpeg', 0.95), 'JPEG', 0, mt, pageW, h * pageW / canvas.width);
+    pdf.setFontSize(8); pdf.setTextColor(120, 144, 156);
+    pdf.text((foot ? foot + ' · ' : '') + 'Page ' + (pi + 1) + ' of ' + pages, pageW / 2, pageH - 12, { align:'center' });
+  }
+  return pdf;
+}
+var _PB_INV_BLOCKS = 'tbody tr,[data-pb-keep]';   // r450: invoice rows + the blocks the invoice marks
 // r448: "check before sending" — reads the proposal as the customer will see it and lists what looks wrong.
 // Never changes anything. q = the quote, html = buildPrintHTML(q,'client').
 function _pscText(h){
@@ -3412,32 +3435,10 @@ async function sendQuoteConfirmed(){
     // r448: the emailed page is narrower than a Word table pasted at 6.5in — let such a table fit instead of running off the page
     div.innerHTML = '<style>.scope-box table{max-width:100%!important}.scope-box table:not(.scope-tbl){width:100%!important}.scope-box table:not(.scope-tbl) td,.scope-box table:not(.scope-tbl) th{width:auto!important}</style>' + proposalHTML;
     document.body.appendChild(div);
-    // r448: pages with margins + a footer, and no block cut by a page line (same rules as Print)
-    var jspdf = window.jspdf || window.jsPDF;
-    var pdf = new (jspdf.jsPDF||jspdf)({ orientation:'p', unit:'px', format:'a4' });
-    var pageW = pdf.internal.pageSize.getWidth();
-    var pageH = pdf.internal.pageSize.getHeight();
-    var _mt = 22, _mb = 30;
-    // r449: measure in the units the browser reports (the app's Text Size zooms the page, so 609px on paper is
-    // not 609 in getBoundingClientRect) and map the page height onto the picture by the same ratio
-    var _rw = div.getBoundingClientRect().width || 609;
-    var _pageDom = (pageH - _mt - _mb) * _rw / pageW;
-    try { _pdfPaginate(div, _pageDom); } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
-    var _rh = div.getBoundingClientRect().height;
-    var canvas = await html2canvas(div, { scale:2, useCORS:true, backgroundColor:'#ffffff' });
-    document.body.removeChild(div);
-    var _slice = Math.floor(_pageDom * (_rh > 0 ? canvas.height / _rh : canvas.width / _rw)), _pages = Math.max(1, Math.ceil((canvas.height - 2) / _slice));
-    var _footQ = String((q.num||'') + (q.cn ? ' · ' + q.cn : ''));
-    for (var _pi = 0; _pi < _pages; _pi++) {
-      if (_pi > 0) pdf.addPage();
-      var _h = Math.min(_slice, canvas.height - _pi * _slice);
-      var _pc = document.createElement('canvas'); _pc.width = canvas.width; _pc.height = _h;
-      var _ctx = _pc.getContext('2d'); _ctx.fillStyle = '#ffffff'; _ctx.fillRect(0, 0, _pc.width, _h);
-      _ctx.drawImage(canvas, 0, _pi * _slice, canvas.width, _h, 0, 0, canvas.width, _h);
-      pdf.addImage(_pc.toDataURL('image/jpeg', 0.95), 'JPEG', 0, _mt, pageW, _h * pageW / canvas.width);
-      pdf.setFontSize(8); pdf.setTextColor(120, 144, 156);
-      pdf.text((_footQ ? _footQ + ' · ' : '') + 'Page ' + (_pi + 1) + ' of ' + _pages, pageW / 2, pageH - 12, { align:'center' });
-    }
+    // r448/r450: pages with margins + a footer, and no block cut by a page line (same rules as Print)
+    var pdf;
+    try { pdf = await _pdfFromDiv(div, { footer: String((q.num||'') + (q.cn ? ' · ' + q.cn : '')) }); }
+    finally { if (div.parentNode) div.parentNode.removeChild(div); }
     var pdfBlob = pdf.output('blob');
     var pdfName = _proposalFileBase(q) + '.pdf';   // r312: same name as Print/Save (was "<co>-Q-####.pdf")
 

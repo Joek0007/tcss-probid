@@ -481,13 +481,10 @@ async function _sendMSInvoice(inv, opts){
     div.style.cssText='position:fixed;left:-9999px;top:0;width:760px;background:#fff';
     div.innerHTML=_rcInvoiceHTML(inv);
     document.body.appendChild(div);
-    var canvas=await html2canvas(div.firstChild||div,{scale:2,useCORS:true,backgroundColor:'#ffffff'});
-    document.body.removeChild(div);
-    var jspdf=window.jspdf||window.jsPDF;
-    var pdf=new (jspdf.jsPDF||jspdf)({orientation:'p',unit:'px',format:'a4'});
-    var pageW=pdf.internal.pageSize.getWidth(), pageH=pdf.internal.pageSize.getHeight();
-    var imgW=pageW, imgH=(canvas.height*pageW)/canvas.width, y=0;
-    while(y<imgH){ if(y>0)pdf.addPage(); pdf.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',0,-y,imgW,imgH); y+=pageH; }
+    // r450: the shared PDF builder (quotes.js) — no row / total / box cut by a page line, margins, page footer
+    var pdf;
+    try { pdf=await _pdfFromDiv(div.firstChild||div,{ blocks:'tr,[data-pb-keep]', heads:'', skipInside:'', footer:String((inv.num||'')+(inv.clientName?' · '+inv.clientName:'')) }); }
+    finally { if(div.parentNode) div.parentNode.removeChild(div); }
     var pdfBlob=pdf.output('blob');
     var emailHTML=_rcEmailCoverHTML(inv, opts.sandboxFor||null);
     if(typeof _emailSizeImgs==='function') emailHTML=await _emailSizeImgs(emailHTML);   // r344: Outlook ignores CSS max-size on images
@@ -1489,7 +1486,7 @@ function _rcInvoiceHTML(inv) {
       +'</div>'
       +'<div style="background:rgba(255,255,255,.15);padding:8px 16px;border-radius:6px;font-size:12px;font-weight:800;color:#fff">'+cycleLabel.toUpperCase()+'</div>'
     +'</div>'
-    +'<div style="margin-bottom:24px;background:#f8f9fb;border-radius:8px;padding:14px 18px">'
+    +'<div data-pb-keep="1" style="margin-bottom:24px;background:#f8f9fb;border-radius:8px;padding:14px 18px">'
       +'<div style="font-size:10px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px">Bill To</div>'
       +'<div style="font-size:16px;font-weight:700">'+esc(inv.clientName||'')+'</div>'
       +(inv.clientEmail?'<div style="font-size:12px;color:#546e7a;margin-top:2px">'+esc(inv.clientEmail)+'</div>':'')
@@ -1515,7 +1512,7 @@ function _rcInvoiceHTML(inv) {
       +'</tfoot>'
     +'</table>'
     +''
-    +'<div style="margin-top:30px;padding-top:14px;border-top:1px solid #e0e7ef;text-align:center;font-size:11px;color:#90a4ae">'
+    +'<div data-pb-keep="1" style="margin-top:30px;padding-top:14px;border-top:1px solid #e0e7ef;text-align:center;font-size:11px;color:#90a4ae">'
       +esc(co.cname||'Total Communications Systems & Solutions, Inc.')
       +(co.cphone?' &nbsp;&#183;&nbsp; '+esc(co.cphone):'')
       +(billEmail?' &nbsp;&#183;&nbsp; '+esc(billEmail):'')
