@@ -15,6 +15,8 @@ ok('invoice marks Bill To, totals, payment note, footer strip as keep-together',
 ok('managed-services invoice email uses the builder', /pdf=await _pdfFromDiv\(div\.firstChild\|\|div,\{ blocks:'tr,\[data-pb-keep\]'/.test(rc));
 ok('managed-services invoice marks its boxes', (rc.match(/data-pb-keep="1"/g) || []).length >= 2);
 ok('no old "slice every page height" loops left', !/pdf\.addImage\(canvas\.toDataURL\('image\/jpeg',0\.95\),'JPEG',0,-y/.test(q + rc));
+ok('r451: a spacer row is never itself pushed (it chained into blank pages)', /if \(el\.hasAttribute && el\.hasAttribute\('data-pb-spacer'\)\) continue;/.test(q));
+ok('r451: heads:"" really means no headings (not the proposal list)', /HEADS = opts\.heads !== undefined \? opts\.heads : _PB_HEADS/.test(q));
 const a = q.indexOf('function _termAlign('), b = q.indexOf('\n}\n', a) + 3;
 const align = new Function(q.slice(a, b) + '; return _termAlign;')();
 ok('old clause naming another company follows the letterhead',

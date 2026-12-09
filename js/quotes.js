@@ -1821,13 +1821,14 @@ var _PB_HEADS  = '.prop-section-title,.pb-head,h1,h2,h3,h4,h5,h6';
 function _pdfPaginate(root, pageH, opts){
   if (!root || !(pageH > 50)) return 0;
   opts = opts || {};   // r450: invoices pass their own blocks (no proposal classes there)
-  var BLOCKS = opts.blocks || _PB_BLOCKS, HEADS = opts.heads || _PB_HEADS, SKIP = opts.skipInside === undefined ? '.prop-header,.prop-two-col' : opts.skipInside;
+  var BLOCKS = opts.blocks || _PB_BLOCKS, HEADS = opts.heads !== undefined ? opts.heads : _PB_HEADS, SKIP = opts.skipInside === undefined ? '.prop-header,.prop-two-col' : opts.skipInside;
   var pushes = 0;
   for (var guard = 0; guard < 600; guard++) {
     var rootTop = root.getBoundingClientRect().top;
     var els = root.querySelectorAll(BLOCKS), moved = false;
     for (var i = 0; i < els.length && !moved; i++) {
       var el = els[i], r = el.getBoundingClientRect();
+      if (el.hasAttribute && el.hasAttribute('data-pb-spacer')) continue;   // r450: a spacer row is never itself pushed (it chained page after page)
       // r449: the letterhead and the two-column "Prepared for / Project details" block move as one piece —
       // never push something inside them (it pushed "Project details" down its own column)
       if (SKIP && el.parentElement && el.parentElement.closest && el.parentElement.closest(SKIP)) continue;
