@@ -7475,7 +7475,9 @@ body.role-lead-tech .page-settings-btn{display:none!important}
           <!-- Internal Notes -->
           <div id="wo-internal-notes-section" style="margin-bottom:12px">
             <label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">Internal Notes <span style="color:#e65100;font-size:10px">(Office Only)</span></label>
-            <textarea id="wo-internal-notes" rows="3" placeholder="Back office notes — not shown to field techs..." style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;resize:vertical"></textarea>
+            <textarea id="wo-internal-notes" rows="3" placeholder="Add a note — not shown to field techs..." style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;resize:vertical"></textarea>
+            <div style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" id="wo-note-add-btn" class="btn btn-primary btn-sm" onclick="woNoteAdd()">+ Add note</button></div>
+            <div id="wo-notes-list" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
           </div>
 
           <!-- Expenses + Docs -->
@@ -8307,7 +8309,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/worktracking.js?v=r441"></script>
 <script src="js/payroll.js?v=r426"></script>
 <script src="js/calendar.js?v=r418"></script>
-<script src="js/workorders.js?v=r446"></script>
+<script src="js/workorders.js?v=r447"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r420"></script>
@@ -9470,7 +9472,7 @@ function _rtfBootWO(){
       var nt=document.getElementById(id+'-toolbar'); if(nt) nt.setAttribute('data-rtf2','1');
     }
   });
-  woRtfUpgrade('wo-internal-notes', {placeholder:'Back office notes — not shown to field techs...', minHeight:'70px'});
+  woRtfUpgrade('wo-internal-notes', {placeholder:'Add a note — not shown to field techs...', minHeight:'70px'});
   // Batch 2: Customers & Contacts
   woRtfUpgrade('m-cnotes',   {placeholder:'Notes about this customer...', minHeight:'70px'});
   woRtfUpgrade('m-ct-notes', {placeholder:'Notes about this contact...', minHeight:'60px'});
@@ -10091,7 +10093,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r446';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r447';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-07';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

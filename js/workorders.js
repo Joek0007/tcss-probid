@@ -515,9 +515,11 @@ function _applyWOLockUI(wo){
       // is read-only by design, e.g. Created/Closed). Before r343 nothing undid this: the next WO opened greyed.
       modal.querySelectorAll('input,select,textarea').forEach(function(el){
         if (el.dataset.woLock) return;
+        if (el.closest && el.closest('#wo-internal-notes-section')) return;   // r447: the office can add notes to a closed WO
         el.dataset.woLock = JSON.stringify({d:!!el.disabled, r:!!el.readOnly, bg:el.style.background||''});
         try{el.disabled=true; el.readOnly=true;}catch(e){} el.style.background='#f5f5f5'; });
       modal.querySelectorAll('[contenteditable="true"]').forEach(function(el){
+        if (el.closest && el.closest('#wo-internal-notes-section')) return;   // r447
         el.dataset.woLockCe = el.style.background||'';
         el.setAttribute('contenteditable','false'); el.style.background='#f5f5f5'; });
       // r445: read-only reads as text — empty boxes show a dash instead of a typing hint
@@ -1274,6 +1276,7 @@ window.woBillToggle = woBillToggle; window._woBillLoad = _woBillLoad; window._wo
 
 function openNewWorkOrder() {
   if (window._woRtfFullId) woRtfCollapse();   // r443
+  var _nl = document.getElementById('wo-notes-list'); if (_nl) _nl.innerHTML = '<div style="font-size:12px;color:#90a4ae">Notes can be added once the work order is saved (or type one now — it goes in with the first Save).</div>';   // r447
   _woCurrentId = null;
   window._newWOLeadId = null;   // r384: only Leads → Create work order sets this (after this reset)
   window._convertingIssueId = null; // clear any stale vehicle-issue conversion link
@@ -1373,6 +1376,7 @@ function _wireWODirty(){
   function _markWODirty(e){
     var t = e && e.target;
     if (t && t.id === 'wo-status' && typeof _woCurrentId !== 'undefined' && _woCurrentId) return;
+    if (t && t.closest && t.closest('#wo-internal-notes-section')) return;   // r447: notes save on their own (Add note)
     _woDirty = true;
   }
   m.addEventListener('input',  _markWODirty);
@@ -1383,6 +1387,10 @@ function _wireWODirty(){
 // anything that isn't saved, confirm first so a stray close can't wipe their work.
 // A clean (untouched) work order closes immediately with no prompt.
 async function woTryClose(){
+  if (!_woDirty && typeof _woNoteComposerText==='function' && _woNoteComposerText()) {   // r447: a typed note not added yet
+    var add = (typeof showConfirm === 'function') ? await showConfirm('You typed a note but did not add it.\n\nAdd it before closing?', { title:'Note not added', okLabel:'Add note', cancelLabel:'Discard note' }) : false;
+    if (add) { await woNoteAdd(); if (_woNoteComposerText()) return; }
+  }
   if (_woDirty){
     var ok = (typeof showConfirm === 'function')
       ? await showConfirm('You have unsaved changes on this work order.\n\nClose without saving them?',
@@ -1562,7 +1570,8 @@ function openWorkOrder(id) {
   _woLoadStatusHistory(wo.id);   // r432
   sv('wo-labor-rate',     wo.laborRate||'');
   sv('wo-tax-rate',       wo.taxRate||'');
-  sv('wo-internal-notes', wo.internalNotes||'');
+  sv('wo-internal-notes', '');   // r447: the box is now the 'add a note' composer; notes are a log below it
+  if (typeof woNotesLoad==='function') woNotesLoad(wo);
   // r214: brand picker — show the WO's saved brand (or the user's default if never set), gated by permission.
   // r410: a WO with no saved brand shows its linked QUOTE's letterhead before the person's default (rule 67).
   if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('wo', (function(){
@@ -1756,7 +1765,7 @@ async function saveWorkOrder() {
     dateClosed:   (!_getWOStatusDef(status).open)?today:(isNew?null:(_existingWO.dateClosed||null)),
     laborRate:    parseFloat(gv('wo-labor-rate'))|| ((typeof companyLaborRate==='function')?companyLaborRate(_woBrand(),'Standard'):125),  // r234
     taxRate:      parseFloat(gv('wo-tax-rate'))||0,
-    internalNotes:(typeof hasPermission==='function'&&hasPermission('wo.internal_notes'))?gv('wo-internal-notes'):'',
+    internalNotes:isNew ? '' : (_existingWO.internalNotes||''),   // r447: never written from the screen any more (notes are the wo_notes log)
     createdAt:    isNew ? new Date().toISOString() : (_existingWO.createdAt||new Date().toISOString()),
     updatedAt:    new Date().toISOString(),
     createdBy:    isNew ? ((_currentUser&&_currentUser.id)||null) : (_existingWO.createdBy||null),
@@ -1856,6 +1865,8 @@ async function saveWorkOrder() {
   }
   renderWorkOrders();
   showToast('Work Order '+woNum+' saved ✓','success');
+  // r447: a note typed in the composer but not added yet goes in with the save (a new WO waits for its row to reach the cloud)
+  try { if (typeof _woNoteComposerText==='function' && _woNoteComposerText()) setTimeout(function(){ woNoteAdd(id, { quiet: true }); }, isNew ? 2500 : 0); } catch(e){}
   document.getElementById('wo-modal-num').textContent=woNum;
   document.getElementById('wo-modal-title').textContent='Work Order';
   // Show created date immediately after first save
@@ -2746,11 +2757,7 @@ function printWorkOrder(woId) {
     checklistHtml +
 
     // Notes
-    (wo.internalNotes?
-    '<div class="section">'+
-      '<h2>Notes</h2>'+
-      '<div class="desc-box">'+esc(wo.internalNotes)+'</div>'+
-    '</div>':'') +
+    ((typeof hasPermission==='function' && hasPermission('wo.internal_notes') && typeof _woNotesPrintHTML==='function') ? _woNotesPrintHTML(wo) : '') +   // r447: notes log with who + when
 
     // Signature lines
     '<div class="sig-section">'+
@@ -3994,7 +4001,7 @@ async function _pushWOToCloud(wo) {
       date_followup: wo.dateFollowup||null,
       date_opened:   wo.dateOpened||null,
       date_closed:   wo.dateClosed||null,
-      internal_notes:wo.internalNotes||null,
+      // r447: internal_notes is no longer sent — notes live in wo_notes (a stale copy can't refill the old column)
       invoice_id:    wo.invoiceId||null,
       assigned_techs:wo.assignedTechs||[],
       assigned_tech_ids:_woTechIds(wo.assignedTechs),
@@ -5618,3 +5625,86 @@ function woRtfCollapse(id){
   window._woRtfFullId = null;
 }
 document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && window._woRtfFullId) { e.stopPropagation(); woRtfCollapse(); } }, true);
+
+
+// ── r447 (Joe 2026-12-09): Internal Notes = a running log (wo_notes). Every note carries who + when (stamped by the
+// database from the signed-in login); nothing is overwritten or edited. Read/add = wo.internal_notes (the database
+// enforces it). The old single box text shows read-only as "Earlier notes" until r447b moves it into the log.
+var _woNotesCache = {};
+function _woNoteComposerText(){
+  var el = document.getElementById('wo-internal-notes'); if (!el) return '';
+  var html = (el.getAttribute && el.getAttribute('contenteditable') != null) ? el.innerHTML : (el.value || '');
+  var txt = String(html||'').replace(/<br\s*\/?>/gi,' ').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim();
+  return txt ? html : '';
+}
+function _woNoteBodyHTML(b){
+  b = String(b||'');
+  if (/<[a-z][\s\S]*>/i.test(b)) return (typeof rtfDisplayHTML==='function') ? rtfDisplayHTML(b) : escHtml(b);
+  return escHtml(b).replace(/\r?\n/g,'<br>');   // plain text (old notes from the CRM import)
+}
+function _woNoteWhen(ts){
+  try { var d = new Date(ts); return d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) + ' ' + d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); } catch(e){ return ''; }
+}
+function _woNotesRender(wo){
+  var box = document.getElementById('wo-notes-list'); if (!box) return;
+  var list = (_woNotesCache[wo.id] || []).filter(function(n){ return !n.earlier; });
+  var earlier = (_woNotesCache[wo.id] || []).filter(function(n){ return n.earlier; });
+  var old = String(wo.internalNotes||'').trim();
+  var h = list.map(function(n){
+    return '<div style="border:1px solid #e0e7ef;border-radius:8px;padding:8px 10px;background:#fff">'+
+      '<div style="font-size:11px;color:#546e7a;font-weight:700;margin-bottom:3px">'+escHtml(n.author_name||'Unknown')+' · '+escHtml(_woNoteWhen(n.created_at))+'</div>'+
+      '<div style="font-size:13px;color:#1f3b57;line-height:1.5">'+_woNoteBodyHTML(n.body)+'</div></div>';
+  }).join('');
+  var earlierText = earlier.length ? earlier.map(function(n){ return _woNoteBodyHTML(n.body); }).join('<hr style="border:none;border-top:1px dashed #cfd8dc;margin:6px 0">') : (old ? _woNoteBodyHTML(old) : '');
+  if (earlierText) h += '<div style="border:1px dashed #cfd8dc;border-radius:8px;padding:8px 10px;background:#fafbfc">'+
+      '<div style="font-size:11px;color:#90a4ae;font-weight:700;margin-bottom:3px">Earlier notes (before the log)</div>'+
+      '<div style="font-size:13px;color:#546e7a;line-height:1.5">'+earlierText+'</div></div>';
+  if (!h) h = '<div style="font-size:12px;color:#90a4ae">No notes yet.</div>';
+  box.innerHTML = h;
+}
+async function woNotesLoad(wo){
+  if (!wo || !wo.id) return;
+  var box = document.getElementById('wo-notes-list');
+  if (typeof hasPermission === 'function' && !hasPermission('wo.internal_notes')) { if (box) box.innerHTML = ''; return; }
+  _woNotesRender(wo);   // what we have now (old text / cache)
+  if (typeof _sb === 'undefined' || !_sb) return;
+  try {
+    var r = await _sb.from('wo_notes').select('id,body,author_name,created_at,earlier').eq('wo_id', wo.id).order('created_at', { ascending: false });
+    if (r.error) throw r.error;
+    _woNotesCache[wo.id] = r.data || [];
+    if (_woCurrentId === wo.id) _woNotesRender(wo);
+  } catch(e){ console.warn('[WO notes] load', e && e.message); }
+}
+async function woNoteAdd(woId, opts){
+  opts = opts || {};
+  woId = woId || _woCurrentId;
+  var body = _woNoteComposerText();
+  if (!body) { if (!opts.quiet) showToast('Type a note first','warning'); return; }
+  if (!woId) { showToast('Save the work order first, then add the note','warning'); return; }
+  if (typeof _sb === 'undefined' || !_sb) { showToast('Adding a note needs a connection','error'); return; }
+  var btn = document.getElementById('wo-note-add-btn'); if (btn) btn.disabled = true;
+  try {
+    var r = await _sb.from('wo_notes').insert({ wo_id: woId, body: body }).select('id,body,author_name,created_at,earlier').single();
+    if (r.error) throw r.error;
+    (_woNotesCache[woId] = _woNotesCache[woId] || []).unshift(r.data);
+    if (_woCurrentId === woId) {
+      if (typeof sv === 'function') sv('wo-internal-notes', ''); else { var el = document.getElementById('wo-internal-notes'); if (el) el.innerHTML = ''; }
+      var wo = (DB.workOrders||[]).find(function(w){ return w.id === woId; });
+      if (wo) _woNotesRender(wo);
+    }
+    if (!opts.quiet) showToast('Note added','success');
+  } catch(e){
+    var m = (e && e.message) || '';
+    showToast(/foreign key/i.test(m) ? 'Save the work order first, then add the note' : 'Note not added — ' + m, 'error');
+  } finally { if (btn) btn.disabled = false; }
+}
+function _woNotesPrintHTML(wo){
+  var list = _woNotesCache[wo.id] || [];
+  var old = String(wo.internalNotes||'').trim();
+  if (!list.length && !old) return '';
+  var rows = list.filter(function(n){ return !n.earlier; }).map(function(n){
+    return '<div style="margin-bottom:6px"><b>'+escHtml(n.author_name||'Unknown')+' · '+escHtml(_woNoteWhen(n.created_at))+'</b><br>'+_woNoteBodyHTML(n.body)+'</div>';
+  }).join('');
+  var earlier = list.filter(function(n){ return n.earlier; }).map(function(n){ return _woNoteBodyHTML(n.body); }).join('<br>') || (old ? _woNoteBodyHTML(old) : '');
+  return '<div class="section"><h2>Notes</h2><div class="desc-box">'+rows+(earlier ? '<div style="margin-top:6px;color:#666"><i>Earlier notes:</i><br>'+earlier+'</div>' : '')+'</div></div>';
+}

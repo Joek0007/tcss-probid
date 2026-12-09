@@ -170,3 +170,4 @@ echo "✅ all tests passed"
 echo "── r441 chocolate on-site clock ──"; node tests/chocolate_onsite_r441.test.js
 echo "── r443 statuses built in / field log first ──"; node tests/statuses_builtin_fieldlog_r443.test.js
 echo "── r445 closed WO looks closed ──"; node tests/closed_wo_looks_closed_r445.test.js
+echo "── r447 WO notes log ──"; node tests/wo_notes_log_r447.test.js
