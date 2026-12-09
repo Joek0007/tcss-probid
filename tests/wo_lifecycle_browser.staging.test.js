@@ -213,6 +213,20 @@ function cloudWO(page, id){
     var clockedInOnWO = /travel|onsite|clock|break|lunch|return/i.test(promoted.clock||'');
     var promoteSeen   = /in progress/i.test(promoted.local||'') || /in progress/i.test(promoted.cloud||'');
     ok('6.auto', 'tech clocked in against the WO -> fires auto-promote (clock='+promoted.clock+'; promote local='+promoted.local+' cloud='+promoted.cloud+(promoteSeen?' SEEN':' push flaked in CI, logic green in logic job')+')', clockedInOnWO || promoteSeen, true);
+    // r453: never leave Test Tech's day open — arrive, leave, end the day (an open day from the smoke made the next real
+    // Start Day replay as yesterday's). Logged only: a GPS / geofence quirk in CI must not fail the smoke.
+    try {
+      const ended = await tpage.evaluate(async () => {
+        const st = () => window._clockState && window._clockState.status;
+        const wait = async (re, ms) => { for (let i = 0; i < ms/250; i++) { if (re.test(st()||'')) return true; await new Promise(r => setTimeout(r, 250)); } return false; };
+        const seen = [st()];
+        if (/travel/.test(st()||'') && typeof doArriveOnSite==='function') { await doArriveOnSite(); await wait(/onsite/, 6000); seen.push(st()); }
+        if (/onsite/.test(st()||'') && typeof doLeaveOnSite==='function') { await doLeaveOnSite(); await wait(/returning/, 6000); seen.push(st()); }
+        if (st() && st()!=='out' && typeof _doArriveBackActual==='function') { await _doArriveBackActual(); await wait(/^out$/, 10000); seen.push(st()); }
+        return seen.join(' → ');
+      });
+      console.log('  . tech day ended: '+ended+(/out$/.test(ended)?'':'  (NOT ended — clean Test Tech by hand)'));
+    } catch(e){ console.log('  . tech day end skipped: '+(e && e.message)); }
     await techCtx.close();
 
   } catch (e) {

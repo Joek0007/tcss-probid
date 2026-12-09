@@ -39,6 +39,8 @@
     {key:'lead', label:'Lead',           emoji:'🎯', statuses:[]},
     {key:'loan', label:'Tool loan',      emoji:'🤝', statuses:[]},   // r394: tool loans / needs ("right now" call-outs)
     {key:'absence', label:'Absence (can\'t make it in)', emoji:'🚨', statuses:[]},   // r426: "can't make it into work" reports (trg_notif_absence)
+    {key:'clock', label:'Time clock — the person', emoji:'⏰', statuses:['approved','denied']},   // r453: not-clocked-in reminder (fn_clock_sweep), forgot-to-clock decided
+    {key:'clockoffice', label:'Time clock — the office', emoji:'🕘', statuses:[]},              // r453: morning exceptions (fn_clock_sweep), new forgot-to-clock request
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
   ];
   var EVENTS = [
@@ -314,6 +316,20 @@
     { name:'Someone can\'t make it in → everyone with See Who\'s Out', module:'absence', event:'created', status:'', urgent:true,
       subject:'🚨 {number} can\'t make it in', body:'{comment}',
       recipients:[ { cat:'perm', id:'absence.view', label:'Everyone with See Who\'s Out', ch:{ bell:1, sms:1 }, extval:'@perm' } ] },
+    // r453 — clock safeguards (fn_clock_sweep every 15 min; trg_notif_clock_request on app_collections clockRequests).
+    // Two modules because 'date' rules are not told apart by status: clock = the person, clockoffice = Edit Time Corrections.
+    { name:'Not clocked in yet → the person', module:'clock', event:'date', status:'',
+      subject:'⏰ You haven\'t clocked in yet', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'The person', ch:{ bell:1, sms:1 } } ] },
+    { name:'Clock exceptions → Edit Time Corrections', module:'clockoffice', event:'date', status:'',
+      subject:'⚠ Clock exceptions', body:'{comment}',
+      recipients:[ { cat:'perm', id:'time.correct', label:'Everyone with Edit Time Corrections', ch:{ bell:1 }, extval:'@perm' } ] },
+    { name:'Forgot-to-clock request → Edit Time Corrections', module:'clockoffice', event:'created', status:'',
+      subject:'🕘 {number} forgot to clock — approve?', body:'{comment}',
+      recipients:[ { cat:'perm', id:'time.correct', label:'Everyone with Edit Time Corrections', ch:{ bell:1 }, extval:'@perm' } ] },
+    { name:'Forgot-to-clock decided → the person', module:'clock', event:'status', status:'',
+      subject:'🕘 Your clock request was {status}', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'The person', ch:{ bell:1 } } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -336,12 +352,13 @@
   // r394: bumped 9→10 so seeded tenants pick up the Tool needed right now rule.
   // r398: bumped 10→11 so seeded tenants pick up the two tech-lead rules.
   // r426: bumped 11→12 so seeded tenants pick up the absence rule (+ the old absence phone list carried into it).
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=12); }catch(e){ return false; } }
+  // r453: bumped 12→13 so seeded tenants pick up the four clock rules.
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=13); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 12;
+      DB.settings.notifDefaultsSeededV = 13;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

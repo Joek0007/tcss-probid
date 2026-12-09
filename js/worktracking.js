@@ -215,7 +215,9 @@ function _notifModuleMap(){
     expense:  { page:'expenses',       opener:F('_expFocus') },       // r316: scroll to + highlight that expense row
     lead:     { page:'leads',          opener:F('ldOpenFromNotif'), fallback:{ page:'myleads', opener:null } }, // r382; r398: a tech without Leads → 💡 My Leads
     loan:     { page:'tools',          opener:F('openToolLoanFromNotif') }, // r394: "tool needed right now" → Tool Loans, that need highlighted
-    absence:  { page:'dash',           opener:null }      // r426: "can't make it in" → Dashboard (who's out today card)
+    absence:  { page:'dash',           opener:null },     // r426: "can't make it in" → Dashboard (who's out today card)
+    clock:    { page:'field',          opener:F('clockReqOpenFromNotif'), openEmpty:true },   // r453: reminder → Time Clock; a decided request → its card
+    clockoffice: { page:'timesheet',   opener:F('clockExcOpenFromNotif'), openEmpty:true }    // r453: exceptions / new request → Timesheets → Exceptions
   };
 }
 // (r316) Record openers for bell / email deep-link targets that need resolving first. Each falls back to
@@ -7109,13 +7111,19 @@ function _reconstructClockState(events){
     s.breakStart=null; s.breakMins=0; s.lunchStart=null; s.lunchMins=0; s.lunchCount=0; s.onsiteBreakBase=0;
     s.sessionId=null; s.returnTo='base'; s.todayEvents=[]; s.homebaseStart=null; s.dayEnded=false;
   }
+  var _lastT = null;
+  function _localDay(x){ var d=new Date(x); return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate(); }
   _clockDropUndone(events||[]).forEach(function(e){
     var t = ms(e.timestamp);
+    var _prevT = _lastT; _lastT = t;
     switch(e.event_type){
       case 'day_start':
         // Honor a day_start only when not already in an active day. A stray/duplicate day_start
         // mid-shift (seen in real data) must NOT reset an in-progress day back to at_homebase —
         // otherwise the event replay loses the true status and the restore reverts the tech.
+        // r453: EXCEPT when the open day is from an earlier calendar day — yesterday's day was never ended, so today's
+        // Start Day begins a new day (before, it was ignored and the screen kept yesterday's start).
+        if (s.status!=='out' && _prevT!=null && _localDay(t) > _localDay(_prevT)) { s.dayEnded = true; s.status = 'out'; }
         if (s.status==='out' || s.status==='at_homebase') {
           // r322: a NEW shift after the day was ended starts from zero. Before, the earlier shift's lunch /
           // break / travel carried over, so a second shift on the same day was recorded short (Lisa 11/4: −52 min).

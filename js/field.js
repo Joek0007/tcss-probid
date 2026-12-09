@@ -1184,7 +1184,8 @@ function updateClockUI(){
         '<b>● You\'re on the clock</b> since '+escHtml(_tcFmt12(_ts.startTime))+(_ts.date!==getTodayISO()?' (yesterday)':'')+' — started by '+escHtml(_ts.addedBy||'a teammate')+
         (_ts.woLabel ? '<br>On: '+escHtml(_ts.woLabel) : '')+
         '<br><span style="color:#2e7d32;font-size:12px">They clock you out when the crew is done. Don\'t start your own day as well, or the time counts twice.</span></div>') : '';
-    btnGrid.innerHTML=_tsBanner+'<button class="clock-btn clock-in" onclick="doStartDay()" style="grid-column:1/-1"><span class="btn-icon">☀️</span>Start Day at Base</button>';
+    btnGrid.innerHTML=_tsBanner+'<button class="clock-btn clock-in" onclick="doStartDay()" style="grid-column:1/-1"><span class="btn-icon">☀️</span>Start Day at Base</button>'+
+      (typeof clockReqMyListHtml==='function' ? clockReqMyListHtml() : '');   // r453: "Forgot to clock?" + my requests
   }
   else if(_clockState.status==='at_homebase'){
     // #2 — the destination choice at the start of the day: stay and work at the office, or travel to
@@ -1834,6 +1835,7 @@ async function loadTimesheets() {
   // so on every Timesheets load it showed a placeholder (hiding team clock-ins and phone sessions) until a later refetch.
 
   // ---- FLAGS TAB ----
+  try { if (typeof renderClockExceptions==='function') renderClockExceptions(); } catch(e){}   // r453: clock exceptions above the lunch flags
   var flagsBody = document.getElementById('timesheet-body');
   if (flagsBody) {
     var flags=(DB.lunchFlags||[]).filter(function(f){return f.status==='pending_review';});
@@ -2107,6 +2109,7 @@ function openAddTimeEntry(prefillTech, prefillDate, prefillWoId) {
   // Recording/adjusting time for the team is governed by the time.clockteam permission
   // (default: owner/manager/back_office/lead_tech — owner can adjust per role in Settings).
   // Replaces the old hardcoded office-only check, which excluded lead techs.
+  window._crApproving = null;   // r453: set again by clockReqApprove after this window opens
   if (typeof hasPermission==='function' && !hasPermission('time.clockteam')) { showToast('You do not have permission to record time for the team','error'); return; }
   // r48: can't add time onto a locked / payroll-sealed day.
   if (prefillTech && prefillDate && typeof _dayEditBlockMsg==='function'){ var _blkA=_dayEditBlockMsg(prefillTech, prefillDate); if(_blkA){ showToast(_blkA,'error'); return; } }
@@ -2161,6 +2164,7 @@ function openEditTimeEntry(entryId) {
   // Editing an existing entry is a time CORRECTION → time.correct (distinct from adding
   // team time, which is time.clockteam). A lead may clock the crew in/out but not
   // retroactively correct records unless the owner grants time.correct.
+  window._crApproving = null;   // r453
   if (typeof hasPermission==='function' && !hasPermission('time.correct')) { showToast('You do not have permission to correct time entries','error'); return; }
   // Delete follows the same correction permission (not a separate hardcoded role list),
   // so an owner can grant/revoke it per role like every other toggle.
@@ -2402,6 +2406,7 @@ function saveManualTimeEntry() {
   saveDB();
   closeModal('modal-time-entry');
   showToast(editId ? 'Entry updated ✓' : 'Time entry added ✓', 'success');
+  if (!editId && window._crApproving && typeof _crMarkApproved==='function') _crMarkApproved(DB.timeEntries[DB.timeEntries.length-1].id);   // r453: approving a forgot-to-clock request
   loadTimesheets();
 
   // Audit
@@ -3754,3 +3759,257 @@ function toggleAutoDetectArrivals() {
   );
 }
 
+
+// ============================================================
+// r453 — CLOCK SAFEGUARDS: "Forgot to clock?" requests + Timesheets → Exceptions
+// Requests live in app_collections (collection clockRequests). The database decides who may do what (app_coll_ok +
+// fn_collections_guard): the person files their own (always pending) and may cancel it while pending; people with
+// "Edit Time Corrections" (time.correct) approve or deny. Bells come from the one engine (trg_notif_clock_request):
+// new → clockoffice/created; approved / denied → clock/status to the person. Approve opens the normal manual time entry
+// window filled in; saving it marks the request approved. The 8 AM reminder + morning exceptions bell = fn_clock_sweep.
+// ============================================================
+var CLOCKREQ_KINDS = { 'in':'Forgot to clock in', out:'Forgot to clock out', shift:'Forgot the whole day' };
+function _crEsc(v){ return (typeof escHtml==='function') ? escHtml(v==null?'':String(v)) : String(v==null?'':v); }
+function _crNameL(n){ return String(n||'').trim().toLowerCase(); }
+function _crMine(r){ return !!(_currentUser && r && _crNameL(r.techName) === _crNameL(_currentUser.full_name)); }
+function _crCanDecide(){ return typeof hasPermission==='function' && hasPermission('time.correct'); }
+function _crCanSeeAll(){ return typeof hasPermission==='function' && (hasPermission('time.correct') || hasPermission('time.viewall')); }
+function _crISO(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _crDaysAgo(n){ var d=new Date(); d.setDate(d.getDate()-n); return _crISO(d); }
+function _crFmtDate(s){ try{ var p=String(s).split('-'); var d=new Date(+p[0],+p[1]-1,+p[2]); return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}); }catch(e){ return s; } }
+function _crFmtT(t){ return (t && typeof _tcFmt12==='function') ? _tcFmt12(t) : (t||''); }
+function _crList(){ return (DB.clockRequests||[]).filter(function(r){ return r && r.status !== 'cancelled'; }); }
+function _crStatusChip(st){
+  var m = { pending:['#fff8e1','#8d6e00','⏳ Waiting for the office'], approved:['#e8f5e9','#1b5e20','✓ Approved'], denied:['#ffebee','#b71c1c','✕ Denied'] }[st] || ['#eceff1','#455a64',st||''];
+  return '<span style="background:'+m[0]+';color:'+m[1]+';border-radius:10px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap">'+m[2]+'</span>';
+}
+function _crTimes(r){
+  var a=_crFmtT(r.start), b=_crFmtT(r.end);
+  return a && b ? a+' – '+b : (a ? 'started '+a : (b ? 'stopped '+b : ''));
+}
+
+// Time Clock card: the button + my requests from the last 14 days
+function clockReqMyListHtml(){
+  if (!_currentUser) return '';
+  var since=_crDaysAgo(14);
+  var mine=_crList().filter(function(r){ return _crMine(r) && (r.date||'')>=since; })
+    .sort(function(a,b){ return String(b.createdAt||'').localeCompare(String(a.createdAt||'')); }).slice(0,5);
+  var can = typeof hasPermission!=='function' || hasPermission('time.clock');
+  return '<div id="clockreq-mine" style="grid-column:1/-1;margin-top:10px">'+
+    (can ? '<button class="btn btn-outline" onclick="clockReqOpenForm()" style="width:100%">🕘 Forgot to clock? Tell the office</button>' : '')+
+    (mine.length ? '<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">'+mine.map(function(r){
+      return '<div data-crid="'+_crEsc(r.id)+'" style="border:1px solid #e0e0e0;border-radius:8px;padding:8px 10px;font-size:13px;color:#37474f;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">'+
+        '<span><b>'+_crEsc(_crFmtDate(r.date))+'</b> · '+_crEsc(CLOCKREQ_KINDS[r.kind]||r.kind)+(_crTimes(r)?' · '+_crEsc(_crTimes(r)):'')+
+        (r.status==='denied'&&r.denyReason?'<br><span style="color:#b71c1c;font-size:12px">'+_crEsc(r.denyReason)+'</span>':'')+'</span>'+
+        '<span style="display:flex;gap:6px;align-items:center">'+_crStatusChip(r.status)+
+        (r.status==='pending' ? '<button class="btn btn-outline btn-sm" onclick="clockReqCancel(\''+_crEsc(r.id)+'\')">Cancel</button>' : '')+'</span></div>';
+    }).join('')+'</div>' : '')+
+  '</div>';
+}
+
+function clockReqOpenForm(prefillDate){
+  if (!_currentUser){ showToast('Sign in first','error'); return; }
+  if (typeof hasPermission==='function' && !hasPermission('time.clock')){ showToast('You don’t use the time clock — ask the office to record your time','error'); return; }
+  var id='clockreq-modal', prev=document.getElementById(id); if (prev) prev.remove();
+  var days=''; for (var i=0;i<7;i++){ var d=_crDaysAgo(i); days+='<option value="'+d+'"'+((prefillDate?d===prefillDate:i===0)?' selected':'')+'>'+(i===0?'Today — ':i===1?'Yesterday — ':'')+_crEsc(_crFmtDate(d))+'</option>'; }
+  var jobs=(typeof _getMyAssignedJobs==='function') ? _getMyAssignedJobs() : [];
+  var jobOpts='<option value="">— None / office —</option>'+jobs.map(function(j){ return '<option value="'+_crEsc(j.id)+'">'+_crEsc((typeof _fieldJobLabel==='function'?_fieldJobLabel(j):(j.name||j.id))+(j.customer?' — '+j.customer:''))+'</option>'; }).join('');
+  var inp='width:100%;padding:9px 10px;border:1px solid #cfd8dc;border-radius:8px;font-size:15px;box-sizing:border-box';
+  var lbl='display:block;font-size:12px;font-weight:700;color:#546e7a;margin:12px 0 4px;text-transform:uppercase;letter-spacing:.4px';
+  document.body.insertAdjacentHTML('beforeend',
+    '<div class="modal-overlay open" id="'+id+'" style="z-index:100000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:460px">'+
+    '<div class="modal-head"><h3>🕘 Forgot to clock?</h3><button class="btn-icon" onclick="document.getElementById(\''+id+'\').remove()" aria-label="Close">&#x2715;</button></div>'+
+    '<div class="modal-body">'+
+      '<div style="font-size:13px;color:#546e7a;line-height:1.45">Tell the office what was missed. They check it and add the time — you get a bell when it’s done.</div>'+
+      '<label style="'+lbl+'">Day</label><select id="cr-date" style="'+inp+'">'+days+'</select>'+
+      '<label style="'+lbl+'">What did you miss?</label><select id="cr-kind" style="'+inp+'" onchange="clockReqKindChange()">'+
+        '<option value="in">I forgot to clock in</option><option value="out">I forgot to clock out</option><option value="shift">I forgot the whole day</option></select>'+
+      '<div style="display:flex;gap:10px"><div style="flex:1"><label style="'+lbl+'" id="cr-start-l">Started at</label><input type="time" id="cr-start" style="'+inp+'"></div>'+
+        '<div style="flex:1"><label style="'+lbl+'" id="cr-end-l">Stopped at <span style="text-transform:none;font-weight:400">(if done)</span></label><input type="time" id="cr-end" style="'+inp+'"></div></div>'+
+      '<label style="'+lbl+'">Work order <span style="text-transform:none;font-weight:400">(optional)</span></label><select id="cr-wo" style="'+inp+'">'+jobOpts+'</select>'+
+      '<label style="'+lbl+'">What happened?</label><input type="text" id="cr-reason" maxlength="200" placeholder="e.g. phone died, forgot to tap Start Day" style="'+inp+'">'+
+      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn btn-outline" onclick="document.getElementById(\''+id+'\').remove()">Cancel</button>'+
+      '<button class="btn btn-primary" id="cr-send" onclick="clockReqSubmit()">Send to the office</button></div>'+
+    '</div></div></div>');
+  clockReqKindChange();
+}
+function clockReqKindChange(){
+  var k=(document.getElementById('cr-kind')||{}).value||'in', s=document.getElementById('cr-start-l'), e=document.getElementById('cr-end-l');
+  if (s) s.innerHTML = 'Started at'+(k==='out'?' <span style="text-transform:none;font-weight:400">(if you know)</span>':'');
+  if (e) e.innerHTML = 'Stopped at'+(k==='in'?' <span style="text-transform:none;font-weight:400">(if done)</span>':'');
+}
+function clockReqSubmit(){
+  var g=function(i){ return ((document.getElementById(i)||{}).value||'').trim(); };
+  var date=g('cr-date'), kind=g('cr-kind')||'in', start=g('cr-start'), end=g('cr-end'), woId=g('cr-wo'), reason=g('cr-reason');
+  if (!date){ showToast('Pick the day','error'); return; }
+  if ((kind==='in'||kind==='shift') && !start){ showToast('What time did you start?','error'); return; }
+  if ((kind==='out'||kind==='shift') && !end){ showToast('What time did you stop?','error'); return; }
+  if (start && end && end<=start){ showToast('The stop time is before the start time','error'); return; }
+  if (!reason){ showToast('Say briefly what happened','error'); return; }
+  var me=_currentUser.full_name;
+  if (typeof _dayEditBlockMsg==='function'){ var blk=_dayEditBlockMsg(me, date); if (blk){ showToast(blk+' — call the office','error',7000); return; } }
+  var dup=_crList().find(function(r){ return _crMine(r) && r.date===date && r.kind===kind && r.status==='pending'; });
+  if (dup){ showToast('You already sent this one — it’s waiting for the office','warning'); return; }
+  var wo = woId ? (DB.workOrders||[]).find(function(w){ return w.id===woId; }) : null;
+  if (!DB.clockRequests) DB.clockRequests=[];
+  DB.clockRequests.push({
+    id:'cr-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),
+    techName:me, userId:_currentUser.id||'', date:date, kind:kind, kindLabel:CLOCKREQ_KINDS[kind],
+    start:start, end:end, woId:woId||'', woLabel: wo ? ((wo.woNumber||'')+' — '+(wo.customerName||'')) : '',
+    reason:reason, status:'pending', createdAt:new Date().toISOString()
+  });
+  saveDB();
+  var m=document.getElementById('clockreq-modal'); if (m) m.remove();
+  showToast('Sent — the office will check it ✓','success');
+  try{ if (typeof updateClockUI==='function') updateClockUI(); }catch(e){}
+}
+async function clockReqCancel(id){
+  var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
+  if (!r || r.status!=='pending') return;
+  if (!(await showConfirm('Cancel this request? The office won’t see it any more.', { title:'Cancel request', okLabel:'Cancel request', cancelLabel:'Keep it' }))) return;
+  r.status='cancelled'; r.cancelledAt=new Date().toISOString();
+  saveDB();
+  showToast('Request cancelled','success');
+  try{ if (typeof updateClockUI==='function') updateClockUI(); }catch(e){}
+  try{ renderClockExceptions(); }catch(e){}
+}
+
+// Office: approve = the normal "+ Add Time Entry" window filled in; saving it marks the request approved (saveManualTimeEntry hook)
+function clockReqApprove(id){
+  var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
+  if (!r || r.status!=='pending'){ showToast('That request was already handled','warning'); return; }
+  if (!_crCanDecide()){ showToast('Approving needs "Edit Time Corrections"','error'); return; }
+  if (_crMine(r) && !(_currentUser && _currentUser.role==='owner')){ showToast('Someone else approves your own request','error'); return; }
+  openAddTimeEntry(r.techName, r.date, r.woId||null);
+  if (!document.getElementById('modal-time-entry') || !document.getElementById('modal-time-entry').classList.contains('open')) return;   // blocked (permission / sealed day) — toast already shown
+  window._crApproving = r.id;
+  var set=function(i,v){ var el=document.getElementById(i); if (el && v) el.value=v; };
+  set('te-start', r.start); set('te-end', r.end);
+  set('te-notes', 'Forgot to clock — '+(r.reason||'')+' (request from '+r.techName+')');
+  document.getElementById('te-modal-title').textContent = '+ Add Time Entry — approving '+r.techName+'’s request';
+  if (typeof updateTeDuration==='function') updateTeDuration();
+}
+function _crMarkApproved(entryId){
+  var id=window._crApproving; window._crApproving=null;
+  if (!id) return;
+  var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
+  if (!r || r.status!=='pending') return;
+  r.status='approved'; r.decidedBy=_currentUser?_currentUser.full_name:''; r.decidedAt=new Date().toISOString(); r.entryId=entryId||'';
+  saveDB();
+  showToast('Request approved — '+r.techName+' gets a bell','success');
+  try{ renderClockExceptions(); }catch(e){}
+}
+async function clockReqDeny(id){
+  var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
+  if (!r || r.status!=='pending'){ showToast('That request was already handled','warning'); return; }
+  if (!_crCanDecide()){ showToast('Denying needs "Edit Time Corrections"','error'); return; }
+  var why = await showPrompt('Deny request', 'Tell '+r.techName+' why (they see this):', { placeholder:'e.g. no work that day — call me', okLabel:'Deny' });
+  if (why===null) return;
+  why=String(why).trim(); if (!why){ showToast('Give a short reason','error'); return; }
+  r.status='denied'; r.denyReason=why; r.decidedBy=_currentUser?_currentUser.full_name:''; r.decidedAt=new Date().toISOString();
+  saveDB();
+  showToast('Request denied — '+r.techName+' gets a bell','success');
+  try{ renderClockExceptions(); }catch(e){}
+}
+
+// Timesheets → ⚠ Exceptions: last 7 days. Office (Edit Time Corrections / View All Timesheets) sees everyone; a tech sees
+// their own requests. Missing clock-ins use the same people rule as the server sweep, read from the timesheet lines this
+// device holds: anyone with a clock line in the last 14 days, on a scheduled workday that isn't a holiday, with no line,
+// no approved time off and no call-out that day.
+function _crClockPeople(){
+  var since=_crDaysAgo(14), set={};
+  (DB.timeEntries||[]).forEach(function(e){ if (e && !e.deleted && (e.date||'')>=since && _isClockEntry(e) && e.techName) set[_crNameL(e.techName)]=e.techName; });
+  return Object.keys(set).map(function(k){ return set[k]; }).filter(function(n){
+    var m=(DB.team||[]).find(function(t){ return _crNameL(t.name)===_crNameL(n); });
+    return !m || m.active!==false;
+  });
+}
+function _crOffThatDay(name, date){
+  var nl=_crNameL(name);
+  if ((DB.timeOffRequests||[]).some(function(t){ return t && !t.deleted && t.status==='approved' && _crNameL(t.techName)===nl && date>=(t.startDate||'') && date<=(t.endDate||t.startDate||''); })) return true;
+  var prev=(function(){ var p=date.split('-'); var d=new Date(+p[0],+p[1]-1,+p[2]-1); return _crISO(d); })();
+  return (DB.absences||[]).some(function(a){
+    if (!a || _crNameL(a.techName)!==nl) return false;
+    if (a.date===date) return true;
+    if (a.duration==='today_tomorrow' && a.date===prev) return true;
+    if ((a.duration==='unsure'||a.duration==='multiple') && a.date<=date && a.date>=_crDaysAgo(7)) return true;
+    return false;
+  });
+}
+function clockExceptionsList(){
+  var out=[], cfg=(typeof payrollCfg==='function')?payrollCfg():{workdays:[1,2,3,4,5]};
+  var wd=(cfg.workdays&&cfg.workdays.length)?cfg.workdays:[1,2,3,4,5];
+  var all=_crCanSeeAll();
+  _crList().filter(function(r){ return r.status==='pending' && (all || _crMine(r)); })
+    .forEach(function(r){ out.push({ kind:'request', name:r.techName, date:r.date, req:r }); });
+  if (!all) return out;
+  var people=_crClockPeople();
+  for (var i=1;i<=7;i++){
+    var d=_crDaysAgo(i), p=d.split('-'), dow=new Date(+p[0],+p[1]-1,+p[2]).getDay();
+    if (wd.indexOf(dow)<0) continue;
+    if (typeof isCompanyHoliday==='function' && isCompanyHoliday(d)) continue;
+    people.forEach(function(n){
+      var nl=_crNameL(n);
+      var has=(DB.timeEntries||[]).some(function(e){ return e && !e.deleted && e.date===d && _crNameL(e.techName)===nl; }) ||
+              (DB.workDays||[]).some(function(w){ return w && w.date===d && _crNameL(w.techName)===nl; });
+      if (has || _crOffThatDay(n, d)) return;
+      if (_crList().some(function(r){ return r.date===d && _crNameL(r.techName)===nl && r.status==='pending'; })) return;   // already listed as a request
+      out.push({ kind:'missing', name:n, date:d });
+    });
+  }
+  var since=_crDaysAgo(7);
+  (DB.workDays||[]).forEach(function(w){ if (w && w.autoStopped && (w.date||'')>=since) out.push({ kind:'autostop', name:w.techName, date:w.date, wd:w }); });
+  (window._crRunning||[]).forEach(function(s){ out.push({ kind:'running', name:s.user_name, date:String(s.clock_in_at||'').slice(0,10), at:s.clock_in_at }); });
+  return out;
+}
+var _crRunningAt=0;
+async function _crFetchRunning(){
+  if (Date.now()-_crRunningAt < 60000 || typeof _sb==='undefined' || !_sb || !_crCanSeeAll()) return;
+  _crRunningAt=Date.now();
+  try{
+    var res=await _sb.from('clock_sessions').select('user_name,clock_in_at').is('clock_out_at',null)
+      .lt('clock_in_at', new Date(Date.now()-14*3600e3).toISOString()).gte('clock_in_at', new Date(Date.now()-7*86400e3).toISOString());
+    if (res && !res.error && Array.isArray(res.data)){ window._crRunning=res.data; renderClockExceptions(true); }
+  }catch(e){}
+}
+function renderClockExceptions(noFetch){
+  var host=document.getElementById('ts-exceptions'); if (!host) return;
+  var list=clockExceptionsList(), decide=_crCanDecide();
+  var badge=document.getElementById('ts-exc-badge');
+  if (badge) badge.innerHTML = list.length ? ' <span style="background:#c62828;color:#fff;border-radius:9px;padding:0 6px;font-size:11px">'+list.length+'</span>' : '';
+  var order={request:0,missing:1,running:2,autostop:3};
+  list.sort(function(a,b){ return (order[a.kind]-order[b.kind]) || String(b.date).localeCompare(String(a.date)) || String(a.name).localeCompare(String(b.name)); });
+  var row=function(x){
+    var issue='', action='';
+    if (x.kind==='request'){
+      var r=x.req;
+      issue='<span class="ts-flag-chip" style="background:#fff8e1;color:#8d6e00">🕘 '+_crEsc(CLOCKREQ_KINDS[r.kind]||r.kind)+'</span> '+_crEsc(_crTimes(r))+
+        (r.woLabel?'<br><span style="font-size:12px;color:#607d8b">'+_crEsc(r.woLabel)+'</span>':'')+
+        '<br><span style="font-size:12px;color:#455a64">“'+_crEsc(r.reason||'')+'”</span>';
+      action = (decide && (!_crMine(r) || (_currentUser&&_currentUser.role==='owner')))
+        ? '<button class="btn btn-success btn-sm" onclick="clockReqApprove(\''+_crEsc(r.id)+'\')">✓ Approve…</button> <button class="btn btn-outline btn-sm" onclick="clockReqDeny(\''+_crEsc(r.id)+'\')">Deny</button>'
+        : (_crMine(r) ? '<button class="btn btn-outline btn-sm" onclick="clockReqCancel(\''+_crEsc(r.id)+'\')">Cancel</button>' : '<span style="font-size:11px;color:#90a4ae">Needs "Edit Time Corrections"</span>');
+    } else if (x.kind==='missing'){
+      issue='<span class="ts-flag-chip">⛔ No clock-in</span>';
+      action = (typeof hasPermission!=='function'||hasPermission('time.clockteam')) ? '<button class="btn btn-outline btn-sm" onclick="openAddTimeEntry(\''+_crEsc(String(x.name).replace(/'/g,"\\'"))+'\',\''+x.date+'\')">+ Add time</button>' : '';
+    } else if (x.kind==='running'){
+      issue='<span class="ts-flag-chip" style="background:#fff3e0;color:#e65100">⏱ Clock still running</span> since '+_crEsc(new Date(x.at).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'}));
+      action='<span style="font-size:11px;color:#607d8b">Ask them to End Day</span>';
+    } else {
+      issue='<span class="ts-flag-chip" style="background:#fce4ec;color:#ad1457">⚠ Auto-stopped (clock ran too long)</span>';
+      action = (typeof openTimeCorrectionModal==='function' && decide && x.wd && x.wd.id) ? '<button class="btn btn-outline btn-sm" onclick="openTimeCorrectionModal(\''+_crEsc(x.wd.id)+'\')">✏ Correct</button>' : '';
+    }
+    return '<tr><td style="font-weight:700">'+_crEsc(x.name||'')+'</td><td style="white-space:nowrap">'+_crEsc(_crFmtDate(x.date))+'</td><td>'+issue+'</td><td>'+action+'</td></tr>';
+  };
+  host.innerHTML='<div class="card-title">🕘 Clock exceptions <span style="font-weight:400;font-size:12px;color:#78909c">last 7 days</span></div>'+
+    (list.length
+      ? '<table style="margin-bottom:18px"><thead><tr><th>Person</th><th>Date</th><th>What</th><th>Action</th></tr></thead><tbody>'+list.map(row).join('')+'</tbody></table>'
+      : '<div style="color:#90a4ae;padding:12px 0 18px">Nothing to fix — everyone’s clock looks right.</div>');
+  if (!noFetch) _crFetchRunning();
+}
+// Bell taps (worktracking.js _notifModuleMap): clock → Time Clock (scroll to my requests); clockoffice → Timesheets → Exceptions
+function clockReqOpenFromNotif(id){ setTimeout(function(){ var el=document.getElementById('clockreq-mine'); if (el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'center'}); }, 250); }
+function clockExcOpenFromNotif(id){ try{ switchTsTab('flags'); }catch(e){} }
+window.clockReqOpenForm=clockReqOpenForm; window.clockReqKindChange=clockReqKindChange; window.clockReqSubmit=clockReqSubmit;
+window.clockReqCancel=clockReqCancel; window.clockReqApprove=clockReqApprove; window.clockReqDeny=clockReqDeny;
+window.renderClockExceptions=renderClockExceptions; window.clockReqOpenFromNotif=clockReqOpenFromNotif; window.clockExcOpenFromNotif=clockExcOpenFromNotif;

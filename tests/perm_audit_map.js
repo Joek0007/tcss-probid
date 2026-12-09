@@ -194,6 +194,13 @@ const WO_EXTRA = [
   { t: 'app_collections', a: 'insert',       coll: 'leaveForfeiture', rule: K('payroll.process') },
   { t: 'app_collections', a: 'select',       coll: 'timeCorrections', rule: K('time.correct') },
   { t: 'app_collections', a: 'insert',       coll: 'timeCorrections', rule: K('time.correct') },
+  // r453 — "Forgot to clock?" requests: mine to file (always pending) and cancel; Edit Time Corrections decides
+  { t: 'app_collections', a: 'select',       coll: 'clockRequests', rule: ANY('time.correct', 'time.viewall') },
+  { t: 'app_collections', a: 'select',       coll: 'clockRequests', assigned: true, rule: ALWAYS },
+  { t: 'app_collections', a: 'insert',       coll: 'clockRequests', assigned: true, rule: ANY('time.correct', 'time.clock') },
+  { t: 'app_collections', a: 'insert',       coll: 'clockRequests', rule: K('time.correct') },
+  { t: 'app_collections', a: 'update',       coll: 'clockRequests', assigned: true, rule: ALWAYS },
+  { t: 'app_collections', a: 'update',       coll: 'clockRequests', rule: K('time.correct') },
   { t: 'app_collections', a: 'select',       coll: 'checkoutLog', rule: STOCK },
   { t: 'app_collections', a: 'insert',       coll: 'checkoutLog', rule: STOCK },
   { t: 'app_collections', a: 'select',       coll: 'zzUnknownLog', rule: (e, r) => r === 'owner' },                            // no rule yet → owner only

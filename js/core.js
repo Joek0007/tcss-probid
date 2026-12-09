@@ -1005,6 +1005,7 @@ function loadDB() {
     if (!DB.workDays)      DB.workDays      = [];
     if (!DB.timeOffRequests) DB.timeOffRequests = [];
     if (!DB.timeCorrections) DB.timeCorrections = [];
+    if (!DB.clockRequests)   DB.clockRequests   = [];   // r453: "Forgot to clock?" requests (app_collections)
     if (!DB.leaveForfeiture) DB.leaveForfeiture = [];
     if (!DB.payrollLog)      DB.payrollLog      = [];
     if (!DB.absences)        DB.absences        = [];

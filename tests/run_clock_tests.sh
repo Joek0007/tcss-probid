@@ -173,3 +173,4 @@ echo "── r445 closed WO looks closed ──"; node tests/closed_wo_looks_clo
 echo "── r447 WO notes log ──"; node tests/wo_notes_log_r447.test.js
 echo "── r448 proposal page breaks + check before sending ──"; node tests/proposal_pagebreaks_presend_r448.test.js
 echo "── r450 invoice PDF pages + agreement clause ──"; node tests/invoice_pdf_pages_terms_company_r450.test.js
+echo "── r453 clock safeguards ──"; node tests/clock_safeguards_r453.test.js

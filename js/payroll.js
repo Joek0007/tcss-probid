@@ -42,6 +42,8 @@ var PAYROLL_DEFAULTS = {
   eodReminder: '16:45',                   // end-of-day clock-out reminder (HH:MM, local)
   absenceLateAfter: '05:30',              // r426: a "can't make it in" report after this time (HH:MM, local) is marked a late notice (TCSS: 5:30 AM)
   autoStopHours: 24,                      // forgotten clock-out cap (hours) — capped + flagged
+  timeZone: '',                           // r453: the company's time zone (IANA, e.g. America/New_York) — the server's 15-min clock check uses it; blank = this device's
+  observedHolidays: [],                   // r453: observed holiday dates this year + 3, written on save, read by fn_clock_sweep (holiday rules are computed here, not in SQL)
   holidays: PAYROLL_DEFAULT_HOLIDAYS,
   // r323 — leave policy (was hard-coded; TCSS confirmed this is its policy 2026-12-03)
   dayHours: 8,                            // a standard paid day of vacation / PTO
@@ -545,9 +547,12 @@ function renderMsTimeSettings(){
     '<div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 4px">Time clock</div>'+
     row('End-of-day reminder','<input type="time" id="mts-eod" value="'+_pyEsc(c.eodReminder)+'" style="'+inp+'"'+dis+'>','Clocked-in users get a "don\'t forget to clock out" reminder at this time.')+
     row('Absence late after','<input type="time" id="mts-abslate" value="'+_pyEsc(c.absenceLateAfter)+'" style="'+inp+'"'+dis+'>','A "can\'t make it in" report sent after this time is marked a late notice (the alert says so).')+
+    row('Company time zone','<input type="text" id="mts-tz" value="'+_pyEsc(c.timeZone||'')+'" placeholder="'+_pyEsc(_mtsDeviceTZ())+'" list="mts-tz-list" style="'+inp+';width:220px"'+dis+'><datalist id="mts-tz-list">'+['America/New_York','America/Chicago','America/Denver','America/Phoenix','America/Los_Angeles','America/Anchorage','Pacific/Honolulu'].map(function(z){ return '<option value="'+z+'">'; }).join('')+'</datalist>','Used for the morning "you haven\'t clocked in" reminder, which is sent by the server even when the app is closed. Blank = this device\'s time zone.')+
     row('Forgotten clock-out cap','<input type="number" id="mts-autostop" min="1" max="24" step="1" value="'+c.autoStopHours+'" style="'+inp+';width:80px"'+dis+'> hours','A shift left running longer than this is cut off at this length and flagged for the office.')+
     (ro?'':'<div style="margin-top:14px;font-size:12px;color:#78909c">Saved with <b>💾 Save Settings</b> at the top or bottom of the page.</div>');   // r401: one Save Settings
 }
+function _mtsDeviceTZ(){ try{ return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York'; }catch(e){ return 'America/New_York'; } }
+function _mtsValidTZ(z){ if (!z) return false; try{ new Intl.DateTimeFormat('en-US',{timeZone:z}); return true; }catch(e){ return false; } }
 function _mtsCollect(silent){
   function v(id,d){ var e=(typeof document!=='undefined')&&document.getElementById(id); return e? e.value : d; }
   function ck(id,d){ var e=(typeof document!=='undefined')&&document.getElementById(id); return e? !!e.checked : d; }
@@ -574,8 +579,15 @@ function _mtsCollect(silent){
     rolloverVac: ck('mts-rollvac',c.rolloverVac), rolloverPto: ck('mts-rollpto',c.rolloverPto),
     minLeaveHours: (function(){ var x=parseFloat(v('mts-minleave',c.minLeaveHours)); return isNaN(x)||x<0 ? c.minLeaveHours : x; })(),
     partTime: c.partTime,
-    vacTiers: c.vacTiers, leaveStart: c.leaveStart
+    vacTiers: c.vacTiers, leaveStart: c.leaveStart,
+    timeZone: (function(){ var z=String(v('mts-tz',c.timeZone)||'').trim(); return _mtsValidTZ(z) ? z : (_mtsValidTZ(c.timeZone) ? c.timeZone : _mtsDeviceTZ()); })()
   };
+  // r453: the server's clock check skips holidays — it gets the observed dates (this year + 3) worked out here from the rules
+  try {
+    var _hc=Object.assign({}, c, out), _y0=new Date().getFullYear(), _od=[];
+    for (var _yy=_y0; _yy<=_y0+3; _yy++) companyHolidays(_yy, _hc).forEach(function(h){ if (_od.indexOf(h.date)<0) _od.push(h.date); });
+    out.observedHolidays=_od.sort();
+  } catch(e){ out.observedHolidays=c.observedHolidays||[]; }
   if (typeof document!=='undefined' && document.getElementById && document.getElementById('mts-tiers')){
     var ys=document.querySelectorAll('.mts-tier-y'), ds=document.querySelectorAll('.mts-tier-d'), t=[];
     for (var i=0;i<ys.length;i++){ var yy=parseFloat(ys[i].value), dd=parseFloat(ds[i].value); if(!isNaN(yy) && !isNaN(dd)) t.push({years:yy,days:dd}); }
