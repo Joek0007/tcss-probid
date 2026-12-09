@@ -1054,7 +1054,7 @@ async function undoClockAction(){
     c.todayEvents = (c.todayEvents||[]).slice(0, s.evCount);   // the undone punch drops off today's list
     _clockUndo=null;
     updateClockUI(); startClockTimer();
-    showToast('Undone — '+u.label.toLowerCase()+' never happened','success');
+    showToast('Undone — back where you were','success');
   } catch(e){ console.warn('[Clock] undo', e); showToast('Could not undo — ask the office to correct it','error'); }
   finally { _clockUndoBusy=false; }
 }
@@ -1080,23 +1080,32 @@ function _clockJobCardsHtml(jobs, onPick, selectedId, boxId){
   var today=(typeof getTodayISO==='function')?getTodayISO():new Date().toISOString().split('T')[0];
   jobs=_clockJobSort(jobs);
   var search = jobs.length>5 ? '<input type="search" placeholder="Search your jobs…" aria-label="Search your jobs" oninput="_clockFilterCards(this.value,\''+boxId+'\')" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cfd8dc;border-radius:10px;font-size:14px;margin-bottom:8px">' : '';
-  return search+'<div id="'+boxId+'" style="display:flex;flex-direction:column;gap:8px">'+jobs.map(function(j){
+  // r442: only the first 5 show (today's first) so Home base / End Day stay in reach; search or "Show all" for the rest.
+  var more = jobs.length>5 ? '<button type="button" id="'+boxId+'-more" class="btn btn-ghost btn-sm" onclick="_clockShowAllCards(\''+boxId+'\')" style="width:100%;margin-top:6px">Show all '+jobs.length+' jobs</button>' : '';
+  return search+'<div id="'+boxId+'" style="display:flex;flex-direction:column;gap:8px">'+jobs.map(function(j, ix){
     var on = selectedId && j.id===selectedId;
     var when = j.scheduledDate===today ? 'Today' : (j.scheduledDate ? 'Scheduled '+j.scheduledDate : '');
     var hay = (_fieldJobLabel(j)+' '+(j.customer||'')+' '+(j.address||'')).toLowerCase();
-    return '<button type="button" class="clock-jobcard" data-hay="'+escHtml(hay)+'" onclick="'+onPick+'(\''+escHtml(j.id)+'\')" '+
-      'style="text-align:left;width:100%;min-height:56px;padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;'+
+    var extra = ix>=5 && !on;
+    return '<button type="button" class="clock-jobcard" data-hay="'+escHtml(hay)+'"'+(extra?' data-more="1"':'')+' onclick="'+onPick+'(\''+escHtml(j.id)+'\')" '+
+      'style="'+(extra?'display:none;':'')+'text-align:left;width:100%;min-height:56px;padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;'+
       (on?'border:2px solid #1565c0;background:#e3f2fd;':'border:2px solid #cfd8dc;background:#fff;')+'">'+
       '<div style="font-size:14px;font-weight:800;color:#0d1b2a">'+escHtml(_fieldJobLabel(j))+'</div>'+
       '<div style="font-size:12px;color:#455a64">'+escHtml([j.customer, j.address].filter(Boolean).join(' · '))+'</div>'+
       (when?'<div style="font-size:11px;font-weight:700;color:#1565c0;margin-top:2px">'+escHtml(when)+'</div>':'')+
     '</button>';
-  }).join('')+'</div>';
+  }).join('')+'</div>'+more;
 }
 function _clockFilterCards(q, boxId){
   q=(q||'').toLowerCase().trim(); var box=document.getElementById(boxId); if(!box) return;
-  Array.prototype.forEach.call(box.querySelectorAll('.clock-jobcard'), function(b){ b.style.display = (!q || (b.getAttribute('data-hay')||'').indexOf(q)>=0) ? '' : 'none'; });
+  var all = box.getAttribute('data-all')==='1';
+  Array.prototype.forEach.call(box.querySelectorAll('.clock-jobcard'), function(b){
+    var hit = q ? (b.getAttribute('data-hay')||'').indexOf(q)>=0 : (all || b.getAttribute('data-more')!=='1');
+    b.style.display = hit ? '' : 'none';
+  });
+  var mb=document.getElementById(boxId+'-more'); if(mb) mb.style.display = (q||all) ? 'none' : '';
 }
+function _clockShowAllCards(boxId){ var box=document.getElementById(boxId); if(!box) return; box.setAttribute('data-all','1'); _clockFilterCards('', boxId); }
 // Start-of-day / office pick: tapping a card selects it (the hidden drop-down keeps the value doStartTravel reads).
 function clockPickJob(id){
   var selId = _clockState.status==='office' ? 'clock-office-job-select' : 'clock-job-select';

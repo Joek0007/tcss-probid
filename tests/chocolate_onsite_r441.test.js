@@ -58,5 +58,18 @@ ok('no city or company name hardwired for home base', !/Asheboro/.test(field));
 ok('Field Logs Due card shows plain text, not raw HTML', /stripHtmlToText\(wo\.description\)/.test(field));
 ok('Labor tab no longer points at the removed timers', !/Use the timers at the bottom/.test(wo));
 
+// r442 (live check 12/08: with 70 assigned jobs, Home base and End Day were pages down) — only 5 cards show until searched / Show all.
+{
+  const a2 = field.indexOf('function _clockJobSort('), b2 = field.indexOf('// Start-of-day / office pick');
+  const mk = new Function('getTodayISO','_fieldJobLabel','escHtml', field.slice(a2, b2) + '; return _clockJobCardsHtml;');
+  const cards = mk(() => '2026-12-08', j => j.id, x => String(x));
+  const jobs = Array.from({length: 8}, (_, i) => ({ id: 'wo-' + i, scheduledDate: i === 7 ? '2026-12-08' : '' }));
+  const h = cards(jobs, 'clockLeaveToJob', '', 'bx');
+  const shown = (h.match(/class="clock-jobcard"(?![^>]*data-more)/g) || []).length, hidden = (h.match(/data-more="1"/g) || []).length;
+  ok('8 jobs → 5 cards showing, 3 tucked behind "Show all 8 jobs", plus search', shown === 5 && hidden === 3 && /Show all 8 jobs/.test(h) && /Search your jobs/.test(h), shown + '/' + hidden);
+  ok("today's job is first", h.indexOf("clockLeaveToJob('wo-7')") < h.indexOf("clockLeaveToJob('wo-0')"));
+  ok('4 jobs → all show, no Show all, no search', !/Show all/.test(cards(jobs.slice(0, 4), 'x', '', 'b')) && !/data-more/.test(cards(jobs.slice(0, 4), 'x', '', 'b')));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

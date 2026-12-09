@@ -168,3 +168,4 @@ echo "── r439 Test Eric run fixes ──"; node tests/eric_run_fixes_r439.te
 echo "── r440 work order uses the one time clock ──"; node tests/wo_clock_one_clock_r440.test.js
 echo "✅ all tests passed"
 echo "── r441 chocolate on-site clock ──"; node tests/chocolate_onsite_r441.test.js
+echo "── r443 statuses built in / field log first ──"; node tests/statuses_builtin_fieldlog_r443.test.js

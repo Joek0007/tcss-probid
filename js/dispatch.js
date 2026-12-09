@@ -2115,6 +2115,7 @@ function renderMsWOStatuses() {
   if (!el) return;
   if (typeof _ensureWOHandoffSeed === 'function') _ensureWOHandoffSeed();   // r67: seed hand-off flag
   if (typeof _ensureWOAutoOpenSeed === 'function') _ensureWOAutoOpenSeed();   // r397: seed not-started / work-started flags
+  if (typeof _ensureWOBuiltInSeed === 'function') _ensureWOBuiltInSeed();     // r443: New + In Progress built in
   if (typeof _ensureWOStatusSeedExtras === 'function') _ensureWOStatusSeedExtras();   // r73: seed Scheduled + On Hold
   var settings = DB.woSettings || {};
   var statuses = settings.statuses && settings.statuses.length ? settings.statuses : WO_STATUSES;
@@ -2149,10 +2150,9 @@ function renderMsWOStatuses() {
       '<th style="padding:8px 10px;text-align:left;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700">Status Name</th>'+
       '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700">Color</th>'+
       '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700">Open</th>'+
-      '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700">Mobile</th>'+
+      '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700">Tech Mobile</th>'+
       '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700" title="A WO here drops off field techs\' queues (hand-off to office)">Hand-off</th>'+
       '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700" title="Nothing on it yet — the first minute of time logged moves it to the Work-started status">Not started</th>'+
-      '<th style="padding:8px 10px;text-align:center;font-size:11px;color:#546e7a;text-transform:uppercase;font-weight:700" title="Where a Not-started work order goes automatically when the first minute of time is logged">Work started</th>'+
       '<th style="padding:8px 10px;width:32px"></th>'+
     '</tr></thead>'+
     '<tbody id="wo-status-tbody">'+
@@ -2181,7 +2181,7 @@ function renderMsWOStatuses() {
         '</td>'+
         '<td style="padding:8px 10px;text-align:center">'+
           '<label class="perm-toggle" style="margin:0 auto">'+
-            '<input type="checkbox" '+(isOpen?'checked':'')+' onchange="updateWOStatusOpen('+i+',this.checked)">'+
+            '<input type="checkbox" '+(isOpen?'checked':'')+(s.builtIn?' disabled title="Built in — always open"':'')+' onchange="updateWOStatusOpen('+i+',this.checked)">'+
             '<span class="perm-slider"></span>'+
           '</label>'+
         '</td>'+
@@ -2199,18 +2199,13 @@ function renderMsWOStatuses() {
         '</td>'+
         '<td style="padding:8px 10px;text-align:center">'+
           '<label class="perm-toggle" style="margin:0 auto">'+
-            '<input type="checkbox" '+(s.notStarted?'checked':'')+' onchange="updateWOStatusAutoOpen('+i+',\'notStarted\',this.checked)">'+
-            '<span class="perm-slider"></span>'+
-          '</label>'+
-        '</td>'+
-        '<td style="padding:8px 10px;text-align:center">'+
-          '<label class="perm-toggle" style="margin:0 auto">'+
-            '<input type="checkbox" '+(s.workStarted?'checked':'')+' onchange="updateWOStatusAutoOpen('+i+',\'workStarted\',this.checked)">'+
+            '<input type="checkbox" '+(s.notStarted?'checked':'')+(s.builtIn?' disabled title="Built in"':'')+' onchange="updateWOStatusAutoOpen('+i+',\'notStarted\',this.checked)">'+
             '<span class="perm-slider"></span>'+
           '</label>'+
         '</td>'+
         '<td style="padding:8px 6px;text-align:center">'+
-          '<button onclick="deleteMsWOStatus('+i+')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:16px;padding:0" title="Delete">×</button>'+
+          (s.builtIn ? '<span title="Built in — can be renamed, not deleted" style="font-size:12px;color:#90a4ae">🔒</span>'
+                     : '<button onclick="deleteMsWOStatus('+i+')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:16px;padding:0" title="Delete">×</button>')+
         '</td>'+
       '</tr>';
     }).join('')+
@@ -2280,9 +2275,32 @@ function _getMsStatuses() {
   return DB.woSettings.statuses;
 }
 
-function updateWOStatusName(idx, val) {
+// r443 (Joe 2026-12-08, choice A): renaming a status also moves the work orders on the old name to the new name
+// (database function wo_rename_status — owners/managers; one audit line; no per-WO alerts). Before r443 a rename only
+// changed this list and stranded every work order still on the old name.
+async function updateWOStatusName(idx, val) {
   var s = _getMsStatuses(); if (!s[idx]) return;
-  s[idx].id = val; saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase();
+  var oldId = String(s[idx].id||''), newId = String(val||'').trim();
+  var back = function(){ try { renderMsWOStatuses(); } catch(e){} };
+  if (!newId) { showToast('A status needs a name','warning'); return back(); }
+  if (newId === oldId) return;
+  if (s.some(function(x, j){ return j !== idx && x && String(x.id).trim().toLowerCase() === newId.toLowerCase(); })) { showToast('There is already a status called "'+newId+'"','warning'); return back(); }
+  var local = (DB.workOrders||[]).filter(function(w){ return String(w.status||'').trim().toLowerCase() === oldId.trim().toLowerCase(); }).length;
+  if (!(await showConfirm('Rename "'+oldId+'" to "'+newId+'"?\n\nEvery work order on "'+oldId+'" moves to "'+newId+'" too'+(local?' ('+local+' on this device)':'')+'. Nothing else about them changes.', { title:'Rename status', okLabel:'Rename' }))) return back();
+  if (typeof _sb === 'undefined' || !_sb) { showToast('Renaming needs a connection — try again when online','error'); return back(); }
+  var r; try { r = await _sb.rpc('wo_rename_status', { p_old: oldId, p_new: newId }); } catch(e){ r = { error: e }; }
+  if (r.error) { showToast('Not renamed — '+((r.error&&r.error.message)||'the cloud refused'),'error'); return back(); }
+  s[idx].id = newId;
+  // carry this device's copies along, and mark the untouched ones as already saved (the cloud has the new name)
+  (DB.workOrders||[]).forEach(function(w){
+    if (String(w.status||'').trim().toLowerCase() !== oldId.trim().toLowerCase()) return;
+    var wasSaved = w._synced === true && (typeof _officeDirty==='function') ? !_officeDirty('work_orders', w) : false;
+    w.status = newId;
+    if (wasSaved && typeof _markConfirmed==='function') { try { _markConfirmed('work_orders', w); } catch(e){} }
+  });
+  saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase();
+  showToast('Renamed — '+(r.data||0)+' work order(s) moved to "'+newId+'"','success');
+  back();
 }
 // ── WO status color helpers (r225) ────────────────────────────────────────
 // Color is stored as a 6-digit hex string (e.g. "#2196f3"). Each Settings row shows a native
@@ -2356,6 +2374,7 @@ function updateWOStatusTechDone(idx, val) {
 // status: ticking one clears the others. The database rule reads these flags (fn_wo_auto_open). Stamps _autoOpenSeeded.
 function updateWOStatusAutoOpen(idx, flag, val) {
   var s = _getMsStatuses(); if (!s[idx] || (flag !== 'notStarted' && flag !== 'workStarted')) return;
+  if (s[idx].builtIn) { try { renderMsWOStatuses(); } catch(e){} return; }   // r443: built-in rows keep their flags
   if (flag === 'workStarted' && val) s.forEach(function(x, j){ if (j !== idx && x) x.workStarted = false; });
   s[idx][flag] = !!val;
   if (!DB.woSettings) DB.woSettings = {};
@@ -2378,6 +2397,7 @@ async function addMsWOStatus() {
 }
 async function deleteMsWOStatus(idx) {
   var s = _getMsStatuses();
+  if (s[idx] && s[idx].builtIn) { showToast('"'+s[idx].id+'" is built in — it can be renamed, not deleted','warning'); return; }   // r443
   if (!(await showConfirm('Delete status "'+s[idx].id+'"?', { title:'Delete', okLabel:'Delete', danger:true }))) return;   // r370: in-app dialog
   s.splice(idx,1); saveDB(); if(typeof _pushSettingsToSupabase==='function')_pushSettingsToSupabase(); renderMsWOStatuses();
 }

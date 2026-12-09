@@ -1048,7 +1048,7 @@ async function confirmConvertJob() {
     contactName:   contactName,
     description:   q.notes||q.scope||name,
     workPerformed: '',
-    status:        'NEW',
+    status:        (typeof _woNewStatusId==='function' ? _woNewStatusId() : 'NEW'),   // r443
     serviceType:   q.jt||'Installation',
     priority:      'Normal',
     serviceRep:    leadTech||null,

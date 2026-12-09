@@ -90,6 +90,7 @@ function _getMyWOsAsJobs(techName) {
   _ensureWOHandoffSeed();
   if (typeof _ensureWOStatusSeedExtras === 'function') _ensureWOStatusSeedExtras();
   _ensureWOAutoOpenSeed();   // r397
+  _ensureWOBuiltInSeed();    // r443
   return (DB.workOrders||[])
     .filter(function(w){
       // r14: authoritative open check (was w.status==='Billed'||'Void', which missed Invoiced/No Charge/etc.)
@@ -287,7 +288,7 @@ function _woLockTabActions(){
 function _woStatusIsFinished(status){
   var st = (status||'').trim(); if (!st) return false;
   var low = st.toLowerCase();
-  if (low==='new' || low.indexOf('open')===0 || /rma/i.test(st)) return false;
+  if (low==='new' || (typeof _woIsNewStatus==='function'?_woIsNewStatus:function(x){return String(x||'').trim().toLowerCase()==='new';})(st) || low.indexOf('open')===0 || /rma/i.test(st)) return false;
   return _getWOStatusDef(st).open === false;
 }
 
@@ -320,6 +321,12 @@ function _woStatusIsHandoff(statusId){ var d = _getWOStatusDef(statusId); return
 function _woHiddenFromFieldByHandoff(statusId){ return _woHideTechDoneOn() && _woStatusIsHandoff(statusId); }
 // Is THIS user a field-scoped viewer who should lose handed-off WOs? Helper + lead techs (Joe's call,
 // 2026-11-04), or any non-owner restricted to their assigned WOs. Office/manager/owner are unaffected.
+// r443 (Joe 2026-12-08): field people open a work order straight on the Field Log tab; the office keeps Labor.
+// Field = can set field statuses but not every status (the same line the status list uses) — by permission, not role name.
+function _woOpensOnFieldLog(){
+  if (typeof hasPermission !== 'function') return false;
+  return hasPermission('wo.status_field') && !hasPermission('wo.change_status');
+}
 function _woUserIsFieldScoped(){
   if (!_currentUser) return false;
   var r = _currentUser.role;
@@ -374,12 +381,42 @@ function _ensureWOAutoOpenSeed(){
   }
   DB.woSettings._autoOpenSeeded = true;
 }
+// r443 (Joe 2026-12-08): New and Open – In Progress are BUILT IN — they can be renamed but never deleted. A hidden
+// marker on the status row (builtIn:'new' / 'started') says which row is which, so the code never depends on the names.
+// 'started' always carries workStarted (the database's fn_wo_auto_open reads that flag); 'new' always carries notStarted.
+function _ensureWOBuiltInSeed(){
+  if (!DB.woSettings) return;
+  var list = DB.woSettings.statuses;
+  if (!Array.isArray(list) || !list.length) return;
+  var hasNew = list.some(function(s){ return s && s.builtIn === 'new'; });
+  var hasStarted = list.some(function(s){ return s && s.builtIn === 'started'; });
+  if (!hasNew) {
+    var n = list.find(function(s){ return s && /^new$/i.test(String(s.id||'').trim()); }) || list.find(function(s){ return s && s.notStarted && s.open !== false; });
+    if (n) n.builtIn = 'new';
+  }
+  if (!hasStarted) {
+    var w = list.find(function(s){ return s && s.workStarted; }) || list.find(function(s){ return s && /in\s*progress/i.test(s.id||'') && s.open !== false; });
+    if (w) w.builtIn = 'started';
+  }
+  list.forEach(function(s){
+    if (!s) return;
+    if (s.builtIn === 'new') { s.notStarted = true; s.open = true; }
+    if (s.builtIn === 'started') { s.workStarted = true; s.open = true; s.notStarted = false; }
+    else if (s.workStarted && list.some(function(x){ return x && x.builtIn === 'started'; })) s.workStarted = false;   // only one work-started status
+  });
+}
+// The built-in "New" status id (whatever the company calls it) — the status a brand-new work order gets.
+function _woNewStatusId(){
+  var n = _getWOStatuses().find(function(s){ return s && s.builtIn === 'new'; });
+  return n ? n.id : 'NEW';
+}
+function _woIsNewStatus(st){ return String(st||'').trim().toLowerCase() === String(_woNewStatusId()).trim().toLowerCase() || String(st||'').trim().toLowerCase() === 'new'; }
 function _woNotStartedIds(){
   var ids = _getWOStatuses().filter(function(s){ return s && s.notStarted; }).map(function(s){ return String(s.id).trim().toLowerCase(); });
   return ids.length ? ids : ['new'];   // before any flag is set: today's behaviour (NEW only)
 }
 function _woWorkStartedId(){
-  var w = _getWOStatuses().find(function(s){ return s && s.workStarted; });
+  var w = _getWOStatuses().find(function(s){ return s && s.builtIn === 'started'; }) || _getWOStatuses().find(function(s){ return s && s.workStarted; });
   return w ? w.id : (_inProgressStatusId() || 'OPEN');
 }
 
@@ -397,7 +434,7 @@ function reopenWorkOrder(id){
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===id; });
   if (!wo) return;
   var prev = wo.status;
-  var ip = _inProgressStatusId() || (_getWOStatuses().find(function(s){ return s.open!==false; })||{}).id || 'NEW';
+  var ip = _woWorkStartedId() || _inProgressStatusId() || (_getWOStatuses().find(function(s){ return s.open!==false; })||{}).id || (typeof _woNewStatusId==='function'?_woNewStatusId():'NEW');   // r443
   wo.status = ip; wo.dateClosed = null;
   if (typeof auditWOStatus==='function') { try { auditWOStatus(id, wo.woNumber, prev, ip+' (re-opened)'); } catch(e){} }
   if (typeof saveDB==='function') saveDB();
@@ -519,6 +556,7 @@ function renderWorkOrders() {
   if (!DB.workOrders) DB.workOrders = [];
   _ensureWOHandoffSeed();   // r67: seed the hand-off flag on first run for pre-existing installs
   _ensureWOAutoOpenSeed();  // r397: seed the not-started / work-started flags
+  _ensureWOBuiltInSeed();   // r443: New + In Progress are built in
   if (typeof _ensureWOStatusSeedExtras === 'function') _ensureWOStatusSeedExtras();   // r73: seed Scheduled + On Hold
   if (typeof _woEnsureTechDefault === 'function') _woEnsureTechDefault();   // r239b: default = ALL techs selected
 
@@ -1186,6 +1224,7 @@ function _woBillRead(){
 window.woBillToggle = woBillToggle; window._woBillLoad = _woBillLoad; window._woBillRead = _woBillRead; window._woBillRefresh = _woBillRefresh;
 
 function openNewWorkOrder() {
+  if (window._woRtfFullId) woRtfCollapse();   // r443
   _woCurrentId = null;
   window._newWOLeadId = null;   // r384: only Leads → Create work order sets this (after this reset)
   window._convertingIssueId = null; // clear any stale vehicle-issue conversion link
@@ -1229,7 +1268,7 @@ function openNewWorkOrder() {
   if (statusEl) {
     // Find 'New' case-insensitively, or use first available status
     var newOpt = Array.from(statusEl.options).find(function(o){
-      return o.value.toLowerCase()==='new';
+      return (typeof _woIsNewStatus==='function'?_woIsNewStatus:function(x){return String(x||'').trim().toLowerCase()==='new';})(o.value);   // r443: the built-in New, whatever it is called
     });
     statusEl.value = newOpt ? newOpt.value : (statusEl.options[0] ? statusEl.options[0].value : 'New');
   }
@@ -1260,7 +1299,7 @@ function openNewWorkOrder() {
 
   // Apply WO permission gating (shared with the existing-WO open path).
   _applyWOPermissions();
-  switchWOTab((typeof wtIsFieldTech==='function'&&wtIsFieldTech())?'fieldlog':'labor');
+  switchWOTab(_woOpensOnFieldLog()?'fieldlog':'labor');   // r443: techs + lead techs land on the Field Log
   setTimeout(function(){var cp=document.getElementById('wo-change-orders-panel');if(cp){var woId=_woCurrentId;cp.innerHTML=renderWOChangeOrders(woId);var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;});if(wo&&wo.parentWoId&&wo.isChangeOrder){var par=(DB.workOrders||[]).find(function(w){return w.id===wo.parentWoId;});if(par)_renderParentWOBanner(par);}}},200);
   // New WO: Customer is the path; internal-fleet is collapsed behind its toggle.
   _woShowFleet(false);
@@ -1352,7 +1391,7 @@ function _applyWOPermissions(){
           var el=document.getElementById(idv); if(el){ try{el.readOnly=true;}catch(e){} el.style.background='#f5f5f5'; }
         });
         // Selects / customer+contact pickers → disabled.
-        ['wo-service-type','wo-priority','wo-customer-name','wo-contact-name','wo-bill-own'].forEach(function(idv){
+        ['wo-service-type','wo-priority','wo-customer-name','wo-contact-name','wo-bill-own','wo-site-pick'].forEach(function(idv){   // r443: + Job Site picker
           var el=document.getElementById(idv); if(el){ try{el.disabled=true;}catch(e){} el.style.background='#f5f5f5'; }
         });
         // Rich-text Description + Resolution/Work-Performed: readOnly has NO effect on a contenteditable
@@ -1384,6 +1423,7 @@ function _applyWOPermissions(){
 }
 
 function openWorkOrder(id) {
+  if (window._woRtfFullId) woRtfCollapse();   // r443
   window._convertingIssueId = null; // opening an existing WO is never a fresh issue-conversion
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===id; });
   if (!wo) {
@@ -1432,8 +1472,8 @@ function openWorkOrder(id) {
   // Set status — fall back to NEW if stored value not in current list
   var statusSel = document.getElementById('wo-status');
   if (statusSel) {
-    statusSel.value = wo.status || 'NEW';
-    if (!statusSel.value || statusSel.selectedIndex < 0) statusSel.value = 'NEW';
+    statusSel.value = wo.status || (typeof _woNewStatusId==='function'?_woNewStatusId():'NEW');   // r443: the built-in New, whatever it is called
+    if (!statusSel.value || statusSel.selectedIndex < 0) statusSel.value = (typeof _woNewStatusId==='function'?_woNewStatusId():'NEW');
   }
   sv('wo-priority',       wo.priority||'Normal');
   sv('wo-service-type',   wo.serviceType||'');
@@ -1500,7 +1540,7 @@ function openWorkOrder(id) {
   // r54: a closed WO opens view-only (with a Re-open for wo.reopen holders).
   if (typeof _applyWOLockUI==='function') _applyWOLockUI(wo);
 
-  switchWOTab((typeof wtIsFieldTech==='function'&&wtIsFieldTech())?'fieldlog':'labor');
+  switchWOTab(_woOpensOnFieldLog()?'fieldlog':'labor');   // r443: techs + lead techs land on the Field Log
   setTimeout(function(){var cp=document.getElementById('wo-change-orders-panel');if(cp){var woId=_woCurrentId;cp.innerHTML=renderWOChangeOrders(woId);var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;});if(wo&&wo.parentWoId&&wo.isChangeOrder){var par=(DB.workOrders||[]).find(function(w){return w.id===wo.parentWoId;});if(par)_renderParentWOBanner(par);}}},200);
   openModal('modal-work-order');
 
@@ -1608,10 +1648,10 @@ async function saveWorkOrder() {
     return el.value.trim(); 
   }
 
-  var status   = _normalizeWOStatusId(gv('wo-status') || 'NEW');
+  var status   = _normalizeWOStatusId(gv('wo-status') || (typeof _woNewStatusId==='function'?_woNewStatusId():'NEW'));
   // Auto-advance to Scheduled only if status is New and a scheduled date is set
   var _newSchedDate = gv('wo-scheduled-date');
-  if (_newSchedDate && status.toLowerCase() === 'new') {
+  if (_newSchedDate && (typeof _woIsNewStatus==='function'?_woIsNewStatus:function(x){return String(x||'').trim().toLowerCase()==='new';})(status)) {
     var _hasSchedStatus = _getWOStatuses()
       .find(function(s){ return s.id==='Scheduled'; });
     if (_hasSchedStatus) status = 'Scheduled';
@@ -4526,7 +4566,7 @@ function autoPromoteWOStatus(woId) {
   wo.status = ip;
   // Reflect it in an open WO modal's dropdown (inject the option if the viewer's list lacks it).
   var sel = document.getElementById('wo-status');
-  if (sel && (sel.value===cur || sel.value==='NEW' || !sel.value)) {
+  if (sel && (sel.value===cur || (typeof _woIsNewStatus==='function'?_woIsNewStatus:function(x){return String(x||'').trim().toLowerCase()==='new';})(sel.value) || !sel.value)) {
     if (!Array.prototype.some.call(sel.options, function(o){ return o.value===ip; })) { var o=document.createElement('option'); o.value=ip; o.textContent=ip; sel.appendChild(o); }
     sel.value = ip;
   }
@@ -5487,3 +5527,40 @@ function flNudgeOpenLog(woId) {
   }, 300);
 }
 
+
+// r443 (Joe 2026-12-08): Work Requested / Work Performed can be dragged taller (corner handle) and opened full screen
+// for typing (⤢ Expand — the phone-friendly way). Same box, same text: saving works exactly as before.
+function _woRtfFullCss(){
+  if (document.getElementById('wo-rtf-full-css')) return;
+  var st = document.createElement('style'); st.id = 'wo-rtf-full-css';
+  st.textContent = '.wo-rtf-full{position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;z-index:10050!important;background:#fff!important;border-radius:0!important;display:flex!important;flex-direction:column!important;margin:0!important}'+
+    '.wo-rtf-full .wo-rtf-resize{flex:1 1 auto!important;height:auto!important;resize:none!important;font-size:16px!important;padding:14px 16px!important}'+
+    '.wo-rtf-fullbar{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#0d1b2a;color:#fff;font-weight:700;font-size:14px}'+
+    '.wo-rtf-fullbar button{background:#1565c0;color:#fff;border:none;border-radius:8px;padding:8px 18px;font-weight:700;font-size:14px;cursor:pointer}';
+  document.head.appendChild(st);
+}
+function woRtfExpand(id){
+  var wrap = document.getElementById(id + '-wrap'), ed = document.getElementById(id);
+  if (!wrap || !ed) return;
+  if (wrap.classList.contains('wo-rtf-full')) { woRtfCollapse(id); return; }
+  _woRtfFullCss();
+  var title = id === 'wo-description' ? 'Work Requested' : 'Work Performed';
+  var bar = document.createElement('div'); bar.className = 'wo-rtf-fullbar'; bar.id = id + '-fullbar';
+  bar.innerHTML = '<span>' + title + '</span><button type="button" onclick="woRtfCollapse(\'' + id + '\')">Done</button>';
+  wrap.insertBefore(bar, wrap.firstChild);
+  ed._woPrevH = ed.style.height; ed.style.height = '';
+  wrap.classList.add('wo-rtf-full');
+  document.body.style.overflow = 'hidden';
+  window._woRtfFullId = id;
+  if (ed.getAttribute('contenteditable') === 'true') { try { ed.focus(); } catch(e){} }
+}
+function woRtfCollapse(id){
+  id = id || window._woRtfFullId; if (!id) return;
+  var wrap = document.getElementById(id + '-wrap'), ed = document.getElementById(id), bar = document.getElementById(id + '-fullbar');
+  if (bar) bar.remove();
+  if (wrap) wrap.classList.remove('wo-rtf-full');
+  if (ed && ed._woPrevH != null) ed.style.height = ed._woPrevH;
+  document.body.style.overflow = '';
+  window._woRtfFullId = null;
+}
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && window._woRtfFullId) { e.stopPropagation(); woRtfCollapse(); } }, true);

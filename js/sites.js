@@ -234,7 +234,12 @@ function qqSitesRefresh(){
     sel.innerHTML = '<option value="">'+(cid ? (list.length ? '— Saved sites ('+list.length+') —' : '— No saved sites yet —') : '— Pick the customer first —')+'</option>'+
       list.map(function(s){ return '<option value="'+e(s.id)+'">'+e(s.name)+(siteAddressText(s)?' — '+e(siteAddressText(s)):'')+'</option>'; }).join('');
     sel.value = cur && list.some(function(s){ return s.id===cur; }) ? cur : '';
-    sel.disabled = !cid;
+    // r443: job details are the office's — locked for anyone without Edit WO Details (and on a closed WO), like the address boxes
+    var noEdit = (typeof hasPermission==='function' && !hasPermission('wo.edit'));
+    var wo = (typeof _woCurrentId!=='undefined' && _woCurrentId && typeof DB!=='undefined') ? (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; }) : null;
+    var locked = noEdit || (wo && typeof _isWOLocked==='function' && _isWOLocked(wo));
+    sel.disabled = !cid || locked;
+    sel.style.background = locked ? '#f5f5f5' : '';
   }
   paint();
   if (!_sitesLoaded) sitesLoad().then(paint);
