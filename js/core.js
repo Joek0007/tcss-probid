@@ -3509,6 +3509,9 @@ async function toggleCommentRow(id) {
         !(await showConfirm('This line has a price. As a comment line it shows only its text — its price comes off the quote.', { title:'Make it a comment line?', okLabel:'Make comment line', cancelLabel:'Keep as item' }))) return;
     it.isComment = true; it.qty = 0; it.unit = ''; it.mc = 0; it.lh = 0; it.flatLabor = 0; it.cat = '';
   } else {
+    // r459: turning a comment back into an item is never a single stray click (Joe 12/10 pressed it thinking it finished the line)
+    if (typeof showConfirm === 'function' &&
+        !(await showConfirm('This turns the bold comment line back into a normal priced line (qty 1 ea). To finish typing a comment, press Enter or ✓ Done.', { title:'Make it a normal line item?', okLabel:'Make it an item', cancelLabel:'Keep as comment' }))) return;
     delete it.isComment; it.qty = 1; it.unit = 'ea';
   }
   renderLI();
@@ -3535,9 +3538,20 @@ if (typeof document !== 'undefined' && !window._liCommentEnterWired) {
     var t = e.target;
     if (!t || t.tagName !== 'INPUT' || !t.closest || !t.closest('#li-body tr.li-comment-row')) return;
     e.preventDefault();
-    t.blur();
+    _commentDone(t.getAttribute('data-li'));
   }, true);
 }
+// r459: finish a comment line — commit the text, leave the box, show that it took.
+function _commentDone(id) {
+  try {
+    var inp = document.querySelector('#li-body tr.li-comment-row input[data-li="'+String(id).replace(/"/g,'')+'"]');
+    if (inp) inp.blur();
+    var tr = inp && inp.closest('tr');
+    if (tr) { tr.style.transition = 'box-shadow .2s'; tr.style.boxShadow = 'inset 0 0 0 2px #2e7d32'; setTimeout(function(){ tr.style.boxShadow = ''; }, 1200); }
+    if (typeof showToast === 'function') showToast('Comment line set — Save the quote to keep it', 'success', 2500);
+  } catch(e){}
+}
+window._commentDone = _commentDone;
 function addCommentRow() {
   var _c = newComment('');
   lineItems.push(_c);
@@ -3601,7 +3615,8 @@ function renderLI() {
       html += '<tr data-li="'+item._id+'" class="li-comment-row" style="background:#eef3f8">'
         + '<td style="white-space:nowrap;border-left:4px solid #1565c0">'+_grip+'<span style="font-size:13px" title="Comment line — prints bold across the row, no quantity or price">💬</span></td>'
         + '<td colspan="11"><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" placeholder="Comment line — a bold heading on the quote, not priced" style="width:100%;font-weight:700;font-size:13.5px;color:#0d1b2a;border:1px solid #c5d3e2;background:#f8fafc"></td>'
-        + '<td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-action="toggleCommentRow" data-id="'+item._id+'" title="Turn this back into a normal line item" style="margin-right:4px">↩ Item</button>'
+        + '<td style="white-space:nowrap"><button class="btn btn-primary btn-sm" data-action="commentDone" data-id="'+item._id+'" title="Finish this comment line (same as pressing Enter)" style="margin-right:4px">✓ Done</button>'
+        + '<button class="btn btn-outline btn-sm" data-action="toggleCommentRow" data-id="'+item._id+'" title="Turn this comment back into a priced line item" style="margin-right:4px;font-size:11px;opacity:.75">↩ Item</button>'
         + '<button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>'
       + '</tr>';
       return;
