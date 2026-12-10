@@ -3514,11 +3514,35 @@ async function toggleCommentRow(id) {
   renderLI();
   calcTotals();
   if (typeof setQQDirty === 'function') setQQDirty(true, it.isComment ? 'Line made a comment line' : 'Comment line made an item');
+  if (it.isComment && typeof _focusCommentInput === 'function') _focusCommentInput(it._id);   // r458: cursor lands in the comment box, ready to type
 }
 window.toggleCommentRow = toggleCommentRow;
+// r458: put the cursor at the end of a comment line's text box.
+function _focusCommentInput(id) {
+  try {
+    var inp = document.querySelector('#li-body tr.li-comment-row input[data-li="'+String(id).replace(/"/g,'')+'"]');
+    if (!inp) return;
+    inp.focus();
+    var n = (inp.value || '').length; try { inp.setSelectionRange(n, n); } catch(e){}
+  } catch(e){}
+}
+window._focusCommentInput = _focusCommentInput;
+// r458: Enter in a comment line's box finishes the line (same as clicking away — the change event commits it).
+if (typeof document !== 'undefined' && !window._liCommentEnterWired) {
+  window._liCommentEnterWired = true;
+  document.addEventListener('keydown', function(e){
+    if (e.key !== 'Enter' || e.isComposing) return;
+    var t = e.target;
+    if (!t || t.tagName !== 'INPUT' || !t.closest || !t.closest('#li-body tr.li-comment-row')) return;
+    e.preventDefault();
+    t.blur();
+  }, true);
+}
 function addCommentRow() {
-  lineItems.push(newComment(''));
+  var _c = newComment('');
+  lineItems.push(_c);
   renderLI();
+  if (typeof _focusCommentInput === 'function') _focusCommentInput(_c._id);   // r458: cursor ready to type
   calcTotals();
   if (typeof setQQDirty==='function') setQQDirty(true, 'Comment line added');
   if (typeof updateQQStage3UI==='function') updateQQStage3UI();
