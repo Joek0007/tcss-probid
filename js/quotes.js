@@ -1814,6 +1814,23 @@ function _pbKeepSmallSections(html){
   }
   return out;
 }
+// r455: "keep this section on one page" only for sections that are SHORT ON THE PAGE. _pbKeepSmallSections guesses by
+// letter count; a scope with a pricing table counted as small (1,131 letters) but stood ~2/3 of a page tall, so it jumped
+// to page 2 and left page 1 nearly empty (Q-2094, 12/10). A section taller than this share of a page is allowed to
+// split; its own paragraphs, list items, table rows and headings still never split (pb-keep / pb-head / the pager).
+var _PB_SECTION_MAX = 0.4;
+// Print path: measure each kept section at the printed width in the print window and release the tall ones.
+function _pbFitSections(doc, pageH, widthCss){
+  if (!doc || !doc.body) return 0;
+  var body = doc.body, prevW = body.style.width, n = 0;
+  if (widthCss) body.style.width = widthCss;
+  Array.prototype.forEach.call(doc.querySelectorAll('.pb-section'), function(s){
+    if (s.getBoundingClientRect().height > pageH * _PB_SECTION_MAX) { s.classList.remove('pb-section'); n++; }
+  });
+  body.style.width = prevW;
+  return n;
+}
+if (typeof window !== 'undefined') window._pbFitSections = _pbFitSections;
 // r448: the emailed PDF is a picture of the page, so the browser's break rules never apply. Before the picture,
 // push any block that would cross a page line (and a heading whose next block would) to the next page.
 var _PB_BLOCKS = '.prop-header,.prop-two-col,.prop-section-title,.pb-head,.pb-keep,.pb-section,.prop-wrap h1,.prop-wrap h2,.prop-wrap h3,.prop-wrap h4,.prop-wrap h5,.prop-wrap h6,.scope-box li,.scope-box tr,table.items-table tr,.pricing-summary-table,.exec-box p,.prop-wrap img';
@@ -1834,6 +1851,8 @@ function _pdfPaginate(root, pageH, opts){
       if (SKIP && el.parentElement && el.parentElement.closest && el.parentElement.closest(SKIP)) continue;
       var top = r.top - rootTop, bot = r.bottom - rootTop, h = bot - top;
       if (h <= 0 || h > pageH * 0.8) continue;
+      // r455: a whole kept section is only moved when it is short — a tall one is left to split between its own blocks
+      if (el.classList && el.classList.contains('pb-section') && h > pageH * _PB_SECTION_MAX) continue;
       var pageEnd = (Math.floor(top / pageH) + 1) * pageH;
       var push = bot > pageEnd + 0.5;
       if (!push && HEADS && el.matches && el.matches(HEADS)) {
@@ -2896,7 +2915,8 @@ table{font-size:12.5px}
   w.document.write(fullHtml);
   w.document.close();
   w.document.title = filename;
-  setTimeout(function(){ w.focus(); w.print(); }, 600);
+  // r455: letter page, 0.5in sides → 7.5in wide; 11in − 0.5in − 0.6in margins → 9.9in (950px) tall
+  setTimeout(function(){ try { _pbFitSections(w.document, 950, '7.5in'); } catch(e){} w.focus(); w.print(); }, 600);
 }
 
 function printInternal() {
@@ -2913,7 +2933,8 @@ function printInternal() {
   w.document.write(fullHtml);
   w.document.close();
   w.document.title = filename;
-  setTimeout(function(){ w.focus(); w.print(); }, 600);
+  // r455: letter page, 0.5in sides → 7.5in wide; 11in − 0.5in − 0.6in margins → 9.9in (950px) tall
+  setTimeout(function(){ try { _pbFitSections(w.document, 950, '7.5in'); } catch(e){} w.focus(); w.print(); }, 600);
 }
 
 // =============================================

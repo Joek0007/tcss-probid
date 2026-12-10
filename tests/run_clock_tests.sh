@@ -175,3 +175,4 @@ echo "── r448 proposal page breaks + check before sending ──"; node test
 echo "── r450 invoice PDF pages + agreement clause ──"; node tests/invoice_pdf_pages_terms_company_r450.test.js
 echo "── r453 clock safeguards ──"; node tests/clock_safeguards_r453.test.js
 echo "── r454 Eric-run fixes ──"; node tests/eric_run_fixes_r454.test.js
+echo "── r455 tall sections may split ──"; node tests/tall_section_splits_r455.test.js
