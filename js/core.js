@@ -3498,6 +3498,24 @@ function delRow(id) {
 function newComment(text) {
   return { _id: nextLiId(), isComment:true, desc:text||'', cat:'', qty:0, unit:'', mc:0, lh:0, laborMult:1, laborRate:null, flatLabor:0 };
 }
+// r457 (Joe 12/10): turn an existing line into a comment line (a bold separator — no qty / price) or back into an item,
+// without deleting and retyping it. A priced line asks first, because its price leaves the quote.
+async function toggleCommentRow(id) {
+  var it = lineItems.find(function(x){ return String(x._id) === String(id); });
+  if (!it) return;
+  if (!it.isComment) {
+    var priced = (parseFloat(it.mc)||0) > 0 || (parseFloat(it.lh)||0) > 0 || (parseFloat(it.flatLabor)||0) > 0;
+    if (priced && typeof showConfirm === 'function' &&
+        !(await showConfirm('This line has a price. As a comment line it shows only its text — its price comes off the quote.', { title:'Make it a comment line?', okLabel:'Make comment line', cancelLabel:'Keep as item' }))) return;
+    it.isComment = true; it.qty = 0; it.unit = ''; it.mc = 0; it.lh = 0; it.flatLabor = 0; it.cat = '';
+  } else {
+    delete it.isComment; it.qty = 1; it.unit = 'ea';
+  }
+  renderLI();
+  calcTotals();
+  if (typeof setQQDirty === 'function') setQQDirty(true, it.isComment ? 'Line made a comment line' : 'Comment line made an item');
+}
+window.toggleCommentRow = toggleCommentRow;
 function addCommentRow() {
   lineItems.push(newComment(''));
   renderLI();
@@ -3550,17 +3568,21 @@ function renderLI() {
     ? '<span class="li-equiv-margin">≈ ' + (Math.round(_equivMargin * 10) / 10).toFixed(1) + '% margin</span>'
     : '';
   let html = '';
+  var _liNum = 0;
   lineItems.forEach(function(item, i) {
     var _grip = '<span class="li-grip" title="Drag to reorder" style="cursor:grab;color:#b0bec5;font-size:15px;margin-right:5px;touch-action:none;user-select:none">⠿</span>';
-    // Comment / note line — spans the grid, italic, not priced.
+    // Comment line — a bold separator bar across the row, not priced. r457: looks the way it prints (bold, shaded,
+    // no qty / price), so the estimator sees it is a heading, not an item. "↩ Item" turns it back into a line.
     if (item.isComment) {
-      html += '<tr data-li="'+item._id+'" style="background:#fffdf3">'
-        + '<td style="white-space:nowrap">'+_grip+'<span style="font-size:13px" title="Comment line">💬</span></td>'
-        + '<td colspan="11"><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" placeholder="Comment / note — not priced (shows on the quote)" style="width:100%;font-style:italic;color:#6d5a1f;border:1px dashed #e6d9a8;background:#fffef8"></td>'
-        + '<td><button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>'
+      html += '<tr data-li="'+item._id+'" class="li-comment-row" style="background:#eef3f8">'
+        + '<td style="white-space:nowrap;border-left:4px solid #1565c0">'+_grip+'<span style="font-size:13px" title="Comment line — prints bold across the row, no quantity or price">💬</span></td>'
+        + '<td colspan="11"><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" placeholder="Comment line — a bold heading on the quote, not priced" style="width:100%;font-weight:700;font-size:13.5px;color:#0d1b2a;border:1px solid #c5d3e2;background:#f8fafc"></td>'
+        + '<td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-action="toggleCommentRow" data-id="'+item._id+'" title="Turn this back into a normal line item" style="margin-right:4px">↩ Item</button>'
+        + '<button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>'
       + '</tr>';
       return;
     }
+    _liNum++;   // r457: item numbers skip comment lines, like the printed quote
     let unitMS;
     if (!item.mc) {
       unitMS = item.mc;
@@ -3573,7 +3595,7 @@ function renderLI() {
     }
     const totalMS = unitMS * item.qty;
     html += '<tr data-li="'+item._id+'">';
-    html += '<td style="white-space:nowrap">' + _grip + '<span style="color:#90a4ae;font-size:11px">' + (i+1) + '</span></td>';
+    html += '<td style="white-space:nowrap">' + _grip + '<span style="color:#90a4ae;font-size:11px">' + _liNum + '</span></td>';
     html += '<td><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" style="min-width:140px" placeholder="Description"></td>';
     html += '<td><input data-li="'+item._id+'" data-field="cat" value="'+escHtml(item.cat)+'" style="width:90px" placeholder="Category"></td>';
     html += '<td><input data-li="'+item._id+'" data-field="qty" type="number" value="'+item.qty+'" min="0" style="width:60px"></td>';
@@ -3610,7 +3632,8 @@ function renderLI() {
     html += '<td style="color:#546e7a;font-size:12px;white-space:nowrap">'+fmt(unitMS)+(i===0?_equivMarginLabel:'')+'</td>';
     html += '<td style="color:#1565c0;font-weight:700;font-size:12px;white-space:nowrap">'+fmt(totalMS)+'</td>';
     html += '<td style="color:#2e7d32;font-size:12px;white-space:nowrap">'+fmt(qLineLabor(item, getLaborRate()))+'</td>';
-    html += '<td><button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>';
+    html += '<td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-action="toggleCommentRow" data-id="'+item._id+'" title="Make this a comment line — a bold heading on the quote, no quantity or price" style="margin-right:4px;padding:2px 6px">💬</button>'
+      + '<button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>';
     html += '</tr>';
   });
   body.innerHTML = html;

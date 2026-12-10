@@ -9306,6 +9306,7 @@ document.addEventListener('click', function(e) {
     case 'addRow': addRow(); break;
     case 'addComment': if(typeof addCommentRow==='function') addCommentRow(); break;
     case 'delRow': delRow(id); break;
+    case 'toggleCommentRow': if(typeof toggleCommentRow==='function') toggleCommentRow(id); break;   // r457
     case 'openCatalog': openCatalog(); break;
     case 'addFromCatalog': addFromCatalog(); break;
     case 'addCatToQQ': addCatToQQ(id); break;
