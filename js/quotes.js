@@ -6377,6 +6377,13 @@ function newQuoteForContact(contactId) {
     // r103: this starts a NEW quote — drop any remembered id so the first save creates a fresh
     // record instead of overwriting whatever quote was open before.
     if (typeof _qqClearCurrent==='function') _qqClearCurrent();
+    // r454 (rule 67): like a quote started from the customer's profile, a lead, or picking the customer — a new quote
+    // started from a CONTACT goes on that customer's company letterhead (prod 12/9: Q-2091 on a DCC customer came out TCSS).
+    var _bs = document.getElementById('qq-brand');
+    if (cust && cust.ownerCo && _bs && _bs.value !== cust.ownerCo && Array.prototype.some.call(_bs.options, function(o){ return o.value === cust.ownerCo; }) && typeof _applyBrandPickerGate === 'function') {
+      _applyBrandPickerGate(cust.ownerCo);
+      var _lr = document.getElementById('qq-lr'); if (_lr && typeof companyLaborRate === 'function') _lr.value = companyLaborRate(cust.ownerCo, 'Standard');
+    }
     var cnEl  = document.getElementById('qq-cn');
     var cidEl = document.getElementById('qq-customer-id');
     var ctEl  = document.getElementById('qq-contact-name');

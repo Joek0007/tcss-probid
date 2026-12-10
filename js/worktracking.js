@@ -8526,7 +8526,7 @@ function loadSettings() {
   sv('s-sgbody',     (typeof proposalIntroTpl==='function') ? (proposalIntroTpl(s.sgBody)===proposalIntroTpl('') ? '' : s.sgBody) : (s.sgBody||''));   // r404: blank = the email's built-in opening sentence
   sv('s-po-replyto', s.poReplyTo||'');
   sv('s-po-approval-threshold', (s.poApprovalThreshold!=null?s.poApprovalThreshold:0));   // (r138)
-  const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'').substring(0,12);
+  const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'').substring(0,12); try{ if(typeof coHeaderApply==='function') coHeaderApply(); }catch(e){}   // r454
   // (r186) DCC brand profile (pass-through)
   var _d = s.dccBrand || {};
   sv('s-dcc-cname',_d.cname);sv('s-dcc-cabbr',_d.cabbr);sv('s-dcc-cphone',_d.cphone);sv('s-dcc-cemail',_d.cemail);sv('s-dcc-cweb',_d.cweb);sv('s-dcc-caddr',_d.caddr);sv('s-dcc-clic',_d.clic);sv('s-dcc-ctag',_d.ctag);
@@ -8600,7 +8600,7 @@ function _saveMainSettings() {
     msSandboxTo: gv('set-ms-sandboxto').trim()
   });
   saveDB();
-  const cb=document.getElementById('company-badge');if(cb)cb.textContent=(DB.settings.cname||'').substring(0,12);
+  const cb=document.getElementById('company-badge');if(cb)cb.textContent=(DB.settings.cname||'').substring(0,12); try{ if(typeof coHeaderApply==='function') coHeaderApply(); }catch(e){}   // r454
   _pushSettingsToSupabase();
   // Audit any change to the billing-critical flags (first-class auditability).
   var _nowMsAutobill = !!DB.settings.msAutobillOn, _nowMsSandbox = (DB.settings.msSendSandbox !== false);
@@ -9870,15 +9870,34 @@ function initLogoUpload() {
   }
 }
 
+// r454: the app header (sidebar logo + company badge) shows the signed-in person's HOME company letterhead — a DCC-only
+// person saw the TCSS logo and "Total Commun…" (prod 12/9, Eric Test). Same letterhead source as documents (_brandFor);
+// no company named here. People whose home is the main company see it exactly as before.
+function _coHeaderBrand(){
+  try {
+    if (typeof _brandFor !== 'function' || typeof coMine !== 'function') return null;
+    var b = _brandFor({ brand: coMine().home });
+    return (b && b._isDCC) ? b : null;
+  } catch(e){ return null; }
+}
+function coHeaderApply(){
+  var hb = _coHeaderBrand(), s = DB.settings || {};
+  var cb = document.getElementById('company-badge');
+  if (cb) cb.textContent = String(hb ? (hb.cabbr || hb.cname || '') : (s.cname || '')).substring(0,12);
+  applyLogoEverywhere(s.logoDataUrl || null);
+}
+window.coHeaderApply = coHeaderApply;
+
 function applyLogoEverywhere(dataUrl) {
-  // 1. Sidebar
+  // 1. Sidebar — r454: the person's home company letterhead when it is the second brand
+  var _hb = _coHeaderBrand(), sideUrl = _hb ? (_hb.logoDataUrl || null) : dataUrl;   // settings previews below keep the main logo
   const icon = document.getElementById('sidebar-logo-icon');
   const imgWrap = document.getElementById('sidebar-logo-img-wrap');
   const img = document.getElementById('sidebar-logo-img');
   const textBlock = document.getElementById('sidebar-logo-text-block');
-  if (dataUrl) {
+  if (sideUrl) {
     if (icon) icon.style.display = 'none';
-    if (img) img.src = dataUrl;
+    if (img) img.src = sideUrl;
     if (imgWrap) imgWrap.style.display = 'block';
     if (textBlock) textBlock.style.display = 'none';
   } else {

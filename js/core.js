@@ -270,7 +270,7 @@ async function coReassignCustomers(ids, personId){
   if (!ids.length || !personId) return out;
   if (!coCanReassign()) { out.kept = ids.length; out.error = 'You do not have permission to reassign customers'; return out; }
   var r;
-  try { r = await _sb.from('customers').update({ assigned_to: personId }).in('id', ids).select('id,assigned_to'); }
+  try { r = await _sb.from('customers').update({ assigned_to: personId }).in('id', ids).select('id,assigned_to,updated_at'); }   // r454: + updated_at
   catch(e){ r = { error: { message: e.message || String(e) } }; }
   if (r && r.error) { out.failed = ids.length; out.error = r.error.message; return out; }
   var rows = (r && r.data) || [];
@@ -283,6 +283,10 @@ async function coReassignCustomers(ids, personId){
       var clean = false;
       try { clean = (typeof _officeHashFor === 'function') && c._sh && c._sh === _officeHashFor('customers', c); } catch(e){}
       c.assignedTo = row.assigned_to || null;
+      // r454: take the database's new "last changed" time. Without it a download that left before this hand-over came back
+      // with the OLD copy at the same time, won the newest-wins merge (equal → cloud), and the next save sent it back —
+      // measured on prod 12/9: Assign to… 8:57:20, download left 8:57:07, quote save 8:57:44 put A + B back on Joe.
+      if (row.updated_at) c.updatedAt = row.updated_at;
       if (clean && typeof _markConfirmed === 'function') { try { _markConfirmed('customers', c); } catch(e){} }
     }
     if (row.assigned_to === personId && from !== personId && typeof auditLog === 'function') {

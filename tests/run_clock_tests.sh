@@ -174,3 +174,4 @@ echo "── r447 WO notes log ──"; node tests/wo_notes_log_r447.test.js
 echo "── r448 proposal page breaks + check before sending ──"; node tests/proposal_pagebreaks_presend_r448.test.js
 echo "── r450 invoice PDF pages + agreement clause ──"; node tests/invoice_pdf_pages_terms_company_r450.test.js
 echo "── r453 clock safeguards ──"; node tests/clock_safeguards_r453.test.js
+echo "── r454 Eric-run fixes ──"; node tests/eric_run_fixes_r454.test.js

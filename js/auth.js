@@ -48,6 +48,7 @@ function init() {
   initLogoUpload();
   const cb = document.getElementById('company-badge');
   if (cb) cb.textContent = (DB.settings.cname || '').substring(0,12);
+  try { if (typeof coHeaderApply === 'function') coHeaderApply(); } catch(e){}   // r454
 
   // Check mobile mode on load and resize
   checkMobileMode();
@@ -1385,6 +1386,7 @@ function updateUserBadge(profile) {
   // Update topbar name
   var nameBadge = document.getElementById('user-name-badge');
   if (nameBadge) nameBadge.textContent = (profile.full_name||'').split(' ')[0];
+  try { if (typeof coHeaderApply === 'function') coHeaderApply(); } catch(e){}   // r454: header follows the person's home company
   // Update user menu
   var menuName = document.getElementById('user-menu-name');
   var menuRole = document.getElementById('user-menu-role');
@@ -4257,8 +4259,10 @@ async function pushAllToCloud() {
       }
     }
 
-    // Push team — r347 changed-only
-    for (var tm of (DB.team || [])) {
+    // Push team — r347 changed-only. r454: only people with "Manage Team / Users" (settings.team) write the staff list —
+    // the database refuses everyone else, so a device never sends it for them.
+    var _tmCanPush = (typeof hasPermission !== 'function') || hasPermission('settings.team');
+    for (var tm of (_tmCanPush ? (DB.team || []) : [])) {
       if (!tm || !tm.name) continue;
       try {
         var tmId = ensureUUID(tm);
