@@ -710,7 +710,10 @@ function _quoteExtras(q){
     // r233: per-quote default labor class + per-line labor class (Standard / Access control). Rides
     // quote_extras like lineLabor (the quote_line_items RPC has fixed columns); merged back below.
     laborClass: (q.laborClass || 'Standard'),
-    lineClass: (q.items || []).map(function(it){ return (it.laborClass || 'Standard'); })
+    lineClass: (q.items || []).map(function(it){ return (it.laborClass || 'Standard'); }),
+    // r456: which lines are comment lines. quote_line_items has no such column, so a comment line came back from the
+    // cloud as a normal 1 ea item (Q-2094, 12/10). Carried here like lineMsrp / lineClass and merged back by position.
+    lineComment: (q.items || []).map(function(it){ return !!it.isComment; })
   };
 }
 function _applyQuoteExtras(target, row){
@@ -757,6 +760,10 @@ function _applyQuoteExtras(target, row){
       target.items[_mi].msrp      = (_M.msrp!=null ? _M.msrp : null);
       target.items[_mi].priceMode = _M.priceMode || 'cost';
     }
+  }
+  // r456: comment lines (legacy quotes: no lineComment → nothing changes)
+  if (Array.isArray(x.lineComment) && Array.isArray(target.items)) {
+    for (var _ci=0; _ci<target.items.length; _ci++){ if (x.lineComment[_ci] === true) target.items[_ci].isComment = true; else if (x.lineComment[_ci] === false) delete target.items[_ci].isComment; }
   }
   // r233: per-quote default labor class + per-line class (legacy quotes: 'Standard' → unchanged pricing).
   target.laborClass = x.laborClass || 'Standard';

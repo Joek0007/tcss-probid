@@ -144,7 +144,7 @@ function _invEmailBuild() {
   function _metaRow(l,v){ return '<tr><td style="padding:3px 0;font-size:12px;color:#8a94a6;text-align:right;white-space:nowrap">'+l+'</td><td style="padding:3px 0 3px 18px;font-size:12.5px;color:#111827;text-align:right;white-space:nowrap;font-weight:700">'+v+'</td></tr>'; }
 
   var lineRows = lineItems.map(function(i){
-    if (i.isComment) { return i.desc ? '<tr><td colspan="4" style="padding:11px 0;border-bottom:1px solid #f0f1f3;font-size:12.5px;font-style:italic;color:#6b7280">'+esc(i.desc)+'</td></tr>' : ''; }
+    if (i.isComment) { return i.desc ? '<tr><td colspan="4" style="padding:11px 0;border-bottom:1px solid #f0f1f3;font-size:13px;font-weight:700;color:#0d1b2a">'+esc(i.desc)+'</td></tr>' : ''; }   // r456: bold, no qty/price
     var lt = parseFloat(i.unitPrice||i.mc||0)*parseFloat(i.qty||1);
     return '<tr>'
       +'<td style="padding:14px 0;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#1f2937">'+esc(i.desc||i.description||'')+'</td>'
@@ -1697,6 +1697,11 @@ function sanitizeScopePreserve(raw){
 // the DCC profile when the quote is flagged 'DCC' and a DCC profile exists, else TCSS (DB.settings).
 // DCC logo never falls back to the TCSS logo (that would mislabel) — no DCC logo → header shows the
 // DCC name instead. Legacy/absent brand → TCSS, so every existing quote renders exactly as before.
+// r456 (Joe 12/10): a comment line is a heading inside the item list — bold, across the whole row, no number, quantity,
+// unit or price, so it never reads as something being sold. One look for every proposal layout.
+function _qCommentRow(text, cols){
+  return '<tr class="q-comment-row"><td colspan="' + (cols || 6) + '" style="padding:9px 14px 7px;font-weight:700;color:#0d1b2a;font-size:13px;background:#f8fafc;border-bottom:1px solid #e3e8ee">' + escHtml(text) + '</td></tr>';
+}
 function _brandFor(q){
   var s = DB.settings || {};
   var d = s.dccBrand || {};
@@ -2149,12 +2154,13 @@ function buildPrintHTML(q, mode) {
       // Optionally list items with qty/description only — no pricing
       if (showItems && q.items && q.items.length > 0) {
         rows += '<tr><td colspan="6" style="padding:6px 12px;background:#f8fafc;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px">Included Materials &amp; Scope</td></tr>';
-        q.items.forEach(function(item, idx) {
-          if (item.isComment) { if (item.desc) rows += '<tr><td colspan="6" style="padding:6px 14px;font-style:italic;color:#555;font-size:12px;background:#fcfcfa">'+escHtml(item.desc)+'</td></tr>'; return; }
+        var _inc = 0;   // r456: comment lines don't take an item number
+        q.items.forEach(function(item) {
+          if (item.isComment) { if (item.desc) rows += _qCommentRow(item.desc, 6); return; }
           if (!item.desc) return;
           var qty = parseFloat(item.qty)||0;
           rows += '<tr style="border-bottom:1px solid #f5f5f5">' +
-            '<td style="padding:5px 12px;color:#aaa;font-size:11px">' + (idx+1) + '</td>' +
+            '<td style="padding:5px 12px;color:#aaa;font-size:11px">' + (++_inc) + '</td>' +
             '<td style="padding:5px 12px;font-size:12px;color:#546e7a">' + escHtml(item.desc) + '</td>' +
             '<td style="padding:5px 12px;text-align:center;font-size:12px;color:#546e7a">' + qty + '</td>' +
             '<td style="padding:5px 12px;font-size:12px;color:#546e7a">' + escHtml(item.unit||'ea') + '</td>' +
@@ -2170,7 +2176,7 @@ function buildPrintHTML(q, mode) {
     var rows = '';
     let rowNum = 0;
     q.items.forEach(function(item) {
-      if (item.isComment) { if (item.desc) rows += '<tr><td colspan="6" style="padding:6px 14px;font-style:italic;color:#555;font-size:12px;background:#fcfcfa">'+escHtml(item.desc)+'</td></tr>'; return; }
+      if (item.isComment) { if (item.desc) rows += _qCommentRow(item.desc, 6); return; }
       const qty = parseFloat(item.qty)||0;
       const mc  = parseFloat(item.mc)||0;
       const lh  = parseFloat(item.lh)||0;
@@ -2242,7 +2248,7 @@ function buildPrintHTML(q, mode) {
     var showHrs = !!q.showLaborHours;
     var matTot = 0, labTot = 0, rows = '', n = 0;
     q.items.forEach(function(item){
-      if (item.isComment) { if (item.desc) rows += '<tr><td colspan="6" style="padding:6px 14px;font-style:italic;color:#555;font-size:12px;background:#fcfcfa">'+escHtml(item.desc)+'</td></tr>'; return; }
+      if (item.isComment) { if (item.desc) rows += _qCommentRow(item.desc, 6); return; }
       var qty = parseFloat(item.qty)||0, mc = parseFloat(item.mc)||0, lh = parseFloat(item.lh)||0;
       var unitSell = mc > 0 ? (_isMarkup ? mc*(1+margin) : (margin < 1 ? mc/(1-margin) : mc)) : 0;
       var matSell = unitSell * qty;
