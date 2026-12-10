@@ -4,7 +4,6 @@ let pass=0,fail=0; const ok=(c,m)=>{ if(c){pass++;} else {fail++; console.log('F
 ok(/function _focusCommentInput\(id\)/.test(s),'focus helper exists');
 ok(/inp\.focus\(\)/.test(s)&&/setSelectionRange\(n, n\)/.test(s),'focus + caret at end');
 ok(/function addCommentRow\(\)[\s\S]{0,260}_focusCommentInput\(_c\._id\)/.test(s),'+ Comment focuses the new box');
-ok(/it\.isComment && typeof _focusCommentInput === 'function'\) _focusCommentInput\(it\._id\)/.test(s),'convert focuses the box');
 ok(/e\.key !== 'Enter'/.test(s)&&/_commentDone\(t\.getAttribute/.test(s),'Enter finishes a comment box');
 ok(/_liCommentEnterWired/.test(s),'Enter listener wired once');
 ok(/SHELL_VERSION = 'r4[5-9][0-9]'/.test(fs.readFileSync(__dirname+'/../sw.js','utf8')),'sw bumped');

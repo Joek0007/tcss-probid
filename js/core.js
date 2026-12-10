@@ -3498,28 +3498,7 @@ function delRow(id) {
 function newComment(text) {
   return { _id: nextLiId(), isComment:true, desc:text||'', cat:'', qty:0, unit:'', mc:0, lh:0, laborMult:1, laborRate:null, flatLabor:0 };
 }
-// r457 (Joe 12/10): turn an existing line into a comment line (a bold separator — no qty / price) or back into an item,
-// without deleting and retyping it. A priced line asks first, because its price leaves the quote.
-async function toggleCommentRow(id) {
-  var it = lineItems.find(function(x){ return String(x._id) === String(id); });
-  if (!it) return;
-  if (!it.isComment) {
-    var priced = (parseFloat(it.mc)||0) > 0 || (parseFloat(it.lh)||0) > 0 || (parseFloat(it.flatLabor)||0) > 0;
-    if (priced && typeof showConfirm === 'function' &&
-        !(await showConfirm('This line has a price. As a comment line it shows only its text — its price comes off the quote.', { title:'Make it a comment line?', okLabel:'Make comment line', cancelLabel:'Keep as item' }))) return;
-    it.isComment = true; it.qty = 0; it.unit = ''; it.mc = 0; it.lh = 0; it.flatLabor = 0; it.cat = '';
-  } else {
-    // r459: turning a comment back into an item is never a single stray click (Joe 12/10 pressed it thinking it finished the line)
-    if (typeof showConfirm === 'function' &&
-        !(await showConfirm('This turns the bold comment line back into a normal priced line (qty 1 ea). To finish typing a comment, press Enter or ✓ Done.', { title:'Make it a normal line item?', okLabel:'Make it an item', cancelLabel:'Keep as comment' }))) return;
-    delete it.isComment; it.qty = 1; it.unit = 'ea';
-  }
-  renderLI();
-  calcTotals();
-  if (typeof setQQDirty === 'function') setQQDirty(true, it.isComment ? 'Line made a comment line' : 'Comment line made an item');
-  if (it.isComment && typeof _focusCommentInput === 'function') _focusCommentInput(it._id);   // r458: cursor lands in the comment box, ready to type
-}
-window.toggleCommentRow = toggleCommentRow;
+// r460 (Joe 12/10): comment lines are made ONE way — + Comment, type, Enter. No converting a line back and forth.
 // r458: put the cursor at the end of a comment line's text box.
 function _focusCommentInput(id) {
   try {
@@ -3614,9 +3593,8 @@ function renderLI() {
     if (item.isComment) {
       html += '<tr data-li="'+item._id+'" class="li-comment-row" style="background:#eef3f8">'
         + '<td style="white-space:nowrap;border-left:4px solid #1565c0">'+_grip+'<span style="font-size:13px" title="Comment line — prints bold across the row, no quantity or price">💬</span></td>'
-        + '<td colspan="11"><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" placeholder="Comment line — a bold heading on the quote, not priced" style="width:100%;font-weight:700;font-size:13.5px;color:#0d1b2a;border:1px solid #c5d3e2;background:#f8fafc"></td>'
-        + '<td style="white-space:nowrap"><button class="btn btn-primary btn-sm" data-action="commentDone" data-id="'+item._id+'" title="Finish this comment line (same as pressing Enter)" style="margin-right:4px">✓ Done</button>'
-        + '<button class="btn btn-outline btn-sm" data-action="toggleCommentRow" data-id="'+item._id+'" title="Turn this comment back into a priced line item" style="margin-right:4px;font-size:11px;opacity:.75">↩ Item</button>'
+        + '<td colspan="11"><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" placeholder="Type the heading, then press Enter" style="width:100%;font-weight:700;font-size:13.5px;color:#0d1b2a;border:1px solid #c5d3e2;background:#f8fafc"></td>'
+        + '<td style="white-space:nowrap">'
         + '<button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>'
       + '</tr>';
       return;
@@ -3671,8 +3649,7 @@ function renderLI() {
     html += '<td style="color:#546e7a;font-size:12px;white-space:nowrap">'+fmt(unitMS)+(i===0?_equivMarginLabel:'')+'</td>';
     html += '<td style="color:#1565c0;font-weight:700;font-size:12px;white-space:nowrap">'+fmt(totalMS)+'</td>';
     html += '<td style="color:#2e7d32;font-size:12px;white-space:nowrap">'+fmt(qLineLabor(item, getLaborRate()))+'</td>';
-    html += '<td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-action="toggleCommentRow" data-id="'+item._id+'" title="Make this a comment line — a bold heading on the quote, no quantity or price" style="margin-right:4px;padding:2px 6px">💬</button>'
-      + '<button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>';
+    html += '<td style="white-space:nowrap"><button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>';
     html += '</tr>';
   });
   body.innerHTML = html;

@@ -177,6 +177,5 @@ echo "── r453 clock safeguards ──"; node tests/clock_safeguards_r453.tes
 echo "── r454 Eric-run fixes ──"; node tests/eric_run_fixes_r454.test.js
 echo "── r455 tall sections may split ──"; node tests/tall_section_splits_r455.test.js
 echo "── r456 comment lines ──"; node tests/comment_lines_r456.test.js
-echo "── r457 comment lines in the editor ──"; node tests/comment_line_editor_r457.test.js
+echo "── r460 comment lines one way ──"; node tests/comment_line_one_way_r460.test.js
 echo "── r458 comment line focus + Enter ──"; node tests/comment_line_focus_enter_r458.test.js
-echo "── r459 comment line Done + safe ↩ Item ──"; node tests/comment_line_done_r459.test.js
