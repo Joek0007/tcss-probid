@@ -5800,11 +5800,11 @@ function showChoice(title, message, buttons){
   });
 }
 // Send-time check. Resolves {to, cc} (corrected or as typed) — or null when the user cancels.
-async function confirmRecipients(toList, ccList){
-  toList = (toList||[]).slice(); ccList = (ccList||[]).slice();
+async function confirmRecipients(toList, ccList, bccList){   // r461: BCC checked too (optional third list)
+  toList = (toList||[]).slice(); ccList = (ccList||[]).slice(); bccList = (bccList||[]).slice();
   var hits = [];
-  toList.concat(ccList).forEach(function(a){ var s = recipientSuggestion(a); if (s && s !== String(a).trim().toLowerCase()) hits.push({ from:a, to:s }); });
-  if (!hits.length) return { to:toList, cc:ccList };
+  toList.concat(ccList, bccList).forEach(function(a){ var s = recipientSuggestion(a); if (s && s !== String(a).trim().toLowerCase()) hits.push({ from:a, to:s }); });
+  if (!hits.length) return { to:toList, cc:ccList, bcc:bccList };
   var msg = (hits.length === 1 ? 'This address looks like a typo:' : 'These addresses look like typos:') + '\n\n' +
     hits.map(function(h){ return '• ' + h.from + '  →  did you mean ' + h.to + '?'; }).join('\n') +
     '\n\nA typo in the domain can send this to a stranger.';
@@ -5813,10 +5813,10 @@ async function confirmRecipients(toList, ccList){
     { key:'asis',   label:'Send as typed', cls:'btn-outline' },
     { key:'fix',    label:(hits.length === 1 ? 'Use the correction' : 'Use the corrections'), cls:'btn-primary' } ]);
   if (!k || k === 'cancel') return null;
-  if (k === 'asis') return { to:toList, cc:ccList };
+  if (k === 'asis') return { to:toList, cc:ccList, bcc:bccList };
   var map = {}; hits.forEach(function(h){ map[h.from] = h.to; });
   var fix = function(a){ return map[a] || a; };
-  return { to:toList.map(fix), cc:ccList.map(fix) };
+  return { to:toList.map(fix), cc:ccList.map(fix), bcc:bccList.map(fix) };
 }
 // Lookup dropdown for any comma-separated recipient box marked data-email-lookup.
 var _elDrop = null, _elIdx = -1, _elFor = null;

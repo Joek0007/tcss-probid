@@ -275,7 +275,7 @@ async function sendInvoiceConfirmed() {
   var ccList = _parseEmails((document.getElementById('ei-cc')||{}).value);
   var subject = ((document.getElementById('ei-subject')||{}).value||'').trim();
   if (!toList.length) { showToast('Add at least one recipient','error'); return; }
-  var bad = toList.concat(ccList).filter(function(e){ return !_validEmail(e); });
+  var bad = toList.concat(ccList, bccList).filter(function(e){ return !_validEmail(e); });
   if (bad.length) { showToast('Invalid email: '+bad[0],'error',4000); return; }
   if (!subject) { showToast('Add a subject','error'); return; }
   if (typeof confirmRecipients === 'function') {   // r358: typo check before sending
@@ -3340,6 +3340,15 @@ function _meSender(){
   var u = (typeof _currentUser !== 'undefined' && _currentUser) || {};
   return { name: u.full_name || '', email: String(u.email || '').trim() };
 }
+// r461 (Joe 12/12): a reply to a proposal goes to the QUOTE's sales rep (the person on the proposal), like most companies.
+// Rep email = the Team list entry printed on the proposal (_quoteRepContact). No usable rep email → the old rule
+// (DCC quote → the DCC company email, otherwise the sending address).
+function _proposalReplyTo(q, fromAddr, qb){
+  var r = '';
+  try { r = String((_quoteRepContact(q) || {}).email || '').trim(); } catch(_){}
+  if (r && (typeof _validEmail !== 'function' || _validEmail(r))) return r;
+  return (qb && qb._isDCC) ? (qb.cemail || fromAddr) : fromAddr;
+}
 function _proposalCompany(q){
   var s = (typeof DB !== 'undefined' && DB.settings) || {};
   var b = (typeof _brandFor === 'function') ? _brandFor(q) : { _isDCC:false };
@@ -3382,6 +3391,8 @@ function openEmailQuoteModal(q){
   var fromEl = document.getElementById('eq-from');
   if (toEl) toEl.value = toEmail || '';
   if (ccEl) ccEl.value = '';
+  var bccEl = document.getElementById('eq-bcc');   // r461: hidden copy to the sender, removable, more can be added
+  if (bccEl) bccEl.value = (_meSender().email || '');
   if (subEl) subEl.value = subject;
   var msgEl = document.getElementById('eq-message');   // r404: this send's opening sentence, from the Settings default
   if (msgEl) {
@@ -3395,8 +3406,8 @@ function openEmailQuoteModal(q){
   var fromAddr = _qb0._isDCC ? _mgAddr0
                : ((_me0.email && mailCfg().isCompanyAddress(_me0.email)) ? _me0.email : _mgAddr0);   // r360: company domain from Settings
   var fromName = _qb0._isDCC ? (_qb0.cname || 'DCC') : (_me0.name || s.cname || coLabel());   // r360 / r411
-  var _replyShow = _qb0._isDCC ? (_qb0.cemail || fromAddr) : fromAddr;
-  if (fromEl) fromEl.textContent = fromName + ' <' + fromAddr + '>' + (_qb0._isDCC ? '  ·  Reply-To: ' + _replyShow : '');
+  var _replyShow = _proposalReplyTo(q, fromAddr, _qb0);   // r461: the quote's sales rep
+  if (fromEl) fromEl.textContent = fromName + ' <' + fromAddr + '>' + (_replyShow && _replyShow !== fromAddr ? '  ·  Replies go to: ' + _replyShow : '');
 
   // live preview
   var frame = document.getElementById('eq-preview');
@@ -3429,17 +3440,18 @@ async function sendQuoteConfirmed(){
 
   var toList = _parseEmails((document.getElementById('eq-to')||{}).value);
   var ccList = _parseEmails((document.getElementById('eq-cc')||{}).value);
+  var bccList = _parseEmails((document.getElementById('eq-bcc')||{}).value);   // r461
   var subject = ((document.getElementById('eq-subject')||{}).value||'').trim();
 
   if (!toList.length) { showToast('Add at least one recipient','error'); return; }
-  var bad = toList.concat(ccList).filter(function(e){ return !_validEmail(e); });
+  var bad = toList.concat(ccList, bccList).filter(function(e){ return !_validEmail(e); });
   if (bad.length) { showToast('Invalid email: '+bad[0],'error',4000); return; }
   if (!subject) { showToast('Add a subject','error'); return; }
   if (typeof confirmRecipients === 'function') {   // r358: typo check before sending (Q-2044 went to lisal@tss.com)
-    var _rcQ = await confirmRecipients(toList, ccList); if (!_rcQ) return;
-    toList = _rcQ.to; ccList = _rcQ.cc;
-    var _eqT = document.getElementById('eq-to'), _eqC = document.getElementById('eq-cc');
-    if (_eqT) _eqT.value = toList.join(', '); if (_eqC) _eqC.value = ccList.join(', ');
+    var _rcQ = await confirmRecipients(toList, ccList, bccList); if (!_rcQ) return;
+    toList = _rcQ.to; ccList = _rcQ.cc; bccList = _rcQ.bcc || bccList;
+    var _eqT = document.getElementById('eq-to'), _eqC = document.getElementById('eq-cc'), _eqB = document.getElementById('eq-bcc');
+    if (_eqT) _eqT.value = toList.join(', '); if (_eqC) _eqC.value = ccList.join(', '); if (_eqB) _eqB.value = bccList.join(', ');
   }
 
   var sendBtn = document.getElementById('eq-send-btn');
@@ -3480,7 +3492,7 @@ async function sendQuoteConfirmed(){
                  : ((_meS.email && _mcQ.isCompanyAddress(_meS.email)) ? _meS.email : _mgAddrS);   // r360
     var fromName = _qb._isDCC ? (_qb.cname || 'DCC') : (_meS.name || s.cname || coLabel());   // r360 / r411
     var fromHdr  = fromName + ' <' + fromAddr + '>';
-    var _replyTo = _qb._isDCC ? (_qb.cemail || fromAddr) : fromAddr;
+    var _replyTo = _proposalReplyTo(q, fromAddr, _qb);   // r461: the quote's sales rep
 
     var _intro = _proposalIntroForSend(q);   // r404: exactly what is in the Message box
     var htmlBody = buildEmailBodyHTML(q, _intro);
@@ -3490,6 +3502,7 @@ async function sendQuoteConfirmed(){
     fd.append('from', fromHdr);
     fd.append('to', toList.join(','));
     if (ccList.length) fd.append('cc', ccList.join(','));
+    if (bccList.length) fd.append('bcc', bccList.join(','));   // r461
     fd.append('h:Reply-To', _replyTo);
     fd.append('subject', subject);
     // Embed the logo inline (cid) so it always displays — email clients (Outlook, Gmail)
