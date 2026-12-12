@@ -25,6 +25,7 @@ function _sgCall(name){ var a = Array.prototype.slice.call(arguments, 1); return
 var _SG_GROUPS = [
   { key:'main',      label:'Company & defaults',   match:_sgIds(_SG_MAIN_IDS),                                   reload:_sgCall('loadSettings') },
   { key:'dcc',       label:'DCC Brand',            match:_sgPre('s-dcc-'),             save:'saveDCCBrand',        reload:_sgCall('loadSettings') },
+  { key:'qa',        label:'Quote approval',       match:_sgPre('s-qa-'),              save:'saveQuoteApprovalSettings', reload:_sgCall('loadSettings') },   // r464
   { key:'field',     label:'Field Operations',     match:_sgIds(['s-geofence-enforce','s-office-addr','s-clockin-reminder','s-office-lat','s-office-lng']), save:'saveFieldSettings', reload:_sgCall('loadSettings') },
   { key:'access',    label:'Access Policy',        match:_sgIds(['ms-access-joinpolicy']), save:'saveAccessPolicy', reload:_sgCall('loadAccessPolicy') },
   { key:'security',  label:'App Lock',             match:_sgPre('ms-sec-'),            save:'saveSecuritySettings', reload:_sgCall('loadSecuritySettings') },

@@ -1,0 +1,278 @@
+// r464 (Joe 12/12) — internal quote approval before a quote can leave ProBid.
+// Settings → Quoting → "Quote approval": company switch + how the backup comes in ('out' = only when the approver is out,
+// 'both' = approver and backup together). Each person's ⚙ Access screen: [Every quote] [Below margin floor], Approver, Backup.
+// Stored in company_settings.settings_json.quoteApproval (owner / back office only can write it).
+// The quote's approval state (quote.ia, columns ia_*) changes ONLY through the database functions
+// quote_request_approval / quote_decide_approval — the database keeps any other change and resets an approved quote
+// whose price a non-approver changed. Owners can always approve. Alerts go through Notification Rules (module qapproval).
+// Until approved: no Review & Send, no Print / Save as PDF, no approval link, no hand-marking Sent / Won;
+// preview and every printed copy carry "DRAFT — NOT APPROVED".
+(function(){
+  'use strict';
+  function _db(){ return (typeof DB !== 'undefined' && DB) ? DB : {}; }
+  function qaCfg(){ var s = _db().settings || {}; return s.quoteApproval || {}; }
+  function qaPersonCfg(uid){ var p = qaCfg().people || {}; return (uid && p[uid]) || {}; }
+  function _me(){ return (typeof _currentUser !== 'undefined' && _currentUser) || {}; }
+  function _isOwner(){ return _me().role === 'owner'; }
+  function _num(v){ var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+  function qaSaved(q){
+    if (!q) return null;
+    var L = _db().quotes || [];
+    return (q.id && L.find(function(x){ return x.id === q.id; })) || (q.num && L.find(function(x){ return x.num === q.num; })) || null;
+  }
+  function qaRep(q){ var s = qaSaved(q) || q || {}; return s.salesRepId || s.createdBy || q.salesRepId || q.createdBy || null; }
+  function qaIA(q){ var s = qaSaved(q); return (s && s.ia) || (q && q.ia) || { state:'' }; }
+  function qaTotal(q){ return _num(q && (q.total != null ? q.total : q.totalSell)); }
+  function qaBelowFloor(q){
+    if (q && q.belowMarginFloor != null) return !!q.belowMarginFloor;
+    var s = qaSaved(q); return !!(s && s.belowMarginFloor);
+  }
+  // Does this quote need internal approval? (company switch on AND the rep's own rule says so)
+  function qaRequired(q){
+    var c = qaCfg(); if (!c.enabled || !q) return false;
+    var p = qaPersonCfg(qaRep(q));
+    return !!(p.every || (p.belowFloor && qaBelowFloor(q)));
+  }
+  // Approved, but the price on screen differs from the approved price
+  function qaPriceChanged(q){
+    var ia = qaIA(q);
+    return ia.state === 'approved' && ia.total != null && Math.abs(qaTotal(q) - _num(ia.total)) > 0.005;
+  }
+  function qaCanDecideLocal(q){
+    if (_isOwner()) return true;
+    var me = _me().id; if (!me) return false;
+    var p = qaPersonCfg(qaRep(q));
+    if (p.approver && p.approver === me) return true;
+    if (p.backup && p.backup === me && (qaCfg().backupMode === 'both' || !p.approver)) return true;
+    return false;   // "backup while the approver is out" is decided by the database (qaCanDecide)
+  }
+  var _canCache = {};
+  async function qaCanDecide(q){
+    if (qaCanDecideLocal(q)) return true;
+    var s = qaSaved(q); if (!s || !s.id || typeof _sb === 'undefined' || !_sb || !_me().id) return false;
+    var k = s.id + '|' + new Date().toDateString();
+    if (_canCache[k] != null) return _canCache[k];
+    try { var r = await _sb.rpc('app_qa_can_decide', { p_quote: s.id, p_uid: _me().id }); _canCache[k] = !!(r && !r.error && r.data); }
+    catch(e){ _canCache[k] = false; }
+    return _canCache[k];
+  }
+  // Is this quote blocked from leaving? An approver / owner is blocked too until they press Approve (one click) —
+  // the approval is then on record with their name.
+  function qaBlocks(q){
+    if (!qaRequired(q)) return false;
+    var ia = qaIA(q);
+    return ia.state !== 'approved' || qaPriceChanged(q);
+  }
+  function _pname(id){ return (id && typeof coPersonName === 'function') ? (coPersonName(id) || '') : ''; }
+  function _when(t){ try { return t ? new Date(t).toLocaleString([], { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : ''; } catch(e){ return ''; } }
+  function _esc(s){ return (typeof escHtml === 'function') ? escHtml(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+  function _toast(m, t, d){ if (typeof showToast === 'function') showToast(m, t || 'info', d || 3500); }
+
+  // ── the one gate every way out of ProBid passes through (Review & Send, Print / PDF, approval link, mark Sent / Won) ──
+  async function qaGateOut(q, action){
+    try {
+      if (!qaBlocks(q)) return true;
+      var ia = qaIA(q), changed = qaPriceChanged(q);
+      var what = action === 'print' ? 'printed or saved as a PDF' : action === 'link' ? 'given an approval link' : action === 'status' ? 'marked Sent or Won' : 'sent';
+      var why = changed ? 'The price changed after it was approved (' + _fmt(ia.total) + ' → ' + _fmt(qaTotal(q)) + ').'
+              : ia.state === 'pending' ? 'It is waiting for approval' + (ia.approver ? ' from ' + (_pname(ia.approver) || 'the approver') : '') + '.'
+              : ia.state === 'returned' ? 'It was sent back' + (ia.decidedName ? ' by ' + ia.decidedName : '') + (ia.note ? ': "' + ia.note + '"' : '') + '.'
+              : 'It needs approval first.';
+      var canDecide = await qaCanDecide(q);
+      var opts = [{ key:'close', label:'Close', cls:'btn-outline' }];
+      if (canDecide && !changed) opts.push({ key:'approve', label:'Approve now', cls:'btn-primary' });
+      else if (ia.state !== 'pending' || changed) opts.push({ key:'request', label:'Request approval', cls:'btn-primary' });
+      var k = (typeof showChoice === 'function') ? await showChoice('Needs approval', 'This quote can\'t be ' + what + ' yet. ' + why, opts) : 'close';
+      if (k === 'approve') { var ok = await qaDecide('approved'); return !!ok && !qaBlocks(q); }
+      if (k === 'request') await qaRequest();
+      return false;
+    } catch(e){ console.warn('[qa] gate', e); return false; }   // when unsure, keep it in
+  }
+  function _fmt(n){ return (typeof fmt === 'function') ? fmt(_num(n)) : '$' + _num(n).toFixed(2); }
+
+  // ── the editor bar ──
+  function _editorQuote(){
+    var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+    var form = null; try { form = (typeof getQData === 'function') ? getQData() : null; } catch(e){}
+    var saved = id ? (_db().quotes || []).find(function(x){ return x.id === id; }) : null;
+    if (form && saved) { form.id = saved.id; form.num = saved.num; form.ia = saved.ia; form.createdBy = saved.createdBy; if (!form.salesRepId) form.salesRepId = saved.salesRepId; }
+    return form || saved;
+  }
+  var _barSeq = 0;
+  async function qaRenderBar(){
+    var bar = document.getElementById('qa-bar'); if (!bar) return;
+    var q = _editorQuote(), seq = ++_barSeq;
+    if (!q || !qaRequired(q)) { bar.style.display = 'none'; bar.innerHTML = ''; _wm(false); return; }
+    var ia = qaIA(q), changed = qaPriceChanged(q), saved = qaSaved(q);
+    var canDecide = await qaCanDecide(q); if (seq !== _barSeq) return;
+    var p = qaPersonCfg(qaRep(q));
+    var appr = _pname(ia.approver || p.approver) || 'the approver';
+    var bg, border, html, btns = '';
+    if (ia.state === 'approved' && !changed) {
+      bg = '#e8f5e9'; border = '#2e7d32';
+      html = '✅ <b>Approved</b>' + (ia.decidedName ? ' by ' + _esc(ia.decidedName) : '') + (ia.decidedAt ? ' · ' + _esc(_when(ia.decidedAt)) : '') + ' — ready to send.';
+    } else if (changed) {
+      bg = '#fff3e0'; border = '#e65100';
+      html = '⚠ <b>Price changed after approval</b> (' + _esc(_fmt(ia.total)) + ' → ' + _esc(_fmt(qaTotal(q))) + '). It needs approval again before it can go out.';
+      btns = canDecide ? '<button class="btn btn-primary btn-sm" data-action="qaApprove">✅ Approve at the new price</button>' : '<button class="btn btn-primary btn-sm" data-action="qaRequest">📨 Request approval</button>';
+    } else if (ia.state === 'pending') {
+      bg = '#fffde7'; border = '#f9a825';
+      html = '⏳ <b>Waiting for approval</b> from ' + _esc(appr) + (ia.requestedName ? ' — asked by ' + _esc(ia.requestedName) : '') + (ia.requestedAt ? ' · ' + _esc(_when(ia.requestedAt)) : '') +
+             (ia.note ? '<div style="margin-top:4px;color:#5d4037">“' + _esc(ia.note) + '”</div>' : '') +
+             '<div style="font-size:12px;color:#795548;margin-top:2px">You can keep editing and previewing. It can\'t be sent or printed until it is approved.</div>';
+      if (canDecide) btns = '<button class="btn btn-primary btn-sm" data-action="qaApprove">✅ Approve</button> <button class="btn btn-outline btn-sm" data-action="qaReturn">↩ Send back</button>';
+    } else if (ia.state === 'returned') {
+      bg = '#ffebee'; border = '#c62828';
+      html = '↩ <b>Sent back</b>' + (ia.decidedName ? ' by ' + _esc(ia.decidedName) : '') + (ia.decidedAt ? ' · ' + _esc(_when(ia.decidedAt)) : '') +
+             (ia.note ? '<div style="margin-top:4px;color:#7f0000">“' + _esc(ia.note) + '”</div>' : '');
+      btns = canDecide ? '<button class="btn btn-primary btn-sm" data-action="qaApprove">✅ Approve</button> ' : '';
+      btns += '<button class="btn btn-outline btn-sm" data-action="qaRequest">📨 Request again</button>';
+    } else {
+      bg = '#fff8e1'; border = '#ffa000';
+      html = '🔒 <b>Needs approval</b> before it can be sent or printed' + (p.approver ? ' — approver: ' + _esc(appr) : '') + '.' +
+             (!saved ? '<div style="font-size:12px;color:#795548;margin-top:2px">It will be saved when you ask.</div>' : '');
+      btns = canDecide ? '<button class="btn btn-primary btn-sm" data-action="qaApprove">✅ Approve</button> ' : '';
+      btns += '<button class="btn btn-' + (canDecide ? 'outline' : 'primary') + ' btn-sm" data-action="qaRequest">📨 Request approval</button>';
+    }
+    bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:' + bg + ';border-left:4px solid ' + border + ';padding:10px 14px;margin-bottom:8px;border-radius:0 6px 6px 0;font-size:13px;color:#263238';
+    bar.innerHTML = '<div style="flex:1;min-width:240px">' + html + '</div>' + (btns ? '<div style="display:flex;gap:6px;flex-wrap:wrap">' + btns + '</div>' : '');
+    _wm(qaBlocks(q));
+  }
+  function _wm(on){ try { document.body.classList.toggle('qa-unapproved', !!on); } catch(_){} }
+
+  async function _refreshIA(id){
+    if (!id || typeof _sb === 'undefined' || !_sb) return;
+    try {
+      var r = await _sb.from('quotes').select('id,updated_at,ia_state,ia_note,ia_requested_by,ia_requested_name,ia_requested_at,ia_approver,ia_backup,ia_decided_by,ia_decided_name,ia_decided_at,ia_total').eq('id', id).maybeSingle();
+      if (r && !r.error && r.data) {
+        var q = (_db().quotes || []).find(function(x){ return x.id === id; });
+        if (q) { q.ia = qaFromRow(r.data); if (r.data.updated_at) q.updatedAt = r.data.updated_at; }   // rule 124: stamp from the database reply
+        if (typeof saveDB === 'function') saveDB();
+      }
+    } catch(e){ console.warn('[qa] refresh', e); }
+  }
+  function qaFromRow(row){
+    if (!row) return { state:'' };
+    return { state: row.ia_state || '', note: row.ia_note || '', requestedBy: row.ia_requested_by || null, requestedName: row.ia_requested_name || '',
+             requestedAt: row.ia_requested_at || null, approver: row.ia_approver || null, backup: row.ia_backup || null,
+             decidedBy: row.ia_decided_by || null, decidedName: row.ia_decided_name || '', decidedAt: row.ia_decided_at || null,
+             total: row.ia_total != null ? _num(row.ia_total) : null };
+  }
+
+  async function qaRequest(){
+    if (typeof saveQQ === 'function') { var dirty = (typeof _qqDirty !== 'undefined' && _qqDirty) || !(typeof _qqCurrentId === 'function' && _qqCurrentId()); if (dirty) await saveQQ(); }
+    var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+    if (!id) { _toast('Save the quote first', 'error'); return false; }
+    // the save must have reached the cloud (the database decides on the saved price and rep)
+    if (typeof _pushQuoteToCloud === 'function') { try { var sq = (_db().quotes || []).find(function(x){ return x.id === id; }); if (sq) await _pushQuoteToCloud(sq); } catch(e){} }
+    var note = (typeof showPrompt === 'function') ? await showPrompt('Request approval', 'Anything the approver should know? (optional)', { value:'', placeholder:'e.g. tight margin to win it — customer is ready to sign', okLabel:'Send for approval' }) : '';
+    if (note === null) return false;
+    try {
+      var r = await _sb.rpc('quote_request_approval', { p_quote: id, p_note: note || null });
+      if (r && r.error) { _toast(r.error.message || 'Could not request approval', 'error', 6000); return false; }
+      await _refreshIA(id);
+      var to = r && r.data && r.data.to; _toast('Sent for approval' + (to && _pname(to) ? ' to ' + _pname(to) : '') + ' ✓', 'success', 4500);
+      qaRenderBar(); return true;
+    } catch(e){ _toast('Could not request approval: ' + (e.message || e), 'error', 6000); return false; }
+  }
+  async function qaDecide(decision){
+    var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+    var vq = (!id && typeof _viewingQuoteId !== 'undefined') ? _viewingQuoteId : null;
+    id = id || vq;
+    if (!id) { _toast('Open the quote first', 'error'); return false; }
+    var note = null;
+    if (decision === 'returned') {
+      note = (typeof showPrompt === 'function') ? await showPrompt('Send back', 'What should be changed? The rep sees this note.', { value:'', placeholder:'e.g. labor hours look low on the cabling line', okLabel:'Send back' }) : '';
+      if (note === null) return false;
+      if (!String(note).trim()) { _toast('Add a note saying what to change', 'error'); return false; }
+    } else {
+      // approve what is SAVED — unsaved edits first
+      if (typeof _qqDirty !== 'undefined' && _qqDirty && typeof saveQQ === 'function' && id === ((typeof _qqCurrentId === 'function') && _qqCurrentId())) {
+        await saveQQ();
+        if (typeof _pushQuoteToCloud === 'function') { try { var sq = (_db().quotes || []).find(function(x){ return x.id === id; }); if (sq) await _pushQuoteToCloud(sq); } catch(e){} }
+      }
+    }
+    try {
+      var r = await _sb.rpc('quote_decide_approval', { p_quote: id, p_decision: decision, p_note: note });
+      if (r && r.error) { _toast(r.error.message || 'Could not save the decision', 'error', 6000); return false; }
+      await _refreshIA(id);
+      _toast(decision === 'approved' ? 'Approved ✓ — the rep can send it' : 'Sent back to the rep with your note', 'success', 4500);
+      qaRenderBar(); return true;
+    } catch(e){ _toast('Could not save the decision: ' + (e.message || e), 'error', 6000); return false; }
+  }
+  // Bell / email link → open the quote in the editor with its approval bar on top
+  function qaOpenFromNotif(id){
+    if (!id) return;
+    if (typeof editQuote === 'function') { editQuote(id); setTimeout(function(){ qaRenderBar(); var b = document.getElementById('qa-bar'); if (b && b.scrollIntoView) b.scrollIntoView({ block:'start' }); }, 400); }
+  }
+  // Hand-marking the quote Sent / Won is a way out too
+  if (typeof document !== 'undefined') document.addEventListener('change', async function(e){
+    var t = e.target; if (!t || t.id !== 'qq-status') return;
+    var v = t.value; if (['sent','followup','approved'].indexOf(v) < 0) return;
+    var q = _editorQuote(); if (!q || !qaBlocks(q)) return;
+    var prev = (qaSaved(q) || {}).status || 'draft';
+    t.value = (['sent','followup','approved'].indexOf(prev) >= 0) ? prev : 'draft';
+    await qaGateOut(q, 'status');
+  }, true);
+
+  // ── Settings → Quoting card ──
+  function qaLoadSettingsUI(){
+    var c = qaCfg();
+    var en = document.getElementById('s-qa-enabled'); if (en) en.checked = !!c.enabled;
+    var mode = c.backupMode === 'both' ? 'both' : 'out';
+    document.querySelectorAll('input[name="s-qa-mode"]').forEach(function(r){ r.checked = (r.value === mode); });
+  }
+  function saveQuoteApprovalSettings(){
+    var s = _db().settings; if (!s) return;
+    var en = document.getElementById('s-qa-enabled');
+    var m = document.querySelector('input[name="s-qa-mode"]:checked');
+    s.quoteApproval = Object.assign({}, s.quoteApproval || {}, { enabled: !!(en && en.checked), backupMode: (m && m.value === 'both') ? 'both' : 'out', people: (s.quoteApproval && s.quoteApproval.people) || {} });
+    if (typeof saveDB === 'function') saveDB();
+    if (typeof _pushSettingsToSupabase === 'function') _pushSettingsToSupabase();
+    _toast('Quote approval saved', 'success');
+  }
+  // ── ⚙ Access: the person's own approval rule ──
+  function qaAccessSectionHTML(uid, people){
+    var p = qaPersonCfg(uid), on = !!qaCfg().enabled;
+    var opts = function(sel){ return '<option value="">— none —</option>' + (people || []).filter(function(x){ return x.id !== uid; }).map(function(x){ return '<option value="' + _esc(x.id) + '"' + (x.id === sel ? ' selected' : '') + '>' + _esc(x.full_name || x.email || x.id) + '</option>'; }).join(''); };
+    return '<div id="qa-access" style="margin:12px 0 4px;padding:10px 12px;border:1px solid #e0e7ef;border-radius:8px;background:#f8fbff">' +
+      '<div style="font-size:11px;font-weight:800;color:#1565c0;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Quote approval</div>' +
+      (on ? '' : '<div style="font-size:12px;color:#e65100;margin-bottom:6px">Quote approval is switched off for the company (Settings → Quoting). These choices take effect when it is on.</div>') +
+      '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px">' +
+        '<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="qa-every"' + (p.every ? ' checked' : '') + ' style="width:auto"> Every quote needs approval</label>' +
+        '<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="qa-floor"' + (p.belowFloor ? ' checked' : '') + ' style="width:auto"> Below margin floor needs approval</label>' +
+      '</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+        '<label style="font-size:12px;color:#546e7a;flex:1;min-width:180px">Approver<select id="qa-approver" style="display:block;width:100%;margin-top:2px;padding:4px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">' + opts(p.approver) + '</select></label>' +
+        '<label style="font-size:12px;color:#546e7a;flex:1;min-width:180px">Backup approver<select id="qa-backup" style="display:block;width:100%;margin-top:2px;padding:4px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">' + opts(p.backup) + '</select></label>' +
+      '</div>' +
+      '<div style="font-size:11px;color:#78909c;margin-top:6px">Owners can always approve. The backup gets it ' + (qaCfg().backupMode === 'both' ? 'at the same time as the approver' : 'only when the approver is out (time off or a call-out today)') + ' — set in Settings → Quoting.</div>' +
+    '</div>';
+  }
+  // returns true when it changed something (and pushed it)
+  function qaAccessSave(uid){
+    var box = document.getElementById('qa-access'); if (!box) return false;
+    var s = _db().settings; if (!s) return false;
+    var every = !!(document.getElementById('qa-every') || {}).checked, floor = !!(document.getElementById('qa-floor') || {}).checked;
+    var appr = (document.getElementById('qa-approver') || {}).value || '', bk = (document.getElementById('qa-backup') || {}).value || '';
+    var cur = qaPersonCfg(uid);
+    if (!!cur.every === every && !!cur.belowFloor === floor && (cur.approver || '') === appr && (cur.backup || '') === bk) return false;
+    if ((every || floor) && !appr && !bk) { _toast('Pick an approver (or a backup) for this person, or untick the approval boxes', 'error', 6000); return null; }
+    if (appr && bk && appr === bk) { _toast('The approver and the backup must be different people', 'error', 5000); return null; }
+    var cfg = Object.assign({ enabled:false, backupMode:'out' }, s.quoteApproval || {});
+    cfg.people = Object.assign({}, cfg.people || {});
+    if (!every && !floor && !appr && !bk) delete cfg.people[uid];
+    else cfg.people[uid] = { every: every, belowFloor: floor, approver: appr || null, backup: bk || null };
+    s.quoteApproval = cfg;
+    if (typeof saveDB === 'function') saveDB();
+    if (typeof _pushSettingsToSupabase === 'function') _pushSettingsToSupabase();
+    return true;
+  }
+
+  var api = { qaCfg:qaCfg, qaPersonCfg:qaPersonCfg, qaRequired:qaRequired, qaBlocks:qaBlocks, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
+              qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
+              qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
+              qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal };
+  if (typeof window !== 'undefined') Object.keys(api).forEach(function(k){ window[k] = api[k]; });
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

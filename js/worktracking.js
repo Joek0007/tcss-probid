@@ -217,7 +217,8 @@ function _notifModuleMap(){
     loan:     { page:'tools',          opener:F('openToolLoanFromNotif') }, // r394: "tool needed right now" → Tool Loans, that need highlighted
     absence:  { page:'dash',           opener:null },     // r426: "can't make it in" → Dashboard (who's out today card)
     clock:    { page:'field',          opener:F('clockReqOpenFromNotif'), openEmpty:true },   // r453: reminder → Time Clock; a decided request → its card
-    clockoffice: { page:'timesheet',   opener:F('clockExcOpenFromNotif'), openEmpty:true }    // r453: exceptions / new request → Timesheets → Exceptions
+    clockoffice: { page:'timesheet',   opener:F('clockExcOpenFromNotif'), openEmpty:true },   // r453: exceptions / new request → Timesheets → Exceptions
+    qapproval: { page:'qq',            opener:F('qaOpenFromNotif') }    // r464: quote approval → the quote in the editor, approval bar on top
   };
 }
 // (r316) Record openers for bell / email deep-link targets that need resolving first. Each falls back to
@@ -8478,6 +8479,7 @@ function loadSettings() {
   const s = DB.settings || {};
   function sv(id,v){const el=document.getElementById(id);if(el)el.value=v||'';}
   sv('s-appurl', s.appUrl||'');   // r316
+  try { if (typeof qaLoadSettingsUI === 'function') qaLoadSettingsUI(); } catch(_){}   // r464 quote approval card
   sv('s-cname',s.cname);sv('s-cabbr',s.cabbr);sv('s-cphone',s.cphone);sv('s-cemail',s.cemail);sv('s-billing-email',s.billingEmail);sv('s-dispatch-email',s.dispatchEmail);sv('s-caddr',s.caddr);sv('s-clic',s.clic);sv('s-cweb',s.cweb);sv('s-ctag',s.ctag);
   sv('s-lr',s.laborRate||100);sv('s-mk',s.targetMargin||35);sv('s-tx',s.taxRate||0);sv('s-vd',s.validDays||30);sv('s-pt',s.payTerms);sv('s-tc',s.tc);
   var sNoM=document.getElementById('s-nomargin'); if(sNoM) sNoM.checked = !!s.defaultNoMargin; // No Margin (price at cost) company default
@@ -9352,6 +9354,9 @@ document.addEventListener('click', function(e) {
     case 'viewQuote': viewQuote(id); break;
     case 'deleteQuote': deleteQuote(id); break;
     case 'copyPortalLink': copyPortalLink(id); break;
+    case 'qaRequest': if(typeof qaRequest==='function') qaRequest(); break;   // r464
+    case 'qaApprove': if(typeof qaDecide==='function') qaDecide('approved'); break;
+    case 'qaReturn':  if(typeof qaDecide==='function') qaDecide('returned'); break;
     case 'refreshQuotes': if(typeof loadEmailEvents==='function') loadEmailEvents(true); renderQuotes(); break;
     case 'refreshDash': renderDash(); break;
     case 'editFromView': closeModal('modal-view-quote'); if(_viewingQuoteId) editQuote(_viewingQuoteId); break;

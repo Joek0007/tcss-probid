@@ -572,6 +572,7 @@ function calcTotals() {
   setEl('ps-pd', pdCost > 0 ? fmt(pdCost) : '$0.00');
   setEl('ps-lh', (totalLaborHours.toFixed(2)) + ' hrs');
   setEl('ps-ls', fmt(laborSell));
+  try { if (typeof qaRenderBar === 'function') { clearTimeout(window._qaBarT); window._qaBarT = setTimeout(qaRenderBar, 250); } } catch(_){}   // r464
   try { var _lrn = document.getElementById('ps-ls-rate'); if (_lrn) _lrn.textContent = laborRateNote(laborSell, totalLaborHours, getLaborRate()); } catch(_){}   // r463
   setEl('ps-tc', fmt(totalCost));
   setEl('ps-sbt', fmt(sellBeforeTax));
@@ -1986,6 +1987,7 @@ function quotePreSendCheck(q, html){
   return out;
 }
 async function _quoteCheckBeforeOut(q, action){
+  if (typeof qaGateOut === 'function' && !(await qaGateOut(q, action))) return false;   // r464: internal approval first
   try {
     var issues = quotePreSendCheck(q, buildPrintHTML(q, 'client'));
     if (!issues.length) return true;
@@ -2703,6 +2705,8 @@ table{font-size:12.5px}
   '</div>';          // close prop-wrap
 
   bodyContent = _pbKeepSmallSections(bodyContent);   // r448
+  // r464: a quote waiting for internal approval is stamped on every page (preview, and a browser Ctrl+P copy)
+  try { if (typeof qaBlocks === 'function' && qaBlocks(q)) bodyContent = '<div class="qa-wm" style="position:fixed;top:38%;left:-10%;right:-10%;text-align:center;transform:rotate(-28deg);font:900 64px/1.1 Arial,sans-serif;color:rgba(198,40,40,.16);letter-spacing:4px;pointer-events:none;z-index:9999;white-space:nowrap">DRAFT — NOT APPROVED</div>' + bodyContent; } catch(_){}
   // Return full document for print, or body content for modal preview
   if (mode === '_bodyonly') return bodyContent;
   return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Proposal ' + escHtml(q.num||'') + ' - ' + escHtml(q.jn||'') + '</title></head><body>' + bodyContent + '</body></html>';
@@ -4148,6 +4152,7 @@ function _persistApprovalTokenCloud(q, tok){
 async function copyPortalLink(id) {
   var q = DB.quotes.find(function(x){ return x.id === id; });
   if (!q) { showToast('Quote not found', 'error'); return; }
+  if (typeof qaGateOut === 'function' && !(await qaGateOut(q, 'link'))) return;   // r464: no approval link until approved
 
   // r86: single source of truth for token generation + persistence (local mirror + cloud write),
   // so the link this builds is always backed by a resolvable row.
@@ -7119,13 +7124,19 @@ function openUserPermsEditor(uid){
         '<div style="font-size:17px;font-weight:800;color:#0d1b2a">Customize Access — '+escHtml(u.full_name||'')+'</div>'+
         '<div style="font-size:12px;color:#607d8b;margin-top:3px">Role: <strong>'+escHtml(roleLabel)+'</strong> — Allow grants beyond the role, Deny revokes below it, Default follows the role. Pay visibility is set by the “Sees Pay” toggle.</div>'+
       '</div>'+
-      '<div id="user-perms-body" style="padding:4px 20px 12px;overflow:auto">'+body+'</div>'+
+      '<div id="user-perms-body" style="padding:4px 20px 12px;overflow:auto"><div id="qa-access-slot"></div>'+body+'</div>'+
       '<div style="padding:12px 20px;border-top:1px solid #eceff1;text-align:right">'+
         '<button class="btn btn-ghost" onclick="closeUserPermsEditor()">Cancel</button> '+
         '<button data-save-main class="btn btn-primary" onclick="saveUserPermsEditor(\''+uid+'\')">Save Access</button>'+
       '</div>'+
     '</div>';
   o.addEventListener('click', function(e){ if(e.target===o) closeUserPermsEditor(); });
+  // r464: the person's quote-approval rule (company settings), filled once the names are loaded
+  if (typeof qaAccessSectionHTML === 'function') {
+    var _slot = document.getElementById('qa-access-slot');
+    var _fill = function(people){ var sl = document.getElementById('qa-access-slot'); if (sl) sl.innerHTML = qaAccessSectionHTML(uid, (people||[]).length ? people : (_uapRows||[]).filter(function(r){ return r.is_active !== false; })); };
+    if (_slot) { if (typeof coLoadPeople === 'function') coLoadPeople(true).then(_fill, function(){ _fill([]); }); else _fill([]); }
+  }
 }
 function closeUserPermsEditor(){ var o=document.getElementById('user-perms-overlay'); if(o&&o.parentNode) o.parentNode.removeChild(o); }
 async function saveUserPermsEditor(uid){
@@ -7138,7 +7149,9 @@ async function saveUserPermsEditor(uid){
     var curVal = Object.prototype.hasOwnProperty.call(ov,key) ? (ov[key]===true?'allow':'deny') : 'default';
     if(val!==curVal) changes.push({ key:key, p_value: val==='default'?null:(val==='allow') });
   });
-  if(!changes.length){ showToast('No changes','info'); closeUserPermsEditor(); return; }
+  var _qaChanged = (typeof qaAccessSave === 'function') ? qaAccessSave(uid) : false;   // r464
+  if (_qaChanged === null) return;   // a choice was refused — keep the window open
+  if(!changes.length){ showToast(_qaChanged ? 'Quote approval saved ✓' : 'No changes', _qaChanged ? 'success' : 'info'); closeUserPermsEditor(); return; }
   var ok=0, fail=0;
   for(var i=0;i<changes.length;i++){
     var c=changes[i];

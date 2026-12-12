@@ -1996,6 +1996,7 @@ async function _syncAllFromCloudImpl(silent) {
             contactTitle: q.contact_title || null,
             rep: q.sales_rep_name,
             salesRepId: q.sales_rep_id || null,   // r411
+            ia: (typeof qaFromRow === 'function') ? qaFromRow(q) : { state: q.ia_state || '' },   // r464: internal approval (database-owned)
             status: pullStatusMap[q.status] || 'draft',
             dt: q.quote_date,
             vu: q.valid_until,
@@ -2051,6 +2052,11 @@ async function _syncAllFromCloudImpl(silent) {
         cloudQuotes.forEach(function(cq){ cq._synced = true; _officeMarkSynced('quotes', cq); }); // mark known-in-cloud + r32 content snapshot (cloud baseline)
         var _knownCustIds = new Set((DB.customers||[]).map(function(c){ return String(c && c.id); }));
         DB.quotes = _lwwMerge(cloudQuotes, DB.quotes, localOnlyQuotes, function(lr, cr){ return _quoteLocalPlausible(lr, cr, _knownCustIds); });  // r26 LWW + r356 foreign-content guard
+        // r464: the approval state belongs to the database (changed only by its functions) — always take the cloud's,
+        // even when the local copy won the merge for its other fields.
+        try { var _iaById = {}; cloudQuotes.forEach(function(c){ if (c && c.id) _iaById[c.id] = c.ia; });
+              (DB.quotes||[]).forEach(function(lq){ if (lq && lq.id && _iaById[lq.id] !== undefined) lq.ia = _iaById[lq.id]; });
+              if (typeof qaRenderBar === 'function' && document.getElementById('qa-bar')) qaRenderBar(); } catch(_){}
         // Clear any stale QQ draft — cloud is now the source of truth. But NOT during a
         // silent background sync: that would wipe an in-progress quote the user is writing.
         try { if (!silent && typeof clearQQDraft === 'function') clearQQDraft(); } catch(e) {}

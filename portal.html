@@ -417,6 +417,11 @@ async function loadPortal() {
       showError('Proposal Not Found', 'This link may be invalid or has already expired. Please contact the sender for assistance.');
       return;
     }
+    // r464: the company hasn't finished its own approval of this proposal yet
+    if (data.blocked) {
+      showError('Proposal Not Ready Yet', 'This proposal' + (data.quote_number ? ' (' + data.quote_number + ')' : '') + ' is still being finalized. Please contact the sender — they will send it to you when it is ready.');
+      return;
+    }
 
     _quoteData = data;
 

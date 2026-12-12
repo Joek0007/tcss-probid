@@ -1962,6 +1962,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 
 <!-- QUICK QUOTE -->
 <div class="page" id="page-qq">
+  <div id="qa-bar" style="display:none"></div><!-- r464: quote approval status + Request / Approve / Send back -->
   <!-- Expiry warning banner -->
   <div id="quote-expiry-banner" style="display:none;background:#fff3e0;border-left:4px solid #e65100;padding:10px 16px;margin-bottom:8px;border-radius:0 6px 6px 0;display:none;align-items:center;gap:10px">
     <span style="font-size:18px">⚠️</span>
@@ -2699,7 +2700,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div id="ps-health" class="health-badge health-low">Pricing Health: Low</div>
         <div id="ps-readiness" class="readiness-badge readiness-notready">NOT READY</div>
         <div id="mf-floor-badge" class="margin-floor-badge mf-ok" style="display:none"></div>
-        <div id="mf-approval" class="mf-approval">🚫 BELOW MARGIN FLOOR — Manager Approval Required Before Sending</div>
+        <div id="mf-approval" class="mf-approval">🚫 BELOW MARGIN FLOOR — check the price before sending</div>
         <div id="warn-burden" class="warning-box">⚠️ High material markup ratio — customer may price-check parts</div>
         <div id="warn-belowcost" class="warning-box critical">🚨 Material sell is BELOW cost — critical pricing error</div>
         <div id="warn-laborlow" class="warning-box">⚠️ Labor allocation appears low — verify install scope</div>
@@ -5840,85 +5841,14 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         </div>
       </div>
 
-  <!-- ============================================================ -->
-  <!-- MANAGER APPROVAL WORKFLOW                                    -->
-  <!-- Two independent toggles:                                     -->
-  <!--   1) Master enable/disable                                   -->
-  <!--   2) Below-floor only (vs all quotes)                        -->
-  <!-- PIN-gated, audit-logged, no modal overlays                   -->
-  <!-- ============================================================ -->
-  <div class="card ms-full" id="ma-card">
-    <div class="card-title">🔒 Manager Approval Workflow</div>
-    <p style="font-size:12px;color:#546e7a;margin-bottom:12px">PIN-protected approval gate for Print and Email actions. Preview is always available. Choose whether ALL quotes need approval, or only those below the margin floor.</p>
-
-    <!-- View when no PIN set yet -->
-    <div id="ma-view-no-pin" style="display:none;padding:12px;background:#fff8e1;border:1px solid #ffc107;border-radius:6px;margin-bottom:10px">
-      <div style="font-weight:700;color:#856404;margin-bottom:6px">⚠️ No Manager PIN set</div>
-      <div style="font-size:12px;color:#856404;margin-bottom:10px">Set a 4-8 digit PIN to enable the approval workflow.</div>
-      <button class="btn btn-primary btn-sm" type="button" id="ma-btn-show-set">🔑 Set Manager PIN</button>
-    </div>
-
-    <!-- View when PIN is set: two toggles + actions -->
-    <div id="ma-view-pin-set" style="display:none">
-      <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:14px;padding:12px;background:#f8fafc;border:1px solid #e0e0e0;border-radius:6px">
-        <!-- Toggle 1: Master enable -->
-        <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:0">
-          <input type="checkbox" id="ma-toggle-enabled" style="width:auto;margin-top:3px;flex-shrink:0">
-          <div>
-            <div style="font-weight:700;font-size:13px">Approval workflow enabled</div>
-            <div style="font-size:11px;color:#607d8b;margin-top:2px">When enabled, Print and Email actions require manager PIN per the rule below.</div>
-          </div>
-        </label>
-        <!-- Toggle 2: Below-floor only -->
-        <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:0;padding-left:8px;border-left:3px solid #e0e0e0" id="ma-toggle-belowonly-wrap">
-          <input type="checkbox" id="ma-toggle-belowonly" style="width:auto;margin-top:3px;flex-shrink:0">
-          <div>
-            <div style="font-weight:700;font-size:13px">Only when below margin floor</div>
-            <div style="font-size:11px;color:#607d8b;margin-top:2px"><strong>ON:</strong> Approval needed only for quotes below the margin floor (e.g., 35% for New Construction). Best for experienced quoters.<br><strong>OFF:</strong> ALL quotes need approval before Print/Email. Best for new estimators.</div>
-          </div>
-        </label>
-        <!-- Status summary -->
-        <div id="ma-status-summary" style="font-size:12px;font-weight:700;padding:8px 10px;border-radius:4px;text-align:center"></div>
-      </div>
-
-      <!-- Action buttons -->
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-outline btn-sm" type="button" id="ma-btn-show-change">🔑 Change PIN</button>
-        <button class="btn btn-ghost btn-sm" type="button" id="ma-btn-show-log">📋 View Approval Log</button>
-        <button class="btn btn-danger btn-sm" type="button" id="ma-btn-remove">🗑 Remove PIN & Disable</button>
-      </div>
-    </div>
-
-    <!-- Inline form: Set/Change PIN (NOT a modal overlay) -->
-    <div id="ma-form-pin" style="display:none;padding:12px;border:1px solid #1565c0;border-radius:6px;margin-top:12px;background:#e3f2fd">
-      <div style="font-weight:700;margin-bottom:8px" id="ma-form-pin-title">🔑 Set PIN</div>
-      <div id="ma-row-current" style="display:none;margin-bottom:8px">
-        <label style="font-size:12px;display:block;margin-bottom:3px">Current PIN</label>
-        <form style="display:contents" onsubmit="return false" autocomplete="off"><input id="ma-input-current" type="password" inputmode="numeric" maxlength="8" style="width:120px" autocomplete="off"></form>
-      </div>
-      <div style="margin-bottom:8px">
-        <label style="font-size:12px;display:block;margin-bottom:3px">New PIN (4-8 digits)</label>
-        <form style="display:contents" onsubmit="return false" autocomplete="off"><input id="ma-input-new" type="password" inputmode="numeric" maxlength="8" style="width:120px" autocomplete="off"></form>
-      </div>
-      <div style="margin-bottom:8px">
-        <label style="font-size:12px;display:block;margin-bottom:3px">Confirm New PIN</label>
-        <form style="display:contents" onsubmit="return false" autocomplete="off"><input id="ma-input-confirm" type="password" inputmode="numeric" maxlength="8" style="width:120px" autocomplete="off"></form>
-      </div>
-      <div id="ma-form-error" style="display:none;padding:6px 8px;background:#ffebee;color:#c62828;border-radius:4px;font-size:12px;margin-bottom:8px"></div>
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-primary btn-sm" type="button" id="ma-btn-save">💾 Save PIN</button>
-        <button class="btn btn-ghost btn-sm" type="button" id="ma-btn-cancel">Cancel</button>
-      </div>
-    </div>
-
-    <!-- Inline log viewer (NOT a modal) -->
-    <div id="ma-form-log" style="display:none;padding:12px;border:1px solid #607d8b;border-radius:6px;margin-top:12px;background:#fff">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <div style="font-weight:700">📋 Approval Log</div>
-        <button class="btn btn-ghost btn-sm" type="button" id="ma-btn-log-close">Close</button>
-      </div>
-      <div id="ma-log-body" style="max-height:300px;overflow-y:auto;font-size:12px"></div>
-    </div>
+  <!-- r464 (Joe 12/12): internal quote approval — replaces the old PIN "Manager Approval Workflow" (it was off, no PIN set). -->
+  <div class="card ms-full" id="qa-card">
+    <div class="card-title">✅ Quote approval</div>
+    <p style="font-size:12px;color:#546e7a;margin:-4px 0 12px">Quotes from the people you choose need approval before they can leave ProBid — no Review &amp; Send, no Print / Save as PDF, no approval link until approved. Who needs it, and who approves them, is set on each person's <b>⚙ Access</b> screen (Team → User Login Access). Owners can always approve. Alerts follow <b>Notification Rules</b> (Quote approval).</p>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px"><input type="checkbox" id="s-qa-enabled" style="width:auto"> Quote approval is on for this company</label>
+    <div style="font-size:12px;font-weight:700;color:#37474f;margin-bottom:4px">When a quote is waiting, the backup approver gets it…</div>
+    <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;margin:0 0 4px"><input type="radio" name="s-qa-mode" id="s-qa-mode-out" value="out" style="width:auto;margin-top:3px"> <span><b>Only when the approver is out</b> — approved time off or a "can't make it in" report today</span></label>
+    <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;margin:0"><input type="radio" name="s-qa-mode" id="s-qa-mode-both" value="both" style="width:auto;margin-top:3px"> <span><b>At the same time as the approver</b> — the first one to act decides</span></label>
   </div>
 
   <!-- ROLE PERMISSIONS EDITOR — Owner only -->
@@ -8300,11 +8230,12 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r461"></script>
-<script src="js/quotes.js?v=r463"></script>
+<script src="js/quotes.js?v=r464"></script>
+<script src="js/quoteapproval.js?v=r464"></script>
 <script src="js/sites.js?v=r443"></script>
 <script src="js/leads.js?v=r439"></script>
 <script src="js/techleads.js?v=r399"></script>
-<script src="js/settingsave.js?v=r403"></script>
+<script src="js/settingsave.js?v=r464"></script>
 <script src="js/savekey.js?v=r405"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -8318,7 +8249,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r443"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r462"></script>
+<script src="js/worktracking.js?v=r464"></script>
 <script src="js/payroll.js?v=r453"></script>
 <script src="js/calendar.js?v=r418"></script>
 <script src="js/workorders.js?v=r448"></script>
@@ -8328,10 +8259,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/rfq.js?v=r404"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r422"></script>
-<script src="js/reports.js?v=r425"></script>
+<script src="js/reports.js?v=r464"></script>
 <script src="js/expenses.js?v=r316"></script>
 <script src="js/perdiem.js?v=r404"></script>
-<script src="js/notifrules.js?v=r453"></script>
+<script src="js/notifrules.js?v=r464"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=r382"></script>
 <script src="js/contracts.js?v=r421"></script>
@@ -8340,7 +8271,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r456"></script>
+  <script src="js/auth.js?v=r464"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -8485,702 +8416,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   </div>
 </div>
 
-<!-- ============================================================ -->
-<!-- MANAGER APPROVAL — full implementation                         -->
-<!-- ============================================================ -->
-<script id="manager-approval">
-(function(){
-  'use strict';
-
-  // Module-level kill switch
-  try {
-    if (localStorage.getItem('tcss_disable_manager_approval') === '1') {
-      console.warn('[ManagerApproval] Disabled via localStorage flag.');
-      return;
-    }
-  } catch(e){}
-
-  // ============================================================
-  // Settings access
-  // ============================================================
-  function getMaSettings() {
-    if (!window.DB) return null;
-    if (!window.DB.settings) window.DB.settings = {};
-    if (!window.DB.settings.managerApproval) {
-      window.DB.settings.managerApproval = {
-        enabled: false,
-        belowFloorOnly: true,  // safer default
-        pinHash: '',
-        pinSalt: '',
-        firstEnabledAt: null,
-        log: []
-      };
-    }
-    var s = window.DB.settings.managerApproval;
-    if (!Array.isArray(s.log)) s.log = [];
-    if (typeof s.belowFloorOnly !== 'boolean') s.belowFloorOnly = true;
-    return s;
-  }
-
-  function persist() {
-    try { if (typeof window.saveDB === 'function') window.saveDB(); } catch(e) {}
-  }
-
-  function hasPin() {
-    var s = getMaSettings();
-    return !!(s && s.pinHash && s.pinHash.length > 0);
-  }
-
-  // ============================================================
-  // PIN hashing (SHA-256 + random salt; falls back to simple hash if unavailable)
-  // ============================================================
-  function randomSalt() {
-    try {
-      var arr = new Uint8Array(16);
-      if (window.crypto && window.crypto.getRandomValues) {
-        window.crypto.getRandomValues(arr);
-      } else {
-        for (var i=0; i<16; i++) arr[i] = Math.floor(Math.random()*256);
-      }
-      return Array.prototype.map.call(arr, function(b){ return ('0'+b.toString(16)).slice(-2); }).join('');
-    } catch(e) {
-      return String(Math.random()).slice(2) + String(Date.now());
-    }
-  }
-
-  function hashPin(pin, salt) {
-    // Try Web Crypto API first (secure contexts: https, localhost).
-    // Falls back to djb2 hash on file:// where crypto.subtle is unavailable
-    // or rejects (which is what triggers "service unavailable" type errors).
-    var fallback = function() {
-      var str = salt + ':' + pin, h = 5381;
-      for (var i=0; i<str.length; i++) h = ((h<<5)+h+str.charCodeAt(i))>>>0;
-      return 'fb_' + h.toString(16);
-    };
-    try {
-      if (window.crypto && window.crypto.subtle && window.TextEncoder) {
-        var data = new TextEncoder().encode(salt + ':' + pin);
-        // Wrap the Web Crypto call in a Promise that catches BOTH sync throws
-        // AND async rejections, falling back to djb2 in either case.
-        return new Promise(function(resolve){
-          try {
-            var p = window.crypto.subtle.digest('SHA-256', data);
-            // Some browsers return undefined or non-Promise on file:// — guard
-            if (!p || typeof p.then !== 'function') {
-              resolve(fallback());
-              return;
-            }
-            p.then(function(buf){
-              var arr = new Uint8Array(buf);
-              resolve(Array.prototype.map.call(arr, function(b){ return ('0'+b.toString(16)).slice(-2); }).join(''));
-            }).catch(function(){
-              // Web Crypto rejected (typical on file:// origin) — use fallback
-              resolve(fallback());
-            });
-          } catch(syncErr) {
-            // Synchronous throw — use fallback
-            resolve(fallback());
-          }
-        });
-      }
-    } catch(e) {}
-    return Promise.resolve(fallback());
-  }
-
-  function verifyPin(pin) {
-    var s = getMaSettings();
-    if (!s || !s.pinHash || !s.pinSalt) return Promise.resolve(false);
-    return hashPin(pin, s.pinSalt).then(function(h){ return h === s.pinHash; });
-  }
-
-  // ============================================================
-  // UI: View toggling
-  // ============================================================
-  function el(id) { return document.getElementById(id); }
-
-  function showView() {
-    try {
-      var noPinView = el('ma-view-no-pin');
-      var pinSetView = el('ma-view-pin-set');
-      if (!noPinView || !pinSetView) return;
-      var s = getMaSettings();
-      if (hasPin()) {
-        noPinView.style.display = 'none';
-        pinSetView.style.display = 'block';
-        var t1 = el('ma-toggle-enabled');
-        var t2 = el('ma-toggle-belowonly');
-        if (t1) t1.checked = !!(s && s.enabled);
-        if (t2) t2.checked = !!(s && s.belowFloorOnly);
-        // Gray out toggle 2 when toggle 1 is off
-        var wrap = el('ma-toggle-belowonly-wrap');
-        if (wrap) {
-          if (s && s.enabled) {
-            wrap.style.opacity = '1';
-            wrap.style.pointerEvents = '';
-            if (t2) t2.disabled = false;
-          } else {
-            wrap.style.opacity = '0.45';
-            if (t2) t2.disabled = true;
-          }
-        }
-        // Status summary
-        var status = el('ma-status-summary');
-        if (status) {
-          if (!s.enabled) {
-            status.textContent = '⚪ DISABLED — No approval required for any quote';
-            status.style.background = '#eceff1';
-            status.style.color = '#546e7a';
-          } else if (s.belowFloorOnly) {
-            status.textContent = '✓ ACTIVE — Approval required only for quotes below margin floor';
-            status.style.background = '#fff8e1';
-            status.style.color = '#856404';
-          } else {
-            status.textContent = '🔒 STRICT — Approval required for ALL quotes';
-            status.style.background = '#ffebee';
-            status.style.color = '#c62828';
-          }
-        }
-      } else {
-        noPinView.style.display = 'block';
-        pinSetView.style.display = 'none';
-      }
-      // Hide forms on view refresh
-      var formPin = el('ma-form-pin'); if (formPin) formPin.style.display = 'none';
-      var formLog = el('ma-form-log'); if (formLog) formLog.style.display = 'none';
-    } catch(e) { console.error('[MA] showView error:', e); }
-  }
-
-  function showError(msg) {
-    var e = el('ma-form-error');
-    if (e) { e.textContent = msg; e.style.display = 'block'; }
-  }
-  function clearError() {
-    var e = el('ma-form-error');
-    if (e) { e.style.display = 'none'; e.textContent = ''; }
-  }
-
-  function clearInputs() {
-    ['ma-input-current','ma-input-new','ma-input-confirm'].forEach(function(id){
-      var x = el(id); if (x) x.value = '';
-    });
-    clearError();
-  }
-
-  function showSetForm() {
-    clearInputs();
-    var t = el('ma-form-pin-title'); if (t) t.textContent = '🔑 Set PIN';
-    var rc = el('ma-row-current'); if (rc) rc.style.display = 'none';
-    var f = el('ma-form-pin'); if (f) f.style.display = 'block';
-    var ne = el('ma-input-new'); if (ne) ne.focus();
-  }
-
-  function showChangeForm() {
-    clearInputs();
-    var t = el('ma-form-pin-title'); if (t) t.textContent = '🔑 Change PIN';
-    var rc = el('ma-row-current'); if (rc) rc.style.display = 'block';
-    var f = el('ma-form-pin'); if (f) f.style.display = 'block';
-    var c = el('ma-input-current'); if (c) c.focus();
-  }
-
-  function hideForm() {
-    var f = el('ma-form-pin'); if (f) f.style.display = 'none';
-    clearInputs();
-  }
-
-  function showLog() {
-    var s = getMaSettings();
-    var body = el('ma-log-body');
-    if (!body) return;
-    if (!s || !s.log || s.log.length === 0) {
-      body.innerHTML = '<div style="padding:12px;text-align:center;color:#90a4ae">No approvals logged yet.</div>';
-    } else {
-      body.innerHTML = s.log.map(function(entry){
-        var when = entry.ts ? new Date(entry.ts).toLocaleString() : '—';
-        var note = entry.note ? '<div style="margin-top:4px;font-style:italic">"' + String(entry.note).replace(/</g,'&lt;') + '"</div>' : '';
-        var marginInfo = (entry.achievedMargin != null && entry.marginFloor != null)
-          ? ' <span style="color:#546e7a">(margin ' + (Math.round(entry.achievedMargin*10)/10).toFixed(1) + '% vs floor ' + (Math.round(entry.marginFloor*10)/10).toFixed(1) + '%)</span>'
-          : '';
-        var custInfo = entry.customer ? ' — ' + String(entry.customer).replace(/</g,'&lt;') : '';
-        return '<div style="border-left:3px solid #2e7d32;padding:8px 10px;margin-bottom:6px;background:#fff">' +
-               '<div style="font-weight:700">' + (entry.action || '?') + ' — ' + (entry.quoteNum || '(unsaved)') + custInfo + '</div>' +
-               '<div style="color:#546e7a;font-size:11px">' + when + marginInfo + '</div>' + note +
-               '</div>';
-      }).join('');
-    }
-    var f = el('ma-form-log'); if (f) f.style.display = 'block';
-  }
-
-  function hideLog() {
-    var f = el('ma-form-log'); if (f) f.style.display = 'none';
-  }
-
-  // ============================================================
-  // PIN management actions
-  // ============================================================
-  function savePin() {
-    try {
-      var newPin = (el('ma-input-new')||{}).value || '';
-      var confirmPin = (el('ma-input-confirm')||{}).value || '';
-      var currentPin = (el('ma-input-current')||{}).value || '';
-      var changing = hasPin();
-
-      if (!/^[0-9]{4,8}$/.test(newPin)) { showError('PIN must be 4-8 digits.'); return; }
-      if (newPin !== confirmPin) { showError('PIN and confirmation do not match.'); return; }
-
-      var verifyChain = changing
-        ? verifyPin(currentPin).then(function(ok){ if (!ok) throw new Error('Current PIN is incorrect.'); })
-        : Promise.resolve();
-
-      verifyChain.then(function(){
-        var salt = randomSalt();
-        return hashPin(newPin, salt).then(function(hash){
-          var s = getMaSettings();
-          if (!s) { showError('Settings unavailable.'); return; }
-          s.pinSalt = salt;
-          s.pinHash = hash;
-          if (typeof s.enabled !== 'boolean') s.enabled = false;
-          persist();
-          hideForm();
-          showView();
-          if (typeof window.alert === 'function') window.alert('Manager PIN ' + (changing ? 'changed' : 'set') + ' successfully.');
-        });
-      }).catch(function(e){
-        showError(e && e.message ? e.message : 'Could not save PIN.');
-      });
-    } catch(e) {
-      console.error('[MA] savePin error:', e);
-      showError('Unexpected error.');
-    }
-  }
-
-  function removePin() {
-    try {
-      if (!window.confirm('Remove the manager PIN? Approval workflow will be disabled. Audit log will be preserved.')) return;
-      var s = getMaSettings();
-      if (!s) return;
-      s.pinHash = '';
-      s.pinSalt = '';
-      s.enabled = false;
-      persist();
-      showView();
-    } catch(e) { console.error('[MA] removePin error:', e); }
-  }
-
-  function onToggleEnabledChange() {
-    try {
-      var t = el('ma-toggle-enabled');
-      if (!t) return;
-      var s = getMaSettings();
-      if (!s) return;
-      s.enabled = !!t.checked;
-      if (s.enabled && !s.firstEnabledAt) s.firstEnabledAt = new Date().toISOString();
-      persist();
-      showView();
-    } catch(e) { console.error('[MA] toggle1 error:', e); }
-  }
-
-  function onToggleBelowOnlyChange() {
-    try {
-      var t = el('ma-toggle-belowonly');
-      if (!t) return;
-      var s = getMaSettings();
-      if (!s) return;
-      s.belowFloorOnly = !!t.checked;
-      persist();
-      showView();
-    } catch(e) { console.error('[MA] toggle2 error:', e); }
-  }
-
-  // ============================================================
-  // Settings UI: wire up
-  // ============================================================
-  function wireSettings() {
-    try {
-      var btns = [
-        ['ma-btn-show-set',    showSetForm],
-        ['ma-btn-show-change', showChangeForm],
-        ['ma-btn-show-log',    showLog],
-        ['ma-btn-log-close',   hideLog],
-        ['ma-btn-remove',      removePin],
-        ['ma-btn-save',        savePin],
-        ['ma-btn-cancel',      hideForm]
-      ];
-      btns.forEach(function(pair){
-        var b = el(pair[0]);
-        if (b && !b._maWired) {
-          b.addEventListener('click', function(ev){ try { ev.preventDefault(); pair[1](); } catch(e) { console.error(e); } });
-          b._maWired = true;
-        }
-      });
-      var t1 = el('ma-toggle-enabled');
-      if (t1 && !t1._maWired) { t1.addEventListener('change', onToggleEnabledChange); t1._maWired = true; }
-      var t2 = el('ma-toggle-belowonly');
-      if (t2 && !t2._maWired) { t2.addEventListener('change', onToggleBelowOnlyChange); t2._maWired = true; }
-      showView();
-    } catch(e) { console.error('[MA] wireSettings error:', e); }
-  }
-
-  // ============================================================
-  // GATE LOGIC: needsApproval()
-  // ============================================================
-  // Decides if a quote requires manager approval before Print/Email.
-  // Inputs: a quote object (live or saved)
-  // Returns: true if PIN prompt should fire
-  function needsApproval(q) {
-    var s = getMaSettings();
-    // If workflow disabled or no PIN: never needs approval
-    if (!s || !s.enabled || !hasPin()) return false;
-    // If no quote data (defensive): no approval
-    if (!q) return false;
-    // Already approved: no re-approval
-    if (q.approval && q.approval.status === 'approved') return false;
-    // Don't trigger on $0 quotes (no real content)
-    if (!q.total || q.total <= 0) return false;
-    if (s.belowFloorOnly) {
-      // Approval needed ONLY if below margin floor
-      // Some saved quotes may not have belowMarginFloor flag — compute from achieved + floor
-      var below = !!q.belowMarginFloor;
-      if (!below && q.achievedMargin != null && q.marginFloor != null) {
-        below = q.achievedMargin < q.marginFloor;
-      }
-      return below;
-    }
-    // Strict mode: ALL quotes need approval
-    return true;
-  }
-
-  // ============================================================
-  // INLINE PIN PANEL — slides up from bottom, no modal overlay
-  // ============================================================
-  function ensureGatePanel() {
-    var panel = el('ma-gate-panel');
-    if (panel) return panel;
-    panel = document.createElement('div');
-    panel.id = 'ma-gate-panel';
-    panel.style.cssText = [
-      'position:fixed','bottom:0','left:0','right:0',
-      'background:#fff','border-top:3px solid #c62828',
-      'box-shadow:0 -4px 12px rgba(0,0,0,0.15)',
-      'padding:16px 24px','z-index:9999','display:none',
-      'font-family:inherit'
-    ].join(';');
-    panel.innerHTML = ''
-      + '<div style="max-width:800px;margin:0 auto">'
-      + '  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'
-      + '    <div style="font-size:16px;font-weight:700;color:#c62828">🔒 Manager Approval Required</div>'
-      + '    <button type="button" id="ma-gate-close" style="background:none;border:none;font-size:24px;cursor:pointer;color:#90a4ae;line-height:1">×</button>'
-      + '  </div>'
-      + '  <div id="ma-gate-summary" style="font-size:13px;color:#37474f;margin-bottom:10px"></div>'
-      + '  <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">'
-      + '    <div>'
-      + '      <label style="font-size:12px;display:block;margin-bottom:3px">Manager PIN</label>'
-      + '      <input id="ma-gate-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" style="width:120px;padding:6px;border:1px solid #ccc;border-radius:4px">'
-      + '    </div>'
-      + '    <div style="flex:1;min-width:200px">'
-      + '      <label style="font-size:12px;display:block;margin-bottom:3px">Approval Note (optional)</label>'
-      + '      <input id="ma-gate-note" type="text" maxlength="200" placeholder="Reason for approval" style="width:100%;padding:6px;border:1px solid #ccc;border-radius:4px">'
-      + '    </div>'
-      + '    <button type="button" id="ma-gate-approve" class="btn btn-success btn-sm" style="height:32px">✓ Approve & Continue</button>'
-      + '    <button type="button" id="ma-gate-cancel" class="btn btn-ghost btn-sm" style="height:32px">Cancel</button>'
-      + '  </div>'
-      + '  <div id="ma-gate-error" style="display:none;margin-top:8px;padding:6px 8px;background:#ffebee;color:#c62828;border-radius:4px;font-size:12px"></div>'
-      + '</div>';
-    document.body.appendChild(panel);
-    return panel;
-  }
-
-  var _gateState = null;
-
-  function showGatePanel(quote, actionLabel, onApprove, onCancel) {
-    var panel = ensureGatePanel();
-    _gateState = { quote: quote, actionLabel: actionLabel, callback: onApprove, cancelCallback: onCancel };
-    var pct = function(n){ return n != null ? (Math.round(n*10)/10).toFixed(1) + '%' : '—'; };
-    var fmtMoney = function(n){ return '$' + (Math.round((n||0)*100)/100).toFixed(2); };
-    var qn = (quote && quote.num) || '(unsaved)';
-    var floor = (quote && quote.marginFloor) ? pct(quote.marginFloor) : '—';
-    var achieved = (quote && quote.achievedMargin != null) ? pct(quote.achievedMargin) : '—';
-    var total = (quote && quote.total) ? fmtMoney(quote.total) : '—';
-    var s = getMaSettings();
-    var below = quote && (quote.belowMarginFloor || (quote.achievedMargin != null && quote.marginFloor != null && quote.achievedMargin < quote.marginFloor));
-    var summaryReason = (s && s.belowFloorOnly && below)
-      ? 'is below the margin floor'
-      : 'requires approval (strict mode — all quotes)';
-    var summary = el('ma-gate-summary');
-    if (summary) {
-      summary.innerHTML = ''
-        + 'Quote <strong>' + String(qn).replace(/</g,'&lt;') + '</strong> ' + summaryReason + '. '
-        + 'Action: <strong>' + String(actionLabel).replace(/</g,'&lt;') + '</strong>. '
-        + 'Floor: <strong>' + floor + '</strong>, Achieved: <strong style="color:' + (below ? '#c62828' : '#2e7d32') + '">' + achieved + '</strong>'
-        + (total !== '—' ? ', Total: <strong>' + total + '</strong>' : '') + '.';
-    }
-    var pinInput = el('ma-gate-pin');
-    var noteInput = el('ma-gate-note');
-    if (pinInput) pinInput.value = '';
-    if (noteInput) noteInput.value = '';
-    var err = el('ma-gate-error');
-    if (err) err.style.display = 'none';
-    panel.style.display = 'block';
-    if (pinInput) setTimeout(function(){ try { pinInput.focus(); } catch(e) {} }, 50);
-  }
-
-  function hideGatePanel() {
-    var panel = el('ma-gate-panel');
-    if (panel) panel.style.display = 'none';
-    _gateState = null;
-  }
-
-  function showGateError(msg) {
-    var err = el('ma-gate-error');
-    if (err) { err.textContent = msg; err.style.display = 'block'; }
-  }
-
-  function gateConfirm() {
-    if (!_gateState) return;
-    var pin = (el('ma-gate-pin')||{}).value || '';
-    var note = (el('ma-gate-note')||{}).value || '';
-    if (!/^[0-9]{4,8}$/.test(pin)) { showGateError('PIN must be 4-8 digits.'); return; }
-    verifyPin(pin).then(function(ok){
-      if (!ok) { showGateError('PIN is incorrect.'); return; }
-      var st = _gateState;
-      var stamp = {
-        status: 'approved',
-        approvedAt: new Date().toISOString(),
-        approvedNote: note,
-        approvedAction: st.actionLabel,
-        achievedMargin: st.quote ? st.quote.achievedMargin : null,
-        marginFloor: st.quote ? st.quote.marginFloor : null,
-        // Capture the quote's "fingerprint" so we can detect changes later
-        approvedTotal: st.quote ? st.quote.total : null
-      };
-      if (st.quote) st.quote.approval = stamp;
-      // Persist to saved record if matching by num
-      try {
-        if (st.quote && st.quote.num && window.DB && Array.isArray(DB.quotes)) {
-          var saved = DB.quotes.find(function(x){ return x.num === st.quote.num; });
-          if (saved) saved.approval = stamp;
-        }
-      } catch(e) {}
-      // Audit log
-      try {
-        var s = getMaSettings();
-        if (s) {
-          s.log.unshift({
-            ts: stamp.approvedAt,
-            quoteNum: (st.quote && st.quote.num) || '(unsaved)',
-            action: st.actionLabel,
-            note: note,
-            achievedMargin: stamp.achievedMargin,
-            marginFloor: stamp.marginFloor,
-            customer: (st.quote && st.quote.cn) || ''
-          });
-          if (s.log.length > 500) s.log = s.log.slice(0, 500);
-        }
-      } catch(e) {}
-      persist();
-      var cb = st.callback;
-      hideGatePanel();
-      if (typeof cb === 'function') {
-        try { cb(); } catch(e) { console.error('[MA] approval callback error:', e); }
-      }
-    }).catch(function(e){
-      showGateError(e && e.message ? e.message : 'PIN verification failed.');
-    });
-  }
-
-  function gateCancel() {
-    if (!_gateState) { hideGatePanel(); return; }
-    var cb = _gateState.cancelCallback;
-    hideGatePanel();
-    if (typeof cb === 'function') { try { cb(); } catch(e) {} }
-  }
-
-  function wireGatePanel() {
-    var panel = ensureGatePanel();
-    var pairs = [
-      ['ma-gate-approve', gateConfirm],
-      ['ma-gate-cancel', gateCancel],
-      ['ma-gate-close', gateCancel]
-    ];
-    pairs.forEach(function(p){
-      var b = el(p[0]);
-      if (b && !b._maGateWired) {
-        b.addEventListener('click', function(ev){ try { ev.preventDefault(); p[1](); } catch(e){console.error(e);} });
-        b._maGateWired = true;
-      }
-    });
-    var pin = el('ma-gate-pin');
-    if (pin && !pin._maGateWired) {
-      pin.addEventListener('keydown', function(ev){
-        if (ev.key === 'Enter') { ev.preventDefault(); gateConfirm(); }
-      });
-      pin._maGateWired = true;
-    }
-  }
-
-  // ============================================================
-  // Live quote helper (read current QQ data)
-  // ============================================================
-  function getLiveQuote() {
-    // Build a quote-like object from the current Quick Quote form state.
-    try {
-      if (lineItems && lineItems.length > 0 && typeof calcTotals === 'function') {
-        var t = calcTotals();
-        var jt = (document.getElementById('qq-jt')||{}).value || 'New Construction';
-        var floor = (typeof getMarginFloor === 'function') ? getMarginFloor(jt) : 35;
-        var num = (document.getElementById('qq-num')||{}).value || '';
-        var cn = (document.getElementById('qq-cn')||{}).value || '';
-        // Look for saved approval if quote has been saved before
-        var savedApproval = null;
-        if (num && window.DB && Array.isArray(DB.quotes)) {
-          var match = DB.quotes.find(function(x){ return x.num === num; });
-          if (match) savedApproval = match.approval || null;
-        }
-        return {
-          num: num,
-          cn: cn,
-          total: t.totalSell,
-          achievedMargin: t.achievedMarginPct,
-          marginFloor: floor,
-          belowMarginFloor: t.achievedMarginPct < floor,
-          approval: savedApproval
-        };
-      }
-    } catch(e) { console.error('[MA] getLiveQuote error:', e); }
-    return null;
-  }
-
-  // ============================================================
-  // GATE WRAPPING: Print, Email — Preview is NOT gated
-  // ============================================================
-  function makeGatedFn(fnName, actionLabel) {
-    if (typeof window[fnName] !== 'function') return false;
-    var flagKey = '_maGated_' + fnName;
-    if (window[flagKey]) return true;
-    var origFn = window[fnName];
-    window[fnName] = function() {
-      var args = arguments, self = this;
-      try {
-        var liveQ = getLiveQuote();
-        if (needsApproval(liveQ)) {
-          showGatePanel(liveQ, actionLabel,
-            function approved(){
-              try { origFn.apply(self, args); } catch(e) { console.error('[MA] orig call error:', e); }
-            },
-            function cancelled(){}
-          );
-          return;
-        }
-      } catch(e) {
-        console.error('[MA] gate error in ' + fnName + ':', e);
-      }
-      return origFn.apply(self, args);
-    };
-    window[flagKey] = true;
-    return true;
-  }
-
-  function makeGatedSavedFn(fnName, actionLabel) {
-    if (typeof window[fnName] !== 'function') return false;
-    var flagKey = '_maGated_' + fnName;
-    if (window[flagKey]) return true;
-    var origFn = window[fnName];
-    window[fnName] = function(qid) {
-      var args = arguments, self = this;
-      try {
-        var savedQ = (window.DB && Array.isArray(DB.quotes))
-          ? DB.quotes.find(function(x){ return x.id == qid; })
-          : null;
-        if (needsApproval(savedQ)) {
-          showGatePanel(savedQ, actionLabel,
-            function approved(){
-              try { origFn.apply(self, args); } catch(e) { console.error('[MA] orig call error:', e); }
-            },
-            function cancelled(){}
-          );
-          return;
-        }
-      } catch(e) { console.error('[MA] gate error in ' + fnName + ':', e); }
-      return origFn.apply(self, args);
-    };
-    window[flagKey] = true;
-    return true;
-  }
-
-  function installGates() {
-    try {
-      // Preview: NEVER gated — always allowed
-      // Print and Email: gated per workflow rules
-      makeGatedFn('printQuote',    'Print Quote');
-      makeGatedFn('emailQuote',    'Email Quote');
-      makeGatedFn('emailQuoteQQ',  'Email Quote');
-      makeGatedSavedFn('emailSavedQuote', 'Email Saved Quote');
-    } catch(e) { console.error('[MA] installGates error:', e); }
-  }
-
-  // ============================================================
-  // INVALIDATE APPROVAL ON CHANGE
-  // If a quote changes substantially after approval, clear it.
-  // We hook into saveQQ to compare the saved approval's fingerprint.
-  // ============================================================
-  function wrapSaveQQ() {
-    if (typeof window.saveQQ !== 'function' || window._maSaveQQWrapped) return;
-    var origSaveQQ = window.saveQQ;
-    window.saveQQ = function() {
-      try {
-        // Before saving, check if the in-memory quote has changed enough to invalidate approval
-        if (typeof calcTotals === 'function') {
-          var t = calcTotals();
-          var num = (document.getElementById('qq-num')||{}).value || '';
-          if (num && window.DB && Array.isArray(DB.quotes)) {
-            var existing = DB.quotes.find(function(x){ return x.num === num; });
-            if (existing && existing.approval && existing.approval.status === 'approved') {
-              var oldTotal = existing.approval.approvedTotal || 0;
-              var newTotal = t.totalSell || 0;
-              // Invalidate if total changed by more than 5% or $50, whichever is greater
-              var threshold = Math.max(50, oldTotal * 0.05);
-              if (Math.abs(newTotal - oldTotal) > threshold) {
-                existing.approval = null;
-                console.info('[MA] Approval cleared — quote total changed from $' + oldTotal.toFixed(2) + ' to $' + newTotal.toFixed(2));
-              }
-            }
-          }
-        }
-      } catch(e) { console.error('[MA] approval invalidation error:', e); }
-      return origSaveQQ.apply(this, arguments);
-    };
-    window._maSaveQQWrapped = true;
-  }
-
-  // ============================================================
-  // BOOT
-  // ============================================================
-  function boot() {
-    wireSettings();
-    wireGatePanel();
-    installGates();
-    wrapSaveQQ();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function(){ setTimeout(boot, 200); });
-  } else {
-    setTimeout(boot, 200);
-  }
-  // Belt-and-suspenders re-wire (wireSettings is idempotent thanks to _maWired flags)
-  setTimeout(boot, 1000);
-  setTimeout(boot, 3000);
-
-  // Diagnostic helper for console
-  window.maStatus = function() {
-    var s = getMaSettings();
-    console.log('[MA] hasPin:', hasPin());
-    console.log('[MA] enabled:', s && s.enabled);
-    console.log('[MA] belowFloorOnly:', s && s.belowFloorOnly);
-    console.log('[MA] log entries:', s && s.log ? s.log.length : 0);
-    return s;
-  };
-})();
-</script>
+<!-- r464: the old PIN "Manager Approval" module was removed (replaced by quote approval, js/quoteapproval.js). -->
 
 <script>
 // ── Quote number click-to-edit in Quotes list ────────────────────────────────
@@ -10105,7 +9341,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r463';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r464';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-07';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

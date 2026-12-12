@@ -41,6 +41,7 @@
     {key:'absence', label:'Absence (can\'t make it in)', emoji:'🚨', statuses:[]},   // r426: "can't make it into work" reports (trg_notif_absence)
     {key:'clock', label:'Time clock — the person', emoji:'⏰', statuses:['approved','denied']},   // r453: not-clocked-in reminder (fn_clock_sweep), forgot-to-clock decided
     {key:'clockoffice', label:'Time clock — the office', emoji:'🕘', statuses:[]},              // r453: morning exceptions (fn_clock_sweep), new forgot-to-clock request
+    {key:'qapproval', label:'Quote approval', emoji:'✅', statuses:['pending','approved','returned']},   // r464: internal approval (quote_request_approval / quote_decide_approval)
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
   ];
   var EVENTS = [
@@ -330,6 +331,17 @@
     { name:'Forgot-to-clock decided → the person', module:'clock', event:'status', status:'',
       subject:'🕘 Your clock request was {status}', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'The person', ch:{ bell:1 } } ] },
+    // r464 — internal quote approval. "The record's person" here = the approver (for pending) or the rep (for the decision);
+    // the database passes the right person and decides whether the backup gets it too (company rule).
+    { name:'Quote waiting for approval → the approver', module:'qapproval', event:'status', status:'pending',
+      subject:'✅ {number} is waiting for your approval', body:'{author} asks you to approve {number} for {customer}. {comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'The approver', ch:{ bell:1, email:1 } } ] },
+    { name:'Quote approved → the rep', module:'qapproval', event:'status', status:'approved',
+      subject:'✅ {number} was approved', body:'{author} approved {number} for {customer} — you can send it. {comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'The rep', ch:{ bell:1, email:1 } } ] },
+    { name:'Quote sent back → the rep', module:'qapproval', event:'status', status:'returned',
+      subject:'↩ {number} was sent back', body:'{author} sent {number} back: {comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'The rep', ch:{ bell:1, email:1 } } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -353,12 +365,13 @@
   // r398: bumped 10→11 so seeded tenants pick up the two tech-lead rules.
   // r426: bumped 11→12 so seeded tenants pick up the absence rule (+ the old absence phone list carried into it).
   // r453: bumped 12→13 so seeded tenants pick up the four clock rules.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=13); }catch(e){ return false; } }
+  // r464: bumped 13→14 so seeded tenants pick up the three quote-approval rules.
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=14); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 13;
+      DB.settings.notifDefaultsSeededV = 14;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

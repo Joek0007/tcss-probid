@@ -35,7 +35,7 @@ ok('running clocks > 14 h and auto-stopped days are listed', /lt\('clock_in_at',
 ok('a tech sees only their own requests', /if \(!all\) return out;/.test(f));
 
 // bells
-ok('rules seeded at v13', /notifDefaultsSeededV\)>=13\)/.test(nr) && /notifDefaultsSeededV = 13;/.test(nr));
+ok('rules seeded at v13', /notifDefaultsSeededV\)>=(1[3-9]|[2-9]\d)\)/.test(nr) && /notifDefaultsSeededV = (1[3-9]|[2-9]\d);/.test(nr));
 ['Not clocked in yet → the person', 'Clock exceptions → Edit Time Corrections', 'Forgot-to-clock request → Edit Time Corrections', 'Forgot-to-clock decided → the person']
   .forEach(n => ok('default rule: ' + n, nr.indexOf("name:'" + n.replace(/'/g, "\\'") + "'") >= 0));
 ok('office rules go to the permission, not job titles', /module:'clockoffice', event:'date'[\s\S]{0,200}cat:'perm', id:'time\.correct'/.test(nr));

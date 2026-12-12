@@ -182,3 +182,4 @@ echo "── r458 comment line focus + Enter ──"; node tests/comment_line_fo
 echo "── r461 proposal Reply-To + BCC ──"; node tests/proposal_reply_rep_bcc_r461.test.js
 echo "── r462 DCC proposals from address ──"; node tests/dcc_quote_from_r462.test.js
 echo "── r463 labor rate note ──"; node tests/labor_rate_note_r463.test.js
+echo "── r464 quote approval ──"; node tests/quote_approval_r464.test.js
