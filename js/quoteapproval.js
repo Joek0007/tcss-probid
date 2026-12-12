@@ -63,7 +63,16 @@
     var ia = qaIA(q);
     return ia.state !== 'approved' || qaPriceChanged(q);
   }
-  function _pname(id){ return (id && typeof coPersonName === 'function') ? (coPersonName(id) || '') : ''; }
+  // A rep's login can't look other people up (company / own-only rules), so the owner's ⚙ Access save also stores the
+  // approver / backup NAMES with the rule; those are the fallback.
+  function _pname(id){
+    if (!id) return '';
+    var n = (typeof coPersonName === 'function') ? (coPersonName(id) || '') : '';
+    if (n) return n;
+    var ppl = qaCfg().people || {};
+    for (var k in ppl) { var p = ppl[k] || {}; if (p.approver === id && p.approverName) return p.approverName; if (p.backup === id && p.backupName) return p.backupName; }
+    return '';
+  }
   function _when(t){ try { return t ? new Date(t).toLocaleString([], { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : ''; } catch(e){ return ''; } }
   function _esc(s){ return (typeof escHtml === 'function') ? escHtml(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
   function _toast(m, t, d){ if (typeof showToast === 'function') showToast(m, t || 'info', d || 3500); }
@@ -130,6 +139,7 @@
     } else {
       bg = '#fff8e1'; border = '#ffa000';
       html = '🔒 <b>Needs approval</b> before it can be sent or printed' + (p.approver ? ' — approver: ' + _esc(appr) : '') + '.' +
+             (ia.note ? '<div style="margin-top:4px;color:#5d4037">' + _esc(ia.note) + '</div>' : '') +
              (!saved ? '<div style="font-size:12px;color:#795548;margin-top:2px">It will be saved when you ask.</div>' : '');
       btns = canDecide ? '<button class="btn btn-primary btn-sm" data-action="qaApprove">✅ Approve</button> ' : '';
       btns += '<button class="btn btn-' + (canDecide ? 'outline' : 'primary') + ' btn-sm" data-action="qaRequest">📨 Request approval</button>';
@@ -203,7 +213,13 @@
   // Bell / email link → open the quote in the editor with its approval bar on top
   function qaOpenFromNotif(id){
     if (!id) return;
-    if (typeof editQuote === 'function') { editQuote(id); setTimeout(function(){ qaRenderBar(); var b = document.getElementById('qa-bar'); if (b && b.scrollIntoView) b.scrollIntoView({ block:'start' }); }, 400); }
+    if (typeof editQuote === 'function') {
+      editQuote(id);
+      // the bar is the first thing on the page — show the top of the page right away (a late scroll moved buttons
+      // under the person's pointer and tucked the bar behind the fixed header — found in the r464 live check)
+      try { window.scrollTo(0, 0); var c = document.getElementById('content'); if (c) c.scrollTop = 0; } catch(_){}
+      qaRenderBar();
+    }
   }
   // Hand-marking the quote Sent / Won is a way out too
   if (typeof document !== 'undefined') document.addEventListener('change', async function(e){
@@ -256,13 +272,17 @@
     var every = !!(document.getElementById('qa-every') || {}).checked, floor = !!(document.getElementById('qa-floor') || {}).checked;
     var appr = (document.getElementById('qa-approver') || {}).value || '', bk = (document.getElementById('qa-backup') || {}).value || '';
     var cur = qaPersonCfg(uid);
-    if (!!cur.every === every && !!cur.belowFloor === floor && (cur.approver || '') === appr && (cur.backup || '') === bk) return false;
+    if (!!cur.every === every && !!cur.belowFloor === floor && (cur.approver || '') === appr && (cur.backup || '') === bk &&
+        (!appr || cur.approverName) && (!bk || cur.backupName)) return false;   // (an older save without names gets them now)
     if ((every || floor) && !appr && !bk) { _toast('Pick an approver (or a backup) for this person, or untick the approval boxes', 'error', 6000); return null; }
     if (appr && bk && appr === bk) { _toast('The approver and the backup must be different people', 'error', 5000); return null; }
     var cfg = Object.assign({ enabled:false, backupMode:'out' }, s.quoteApproval || {});
     cfg.people = Object.assign({}, cfg.people || {});
     if (!every && !floor && !appr && !bk) delete cfg.people[uid];
-    else cfg.people[uid] = { every: every, belowFloor: floor, approver: appr || null, backup: bk || null };
+    else {
+      var _sel = function(id){ var el = document.getElementById(id); return (el && el.selectedIndex > 0) ? el.options[el.selectedIndex].text : ''; };
+      cfg.people[uid] = { every: every, belowFloor: floor, approver: appr || null, backup: bk || null, approverName: appr ? _sel('qa-approver') : '', backupName: bk ? _sel('qa-backup') : '' };
+    }
     s.quoteApproval = cfg;
     if (typeof saveDB === 'function') saveDB();
     if (typeof _pushSettingsToSupabase === 'function') _pushSettingsToSupabase();
