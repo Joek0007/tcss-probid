@@ -1114,6 +1114,17 @@ async function saveQQ() {
 
   var q = getQData();
 
+  // r467: moving a quote into Sent / Follow-Up / Won BY HAND (status dropdown or the Send Quote button) is a way out of
+  // ProBid: it passes the approval gate first, and once saved it freezes a revision (how 'marked').
+  var _mkPrev = (function(){ var _id = _qqCurrentId(); var _s = _id ? (DB.quotes||[]).find(function(x){ return x.id === _id; }) : null; return String((_s && _s.status) || 'draft').toLowerCase(); })();
+  var _mkOut = ['sent','followup','approved','won'];
+  var _marking = _mkOut.indexOf(String(q.status||'').toLowerCase()) >= 0 && _mkOut.indexOf(_mkPrev) < 0 && _mkPrev !== 'declined';
+  if (_marking && typeof qaGateOut === 'function' && !(await qaGateOut(q, 'status'))) {
+    var _stEl = document.getElementById('qq-status'); if (_stEl) _stEl.value = (_mkOut.indexOf(_mkPrev) >= 0 || _mkPrev === 'declined') ? _mkPrev : 'draft';
+    if (typeof updateQQStage3UI === 'function') updateQQStage3UI();
+    return;
+  }
+
   // Stamp the day a quote first goes to 'sent'/'followup' so aging counts from the send date.
   // getQData preserves an existing sentDate, so this only fires the first time and never resets it.
   if ((q.status==='sent' || q.status==='followup') && !q.sentDate) {
@@ -1184,10 +1195,13 @@ async function saveQQ() {
     DB.quotes.unshift(q);
   }
 
-  if (typeof _pushQuoteToCloud === 'function') _pushQuoteToCloud(q);
+  var _qPushP = (typeof _pushQuoteToCloud === 'function') ? _pushQuoteToCloud(q) : null;
   saveDB();
   clearQQDraft();
   setQQDirty(false, 'Saved');
+  if (_marking && typeof qrFreeze === 'function') {   // r467: hand-marked Sent → this revision is on record (after the save lands)
+    (async function(){ try { await _qPushP; } catch(_){} qrFreeze(q, 'marked', ''); })();
+  }
   renderQuotes && renderQuotes();
   renderDash && renderDash();
   showToast('Quote ' + q.num + ' saved ✓', 'success');
@@ -3684,51 +3698,75 @@ function emailSavedQuote(qid) {
 }
 let _viewingQuoteId = null;
 
-async function dupQuote(id) {
-  const q = DB.quotes.find(function(x){ return x.id==id; });
-  if (!q) return;
-  const nq = JSON.parse(JSON.stringify(q));
-  // Use UUID so ID never collides with existing quotes
-  nq.id = typeof makeUUID==='function' ? makeUUID() : Date.now().toString();
-  nq.num = await nextQNum();
+// r467 (Joe 12/12): ONE duplicate for every path — the list's ⧉ Copy, the preview's Duplicate and the editor's Duplicate.
+// Confirm → save unsaved changes (when it is the quote open in the editor) → new number → a fresh draft with no
+// revisions, no internal approval, no customer approval / signature, no send marks, no lead link → saved → opened.
+function dupQuoteClone(q, newId, newNum, today, meId){
+  var nq = JSON.parse(JSON.stringify(q));
+  // every app-only mark (sync baseline, "existing record" flags…) stays with the original
+  Object.keys(nq).forEach(function(k){ if (k.charAt(0) === '_') delete nq[k]; });
+  nq.id = newId;
+  nq.num = newNum;
   nq.status = 'draft';
-
-  // A duplicate is a brand-new draft — it must AGE FROM TODAY, not inherit the
-  // original's dates (which made the copy show up already expired / stale).
-  const today = (typeof getTodayISO==='function') ? getTodayISO() : getTodayISO();
-  nq.createdAt   = new Date().toISOString();
-  nq.updatedAt   = nq.createdAt;
-  nq.dt          = today;   // quote date → today (drives the Age column)
-  nq.createdDate = today;
-  nq.sentDate    = null;    // never sent
-  nq.wonDate     = null;
-  nq.followupDate = '';     // editQuote recomputes a fresh follow-up from today
-
-  // Valid Until → recompute from today, preserving the original validity window
-  // (Valid Until − Quote Date) when it can be read, otherwise the company default.
+  // A duplicate is a brand-new draft — it must AGE FROM TODAY, not inherit the original's dates.
+  nq.createdAt = new Date().toISOString();
+  nq.updatedAt = nq.createdAt;
+  nq.dt = today; nq.createdDate = today;
+  nq.sentDate = null; nq.wonDate = null; nq.followupDate = '';
+  // Valid Until → recompute from today, keeping the original validity window when it can be read
   var validDays = 0;
-  if (q.vu && (q.dt || q.createdDate)) {
-    validDays = Math.round((new Date(q.vu) - new Date(q.dt || q.createdDate)) / 86400000);
-  }
-  if (!(validDays > 0)) validDays = (DB.settings && DB.settings.validDays) || 30;
+  if (q.vu && (q.dt || q.createdDate)) validDays = Math.round((new Date(q.vu) - new Date(q.dt || q.createdDate)) / 86400000);
+  if (!(validDays > 0)) validDays = (typeof DB !== 'undefined' && DB.settings && DB.settings.validDays) || 30;
   nq.vu = new Date(new Date(today).getTime() + validDays * 86400000).toISOString().split('T')[0];
-
-  // Give the copy its OWN fresh approval link — a brand-new unique token — so a
-  // duplicated quote always has a working Approve/Sign button instead of a dead one.
-  // The fresh token points the portal only at THIS copy, so it can never approve the
-  // wrong quote. We still never inherit the original's approval STATUS.
-  nq.approval = null;
-  nq.approvalToken = (typeof _generateToken === 'function') ? _generateToken() : null;
-
-  // r110: a duplicate is a fresh start — it must NOT inherit which sections the original had
-  // collapsed. Clear the layout so the copy opens with every section expanded.
-  nq.sectionCollapse = {};
-
-  // Re-assign fresh _id to every line item to prevent cross-item edit bugs
-  if (nq.items) nq.items = nq.items.map(function(item){ return Object.assign({},item,{_id:nextLiId()}); });
+  // nothing about the original's trip out of ProBid carries over
+  delete nq.ia;                       // internal approval (the database starts the copy with none)
+  nq.approval = null;                 // customer approval / signature
+  nq.approvalToken = (typeof _generateToken === 'function') ? _generateToken() : null;   // its own link, never the original's
+  nq.marginBypass = { enabled:false, by:null, at:null };
+  delete nq.emailedTo; delete nq.emailedAt; delete nq.portalView;
+  nq.leadId = '';                     // the lead stays with the original quote
+  nq.createdBy = meId || null;        // the person making the copy created it
+  nq.sectionCollapse = {};            // r110: opens fully expanded
+  if (nq.items) nq.items = nq.items.map(function(item){ return Object.assign({}, item, { _id: nextLiId() }); });
+  return nq;
+}
+async function dupQuote(id, opts) {
+  opts = opts || {};
+  var q = DB.quotes.find(function(x){ return x.id == id; });
+  if (!q) { showToast('Save the quote first', 'error'); return null; }
+  if (typeof hasPermission === 'function' && !hasPermission('quote.create')) { showToast('You do not have permission to create quotes', 'error'); return null; }
+  if (!opts.confirmed) {
+    var ok = (typeof showConfirm === 'function') ? await showConfirm('Make a copy of ' + (q.num || 'this quote') + '?\n\nThe copy gets a new number and starts as a draft. Revisions, approvals and the customer\'s signature stay with ' + (q.num || 'the original') + '.', { title:'Duplicate quote', okLabel:'Duplicate' }) : true;
+    if (!ok) return null;
+  }
+  // the quote open in the editor with unsaved changes → save them first, so the copy has them and nothing is lost
+  var openId = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+  if (openId && String(openId) === String(id) && typeof _qqDirty !== 'undefined' && _qqDirty && typeof saveQQ === 'function') {
+    await saveQQ();
+    if (typeof _qqDirty !== 'undefined' && _qqDirty) { showToast('The quote could not be saved — nothing was copied', 'error', 5000); return null; }
+    q = DB.quotes.find(function(x){ return x.id == id; }) || q;
+  }
+  var me = (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.id) || null;
+  var nq = dupQuoteClone(q, (typeof makeUUID === 'function') ? makeUUID() : Date.now().toString(), await nextQNum(), getTodayISO(), me);
   DB.quotes.unshift(nq);
   saveDB();
+  if (typeof _pushQuoteToCloud === 'function') { try { await _pushQuoteToCloud(nq); } catch(e){ console.warn('[dup] push', e); } }
   editQuote(nq.id);
+  showToast('Copied ' + (q.num || '') + ' → ' + nq.num + ' (draft)', 'success', 4000);
+  return nq;
+}
+// the editor's Duplicate button: it copies the quote on screen (saving it first when needed)
+async function qqDuplicate(){
+  var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+  var num = (typeof _qqCurrentNum === 'function') ? _qqCurrentNum() : '';
+  var ok = (typeof showConfirm === 'function') ? await showConfirm('Make a copy of ' + ((num && num !== 'PREVIEW' && num !== 'DRAFT') ? num : 'this quote') + '?\n\nUnsaved changes are saved first. The copy gets a new number and starts as a draft. Revisions, approvals and the customer\'s signature stay with the original.', { title:'Duplicate quote', okLabel:'Duplicate' }) : true;
+  if (!ok) return;
+  if ((!id || (typeof _qqDirty !== 'undefined' && _qqDirty)) && typeof saveQQ === 'function') {
+    await saveQQ();
+    id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+    if (!id || (typeof _qqDirty !== 'undefined' && _qqDirty)) { showToast('Save the quote first — nothing was copied', 'error', 5000); return; }
+  }
+  return dupQuote(id, { confirmed: true });
 }
 
 function viewQuote(id) {

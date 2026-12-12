@@ -1,4 +1,4 @@
-// r464 (Joe 12/12) — internal quote approval before a quote can leave ProBid.
+// r464 (Joe 12/12) — internal quote approval before a quote can leave ProBid. r467: the switch + backup timing per company.
 // Settings → Quoting → "Quote approval": company switch + how the backup comes in ('out' = only when the approver is out,
 // 'both' = approver and backup together). Each person's ⚙ Access screen: [Every quote] [Below margin floor], Approver, Backup.
 // Stored in company_settings.settings_json.quoteApproval (owner / back office only can write it).
@@ -27,9 +27,26 @@
     if (q && q.belowMarginFloor != null) return !!q.belowMarginFloor;
     var s = qaSaved(q); return !!(s && s.belowMarginFloor);
   }
-  // Does this quote need internal approval? (company switch on AND the rep's own rule says so)
+  // r467: the switch + backup timing are PER COMPANY (quoteApproval.companies[code]); the quote's company is its owner_co.
+  // The old one-switch shape (top-level enabled / backupMode) is read until the settings are saved once.
+  function qaCo(q){
+    if (!q) return null;
+    var s = qaSaved(q) || {};
+    return s.ownerCo || q.ownerCo || ((typeof coFromBrand === 'function') ? coFromBrand(q.brand || s.brand) : null) || null;
+  }
+  function qaCoCfg(co){
+    var c = qaCfg();
+    if (c.companies && typeof c.companies === 'object') return (co && c.companies[co]) || {};
+    return { enabled: !!c.enabled, backupMode: c.backupMode === 'both' ? 'both' : 'out' };
+  }
+  function qaCoList(){
+    var reg = (typeof coRegistry === 'function') ? (coRegistry() || []) : [];
+    return reg.map(function(x){ return { code: x.code, name: (typeof coShortName === 'function') ? coShortName(x.code) : (x.short_name || x.name || x.code) }; });
+  }
+  // Does this quote need internal approval? (its company's switch on AND the rep's own rule says so)
   function qaRequired(q){
-    var c = qaCfg(); if (!c.enabled || !q) return false;
+    if (!q) return false;
+    var c = qaCoCfg(qaCo(q)); if (!c.enabled) return false;
     var p = qaPersonCfg(qaRep(q));
     return !!(p.every || (p.belowFloor && qaBelowFloor(q)));
   }
@@ -43,7 +60,7 @@
     var me = _me().id; if (!me) return false;
     var p = qaPersonCfg(qaRep(q));
     if (p.approver && p.approver === me) return true;
-    if (p.backup && p.backup === me && (qaCfg().backupMode === 'both' || !p.approver)) return true;
+    if (p.backup && p.backup === me && (qaCoCfg(qaCo(q)).backupMode === 'both' || !p.approver)) return true;
     return false;   // "backup while the approver is out" is decided by the database (qaCanDecide)
   }
   var _canCache = {};
@@ -231,29 +248,48 @@
     await qaGateOut(q, 'status');
   }, true);
 
-  // ── Settings → Quoting card ──
+  // ── Settings → Quoting card: one row per registered company (r467) ──
   function qaLoadSettingsUI(){
-    var c = qaCfg();
-    var en = document.getElementById('s-qa-enabled'); if (en) en.checked = !!c.enabled;
-    var mode = c.backupMode === 'both' ? 'both' : 'out';
-    document.querySelectorAll('input[name="s-qa-mode"]').forEach(function(r){ r.checked = (r.value === mode); });
+    var host = document.getElementById('qa-co-rows'); if (!host) return;
+    var cos = qaCoList();
+    if (!cos.length) { host.innerHTML = '<div style="font-size:12px;color:#90a4ae">No companies are set up yet.</div>'; return; }
+    host.innerHTML = cos.map(function(co){
+      var c = qaCoCfg(co.code), k = _esc(co.code);
+      return '<div class="qa-co-row" data-co="' + k + '" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #eef2f6">' +
+        '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;min-width:200px"><input type="checkbox" id="s-qa-en-' + k + '"' + (c.enabled ? ' checked' : '') + ' style="width:auto"> ' + _esc(co.name) + ' — approval on</label>' +
+        '<label style="font-size:12px;color:#546e7a">Backup approver gets it ' +
+          '<select id="s-qa-mode-' + k + '" style="padding:4px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px">' +
+            '<option value="out"' + (c.backupMode === 'both' ? '' : ' selected') + '>only when the approver is out</option>' +
+            '<option value="both"' + (c.backupMode === 'both' ? ' selected' : '') + '>at the same time as the approver</option>' +
+          '</select></label></div>';
+    }).join('');
   }
   function saveQuoteApprovalSettings(){
     var s = _db().settings; if (!s) return;
-    var en = document.getElementById('s-qa-enabled');
-    var m = document.querySelector('input[name="s-qa-mode"]:checked');
-    s.quoteApproval = Object.assign({}, s.quoteApproval || {}, { enabled: !!(en && en.checked), backupMode: (m && m.value === 'both') ? 'both' : 'out', people: (s.quoteApproval && s.quoteApproval.people) || {} });
+    var prev = s.quoteApproval || {}, companies = {};
+    // keep companies this screen didn't show (none expected) and fill the shown ones from the screen
+    if (prev.companies && typeof prev.companies === 'object') Object.keys(prev.companies).forEach(function(k){ companies[k] = prev.companies[k]; });
+    qaCoList().forEach(function(co){
+      var en = document.getElementById('s-qa-en-' + co.code), md = document.getElementById('s-qa-mode-' + co.code);
+      if (!en && !md) return;
+      companies[co.code] = { enabled: !!(en && en.checked), backupMode: (md && md.value === 'both') ? 'both' : 'out' };
+    });
+    var next = { companies: companies, people: prev.people || {} };
+    s.quoteApproval = next;   // the old top-level enabled / backupMode are dropped — companies is the one place now
     if (typeof saveDB === 'function') saveDB();
     if (typeof _pushSettingsToSupabase === 'function') _pushSettingsToSupabase();
     _toast('Quote approval saved', 'success');
   }
   // ── ⚙ Access: the person's own approval rule ──
   function qaAccessSectionHTML(uid, people){
-    var p = qaPersonCfg(uid), on = !!qaCfg().enabled;
+    var p = qaPersonCfg(uid), cos = qaCoList();
+    var onCos = cos.filter(function(co){ return qaCoCfg(co.code).enabled; }).map(function(co){ return co.name; });
+    var on = onCos.length > 0;
     var opts = function(sel){ return '<option value="">— none —</option>' + (people || []).filter(function(x){ return x.id !== uid; }).map(function(x){ return '<option value="' + _esc(x.id) + '"' + (x.id === sel ? ' selected' : '') + '>' + _esc(x.full_name || x.email || x.id) + '</option>'; }).join(''); };
     return '<div id="qa-access" style="margin:12px 0 4px;padding:10px 12px;border:1px solid #e0e7ef;border-radius:8px;background:#f8fbff">' +
       '<div style="font-size:11px;font-weight:800;color:#1565c0;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Quote approval</div>' +
-      (on ? '' : '<div style="font-size:12px;color:#e65100;margin-bottom:6px">Quote approval is switched off for the company (Settings → Quoting). These choices take effect when it is on.</div>') +
+      (on ? '<div style="font-size:12px;color:#2e7d32;margin-bottom:6px">Approval is on for: ' + _esc(onCos.join(', ')) + '. These choices apply to this person\'s quotes in those companies.</div>'
+          : '<div style="font-size:12px;color:#e65100;margin-bottom:6px">Quote approval is switched off for every company (Settings → Quoting). These choices take effect where it is on.</div>') +
       '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px">' +
         '<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="qa-every"' + (p.every ? ' checked' : '') + ' style="width:auto"> Every quote needs approval</label>' +
         '<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="qa-floor"' + (p.belowFloor ? ' checked' : '') + ' style="width:auto"> Below margin floor needs approval</label>' +
@@ -262,7 +298,7 @@
         '<label style="font-size:12px;color:#546e7a;flex:1;min-width:180px">Approver<select id="qa-approver" style="display:block;width:100%;margin-top:2px;padding:4px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">' + opts(p.approver) + '</select></label>' +
         '<label style="font-size:12px;color:#546e7a;flex:1;min-width:180px">Backup approver<select id="qa-backup" style="display:block;width:100%;margin-top:2px;padding:4px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">' + opts(p.backup) + '</select></label>' +
       '</div>' +
-      '<div style="font-size:11px;color:#78909c;margin-top:6px">Owners can always approve. The backup gets it ' + (qaCfg().backupMode === 'both' ? 'at the same time as the approver' : 'only when the approver is out (time off or a call-out today)') + ' — set in Settings → Quoting.</div>' +
+      '<div style="font-size:11px;color:#78909c;margin-top:6px">Owners can always approve. When the backup gets it (only when the approver is out, or at the same time) is set per company in Settings → Quoting.</div>' +
     '</div>';
   }
   // returns true when it changed something (and pushed it)
@@ -276,7 +312,7 @@
         (!appr || cur.approverName) && (!bk || cur.backupName)) return false;   // (an older save without names gets them now)
     if ((every || floor) && !appr && !bk) { _toast('Pick an approver (or a backup) for this person, or untick the approval boxes', 'error', 6000); return null; }
     if (appr && bk && appr === bk) { _toast('The approver and the backup must be different people', 'error', 5000); return null; }
-    var cfg = Object.assign({ enabled:false, backupMode:'out' }, s.quoteApproval || {});
+    var cfg = Object.assign({}, s.quoteApproval || {});
     cfg.people = Object.assign({}, cfg.people || {});
     if (!every && !floor && !appr && !bk) delete cfg.people[uid];
     else {
@@ -289,7 +325,7 @@
     return true;
   }
 
-  var api = { qaCfg:qaCfg, qaPersonCfg:qaPersonCfg, qaRequired:qaRequired, qaBlocks:qaBlocks, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
+  var api = { qaCfg:qaCfg, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
               qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
               qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
               qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal };

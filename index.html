@@ -1974,6 +1974,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <button class="btn btn-outline btn-sm" data-action="previewQQ">👁 Preview</button>
       <button class="btn btn-outline btn-sm" data-action="emailQuoteQQ">📧 Email</button>
       <button class="btn btn-outline btn-sm" data-action="saveAsTemplate" title="Save current line items as a reusable template">📐 Save as Template</button>
+      <button class="btn btn-outline btn-sm" data-action="qqDuplicate" title="Make a copy of this quote (new number, starts as a draft)">⧉ Duplicate</button>
       <button data-save-main class="btn btn-primary" data-action="saveQQ">💾 Save Quote</button>
     </div>
   </div>
@@ -5846,10 +5847,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <div class="card ms-full" id="qa-card">
     <div class="card-title">✅ Quote approval</div>
     <p style="font-size:12px;color:#546e7a;margin:-4px 0 12px">Quotes from the people you choose need approval before they can leave ProBid — no Review &amp; Send, no Print / Save as PDF, no approval link until approved. Who needs it, and who approves them, is set on each person's <b>⚙ Access</b> screen (Team → User Login Access). Owners can always approve. Alerts follow <b>Notification Rules</b> (Quote approval).</p>
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px"><input type="checkbox" id="s-qa-enabled" style="width:auto"> Quote approval is on for this company</label>
-    <div style="font-size:12px;font-weight:700;color:#37474f;margin-bottom:4px">When a quote is waiting, the backup approver gets it…</div>
-    <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;margin:0 0 4px"><input type="radio" name="s-qa-mode" id="s-qa-mode-out" value="out" style="width:auto;margin-top:3px"> <span><b>Only when the approver is out</b> — approved time off or a "can't make it in" report today</span></label>
-    <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;margin:0"><input type="radio" name="s-qa-mode" id="s-qa-mode-both" value="both" style="width:auto;margin-top:3px"> <span><b>At the same time as the approver</b> — the first one to act decides</span></label>
+    <div style="font-size:12px;font-weight:700;color:#37474f;margin-bottom:2px">Each company has its own switch. A quote follows the company it belongs to.</div>
+    <div id="qa-co-rows"></div>
   </div>
 
   <!-- ROLE PERMISSIONS EDITOR — Owner only -->
@@ -7238,6 +7237,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
           </div>
           <!-- r373: Company (owning / installing company) — shown only to people in more than one company -->
           <div id="wo-co-wrap" style="display:flex;flex-direction:column;justify-content:flex-end"></div>
+          <!-- r467: the quote (and revision) this work order came from -->
+          <div id="wo-quote-link" style="display:none;flex-direction:column;justify-content:flex-end;font-size:12px"></div>
           <!-- r214: brand (DCC/TCSS) — shown only when a DCC profile is configured; the invoice from this WO inherits it -->
           <div id="wo-brand-row" style="display:none;flex-direction:column;gap:2px">
             <span style="font-size:10px;font-weight:700;color:#6a1b9a;text-transform:uppercase;letter-spacing:.4px">Issue under</span>
@@ -8231,9 +8232,9 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r461"></script>
-<script src="js/quotes.js?v=r466"></script>
-<script src="js/quoteapproval.js?v=r465"></script>
-<script src="js/quoterevisions.js?v=r466"></script>
+<script src="js/quotes.js?v=r467"></script>
+<script src="js/quoteapproval.js?v=r467"></script>
+<script src="js/quoterevisions.js?v=r467"></script>
 <script src="js/sites.js?v=r443"></script>
 <script src="js/leads.js?v=r439"></script>
 <script src="js/techleads.js?v=r399"></script>
@@ -8251,17 +8252,17 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r443"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r466"></script>
+<script src="js/worktracking.js?v=r467"></script>
 <script src="js/payroll.js?v=r453"></script>
 <script src="js/calendar.js?v=r418"></script>
-<script src="js/workorders.js?v=r448"></script>
+<script src="js/workorders.js?v=r467"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r420"></script>
 <script src="js/rfq.js?v=r404"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r422"></script>
-<script src="js/reports.js?v=r464"></script>
+<script src="js/reports.js?v=r467"></script>
 <script src="js/expenses.js?v=r316"></script>
 <script src="js/perdiem.js?v=r404"></script>
 <script src="js/notifrules.js?v=r464"></script>
@@ -8273,7 +8274,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r464"></script>
+  <script src="js/auth.js?v=r467"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9343,8 +9344,8 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r466';          // <-- the number to bump every deploy
-  window.APP_BUILD_DATE = '2026-12-07';  // <-- date of this build (human context)
+  window.APP_BUILD = 'v9 · r467';          // <-- the number to bump every deploy
+  window.APP_BUILD_DATE = '2026-12-12';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
     var withDate = full + ' · ' + window.APP_BUILD_DATE;

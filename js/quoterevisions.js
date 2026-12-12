@@ -3,6 +3,7 @@
 // handed out), and only when the customer proposal changed since the last frozen one (same proposal again = same
 // revision; the send is added to its log). Numbers: Rev 1, Rev 2… per quote, with the date. Stored append-only in
 // quote_revisions by the database function quote_freeze_revision; emailed PDFs in the private 'quote-revisions' bucket.
+// r467: approval + customer signature are recorded on the revision; 'marked' = marked Sent by hand.
 // The proposal prints "Revision: Rev N — Month D, YYYY" and the file is named "… Proposal-Q-#### Rev N YYYY-MM-DD-Customer".
 (function(){
   'use strict';
@@ -28,7 +29,7 @@
     var id = _qid(q); if (!id || typeof _sb === 'undefined' || !_sb) return [];
     if (_loaded[id] && !force) return _cache[id] || [];
     try {
-      var r = await _sb.from('quote_revisions').select('id,rev,created_at,created_name,how,sent_to,total,content_hash,pdf_path,sends').eq('quote_id', id).order('rev', { ascending: false });
+      var r = await _sb.from('quote_revisions').select('id,rev,created_at,created_name,how,sent_to,total,content_hash,pdf_path,sends,approved_name,approved_at,approved_total,signed_at,signed_name').eq('quote_id', id).order('rev', { ascending: false });
       if (r && !r.error) { _cache[id] = r.data || []; _loaded[id] = true; }
     } catch(e){ console.warn('[rev] load', e); }
     return _cache[id] || [];
@@ -61,6 +62,9 @@
   async function qrFreeze(q, how, sentTo, pdfBlob){
     var id = _qid(q); if (!id || typeof _sb === 'undefined' || !_sb) return null;
     try {
+      // r467: the database copies what the approval page shows from the SAVED quote row — make sure the save landed first
+      var _sv = (_db().quotes || []).find(function(x){ return x.id === id; });
+      if (_sv && typeof _pushQuoteToCloud === 'function') { try { await _pushQuoteToCloud(_sv); } catch(_){} }
       await qrLoad(q);
       var cur = qrCurrent(q) || { rev: 1 };
       var path = null;
@@ -99,7 +103,9 @@
     if (!c) { host.innerHTML = ''; return; }
     var txt, cls;
     if (!list.length) { txt = 'Rev 1 · not sent yet'; cls = '#90a4ae'; }
+    else if (c.frozen && c.last && c.last.signed_at) { txt = 'Rev ' + c.rev + ' · signed ' + new Date(c.last.signed_at).toLocaleDateString('en-US', { month:'short', day:'numeric' }) + (c.last.signed_name ? ' by ' + c.last.signed_name : ''); cls = '#1b5e20'; }
     else if (c.frozen) { txt = 'Rev ' + c.rev + ' · went out ' + new Date(c.at).toLocaleDateString('en-US', { month:'short', day:'numeric' }); cls = '#2e7d32'; }
+    else if (list[0] && list[0].signed_at) { txt = 'Rev ' + c.rev + ' · draft — customer signed Rev ' + list[0].rev; cls = '#c62828'; }
     else { txt = 'Rev ' + c.rev + ' · draft (changed since Rev ' + (c.rev - 1) + ')'; cls = '#e65100'; }
     host.innerHTML = '<span style="font-size:12px;font-weight:800;color:' + cls + ';border:1px solid ' + cls + ';border-radius:12px;padding:2px 9px;background:#fff">' + txt + '</span>' +
       (list.length ? ' <button type="button" class="btn btn-ghost btn-sm" data-action="qrOpenList" style="padding:2px 8px;font-size:12px">🕘 Revisions (' + list.length + ')</button>' : '');
@@ -109,11 +115,15 @@
   async function qrOpenList(qidArg){
     var q = qidArg ? { id: qidArg } : _editorQuote(); if (!q || !q.id) return;
     var list = await qrLoad(q, true);
-    var howWord = function(h){ return h === 'email' ? 'Emailed' : h === 'print' ? 'Printed / PDF' : h === 'link' ? 'Approval link' : h; };
+    var howWord = function(h){ return h === 'email' ? 'Emailed' : h === 'print' ? 'Printed / PDF' : h === 'link' ? 'Approval link' : h === 'marked' ? 'Marked Sent' : h; };
+    var _when = function(t){ try { return new Date(t).toLocaleString([], { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }); } catch(e){ return ''; } };
     var rows = list.map(function(r){
       var sends = (r.sends || []).map(function(s){ return '<div style="font-size:12px;color:#607d8b">' + _esc(howWord(s.how)) + (s.to ? ' to ' + _esc(s.to) : '') + ' · ' + _esc(new Date(s.at).toLocaleString([], { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })) + (s.by ? ' · ' + _esc(s.by) : '') + '</div>'; }).join('');
       return '<div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #eceff1">' +
-        '<div><div style="font-weight:800;color:#0d1b2a">Rev ' + r.rev + ' — ' + _esc(_long(r.created_at)) + ' · ' + _esc(_fmt(r.total)) + '</div>' + sends + '</div>' +
+        '<div><div style="font-weight:800;color:#0d1b2a">Rev ' + r.rev + ' — ' + _esc(_long(r.created_at)) + ' · ' + _esc(_fmt(r.total)) + '</div>' +
+          (r.approved_name ? '<div style="font-size:12px;color:#2e7d32;font-weight:700">✅ Approved by ' + _esc(r.approved_name) + (r.approved_at ? ' · ' + _esc(_when(r.approved_at)) : '') + (r.approved_total != null ? ' at ' + _esc(_fmt(r.approved_total)) : '') + '</div>' : '') +
+          (r.signed_at ? '<div style="font-size:12px;color:#1b5e20;font-weight:800">✍️ Customer signed' + (r.signed_name ? ' — ' + _esc(r.signed_name) : '') + ' · ' + _esc(_when(r.signed_at)) + '</div>' : '') +
+          sends + '</div>' +
         '<div style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap">' +
           '<button class="btn btn-outline btn-sm" data-action="qrOpenRev" data-id="' + _esc(r.id) + '">Open</button>' +
           (r.pdf_path ? '<button class="btn btn-outline btn-sm" data-action="qrOpenPdf" data-id="' + _esc(r.id) + '">PDF</button>' : '') +

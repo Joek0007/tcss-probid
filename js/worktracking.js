@@ -9351,6 +9351,7 @@ document.addEventListener('click', function(e) {
     case 'clearTlibSearch':         clearTlibSearch(); break;
     case 'editQuote': editQuote(id); break;
     case 'dupQuote': dupQuote(id); break;
+    case 'qqDuplicate': if(typeof qqDuplicate==='function') qqDuplicate(); break;   // r467
     case 'viewQuote': viewQuote(id); break;
     case 'deleteQuote': deleteQuote(id); break;
     case 'copyPortalLink': copyPortalLink(id); break;

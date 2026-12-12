@@ -458,7 +458,8 @@ async function loadPortal() {
     }
 
     // Populate quote fields
-    setText('q-num', data.quote_number || '');
+    // r467: the page shows the revision that went out; the signature is tied to it
+    setText('q-num', (data.quote_number || '') + (data.rev ? ' · Rev ' + data.rev : ''));
     setText('q-jobname', data.job_name || data.name || '');
     setText('q-customer', data.customer_name || '');
     setText('q-date', fmtDate(data.quote_date));
@@ -685,7 +686,7 @@ function _renderReceipt(name, method, png, iso, device){
       '<dt>Signed</dt><dd>'+escHtml(when)+'</dd>' +
       '<dt>Method</dt><dd>'+(method==='draw'?'Drawn signature':'Typed signature')+'</dd>' +
       '<dt>Device</dt><dd>'+escHtml(device)+'</dd>' +
-      '<dt>Proposal</dt><dd>'+escHtml((_quoteData&&_quoteData.quote_number)||'')+'</dd>';
+      '<dt>Proposal</dt><dd>'+escHtml(((_quoteData&&_quoteData.quote_number)||'') + ((_quoteData&&_quoteData.rev) ? ' — Revision ' + _quoteData.rev + (_quoteData.rev_date ? ' (' + new Date(_quoteData.rev_date).toLocaleDateString('en-US',{dateStyle:'long'}) + ')' : '') : ''))+'</dd>';
   }
 }
 
@@ -711,7 +712,7 @@ async function approveQuote() {
     // r338: one database call does both — flips the quote and saves the signature record (best-effort inside),
     // matched by the link's token. The total recorded is the quote's own total, read on the server.
     var upd = await sb.rpc('portal_approve', { p_token: _portalToken, p_name: name, p_method: method,
-      p_device: device, p_png: png, p_consent_text: CONSENT_TEXT });
+      p_device: device, p_png: png, p_consent_text: CONSENT_TEXT, p_rev_id: (_quoteData && _quoteData.rev_id) || null });
     if (upd.error) throw upd.error;
     if (!upd.data || !upd.data.ok) throw new Error('approval not saved');
 
@@ -722,6 +723,7 @@ async function approveQuote() {
   } catch(e) {
     console.error('Approval error:', e);
     btn.disabled = false; btn.textContent = '✅ Approve & Sign Proposal';
+    if (e && /updated after you opened it/i.test(String(e.message || ''))) { alert(e.message); location.reload(); return; }   // r467: a newer revision went out
     alert('There was an error saving your approval. Please try again or contact ' + (companyName || 'the sender') + ' directly.');
   }
 }

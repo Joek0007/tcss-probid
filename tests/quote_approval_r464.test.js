@@ -39,7 +39,7 @@ ok('state changes only through the database functions', /rpc\('quote_request_app
 ok('send back needs a note', /Add a note saying what to change/.test(QA));
 ok('three default rules through the one engine, seeded once (v14)', /module:'qapproval', event:'status', status:'pending'/.test(N) && /status:'approved'/.test(N) && /module:'qapproval', event:'status', status:'returned'/.test(N) && /notifDefaultsSeededV\)>=14\)/.test(N));
 ok('bell / email link opens the quote with the bar', /qapproval: \{ page:'qq',\s+opener:F\('qaOpenFromNotif'\) \}/.test(W));
-ok('Settings card: company switch + backup rule, saved by the one Save Settings', /id="s-qa-enabled"/.test(H) && /id="s-qa-mode-out" value="out"/.test(H) && /id="s-qa-mode-both" value="both"/.test(H) && /key:'qa',[^\n]*save:'saveQuoteApprovalSettings'/.test(S));
+ok('Settings card: company switch + backup rule, saved by the one Save Settings (r467: one row per company)', /<div id="qa-co-rows">/.test(H) && /id="s-qa-en-' \+ k/.test(QA) && /id="s-qa-mode-' \+ k/.test(QA) && /key:'qa',[^\n]*save:'saveQuoteApprovalSettings'/.test(S));
 ok('⚙ Access: two toggles side by side + approver + backup', /id="qa-every"/.test(QA) && /id="qa-floor"/.test(QA) && /id="qa-approver"/.test(QA) && /id="qa-backup"/.test(QA) && /qa-access-slot/.test(Q) && /qaAccessSave\(uid\)/.test(Q));
 ok('the old PIN "Manager Approval" module and card are gone', !/id="ma-card"/.test(H) && !/manager-approval/.test(H) && !/installGates/.test(H));
 ok('customer approval page says "not ready yet" for a blocked quote', /if \(data\.blocked\)/.test(P));

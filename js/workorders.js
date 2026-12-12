@@ -1581,6 +1581,7 @@ function openWorkOrder(id) {
     return (typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS';
   })());
   if(typeof coMountPicker==='function') coMountPicker('wo-co-wrap','wo-co', wo.ownerCo || coInstaller());   // r373
+  woRenderQuoteLink(wo);   // r467
 
   // Populate contacts for this customer
   _populateWOContacts(wo.customerId, wo.contactId);
@@ -5720,4 +5721,18 @@ function _woNotesPrintHTML(wo){
   }).join('');
   var earlier = list.filter(function(n){ return n.earlier; }).map(function(n){ return _woNoteBodyHTML(n.body); }).join('<br>') || (old ? _woNoteBodyHTML(old) : '');
   return '<div class="section"><h2>Notes</h2><div class="desc-box">'+rows+(earlier ? '<div style="margin-top:6px;color:#666"><i>Earlier notes:</i><br>'+earlier+'</div>' : '')+'</div></div>';
+}
+
+// r467: "From quote Q-#### · Rev N (signed …)" on the work order — the revision is linked by the database (the signed
+// revision, else the latest when the work order was made). Opens the frozen copy of that revision.
+function woRenderQuoteLink(wo){
+  var el = document.getElementById('wo-quote-link'); if (!el) return;
+  var q = (wo && wo.quoteId) ? (DB.quotes||[]).find(function(x){ return String(x.id) === String(wo.quoteId); }) : null;
+  var num = (q && q.num) || (wo && wo.quoteNumber) || '';
+  if (!wo || !wo.quoteId || !num) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  var e = (typeof escHtml === 'function') ? escHtml : function(t){ return String(t); };
+  el.style.display = 'flex';
+  el.innerHTML = '<span style="font-size:10px;font-weight:700;color:#455a64;text-transform:uppercase;letter-spacing:.4px">From quote</span>' +
+    '<span style="font-weight:700;color:#1565c0">' + e(num) + (wo.quoteRev ? ' · Rev ' + e(wo.quoteRev) : '') +
+    (wo.quoteRevId ? ' <button type="button" class="btn btn-ghost btn-sm" data-action="qrOpenRev" data-id="' + e(wo.quoteRevId) + '" style="padding:0 6px;font-size:11px">Open</button>' : '') + '</span>';
 }

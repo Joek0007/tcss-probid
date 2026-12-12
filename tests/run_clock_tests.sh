@@ -185,3 +185,4 @@ echo "── r463 labor rate note ──"; node tests/labor_rate_note_r463.test.
 echo "── r464 quote approval ──"; node tests/quote_approval_r464.test.js
 echo "── r465 quote approval fixes ──"; node tests/quote_approval_fixes_r465.test.js
 echo "── r466 quote revisions ──"; node tests/quote_revisions_r466.test.js
+echo "── r467 approval per company · revisions signed · duplicate ──"; node tests/quote_r467.test.js

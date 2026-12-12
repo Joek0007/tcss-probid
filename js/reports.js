@@ -157,8 +157,14 @@ function qqStage4Init(){
         showToast('Complete required fields and pricing checks first.','error'); return;
       }
       if (stage === 'ready') {
+        // r467: "Send Quote" marks it Sent AND saves — the save passes the approval gate and freezes the revision
+        // (before, it only flipped the dropdown and skipped the approval gate)
         if (statusEl) statusEl.value = 'sent';
         if (fuEl && !fuEl.value) fuEl.value = calcFollowupDate(dt);
+        if (typeof saveQQ === 'function') {
+          saveQQ().then(function(){ updateQQStage3UI(); qqStage4Init(); });
+          return;
+        }
       } else if (stage === 'sent') {
         if (fuEl && !fuEl.value) fuEl.value = calcFollowupDate(dt);
         if (statusEl) statusEl.value = 'followup';
