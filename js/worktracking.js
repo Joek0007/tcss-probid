@@ -9355,6 +9355,10 @@ document.addEventListener('click', function(e) {
     case 'deleteQuote': deleteQuote(id); break;
     case 'copyPortalLink': copyPortalLink(id); break;
     case 'qaRequest': if(typeof qaRequest==='function') qaRequest(); break;   // r464
+    case 'qrOpenList': if(typeof qrOpenList==='function') qrOpenList(); break;   // r466
+    case 'qrCloseList': if(typeof qrCloseList==='function') qrCloseList(); break;
+    case 'qrOpenRev': if(typeof qrOpenRev==='function') qrOpenRev(id); break;
+    case 'qrOpenPdf': if(typeof qrOpenPdf==='function') qrOpenPdf(id); break;
     case 'qaApprove': if(typeof qaDecide==='function') qaDecide('approved'); break;
     case 'qaReturn':  if(typeof qaDecide==='function') qaDecide('returned'); break;
     case 'refreshQuotes': if(typeof loadEmailEvents==='function') loadEmailEvents(true); renderQuotes(); break;

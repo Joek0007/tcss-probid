@@ -573,6 +573,7 @@ function calcTotals() {
   setEl('ps-lh', (totalLaborHours.toFixed(2)) + ' hrs');
   setEl('ps-ls', fmt(laborSell));
   try { if (typeof qaRenderBar === 'function') { clearTimeout(window._qaBarT); window._qaBarT = setTimeout(qaRenderBar, 250); } } catch(_){}   // r464
+  try { if (typeof qrRenderChipSoon === 'function') qrRenderChipSoon(); } catch(_){}   // r466
   try { var _lrn = document.getElementById('ps-ls-rate'); if (_lrn) _lrn.textContent = laborRateNote(laborSell, totalLaborHours, getLaborRate()); } catch(_){}   // r463
   setEl('ps-tc', fmt(totalCost));
   setEl('ps-sbt', fmt(sellBeforeTax));
@@ -1747,7 +1748,8 @@ function _proposalFileBase(q){
   q = q || {};
   var b = _brandFor(q);
   var tag = String(b.cabbr || b.cname || '').replace(/[\\\/:*?"<>|]+/g,'').replace(/\s+/g,' ').trim();
-  var base = 'Proposal-' + (q.num||'') + '-' + (q.cn||'').replace(/[^a-zA-Z0-9]/g,'-');
+  var _rs = (typeof qrFileSuffix === 'function') ? qrFileSuffix(q) : '';   // r466: " Rev 2 2026-12-12"
+  var base = 'Proposal-' + (q.num||'') + _rs + '-' + (q.cn||'').replace(/[^a-zA-Z0-9]/g,'-');
   return tag ? (tag + ' ' + base) : base;
 }
 window._proposalFileBase=_proposalFileBase;
@@ -1988,6 +1990,7 @@ function quotePreSendCheck(q, html){
 }
 async function _quoteCheckBeforeOut(q, action){
   if (typeof qaGateOut === 'function' && !(await qaGateOut(q, action))) return false;   // r464: internal approval first
+  if (typeof qrLoad === 'function') { try { await qrLoad(q); } catch(_){} }   // r466: know the revision before the proposal is built
   try {
     var issues = quotePreSendCheck(q, buildPrintHTML(q, 'client'));
     if (!issues.length) return true;
@@ -2526,6 +2529,7 @@ table{font-size:12.5px}
   '<div class="prop-doc-num">PROPOSAL ' + escHtml(q.num||'') + '</div>' +
   '<div>Date: ' + quoteDate + '</div>' +
   '<div>Valid Until: ' + escHtml(validUntil) + '</div>' +
+  ((typeof qrLabel === 'function') ? qrLabel(q) : '') +   // r466: "Revision: Rev N — date"
   (uname ? '<div>Prepared by: ' + escHtml(uname) + (utitle ? ' — ' + escHtml(utitle) : '') + '</div>' : '') +
   (uphone ? '<div>' + escHtml(uphone) + '</div>' : '') +
   (uemail ? '<div>' + escHtml(uemail) + '</div>' : '') +
@@ -2940,6 +2944,7 @@ table{font-size:12.5px}
   w.document.title = filename;
   // r455: letter page, 0.5in sides → 7.5in wide; 11in − 0.5in − 0.6in margins → 9.9in (950px) tall
   setTimeout(function(){ try { _pbFitSections(w.document, 950, '7.5in'); } catch(e){} w.focus(); w.print(); }, 600);
+  if (typeof qrFreeze === 'function') qrFreeze(q, 'print', '');   // r466: printed / saved as PDF for the customer → freeze this revision
 }
 
 function printInternal() {
@@ -3618,6 +3623,7 @@ async function sendQuoteConfirmed(){
       var stEl = document.getElementById('qq-status');
       if (stEl && (stEl.value==='draft' || stEl.value==='followup' || stEl.value==='review')) stEl.value='sent';
       closeEmailQuoteModal();
+      if (typeof qrFreeze === 'function') qrFreeze(_savedQuote || q, 'email', allTo, pdfBlob);   // r466: freeze this revision with the PDF that went out
     } else {
       showToast('Mailgun error: '+(data.message||('Status '+res.status)),'error',6000);
       console.error('[Mailgun quote]',data);
@@ -4153,6 +4159,7 @@ async function copyPortalLink(id) {
   var q = DB.quotes.find(function(x){ return x.id === id; });
   if (!q) { showToast('Quote not found', 'error'); return; }
   if (typeof qaGateOut === 'function' && !(await qaGateOut(q, 'link'))) return;   // r464: no approval link until approved
+  if (typeof qrFreeze === 'function') { try { await qrLoad(q); } catch(_){} qrFreeze(q, 'link', q.em || ''); }   // r466: the customer gets this version
 
   // r86: single source of truth for token generation + persistence (local mirror + cloud write),
   // so the link this builds is always backed by a resolvable row.
