@@ -473,6 +473,17 @@ function qLinePerUnitLabor(item, stdRate){
   var flat = parseFloat(item && item.flatLabor) || 0;    // flat labor $ is PER UNIT (Joe: ×qty)
   return lh * qLineEffRate(item, stdRate) + flat;
 }
+// r463 (Joe 12/12): show HOW labor sell was reached — "2.00 hrs × $105/hr". When lines use other rates
+// (overtime, custom, flat $), say so instead of implying one rate.
+function laborRateNote(laborSell, hrs, stdRate){
+  hrs = parseFloat(hrs) || 0; laborSell = parseFloat(laborSell) || 0; stdRate = parseFloat(stdRate) || 0;
+  if (hrs <= 0 || stdRate <= 0) return '';
+  var m = function(n){ return '$' + (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: (n % 1 ? 2 : 0), maximumFractionDigits: 2 }); };
+  var avg = laborSell / hrs;
+  if (Math.abs(avg - stdRate) < 0.01) return hrs.toFixed(2) + ' hrs × ' + m(stdRate) + '/hr';
+  return hrs.toFixed(2) + ' hrs · base ' + m(stdRate) + '/hr, mixed rates (avg ' + m(avg) + '/hr)';
+}
+if (typeof window !== 'undefined') window.laborRateNote = laborRateNote;
 function qLineLabor(item, stdRate){
   var qty = parseFloat(item && item.qty); if (isNaN(qty)) qty = 0;
   return qty * qLinePerUnitLabor(item, stdRate);
@@ -561,6 +572,7 @@ function calcTotals() {
   setEl('ps-pd', pdCost > 0 ? fmt(pdCost) : '$0.00');
   setEl('ps-lh', (totalLaborHours.toFixed(2)) + ' hrs');
   setEl('ps-ls', fmt(laborSell));
+  try { var _lrn = document.getElementById('ps-ls-rate'); if (_lrn) _lrn.textContent = laborRateNote(laborSell, totalLaborHours, getLaborRate()); } catch(_){}   // r463
   setEl('ps-tc', fmt(totalCost));
   setEl('ps-sbt', fmt(sellBeforeTax));
   setEl('ps-ms', fmt(materialSell));
@@ -2399,7 +2411,7 @@ function buildPrintHTML(q, mode) {
       pdHtml += '<tr><td style="padding-left:12px;color:#7e57c2">After ' + ((DB.settings.perDiemMarkup||0)) + '% markup</td><td style="text-align:right;font-weight:700;color:#4527a0">' + fmt(q.perDiemCost||0) + '</td></tr>';
     }
 
-    return '<div style="background:#fff3cd;border:1px solid #ffc107;padding:14px;border-radius:6px;margin:18px 0"><h4 style="color:#856404;margin-bottom:10px;font-size:13px;text-transform:uppercase">INTERNAL PRICING ANALYSIS — NOT FOR CLIENT DISTRIBUTION</h4><table style="width:100%;font-size:12px"><tbody><tr><td>Material / Equipment Cost</td><td style="text-align:right;font-weight:600">' + fmt(q.totalMaterialCost||0) + '</td></tr><tr><td>Labor Hours (Estimated)</td><td style="text-align:right">' + ((q.totalLaborHours||0).toFixed(2)) + ' hrs</td></tr><tr><td>Labor Sell (' + fmt(q.laborRate||100) + '/hr)</td><td style="text-align:right">' + fmt(q.laborSell||0) + '</td></tr>' + eqHtml + pdHtml + '<tr><td>Total True Cost</td><td style="text-align:right;font-weight:700;border-top:1px solid #ccc;padding-top:4px">' + fmt(q.totalCost||0) + '</td></tr><tr><td>Target Margin</td><td style="text-align:right">' + pct(q.targetMargin||35) + '</td></tr><tr><td>Achieved Margin</td><td style="text-align:right;font-weight:700;color:' + (q.achievedMargin>=35?'#2e7d32':q.achievedMargin>=25?'#e65100':'#c62828') + '">' + pct(q.achievedMargin||0) + '</td></tr><tr><td>Pricing Health</td><td style="text-align:right;font-weight:700">' + (q.pricingHealth||'N/A') + '</td></tr>' + floorHtml + permitHtml + '</tbody></table></div>';
+    return '<div style="background:#fff3cd;border:1px solid #ffc107;padding:14px;border-radius:6px;margin:18px 0"><h4 style="color:#856404;margin-bottom:10px;font-size:13px;text-transform:uppercase">INTERNAL PRICING ANALYSIS — NOT FOR CLIENT DISTRIBUTION</h4><table style="width:100%;font-size:12px"><tbody><tr><td>Material / Equipment Cost</td><td style="text-align:right;font-weight:600">' + fmt(q.totalMaterialCost||0) + '</td></tr><tr><td>Labor Hours (Estimated)</td><td style="text-align:right">' + ((q.totalLaborHours||0).toFixed(2)) + ' hrs</td></tr><tr><td>Labor Sell (' + escHtml(laborRateNote(q.laborSell, q.totalLaborHours, q.laborRate) || (fmt(q.laborRate||0) + '/hr')) + ')</td><td style="text-align:right">' + fmt(q.laborSell||0) + '</td></tr>' + eqHtml + pdHtml + '<tr><td>Total True Cost</td><td style="text-align:right;font-weight:700;border-top:1px solid #ccc;padding-top:4px">' + fmt(q.totalCost||0) + '</td></tr><tr><td>Target Margin</td><td style="text-align:right">' + pct(q.targetMargin||35) + '</td></tr><tr><td>Achieved Margin</td><td style="text-align:right;font-weight:700;color:' + (q.achievedMargin>=35?'#2e7d32':q.achievedMargin>=25?'#e65100':'#c62828') + '">' + pct(q.achievedMargin||0) + '</td></tr><tr><td>Pricing Health</td><td style="text-align:right;font-weight:700">' + (q.pricingHealth||'N/A') + '</td></tr>' + floorHtml + permitHtml + '</tbody></table></div>';
   }
 
   const validUntil = q.vu ? calDate(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}) : 'Upon request';
@@ -3732,7 +3744,7 @@ function viewQuote(id) {
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:13px">' +
     '<div><div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e0e0e0"><span>Material Cost</span><span>' + fmt(q.totalMaterialCost||0) + '</span></div>' +
     '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e0e0e0"><span>Labor Hours</span><span>' + ((q.totalLaborHours||0).toFixed(2)) + ' hrs</span></div>' +
-    '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e0e0e0"><span>Labor Sell</span><span>' + fmt(q.laborSell||0) + '</span></div>' +
+    '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e0e0e0"><span>Labor Sell' + (laborRateNote(q.laborSell, q.totalLaborHours, q.laborRate) ? ' <span style="color:#78909c;font-size:12px">(' + escHtml(laborRateNote(q.laborSell, q.totalLaborHours, q.laborRate)) + ')</span>' : '') + '</span><span>' + fmt(q.laborSell||0) + '</span></div>' +   // r463
     '<div style="display:flex;justify-content:space-between;padding:4px 0;font-weight:700"><span>Total True Cost</span><span>' + fmt(q.totalCost||0) + '</span></div></div>' +
     '<div><div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e0e0e0"><span>Target Margin</span><span>' + pct(q.targetMargin||35) + '</span></div>' +
     '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e0e0e0"><span>Achieved Margin</span><span style="font-weight:700;color:' + healthColor + '">' + pct(q.achievedMargin||0) + '</span></div>' +
