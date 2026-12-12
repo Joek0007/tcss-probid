@@ -180,3 +180,4 @@ echo "── r456 comment lines ──"; node tests/comment_lines_r456.test.js
 echo "── r460 comment lines one way ──"; node tests/comment_line_one_way_r460.test.js
 echo "── r458 comment line focus + Enter ──"; node tests/comment_line_focus_enter_r458.test.js
 echo "── r461 proposal Reply-To + BCC ──"; node tests/proposal_reply_rep_bcc_r461.test.js
+echo "── r462 DCC proposals from address ──"; node tests/dcc_quote_from_r462.test.js

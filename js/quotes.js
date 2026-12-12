@@ -1716,6 +1716,7 @@ function _brandFor(q){
       ctag:  (d.ctag!=null&&d.ctag!=='')?d.ctag:(s.ctag||''),
       logoDataUrl: d.logoDataUrl || null,
       cabbr: (d.cabbr!=null&&d.cabbr!=='')?d.cabbr:'',   // r312: short name for file names (Settings → DCC Brand)
+      qfrom: String(d.qfrom||'').trim(),   // r462: DCC proposals' own sending address (Settings → DCC Brand)
       _isDCC: true
     };
   }
@@ -3343,6 +3344,12 @@ function _meSender(){
 // r461 (Joe 12/12): a reply to a proposal goes to the QUOTE's sales rep (the person on the proposal), like most companies.
 // Rep email = the Team list entry printed on the proposal (_quoteRepContact). No usable rep email → the old rule
 // (DCC quote → the DCC company email, otherwise the sending address).
+// r462: the address a DCC proposal is sent from — Settings → DCC Brand "DCC proposals send from" when it is on the
+// verified sending domain (Mailgun sends only from that domain), else the normal Proposals From address.
+function _dccQuoteFrom(qb, mc){
+  var a = String((qb && qb.qfrom) || '').trim();
+  return (a && mc && mc.isCompanyAddress(a)) ? a : (mc ? mc.quoteAddr : '');
+}
 function _proposalReplyTo(q, fromAddr, qb){
   var r = '';
   try { r = String((_quoteRepContact(q) || {}).email || '').trim(); } catch(_){}
@@ -3403,7 +3410,7 @@ function openEmailQuoteModal(q){
   // DCC: keep the verified Mailgun sending address (DCC has no verified domain), show the DCC NAME,
   // and replies route to the DCC email (set as Reply-To at send). TCSS: logged-in user's @tcss.com.
   var _me0 = _meSender();   // r411: the signed-in person sends it (was the company-wide Settings name/email)
-  var fromAddr = _qb0._isDCC ? _mgAddr0
+  var fromAddr = _qb0._isDCC ? _dccQuoteFrom(_qb0, mailCfg())   // r462
                : ((_me0.email && mailCfg().isCompanyAddress(_me0.email)) ? _me0.email : _mgAddr0);   // r360: company domain from Settings
   var fromName = _qb0._isDCC ? (_qb0.cname || 'DCC') : (_me0.name || s.cname || coLabel());   // r360 / r411
   var _replyShow = _proposalReplyTo(q, fromAddr, _qb0);   // r461: the quote's sales rep
@@ -3488,7 +3495,7 @@ async function sendQuoteConfirmed(){
     var _mcQ = mailCfg(); if (_mcQ.missing) { showToast(_mcQ.missing,'error',6000); if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send Proposal'; } return; }   // r360
     var _mgAddrS = _mcQ.quoteAddr;
     var _meS = _meSender();   // r411: the signed-in person sends it
-    var fromAddr = _qb._isDCC ? _mgAddrS
+    var fromAddr = _qb._isDCC ? _dccQuoteFrom(_qb, _mcQ)   // r462
                  : ((_meS.email && _mcQ.isCompanyAddress(_meS.email)) ? _meS.email : _mgAddrS);   // r360
     var fromName = _qb._isDCC ? (_qb.cname || 'DCC') : (_meS.name || s.cname || coLabel());   // r360 / r411
     var fromHdr  = fromName + ' <' + fromAddr + '>';
