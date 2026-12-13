@@ -1784,7 +1784,12 @@ function renderDash() {
   // Active jobs
   // jobs = active work orders (finished states already excluded). "Active" here = work has started
   // (anything past the brand-new state), so the tile reflects jobs actually being worked.
-  var activeJobs = jobs.filter(function(j){ return (j.status||'').toLowerCase().indexOf('new')<0; });
+  // r486: by the status flags (Settings → Work Orders), never by name — "underway" = open and past Not started
+  // (the old test dropped any status containing "new"). Label says so.
+  var activeJobs = jobs.filter(function(j){
+    var d = (typeof _getWOStatusDef==='function') ? _getWOStatusDef(j.status) : null;
+    return d ? (d.open && !d.notStarted) : true;
+  });
   setT('ds-active-jobs', activeJobs.length);
 
   // Clocked in today
@@ -1830,10 +1835,11 @@ function renderDash() {
   setT('ds-flags', openFlags);
 
   // Open WOs
+  // r486: the status's own "open" flag (the same rule as the Work Orders list and the field clock). The old
+  // name blacklist counted every "Invoice Sent" and "No Charge" WO as open (Joe 12/13: 471 shown, 41 really open).
   var openWOs  = workOrders.filter(function(w){
     if (w.deleted) return false;
-    var s=(w.status||'').toLowerCase();
-    return s.indexOf('billed')<0 && s.indexOf('void')<0 && s.indexOf('closed')<0 && s.indexOf('complete')<0 && s.indexOf('invoiced')<0;
+    return (typeof _getWOStatusDef==='function') ? !!_getWOStatusDef(w.status).open : true;
   });
   var urgentWO = workOrders.filter(function(w){ return !w.deleted&&w.status==='urgent'; }).length;
   var woTile = document.getElementById('ds-wo-tile');

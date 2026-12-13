@@ -197,3 +197,4 @@ echo "── r479 ──"; node tests/proposal_filename_r479.test.js
 echo "── r484 ──"; node tests/settings_merge_only_r484.test.js
 echo "── r484 expenses ──"; node tests/expenses_parallel_load_r484.test.js
 echo "── r485 ──"; node tests/settings_field_paths_r485.test.js
+echo "── r486 ──"; node tests/dash_open_wo_tiles_r486.test.js
