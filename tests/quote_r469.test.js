@@ -30,5 +30,5 @@ if (fs.existsSync(sqlp)) { const sql=fs.readFileSync(sqlp,'utf8');
   ok('DB keeps a blocked quote out of Sent / Approved / Won (app only) and logs it', /current_user <> 'authenticated' then return new/.test(sql) && /new\.status := old\.status/.test(sql) && /'perm_guard_kept', 'quote'/.test(sql));
   ok('letterhead from the companies registry, kept in the frozen revision copy', /'letterhead', nullif\(q\.quote_extras->>'brand',''\)/.test(sql) && /from public\.companies where code = v_lh/.test(sql));
 } else console.log('  (SQL file not in this copy — database checks skipped)');
-ok('versions bumped', /SHELL_VERSION = 'r469'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r469'/.test(H) && ['quoteapproval','reports','worktracking','crm'].every(f=>new RegExp('js/'+f+'\\.js\\?v=r469').test(H)));
+ok('versions bumped', /SHELL_VERSION = 'r4[67][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[67][0-9]'/.test(H) && ['quoteapproval','reports','worktracking','crm'].every(f=>new RegExp('js/'+f+'\\.js\\?v=r4[67][0-9]').test(H)));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);

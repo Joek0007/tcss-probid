@@ -187,3 +187,4 @@ echo "── r465 quote approval fixes ──"; node tests/quote_approval_fixes_
 echo "── r466 quote revisions ──"; node tests/quote_revisions_r466.test.js
 echo "── r467 approval per company · revisions signed · duplicate ──"; node tests/quote_r467.test.js
 echo "── r469 convert gate · out guard · letterhead · waiting on me ──"; node tests/quote_r469.test.js
+echo "── r470 gate acts on its quote · card refresh · signed convert ──"; node tests/quote_r470.test.js

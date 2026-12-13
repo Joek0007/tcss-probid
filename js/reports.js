@@ -730,7 +730,9 @@ function renderQuotes() {
     const fuBadge = (!_crFlag && isFollowupDue(q)) ? '<span class="followup-due'+(isFollowupOverdue(q)?' followup-overdue':'')+'" style="margin-left:4px">'+(isFollowupOverdue(q)?'Overdue':'Follow-Up')+'</span>' : '';
     const pr = getQuotePriority(q);
     const prColor = pr.tone==='critical'?'#c62828':pr.tone==='high'?'#e65100':pr.tone==='needswork'?'#e65100':pr.tone==='ready'?'#2e7d32':'#607d8b';
-    var canConvert = q.status!=='approved' && q.status!=='declined';
+    // r470: a quote the customer signed online is Won but may have no work order yet — it can still be converted
+    // (same rule as the Needs Action card); any other Won / Lost quote is done
+    var canConvert = q.status!=='declined' && (q.status!=='approved' || (q.approval && q.approval.status==='approved' && !_woExistsForQuote(q.id, q.num, DB.workOrders)));
     // Aging: days old (from sent date for sent quotes, else created), color-coded, with a row accent.
     var ageInfo = getQuoteAgeInfo(q);
     var ageColor = quoteAgeColor(ageInfo.days, q.status);

@@ -109,8 +109,10 @@
       if (canDecide && !changed) opts.push({ key:'approve', label:'Approve now', cls:'btn-primary' });
       else if (ia.state !== 'pending' || changed) opts.push({ key:'request', label:'Request approval', cls:'btn-primary' });
       var k = (typeof showChoice === 'function') ? await showChoice('Needs approval', 'This quote can\'t be ' + what + ' yet. ' + why, opts) : 'close';
-      if (k === 'approve') { var ok = await qaDecide('approved'); return !!ok && !qaBlocks(q); }
-      if (k === 'request') await qaRequest();
+      // r470: act on THIS quote (the gate also runs from the Quotes list / dashboard, where the editor may hold another quote)
+      var _gid = (qaSaved(q) || {}).id || q.id || null;
+      if (k === 'approve') { var ok = await qaDecide('approved', _gid); return !!ok && !qaBlocks(qaSaved(q) || q); }
+      if (k === 'request') await qaRequest(_gid);
       return false;
     } catch(e){ console.warn('[qa] gate', e); return false; }   // when unsure, keep it in
   }
@@ -187,9 +189,11 @@
              total: row.ia_total != null ? _num(row.ia_total) : null };
   }
 
-  async function qaRequest(){
-    if (typeof saveQQ === 'function') { var dirty = (typeof _qqDirty !== 'undefined' && _qqDirty) || !(typeof _qqCurrentId === 'function' && _qqCurrentId()); if (dirty) await saveQQ(); }
-    var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+  async function qaRequest(qidArg){
+    var _ed = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+    var _useEd = !qidArg || qidArg === _ed;   // r470: a quote named by the caller that isn't the one open in the editor
+    if (_useEd && typeof saveQQ === 'function') { var dirty = (typeof _qqDirty !== 'undefined' && _qqDirty) || !_ed; if (dirty) await saveQQ(); }
+    var id = _useEd ? ((typeof _qqCurrentId === 'function') ? _qqCurrentId() : null) : qidArg;
     if (!id) { _toast('Save the quote first', 'error'); return false; }
     // the save must have reached the cloud (the database decides on the saved price and rep)
     if (typeof _pushQuoteToCloud === 'function') { try { var sq = (_db().quotes || []).find(function(x){ return x.id === id; }); if (sq) await _pushQuoteToCloud(sq); } catch(e){} }
@@ -200,11 +204,11 @@
       if (r && r.error) { _toast(r.error.message || 'Could not request approval', 'error', 6000); return false; }
       await _refreshIA(id);
       var to = r && r.data && r.data.to; _toast('Sent for approval' + (to && _pname(to) ? ' to ' + _pname(to) : '') + ' ✓', 'success', 4500);
-      qaRenderBar(); return true;
+      qaRenderBar(); try { qaRenderWaitingOnMe(); } catch(_){} return true;
     } catch(e){ _toast('Could not request approval: ' + (e.message || e), 'error', 6000); return false; }
   }
-  async function qaDecide(decision){
-    var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+  async function qaDecide(decision, qidArg){
+    var id = qidArg || ((typeof _qqCurrentId === 'function') ? _qqCurrentId() : null);   // r470: the caller's quote first
     var vq = (!id && typeof _viewingQuoteId !== 'undefined') ? _viewingQuoteId : null;
     id = id || vq;
     if (!id) { _toast('Open the quote first', 'error'); return false; }

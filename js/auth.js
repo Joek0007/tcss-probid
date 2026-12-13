@@ -2056,7 +2056,8 @@ async function _syncAllFromCloudImpl(silent) {
         // even when the local copy won the merge for its other fields.
         try { var _iaById = {}; cloudQuotes.forEach(function(c){ if (c && c.id) _iaById[c.id] = c.ia; });
               (DB.quotes||[]).forEach(function(lq){ if (lq && lq.id && _iaById[lq.id] !== undefined) lq.ia = _iaById[lq.id]; });
-              if (typeof qaRenderBar === 'function' && document.getElementById('qa-bar')) qaRenderBar(); } catch(_){}
+              if (typeof qaRenderBar === 'function' && document.getElementById('qa-bar')) qaRenderBar();
+              if (typeof qaRenderWaitingOnMe === 'function') qaRenderWaitingOnMe(); } catch(_){}   // r470: the Waiting-on-me card follows each download
         // Clear any stale QQ draft — cloud is now the source of truth. But NOT during a
         // silent background sync: that would wipe an in-progress quote the user is writing.
         try { if (!silent && typeof clearQQDraft === 'function') clearQQDraft(); } catch(e) {}
