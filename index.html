@@ -275,6 +275,9 @@ body:has(#modal-work-order.open){overflow:hidden}
   #content img{max-width:100%;object-fit:contain}
   #clock-timer-display{font-size:52px!important}
   .cust-summary-val{font-size:15px!important}
+  .modal-head{flex-wrap:wrap;row-gap:6px}
+  .modal-head > div{flex-wrap:wrap;row-gap:6px}
+  .modal-box label{max-width:100%;flex-wrap:wrap}
 }
 body.dark-mode{--m-card-bg:#1e1e1e}
 /* r474: the record arrows (‹ ›) never float over the quote preview */
@@ -8273,7 +8276,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r472"></script>
 <script src="js/quotes.js?v=r474"></script>
-<script src="js/phonefit.js?v=r476"></script>
+<script src="js/phonefit.js?v=r477"></script>
 <script src="js/quoteapproval.js?v=r473"></script>
 <script src="js/quoterevisions.js?v=r467"></script>
 <script src="js/sites.js?v=r443"></script>
@@ -9385,7 +9388,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r476';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r477';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-12';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

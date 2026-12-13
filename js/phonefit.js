@@ -16,7 +16,7 @@
   function boxRight(el){
     for (var p = el.parentElement; p && p !== document.body; p = p.parentElement) {
       var cs = getComputedStyle(p);
-      if (cs.overflowX === 'auto' || cs.overflowX === 'scroll' || p.id === 'content' || p.classList.contains('modal-body')) {
+      if (cs.overflowX === 'auto' || cs.overflowX === 'scroll' || p.id === 'content' || p.classList.contains('modal-body') || p.classList.contains('modal-box')) {
         var r = p.getBoundingClientRect(); return r.right - (parseFloat(cs.paddingRight) || 0);
       }
     }
@@ -79,7 +79,7 @@
   }
   function run(){
     if (!phone()) return;
-    var roots = [document.getElementById('content')].concat([].slice.call(document.querySelectorAll('.modal-overlay.open .modal-body')));
+    var roots = [document.getElementById('content')].concat([].slice.call(document.querySelectorAll('.modal-overlay.open .modal-box')));   // r477: the whole window — its title-bar buttons too (were outside .modal-body)
     roots.forEach(function(root){
       if (!root) return;
       var page = root.id === 'content' ? (root.querySelector('.page.active') || root) : root;
@@ -98,7 +98,7 @@
       var t = muts[i].target; if (t && t.nodeType !== 1) t = t.parentElement;
       if (!t || !t.closest) return true;
       if (t.classList && t.classList.contains('page')) return true;                 // a page switch
-      if (t.closest('.page.active') || t.closest('.modal-overlay.open')) return true;
+      if (t.closest('.page.active') || t.closest('.modal-overlay.open') || (t.classList && t.classList.contains('modal-overlay'))) return true;
     }
     return false;
   }
@@ -136,6 +136,9 @@
     var c = document.getElementById('content');
     if (c && window.MutationObserver) new MutationObserver(soon).observe(c, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });   // page switches flip .active
     if (window.MutationObserver) new MutationObserver(soon).observe(document.body, { attributes: true, subtree: false, attributeFilter: ['class'] });
+    // r477: a window opened from a bell, a link or code (not a tap inside it) must be fitted too — watch each window
+    // for opening, and its contents for filling in
+    if (window.MutationObserver) { var mo = new MutationObserver(soon); document.querySelectorAll('.modal-overlay').forEach(function(m){ mo.observe(m, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true }); }); }
     document.addEventListener('click', function(e){ if (e.target && e.target.closest && e.target.closest('.modal-overlay')) soon(); }, true);
     window.addEventListener('resize', soon);
     if (MQ && MQ.addEventListener) MQ.addEventListener('change', function(){ if (!phone()) document.querySelectorAll('.m-cards,.m-grid,.m-gridhead,.m-wrap,.m-text').forEach(function(e){ e.classList.remove('m-cards','m-grid','m-gridhead','m-wrap','m-text'); }); else soon(); });
