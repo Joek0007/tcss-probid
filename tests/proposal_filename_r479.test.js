@@ -14,7 +14,7 @@ R._qrTest.cache.q9=[{ rev:1, created_at:'2026-12-10T15:00:00Z', content_hash:R.q
 p=R.qrFileParts(q); ok('an unchanged proposal keeps Rev 1 and the date it went out', p.rev===1 && p.date==='2026.12.10');
 q.scope='B'; p=R.qrFileParts(q); ok('a changed proposal is Rev 2 (dated today)', p.rev===2 && p.date!=='2026.12.10');
 const H=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'), W=fs.readFileSync(path.join(__dirname,'../js/worktracking.js'),'utf8'), Q=fs.readFileSync(path.join(__dirname,'../js/quotes.js'),'utf8');
-ok('default pattern = Joe\'s format', /var PROPOSAL_FILENAME_DEFAULT = '\{company\} Proposal \{quote\}   \[\{revdate\} -- \{customer\}\]';/.test(Q));
+ok('default pattern = Joe\'s format (r482: job name)', /var PROPOSAL_FILENAME_DEFAULT = '\{company\} Proposal \{quote\}   \[\{revdate\} -- \{job\}\]';/.test(Q));
 ok('Settings box present, loaded and saved', /id="s-pfname"/.test(H) && /sv\('s-pfname'/.test(W) && /DB\.settings\.proposalFileName = gv\('s-pfname'\)/.test(W));
 ok('versions bumped', /SHELL_VERSION = 'r[4-9][0-9][0-9]'/.test(fs.readFileSync(path.join(__dirname,'../sw.js'),'utf8')) && /js\/quotes\.js\?v=r[4-9][0-9][0-9]/.test(H) && /js\/quoterevisions\.js\?v=r[4-9][0-9][0-9]/.test(H) && /js\/worktracking\.js\?v=r[4-9][0-9][0-9]/.test(H));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);

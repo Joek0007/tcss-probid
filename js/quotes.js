@@ -1763,10 +1763,10 @@ window._brandFor=_brandFor;
 // company name, then to no prefix. Config-driven (multi-tenant): nothing here names TCSS or DCC.
 // r479 (Joe 12/13): proposal PDF name = a pattern from Settings → Email templates → "Proposal file name"; blank = Joe's
 // r481: {company_name} = the letterhead's full name ("Davis Coastal Cabling LLC.") for a name that says who we are.
-// format "DCC Proposal Q-2096   [R1-2026.12.13 -- TEST Eric Customer A]". Fill-ins: {company} (the letterhead's short name),
+// format "DCC Proposal Q-2096   [R1-2026.12.13 -- TEST Eric lead — A warehouse cameras]" (r482: job name). Fill-ins: {company} (the letterhead's short name),
 // {quote}, {rev}, {date} (YYYY.MM.DD), {revdate} ("R1-2026.12.13" — or just the date while the revision isn't known),
 // {customer}, {job}. Characters a file name can't hold are dropped from each value; the pattern's own spacing is kept.
-var PROPOSAL_FILENAME_DEFAULT = '{company} Proposal {quote}   [{revdate} -- {customer}]';
+var PROPOSAL_FILENAME_DEFAULT = '{company} Proposal {quote}   [{revdate} -- {job}]';   // r482: job name, not customer (Joe 12/13)
 function proposalFileNameTpl(saved){ var t = String(saved == null ? '' : saved).trim(); return t || PROPOSAL_FILENAME_DEFAULT; }
 function _proposalFileBase(q){
   q = q || {};
