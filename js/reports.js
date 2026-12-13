@@ -1576,17 +1576,35 @@ function _dashLiveStatusFor(member){
   return { key: key, job: sess.job_name || (ev&&ev.job_name) || '', since: sess.clock_in_at||null };
 }
 
+// r488: ONE rule for "is this person on the clock" — used by the Field Activity panel AND the Clocked In tile.
+// Live clock_sessions decide. Before the first live fetch (or offline) a today day record counts only if it is not
+// finished: a finished day (any paid minutes, or its last punch ended the day) is out. Measured on staging 12/13: the
+// tile said 8 clocked in from eight finished 0-minute CI days of one person, while the live panel showed 1.
+function _dashClockStatus(m, todayDays){
+  var live = (typeof _dashLiveStatusFor==='function') ? _dashLiveStatusFor(m) : null;
+  if (live) return live.key;
+  if (typeof _liveSessionsFetchedAt!=='undefined' && _liveSessionsFetchedAt) return 'out';   // live answer in hand: not in it = out
+  var wd = (todayDays||[]).filter(function(d){ return d.techName===m.name; }).pop();
+  if (!wd || wd.totalPaidMins) return 'out';
+  var ev = wd.events || [], last = ev.length ? String((ev[ev.length-1]||{}).type||'') : '';
+  if (/day_end|clock_out/.test(last)) return 'out';
+  return wd.currentStatus || 'in';
+}
+function _dashClockedInCount(){
+  var today = getTodayISO();
+  var todayDays = (DB.workDays||[]).filter(function(d){ return d.date===today; });
+  var team = (DB.team||[]).filter(function(m){ return m.active!==false; });
+  var techs = team.filter(function(m){ return m.role==='helper_tech'||m.role==='lead_tech'; }).length;
+  var on = team.filter(function(m){ return _dashClockStatus(m, todayDays)!=='out'; }).length;
+  return on + ' / ' + techs;
+}
 function _renderDashFieldActivity(){
   var fieldEl = document.getElementById('dash-field-activity');
+  try { var _ci = document.getElementById('ds-clocked-in'); if (_ci) _ci.textContent = _dashClockedInCount(); } catch(_e){}
   if(!fieldEl) return;
   var today = getTodayISO();
   var todayDays = (DB.workDays||[]).filter(function(d){ return d.date===today; });
-  var _fstat = function(m){
-    var live = _dashLiveStatusFor(m);
-    if(live) return live.key;                                 // live clock_sessions wins
-    var wd=todayDays.find(function(d){ return d.techName===m.name; });
-    return wd ? (wd.totalPaidMins?'out':wd.currentStatus||'in') : 'out';
-  };
+  var _fstat = function(m){ return _dashClockStatus(m, todayDays); };
   var team = (DB.team||[]).filter(function(m){ return m.active!==false; });
   team.sort(function(a,b){ var ao=_fstat(a)==='out'?1:0, bo=_fstat(b)==='out'?1:0; return ao!==bo ? ao-bo : (a.name||'').localeCompare(b.name||''); });
   var statusLabels = {in:'Clocked In',out:'Not started',break:'On Break',lunch:'Lunch',traveling:'Traveling',onsite:'On Site',returning:'Returning'};
@@ -1793,8 +1811,7 @@ function renderDash() {
   setT('ds-active-jobs', activeJobs.length);
 
   // Clocked in today
-  var clockedIn = workDays.filter(function(d){ return d.date===today && !d.totalPaidMins; }).length;
-  setT('ds-clocked-in', clockedIn+' / '+(DB.team||[]).filter(function(m){ return m.active!==false&&(m.role==='helper_tech'||m.role==='lead_tech'); }).length);
+  setT('ds-clocked-in', _dashClockedInCount());   // r488: same rule as the Field Activity panel (live clock first)
 
   // Avg project % (Work Tracking)
   var wtProjects = DB.wtProjects || [];

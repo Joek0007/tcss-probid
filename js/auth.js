@@ -225,7 +225,7 @@ function _pbAuthLock(name, acquireTimeout, fn){
 }
 // r487: startup timeline — where a stuck start stopped, kept for the audit log on the next good start.
 window.__bootLog = window.__bootLog || [];
-function _bootMark(step){ try { window.__bootLog.push({ s: step, t: Math.round(performance.now()) }); } catch(e){} }
+function _bootMark(step){ try { var L = window.__bootLog; if (L.length >= 60) L.splice(10, L.length - 59); L.push({ s: step, t: Math.round(performance.now()) }); } catch(e){} }   // r488: keep the first 10 + the latest steps (a held lock logs one line per sign-in call)
 function _bootWatchdog(){
   setTimeout(function(){
     try {
@@ -2412,7 +2412,9 @@ async function _syncAllFromCloudImpl(silent) {
         _openWOIds = _wslist.filter(function(s){ return s && s.open; }).map(function(s){ return s.id; });
       } catch(e){}
       var _recentWO = await _sb.from('work_orders').select('*').order('created_at',{ascending:false}).limit(500);
-      var _openWO   = _openWOIds.length ? await _sb.from('work_orders').select('*').in('status',_openWOIds).limit(3000) : {data:[],error:null};
+      // r488: the server returns at most 1,000 rows per request, so `.limit(3000)` silently stopped at 1,000 open WOs
+      // (staging: 4,703 open, device held ~1,000 — the dashboard and list undercounted). Page through all of them.
+      var _openWO   = _openWOIds.length ? await _sbSelectAll(function(){ return _sb.from('work_orders').select('*').in('status',_openWOIds).order('id'); }) : {data:[],error:null};
       if (_recentWO.error) woe=_recentWO.error; else if (_openWO.error) woe=_openWO.error;
       else { var _seenWO={}; (_recentWO.data||[]).concat(_openWO.data||[]).forEach(function(r){ if(!_seenWO[r.id]){ _seenWO[r.id]=1; woRows.push(r); } }); }
       if (woe) { errors.push('work_orders: '+(woe.message||woe)); }
