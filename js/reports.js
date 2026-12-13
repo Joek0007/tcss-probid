@@ -1749,6 +1749,7 @@ function renderDash() {
   setTimeout(loadJournalForDash, 800);
   if (typeof renderBackupHealth === 'function') renderBackupHealth();
   if (typeof _renderNeedsAction === 'function') _renderNeedsAction();   // Build 2: signed-but-unconverted + change requests
+  if (typeof qaRenderWaitingOnMe === 'function') { try { qaRenderWaitingOnMe(); } catch(_e){} }   // r469: Waiting on me
 
   const today = getTodayISO();
 

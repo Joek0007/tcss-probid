@@ -1015,6 +1015,7 @@ async function confirmConvertJob() {
   if (!name) { showToast('Job name is required','error'); return; }
   const q = DB.quotes.find(function(x){ return x.id == qid; });
   if (!q) return;
+  if (typeof qaGateOut === 'function' && !(await qaGateOut(q, 'status'))) return;   // r469: same approval gate as every way out
 
   const contactId  = (document.getElementById('ctj-contact')||{}).value||'';
   const contactName= contactId ? ((DB.contacts||[]).find(function(c){ return c.id===contactId; })||{}).name||'' : '';

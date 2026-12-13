@@ -440,6 +440,8 @@ async function loadPortal() {
     var brandRows = null;
     try { var _b = await sb.rpc('get_company_brand'); brandRows = _b && _b.data; } catch(_e) {}
     var brand = (brandRows && brandRows[0]) || {};
+    // r469: the quote's own letterhead company (e.g. a DCC proposal shows DCC), from the company registry
+    if (data.brand_name) brand = { company_name: data.brand_name, cabbr: data.brand_abbr || '' };
     var full = brand.company_name || brand.cabbr || '';
     var abbr = brand.cabbr || full;
     companyName = full;

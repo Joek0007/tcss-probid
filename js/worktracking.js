@@ -9612,8 +9612,11 @@ function isFollowupOverdue(q) {
 // =============================================
 // V6 PHASE 2: CONVERT QUOTE TO JOB (upgraded in CRM module)
 // =============================================
-function openConvertToJob(qid) {
+async function openConvertToJob(qid) {
   if (typeof hasPermission==='function' && !hasPermission('quote.convert')) { showToast('You do not have permission to convert quotes to jobs','error'); return; }
+  // r469: turning a quote into a job marks it Won — a way out of ProBid like sending it, so it passes the same approval gate
+  var _cq = (DB.quotes||[]).find(function(x){ return x.id == qid; });
+  if (_cq && typeof qaGateOut === 'function' && !(await qaGateOut(_cq, 'status'))) return;
   prepareConvertModal(qid);
   openModal('modal-convert-job');
 }

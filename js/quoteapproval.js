@@ -174,6 +174,7 @@
       if (r && !r.error && r.data) {
         var q = (_db().quotes || []).find(function(x){ return x.id === id; });
         if (q) { q.ia = qaFromRow(r.data); if (r.data.updated_at) q.updatedAt = r.data.updated_at; }   // rule 124: stamp from the database reply
+        try { qaRenderWaitingOnMe(); } catch(_){}
         if (typeof saveDB === 'function') saveDB();
       }
     } catch(e){ console.warn('[qa] refresh', e); }
@@ -325,7 +326,44 @@
     return true;
   }
 
-  var api = { qaCfg:qaCfg, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
+  // ── r469 "Waiting on me" dashboard card: quotes waiting for MY approval, and my quotes sent back / approved-not-sent ──
+  function qaWaitingItems(){
+    var me = _me().id; if (!me) return { approve:[], returned:[], ready:[] };
+    var out = { approve:[], returned:[], ready:[] };
+    (_db().quotes || []).forEach(function(q){
+      if (!q || !q.id || q.deleted) return;
+      var ia = q.ia || {}, st = String(q.status || 'draft').toLowerCase();
+      if (ia.state === 'pending' && (ia.approver === me || ia.backup === me)) out.approve.push({ q:q, backup: ia.approver !== me });
+      else if (qaRep(q) === me && ia.state === 'returned') out.returned.push({ q:q });
+      else if (qaRep(q) === me && ia.state === 'approved' && !qaPriceChanged(q) && (st === 'draft' || st === 'review') && qaRequired(q)) out.ready.push({ q:q });
+    });
+    return out;
+  }
+  function qaRenderWaitingOnMe(){
+    var el = document.getElementById('dash-waiting-on-me'); if (!el) return;
+    var it = qaWaitingItems(), total = it.approve.length + it.returned.length + it.ready.length;
+    if (!total) { el.style.display = 'none'; el.innerHTML = ''; return; }
+    var row = function(x, btn, tone){
+      var q = x.q, ia = q.ia || {};
+      var sub = tone === 'approve' ? ('asked by ' + (ia.requestedName || 'the rep') + (ia.requestedAt ? ' · ' + _when(ia.requestedAt) : '') + (x.backup ? ' · you are the backup' : '') + (ia.note ? ' — “' + ia.note + '”' : ''))
+              : tone === 'returned' ? ('sent back by ' + (ia.decidedName || 'the approver') + (ia.note ? ' — “' + ia.note + '”' : ''))
+              : ('approved by ' + (ia.decidedName || 'the approver') + ' — ready to send');
+      return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:9px 0;border-bottom:1px solid #e8eef5">' +
+        '<div style="min-width:0;flex:1 1 200px"><b style="color:#1565c0">' + _esc(q.num || '') + '</b> <span style="color:#b0bec5">·</span> ' + _esc(q.cn || '') +
+          '<div style="font-size:11.5px;color:#546e7a">' + _esc(sub) + '</div></div>' +
+        '<div style="font-weight:700;white-space:nowrap">' + _esc(_fmt(qaTotal(q))) + '</div>' +
+        '<button class="btn btn-primary btn-sm" data-wom-open="' + _esc(q.id) + '">' + btn + '</button></div>';
+    };
+    var h = '<div class="dash-card" style="border:1px solid #bbdefb;background:#f7fbff"><div class="dash-card-head"><div class="dash-card-title">⏳ Waiting on me ' +
+      '<span style="display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#1565c0;color:#fff;font-size:11px;margin-left:4px;vertical-align:middle">' + total + '</span></div></div>';
+    if (it.approve.length) h += '<div style="font-size:12px;font-weight:700;color:#f57f17;margin:2px 0">Quotes waiting for your approval (' + it.approve.length + ')</div>' + it.approve.map(function(x){ return row(x, 'Review', 'approve'); }).join('');
+    if (it.returned.length) h += '<div style="font-size:12px;font-weight:700;color:#c62828;margin:12px 0 2px">Sent back to you (' + it.returned.length + ')</div>' + it.returned.map(function(x){ return row(x, 'Fix', 'returned'); }).join('');
+    if (it.ready.length) h += '<div style="font-size:12px;font-weight:700;color:#2e7d32;margin:12px 0 2px">Approved — ready to send (' + it.ready.length + ')</div>' + it.ready.map(function(x){ return row(x, 'Open', 'ready'); }).join('');
+    el.style.display = ''; el.innerHTML = h + '</div>';
+    el.querySelectorAll('[data-wom-open]').forEach(function(b){ b.addEventListener('click', function(){ qaOpenFromNotif(b.getAttribute('data-wom-open')); }); });
+  }
+
+  var api = { qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
               qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
               qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
               qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal };
