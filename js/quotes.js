@@ -1762,6 +1762,7 @@ window._brandFor=_brandFor;
 // Abbreviation (Settings → Company `cabbr`, or Settings → DCC Brand `cabbr`), falling back to the full
 // company name, then to no prefix. Config-driven (multi-tenant): nothing here names TCSS or DCC.
 // r479 (Joe 12/13): proposal PDF name = a pattern from Settings → Email templates → "Proposal file name"; blank = Joe's
+// r481: {company_name} = the letterhead's full name ("Davis Coastal Cabling LLC.") for a name that says who we are.
 // format "DCC Proposal Q-2096   [R1-2026.12.13 -- TEST Eric Customer A]". Fill-ins: {company} (the letterhead's short name),
 // {quote}, {rev}, {date} (YYYY.MM.DD), {revdate} ("R1-2026.12.13" — or just the date while the revision isn't known),
 // {customer}, {job}. Characters a file name can't hold are dropped from each value; the pattern's own spacing is kept.
@@ -1775,11 +1776,11 @@ function _proposalFileBase(q){
   var today = (function(){ var d = new Date(), m = d.getMonth()+1, dd = d.getDate(); return d.getFullYear() + '.' + (m<10?'0':'') + m + '.' + (dd<10?'0':'') + dd; })();
   var date = parts ? parts.date : today;
   var vals = {
-    company: clean(b.cabbr || b.cname || ''), quote: clean(q.num), rev: parts ? String(parts.rev) : '', date: date,
+    company: clean(b.cabbr || b.cname || ''), company_name: clean(b.cname || b.cabbr || ''), quote: clean(q.num), rev: parts ? String(parts.rev) : '', date: date,
     revdate: parts ? ('R' + parts.rev + '-' + parts.date) : date, customer: clean(q.cn), job: clean(q.jn)
   };
   var tpl = proposalFileNameTpl(typeof DB !== 'undefined' && DB.settings ? DB.settings.proposalFileName : '');
-  var name = tpl.replace(/\{(company|quote|rev|date|revdate|customer|job)\}/g, function(_, k){ return vals[k] || ''; });
+  var name = tpl.replace(/\{(company_name|company|quote|rev|date|revdate|customer|job)\}/g, function(_, k){ return vals[k] || ''; });
   name = name.replace(/[\\\/:*?"<>|]+/g,' ').replace(/\[\s*(--\s*)?\]/g,'').replace(/\[\s*--\s*/g,'[').replace(/\s*--\s*\]/g,']').replace(/^\s+|\s+$/g,'');
   return name || ('Proposal ' + vals.quote).trim();
 }

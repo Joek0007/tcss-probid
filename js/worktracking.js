@@ -7155,7 +7155,14 @@ function _reconstructClockState(events){
     s.sessionId=null; s.returnTo='base'; s.todayEvents=[]; s.homebaseStart=null; s.dayEnded=false;
   }
   var _lastT = null;
-  function _localDay(x){ var d=new Date(x); return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate(); }
+  // r481: the day a punch belongs to is the COMPANY's day (Settings → Time & Payroll → time zone), not the device's —
+  // a phone on another time zone (or CI on UTC) must not split one shift into two days. Blank setting = this device.
+  var _coTZ = ''; try { _coTZ = (typeof payrollCfg === 'function' && payrollCfg() && payrollCfg().timeZone) || ''; } catch(e){ _coTZ = ''; }
+  var _coFmt = null; if (_coTZ) { try { _coFmt = new Intl.DateTimeFormat('en-CA', { timeZone: _coTZ, year:'numeric', month:'2-digit', day:'2-digit' }); } catch(e){ _coFmt = null; } }
+  function _localDay(x){
+    if (_coFmt) { try { return Number(_coFmt.format(new Date(x)).replace(/-/g,'')); } catch(e){} }
+    var d=new Date(x); return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+  }
   _clockDropUndone(events||[]).forEach(function(e){
     var t = ms(e.timestamp);
     var _prevT = _lastT; _lastT = t;

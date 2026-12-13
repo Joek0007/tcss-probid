@@ -35,6 +35,8 @@ DB = { settings:{ cabbr:'A/B: Co*' } };
 ok('characters a file name can\'t hold are dropped', _proposalFileBase(Object.assign({num:'Q-1', cn:'X/Y: Z?'}, R1)) === 'A B Co Proposal Q-1   [R1-2026.12.13 -- X Y Z]');
 DB = { settings:{ cabbr:'TCSS', proposalFileName:'{quote} Rev {rev} - {customer} - {job}' } };
 ok('a company can set its own pattern', _proposalFileBase(Object.assign({num:'Q-5', cn:'Acme', jn:'Lobby cameras'}, { _parts:{ rev:3, date:'2026.12.13' } })) === 'Q-5 Rev 3 - Acme - Lobby cameras');
+DB = { settings:T };
+ok('{company_name} = the full letterhead name', (function(){ DB.settings = Object.assign({}, T, { proposalFileName:'{company_name} Proposal {quote}' }); var r=_proposalFileBase(Object.assign({brand:'DCC', num:'Q-9'}, R1)); return r === 'Davis Coastal Cabling LLC. Proposal Q-9'; })());
 DB = { settings:{ cabbr:'TCSS' } };
 ok('no customer → no empty "-- ]"', _proposalFileBase(Object.assign({num:'Q-7'}, R1)) === 'TCSS Proposal Q-7   [R1-2026.12.13]');
 // wiring: both the print title and the email attachment use the one helper

@@ -6,6 +6,8 @@ const endMarker='\nif (typeof module !== ';
 const end=src.indexOf(endMarker, start);
 if(start<0||end<0){ console.error('could not extract function'); process.exit(1); }
 const fnSrc=src.slice(start,end);
+// r481: the punches below are Dawn's real Eastern-time data; the company time zone decides which day a punch is on
+global.payrollCfg = () => ({ timeZone: 'America/New_York' });
 const _reconstructClockState=eval('('+fnSrc+')');
 
 let pass=0, fail=0;
