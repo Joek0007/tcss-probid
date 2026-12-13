@@ -200,3 +200,4 @@ echo "── r485 ──"; node tests/settings_field_paths_r485.test.js
 echo "── r486 ──"; node tests/dash_open_wo_tiles_r486.test.js
 echo "── r487 ──"; node tests/auth_lock_timeout_r487.test.js
 echo "── r488 ──"; node tests/dash_numbers_r488.test.js
+echo "── r489 ──"; node tests/fiscal_year_per_company_r489.test.js

@@ -15,7 +15,7 @@
 
 var _SG_MAIN_IDS = ['s-appurl','s-cname','s-cabbr','s-cphone','s-cemail','s-billing-email','s-dispatch-email','s-caddr','s-clic','s-cweb','s-ctag',
   's-lr','s-mk','s-tx','s-vd','s-pt','s-nomargin','s-followup-days','s-perdiem-markup','s-parts-markup','s-lr-on','s-lr-min','s-lr-inc','s-lr-dir',
-  's-po-approval-threshold','s-fiscal-month','s-uname','s-utitle','s-uphone','s-uemail','set-ms-autobill','set-ms-sandbox','set-ms-sandboxto'];
+  's-po-approval-threshold','s-uname','s-utitle','s-uphone','s-uemail','set-ms-autobill','set-ms-sandbox','set-ms-sandboxto'];
 function _sgIn(sel){ return function(el){ return !!(el && el.closest && el.closest(sel)); }; }
 function _sgIds(list){ return function(el){ return !!(el && el.id && list.indexOf(el.id) >= 0); }; }
 function _sgPre(p){ return function(el){ return !!(el && el.id && el.id.indexOf(p) === 0); }; }
@@ -23,7 +23,7 @@ function _sgCall(name){ var a = Array.prototype.slice.call(arguments, 1); return
 
 // Order = save order. main first (it was always the page's Save); loadSettings-calling savers are harmless because it is held.
 var _SG_GROUPS = [
-  { key:'main',      label:'Company & defaults',   match:_sgIds(_SG_MAIN_IDS),                                   reload:_sgCall('loadSettings') },
+  { key:'main',      label:'Company & defaults',   match:function(el){ return _sgIds(_SG_MAIN_IDS)(el) || _sgPre('s-fiscal-co-')(el); } /* r489: per-company fiscal year */,                                   reload:_sgCall('loadSettings') },
   { key:'dcc',       label:'DCC Brand',            match:_sgPre('s-dcc-'),             save:'saveDCCBrand',        reload:_sgCall('loadSettings') },
   { key:'qa',        label:'Quote approval',       match:_sgPre('s-qa-'),              save:'saveQuoteApprovalSettings', reload:_sgCall('loadSettings') },   // r464
   { key:'field',     label:'Field Operations',     match:_sgIds(['s-geofence-enforce','s-office-addr','s-clockin-reminder','s-office-lat','s-office-lng']), save:'saveFieldSettings', reload:_sgCall('loadSettings') },

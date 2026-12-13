@@ -1878,6 +1878,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div class="dash-stat-icon">💰</div>
       <div class="dash-stat-val" id="ds-won-rev">$0</div>
       <div class="dash-stat-lbl">Revenue Won</div>
+      <div id="ds-won-rev-co" style="font-size:9.5px;font-weight:700;color:#2e7d32;margin-top:2px"></div>
       <div onclick="event.stopPropagation()" style="display:flex;gap:3px;justify-content:center;margin-top:5px">
         <span id="ds-rp-month"   onclick="setRevWonPeriod('month')"   title="This calendar month"     style="cursor:pointer;font-size:9px;font-weight:700;color:#2e7d32;background:rgba(255,255,255,.65);padding:2px 6px;border-radius:8px">Mo</span>
         <span id="ds-rp-quarter" onclick="setRevWonPeriod('quarter')" title="This fiscal quarter"       style="cursor:pointer;font-size:9px;font-weight:700;color:#2e7d32;background:rgba(255,255,255,.65);padding:2px 6px;border-radius:8px">Qtr</span>
@@ -5492,14 +5493,9 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <div style="font-size:11px;color:#78909c;margin-top:3px">Alert emails include an "Open in ProBid" button that goes straight to the work order / PO / quote it's about. Leave blank to use this app's current address (filled in automatically when you save).</div></div></div>
       <div class="form-row cols2">
         <div><label>Fiscal Year Starts</label>
-          <select id="s-fiscal-month">
-            <option value="1">January</option><option value="2">February</option><option value="3">March</option>
-            <option value="4">April</option><option value="5">May</option><option value="6">June</option>
-            <option value="7">July</option><option value="8">August</option><option value="9">September</option>
-            <option value="10">October</option><option value="11">November</option><option value="12">December</option>
-          </select>
+          <div id="s-fiscal-cos" style="display:flex;flex-direction:column;gap:6px"></div>
         </div>
-        <div style="display:flex;align-items:flex-end"><span style="font-size:11px;color:#90a4ae;padding-bottom:8px">Drives the dashboard's Revenue Won periods (Quarter &amp; Year-to-Date). Your year begins on the 1st of this month.</span></div>
+        <div style="display:flex;align-items:flex-end"><span style="font-size:11px;color:#90a4ae;padding-bottom:8px">Each company's year begins on the 1st of its month. Drives the dashboard's Revenue Won periods (Quarter &amp; Year-to-Date): a quote counts in its own company's year.</span></div>
       </div>
     </div>
     <div class="card" style="border-left:4px solid #6a1b9a"><div class="card-title">🏷️ DCC Brand — pass-through quotes &amp; invoices</div>
@@ -8290,7 +8286,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/sites.js?v=r443"></script>
 <script src="js/leads.js?v=r439"></script>
 <script src="js/techleads.js?v=r399"></script>
-<script src="js/settingsave.js?v=r483"></script>
+<script src="js/settingsave.js?v=r489"></script>
 <script src="js/savekey.js?v=r405"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -8304,7 +8300,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r443"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r484"></script>
+<script src="js/worktracking.js?v=r489"></script>
 <script src="js/payroll.js?v=r453"></script>
 <script src="js/calendar.js?v=r418"></script>
 <script src="js/workorders.js?v=r467"></script>
@@ -8314,7 +8310,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/rfq.js?v=r404"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r422"></script>
-<script src="js/reports.js?v=r488"></script>
+<script src="js/reports.js?v=r489"></script>
 <script src="js/expenses.js?v=r484"></script>
 <script src="js/perdiem.js?v=r404"></script>
 <script src="js/notifrules.js?v=r464"></script>
@@ -9396,7 +9392,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r488';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r489';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-13';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

@@ -8544,7 +8544,16 @@ function loadSettings() {
     var on=document.getElementById('s-lr-on'); if(on) on.checked=!!lr.on;
     sv('s-lr-min', String(lr.min)); sv('s-lr-inc', String(lr.inc)); sv('s-lr-dir', lr.dir);
     if (typeof _lrSettingsExample==='function') _lrSettingsExample(); })();
-  sv('s-fiscal-month', s.fiscalYearStartMonth||1);
+  // r489: one Fiscal Year Starts box per registered company (Joe 12/13: TCSS Nov 1, DCC Jan 1)
+  (function(){ var box=document.getElementById('s-fiscal-cos'); if(!box) return;
+    var reg=(typeof coRegistry==='function')?(coRegistry()||[]):[]; var by=s.fiscalYearStartByCo||{};
+    var mon=['January','February','March','April','May','June','July','August','September','October','November','December'];
+    var list=reg.length?reg.map(function(c){ return {code:c.code, name:(typeof coShortName==='function')?coShortName(c.code):(c.short_name||c.name||c.code)}; }):[{code:'_default',name:''}];
+    box.innerHTML=list.map(function(c){ var v=parseInt(by[c.code]||s.fiscalYearStartMonth)||1;
+      return '<div style="display:flex;align-items:center;gap:8px">'+(c.name?'<span style="min-width:60px;font-size:12px;font-weight:700">'+escHtml(c.name)+'</span>':'')+
+        '<select id="s-fiscal-co-'+escHtml(c.code)+'" data-co="'+escHtml(c.code)+'" style="flex:1">'+mon.map(function(m,i){ return '<option value="'+(i+1)+'"'+(i+1===v?' selected':'')+'>'+m+'</option>'; }).join('')+'</select></div>';
+    }).join('');
+  })();
   sv('s-uname',s.uname);sv('s-utitle',s.utitle);sv('s-uphone',s.uphone);sv('s-uemail',s.uemail);
   // Geofence settings
   sv('s-office-addr', s.officeAddr||'');
@@ -8654,7 +8663,8 @@ function _saveMainSettings() {
     laborRounding:{ on: !!(document.getElementById('s-lr-on')||{}).checked, min: parseInt(gv('s-lr-min'),10)||0,
                     inc: parseInt(gv('s-lr-inc'),10)||30, dir: (gv('s-lr-dir')==='nearest'?'nearest':'up') },   // r314
     poApprovalThreshold:parseFloat(gv('s-po-approval-threshold'))||0, // (r138) PO approval threshold ($); 0 = off
-    fiscalYearStartMonth:parseInt(gv('s-fiscal-month'))||1,
+    fiscalYearStartByCo:(function(){ var o={}; document.querySelectorAll('#s-fiscal-cos select[data-co]').forEach(function(el){ var c=el.getAttribute('data-co'); if(c&&c!=='_default') o[c]=parseInt(el.value)||1; }); return o; })(),   // r489
+    fiscalYearStartMonth:(function(){ var el=document.querySelector('#s-fiscal-cos select[data-co]'); return el ? (parseInt(el.value)||1) : ((DB.settings&&DB.settings.fiscalYearStartMonth)||1); })(),   // first company's (older builds read this)
     uname:gv('s-uname'),utitle:gv('s-utitle'),uphone:gv('s-uphone'),uemail:gv('s-uemail'),
     // Managed Services automatic billing. msAutobillOn is read SERVER-SIDE by the nightly cron, so the
     // _pushSettingsToSupabase below is what makes it take effect. msSendSandbox default is ON.

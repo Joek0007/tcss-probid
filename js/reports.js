@@ -5,7 +5,20 @@
 
 // ── Dashboard "Revenue Won" period logic (fiscal-year aware) ──────────────────
 // Fiscal year start month from Company Settings (1-12); defaults to January.
-function _fiscalStartMonth(){ var m=parseInt((DB.settings&&DB.settings.fiscalYearStartMonth))||1; return (m>=1&&m<=12)?m:1; }
+// r489: each company has its own fiscal year (Joe 12/13: TCSS ends Oct 31, DCC ends Dec 31) — Settings stores
+// fiscalYearStartByCo {<registry code>: month}; a company not listed (or no company) uses the old single setting.
+function _fiscalStartMonth(co){
+  var s = (DB.settings||{}), by = s.fiscalYearStartByCo || {};
+  var m = parseInt((co && by[co]) || s.fiscalYearStartMonth) || 1;
+  return (m>=1&&m<=12)?m:1;
+}
+// The company a won quote's revenue belongs to: its owner company, else its letterhead if that is a registered company.
+function _quoteRevCo(q){
+  if (!q) return null;
+  if (q.ownerCo) return q.ownerCo;
+  var reg = (typeof coRegistry==='function') ? (coRegistry()||[]) : [];
+  return (q.brand && reg.some(function(c){ return c.code===q.brand; })) ? q.brand : null;
+}
 // Best available "won date" for a quote: the stamped wonDate, else last-updated, else the quote date.
 function _quoteWonDate(q){
   if (!q) return '';
@@ -17,8 +30,8 @@ function _quoteWonDate(q){
 function getRevWonPeriod(){ try { return localStorage.getItem('dashRevPeriod') || 'ytd'; } catch(e){ return 'ytd'; } }
 function setRevWonPeriod(p){ try { localStorage.setItem('dashRevPeriod', p); } catch(e){} if (typeof renderDash==='function') renderDash(); }
 // Start-of-period Date for the current month / current fiscal quarter / current fiscal year.
-function _revWonPeriodStart(period){
-  var now=new Date(), y=now.getFullYear(), m0=now.getMonth(), fsm=_fiscalStartMonth();
+function _revWonPeriodStart(period, co){
+  var now=new Date(), y=now.getFullYear(), m0=now.getMonth(), fsm=_fiscalStartMonth(co);
   if (period==='month') return new Date(y, m0, 1);
   if (period==='quarter'){
     var fmi=((m0+1) - fsm + 12) % 12;                 // 0-based fiscal month index
@@ -1785,11 +1798,26 @@ function renderDash() {
 
   // Revenue won
   var _rperiod = getRevWonPeriod();
-  var _rstart  = _revWonPeriodStart(_rperiod);
-  var wonRev = quotes.filter(function(q){ return q.status==='approved'||q.status==='won'; })
-    .filter(function(q){ var d=_quoteWonDate(q); return d && new Date(d) >= _rstart; })
-    .reduce(function(s,q){ return s+(parseFloat(q.total)||0); }, 0);
-  setT('ds-won-rev', '$'+wonRev.toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0}));
+  // r489: each quote counts from the start of ITS company's period (fiscal year / quarter per company).
+  var _rByCo = {}, wonRev = 0;
+  quotes.filter(function(q){ return q.status==='approved'||q.status==='won'; }).forEach(function(q){
+    var co = _quoteRevCo(q), d = _quoteWonDate(q);
+    if (!d || new Date(d) < _revWonPeriodStart(_rperiod, co)) return;
+    var v = parseFloat(q.total)||0; wonRev += v; var k = co || ''; _rByCo[k] = (_rByCo[k]||0) + v;
+  });
+  var _fmt0 = function(v){ return '$'+v.toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0}); };
+  setT('ds-won-rev', _fmt0(wonRev));
+  try {
+    var _reg = (typeof coRegistry==='function') ? (coRegistry()||[]) : [];
+    var _nm = function(c){ return c ? ((typeof coShortName==='function') ? coShortName(c) : c) : 'Other'; };
+    var _mon = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    var _sub = document.getElementById('ds-won-rev-co');
+    var _keys = Object.keys(_rByCo).filter(function(k){ return _rByCo[k]; });
+    if (_sub) _sub.textContent = _keys.length > 1 ? _keys.map(function(k){ return _nm(k)+' '+_fmt0(_rByCo[k]); }).join(' · ') : '';
+    var _tile = document.getElementById('ds-won-rev'); var _tt = _tile && _tile.closest('.dash-stat-tile');
+    if (_tt) _tt.title = (_reg.length ? _reg.map(function(c){ var st=_revWonPeriodStart(_rperiod, c.code); return _nm(c.code)+' since '+_mon[st.getMonth()]+' '+st.getDate()+', '+st.getFullYear(); }).join(' · ')
+                                      : ('Since '+_revWonPeriodStart(_rperiod).toDateString()));
+  } catch(_e){}
   // Highlight the active period pill (Mo / Qtr / YTD)
   ['month','quarter','ytd'].forEach(function(p){
     var el=document.getElementById('ds-rp-'+p); if(!el) return;
