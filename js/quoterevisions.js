@@ -49,6 +49,13 @@
     var c = qrCurrent(q); if (!c) return '';
     return '<div>Revision: Rev ' + c.rev + ' — ' + _long(c.at) + '</div>';
   }
+  // r479: the parts of the proposal file name — revision number + its date as YYYY.MM.DD (the frozen revision's own date,
+  // or today for the revision about to go out). null while this quote's revisions aren't known yet.
+  function qrFileParts(q){
+    if (!q || q._noRev) return null;
+    var c = qrCurrent(q); if (!c) return null;
+    return { rev: c.rev, date: _iso(c.at).replace(/-/g, '.') };
+  }
   function qrFileSuffix(q){
     if (!q || q._noRev) return '';
     var c = qrCurrent(q); if (!c) return '';
@@ -156,7 +163,7 @@
       else { if (w) w.close(); if (typeof showToast === 'function') showToast('Could not open the PDF', 'error'); }
     } catch(e){ if (w) w.close(); }
   }
-  var api = { qrHash:qrHash, qrLoad:qrLoad, qrCurrent:qrCurrent, qrLabel:qrLabel, qrFileSuffix:qrFileSuffix, qrFreeze:qrFreeze,
+  var api = { qrHash:qrHash, qrLoad:qrLoad, qrCurrent:qrCurrent, qrLabel:qrLabel, qrFileSuffix:qrFileSuffix, qrFileParts:qrFileParts, qrFreeze:qrFreeze,
               qrRenderChip:qrRenderChip, qrRenderChipSoon:qrRenderChipSoon, qrOpenList:qrOpenList, qrCloseList:qrCloseList, qrOpenRev:qrOpenRev, qrOpenPdf:qrOpenPdf,
               _qrTest: { cache:_cache, loaded:_loaded, iso:_iso } };
   if (typeof window !== 'undefined') Object.keys(api).forEach(function(k){ window[k] = api[k]; });

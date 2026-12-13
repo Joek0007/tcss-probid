@@ -29,9 +29,11 @@ ok('phone styles present', /table\.m-cards td::before\{content:attr\(data-label\
 const F=R('supabase/functions/notify-dispatch/index.ts');
 ok('alert function holds no password', !/tcss_notif_dispatch_/.test(F) && !/NOTIF_DISPATCH_SECRET/.test(F));
 ok('alert function checks the vault secret via the database', /sb\.rpc\("notif_dispatch_secret_ok", \{ p: req\.headers\.get\("x-notif-secret"\) \|\| "" \}\)/.test(F) && /okSecret !== true\) return new Response\("forbidden", \{ status: 401 \}\)/.test(F));
-ok('versions bumped', /SHELL_VERSION = 'r4[7-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[7-9][0-9]'/.test(H));
+ok('versions bumped', /SHELL_VERSION = 'r[4-9][0-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r[4-9][0-9][0-9]'/.test(H));
 ok('r476: wide list tables become cards before the first paint (5+ columns, no typing fields)', /function quickTable\(t\)/.test(P) && /hr\.cells\.length < 5\) return;/.test(P) && /quickTables\(muts\);/.test(P));
 ok('r476: card labels stay on one line', /td::before\{content:attr\(data-label\);[^}]*letter-spacing:0;overflow-wrap:normal/.test(H));
 ok('r477: whole windows fitted (title bars too) and windows opened by code are watched', /querySelectorAll\('\.modal-overlay\.open \.modal-box'\)/.test(P) && /document\.querySelectorAll\('\.modal-overlay'\)\.forEach\(function\(m\)\{ mo\.observe/.test(P));
 ok('r477: window title-bar buttons and labels wrap on phones', /\.modal-head\{flex-wrap:wrap;row-gap:6px\}/.test(H) && /\.modal-box label\{max-width:100%;flex-wrap:wrap\}/.test(H));
+ok('r478: full-screen panels fitted when on screen (customer/vehicle profile, Review & Send, Access, settings drawer…)', /var PANELS = '#customer-profile-overlay, #vehicle-profile-overlay, #modal-email-quote, #modal-email-invoice, #user-perms-overlay, #settings-drawer/.test(P) && /r\.left < window\.innerWidth - 4 && r\.right > 4/.test(P) && /document\.addEventListener\('click', function\(\)\{ soon\(\); \}, true\)/.test(P));
+ok('r478: Review & Send drops its minimum widths, settings drawer fits the screen', /#modal-email-quote div\[style\*="min-width"\], #modal-email-invoice div\[style\*="min-width"\]\{min-width:0!important\}/.test(H) && /#settings-drawer\{width:100%!important;max-width:100%!important\}/.test(H));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);

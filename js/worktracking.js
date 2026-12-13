@@ -8566,6 +8566,7 @@ function loadSettings() {
     else { csBadge.textContent='⏳ Not configured'; csBadge.style.background='#fff3e0'; csBadge.style.color='#e65100'; }
   }
   // Proposal email templates (subject/body) + PO reply-to. Email itself sends via Mailgun — no key.
+  sv('s-pfname', (typeof proposalFileNameTpl==='function' && proposalFileNameTpl(s.proposalFileName)===proposalFileNameTpl('')) ? '' : (s.proposalFileName||''));   // r479: blank = the built-in default
   sv('s-sgsubject',  (typeof proposalSubjectTpl==='function') ? (proposalSubjectTpl(s.sgSubject)===proposalSubjectTpl('') ? '' : s.sgSubject) : (s.sgSubject||''));   // r403: blank = the built-in default (no hardwired company)
   sv('s-sgbody',     (typeof proposalIntroTpl==='function') ? (proposalIntroTpl(s.sgBody)===proposalIntroTpl('') ? '' : s.sgBody) : (s.sgBody||''));   // r404: blank = the email's built-in opening sentence
   sv('s-po-replyto', s.poReplyTo||'');
@@ -8731,6 +8732,7 @@ window.onDCCLogoPick=onDCCLogoPick; window.saveDCCBrand=saveDCCBrand;
 function saveEmailTemplates() {
   function gv(id){var el=document.getElementById(id);return el?el.value.trim():'';}
   DB.settings = DB.settings || {};
+  DB.settings.proposalFileName = gv('s-pfname');   // r479: proposal PDF name pattern (blank = default)
   DB.settings.sgSubject  = gv('s-sgsubject');   // r403: blank = built-in default 'Your Proposal from {company} — {quote_num}' (was a hardwired TCSS)
   DB.settings.sgBody     = gv('s-sgbody');
   DB.settings.poReplyTo  = gv('s-po-replyto');   // (r137) PO reply-to / contact email

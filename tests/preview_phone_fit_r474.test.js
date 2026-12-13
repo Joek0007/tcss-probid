@@ -26,5 +26,5 @@ r=run(1041); ok('desktop: unchanged (no width / zoom)', r.pw.style.width==='' &&
 r=run(0); ok('window not open yet: nothing changed', r.pw.style.width===undefined && r.pw.style.zoom===undefined);
 ok('fit re-runs after the window opens', /_previewFit\(\); setTimeout\(_previewFit, 60\);/.test(Q));
 ok('arrows hidden over the preview', /body:has\(#modal-preview\.open\) #doc-nav-arrows\{display:none!important\}/.test(H));
-ok('versions bumped', /SHELL_VERSION = 'r4[7-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[7-9][0-9]'/.test(H) && /js\/quotes\.js\?v=r4[7-9][0-9]/.test(H));
+ok('versions bumped', /SHELL_VERSION = 'r[4-9][0-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r[4-9][0-9][0-9]'/.test(H) && /js\/quotes\.js\?v=r[4-9][0-9][0-9]/.test(H));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);

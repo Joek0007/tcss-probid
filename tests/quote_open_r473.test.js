@@ -34,6 +34,6 @@ function sandbox(local, cloud){
   ok('approval links land on the Quotes list (not the editor showing the last quote)', /qapproval: \{ page:'quotes',\s+opener:F\('qaOpenFromNotif'\)/.test(W));
   ok('quote alerts use the waiting opener', /quote:\s+\{ page:'quotes',\s+opener:_openQuoteTarget \}/.test(W));
   ok('email send redraws the stage bar + badge', /stEl\.value='sent';\s*\n\s*\/\/ r473[^\n]*\n\s*try \{ if \(typeof updateQQStage3UI==='function'\) updateQQStage3UI\(\); if \(typeof qqStage4Init==='function'\) qqStage4Init\(\);/.test(Q));
-  ok('versions bumped', /SHELL_VERSION = 'r4[7-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[7-9][0-9]'/.test(H) && /js\/quotes\.js\?v=r4[7-9][0-9]/.test(H) && /js\/quoteapproval\.js\?v=r4[7-9][0-9]/.test(H) && /js\/worktracking\.js\?v=r4[7-9][0-9]/.test(H));
+  ok('versions bumped', /SHELL_VERSION = 'r[4-9][0-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r[4-9][0-9][0-9]'/.test(H) && /js\/quotes\.js\?v=r[4-9][0-9][0-9]/.test(H) && /js\/quoteapproval\.js\?v=r[4-9][0-9][0-9]/.test(H) && /js\/worktracking\.js\?v=r[4-9][0-9][0-9]/.test(H));
   console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);
 })();

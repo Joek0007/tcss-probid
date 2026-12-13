@@ -23,7 +23,7 @@ c=R.qrCurrent(q); ok('changed after it went out → Rev 2 (draft until it leaves
 // wiring
 const Q=fs.readFileSync(__dirname+'/../js/quotes.js','utf8'), H=fs.readFileSync(__dirname+'/../index.html','utf8'), W=fs.readFileSync(__dirname+'/../js/worktracking.js','utf8'), QR=fs.readFileSync(__dirname+'/../js/quoterevisions.js','utf8');
 ok('proposal header carries the revision line', /'<div>Valid Until: ' \+ escHtml\(validUntil\) \+ '<\/div>' \+\n  \(\(typeof qrLabel === 'function'\) \? qrLabel\(q\) : ''\)/.test(Q));
-ok('file name: "… Proposal-Q-#### Rev N YYYY-MM-DD-Customer"', /var base = 'Proposal-' \+ \(q\.num\|\|''\) \+ _rs \+ '-'/.test(Q));
+ok('file name carries the revision (r479: [R<rev>-<date> -- customer] via qrFileParts)', /var parts = \(typeof qrFileParts === 'function'\) \? qrFileParts\(q\) : null;/.test(Q) && /revdate: parts \? \('R' \+ parts\.rev \+ '-' \+ parts\.date\)/.test(Q));
 ok('revisions are loaded before anything goes out', /qaGateOut\(q, action\)\)\) return false;[^\n]*\n  if \(typeof qrLoad === 'function'\) \{ try \{ await qrLoad\(q\); \}/.test(Q));
 ok('emailed → frozen with the PDF that went out', /qrFreeze\(_savedQuote \|\| q, 'email', allTo, pdfBlob\)/.test(Q));
 ok('customer print / PDF → frozen (not the internal print)', (Q.match(/qrFreeze\(q, 'print', ''\)/g)||[]).length===1 && Q.indexOf("qrFreeze(q, 'print', '')") < Q.indexOf('function printInternal()'));

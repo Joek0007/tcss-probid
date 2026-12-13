@@ -12,20 +12,31 @@ function slice(name){
   return src.slice(i, j+1);
 }
 console.log('── r312 proposal PDF filename follows the Issue-under brand ──');
-var a = slice('_brandFor'), b = slice('_proposalFileBase');
+var a = slice('_brandFor'), b = slice('_proposalFileBase'), c = slice('proposalFileNameTpl');
+var PROPOSAL_FILENAME_DEFAULT = (src.match(/var PROPOSAL_FILENAME_DEFAULT = '([^']+)'/)||[])[1];
 ok('_brandFor and _proposalFileBase exist in quotes.js', !!a && !!b);
 var window = {}; var DB;
-eval(a + ';' + b);
+eval(a + ';' + b + ';' + c);
+var qrFileParts = function(q){ return q && q._parts || null; };
+var TODAY = (function(){ var d=new Date(),m=d.getMonth()+1,dd=d.getDate(); return d.getFullYear()+'.'+(m<10?'0':'')+m+'.'+(dd<10?'0':'')+dd; })();
 var T = { cname:'Total Communications Systems & Solutions, Inc.', cabbr:'TCSS', dccBrand:{ cname:'Davis Coastal Cabling LLC.', cabbr:'DCC' } };
 var q = { num:'Q-2088', cn:'Test Company' };
 DB = { settings:T };
-ok('TCSS quote → "TCSS Proposal-Q-2088-Test-Company"', _proposalFileBase(Object.assign({brand:'TCSS'}, q)) === 'TCSS Proposal-Q-2088-Test-Company');
-ok('DCC quote → "DCC Proposal-Q-2088-Test-Company"', _proposalFileBase(Object.assign({brand:'DCC'}, q)) === 'DCC Proposal-Q-2088-Test-Company');
-ok('legacy quote (no brand) → TCSS prefix', _proposalFileBase(q) === 'TCSS Proposal-Q-2088-Test-Company');
+// r479: "<company> Proposal <quote>   [R<rev>-<YYYY.MM.DD> -- <customer>]" (Joe 12/13)
+var R1 = { _parts:{ rev:1, date:'2026.12.13' } };
+ok('Joe\'s example: DCC Proposal Q-2096   [R1-2026.12.13 -- TEST Eric Customer A]', _proposalFileBase(Object.assign({brand:'DCC', num:'Q-2096', cn:'TEST Eric Customer A'}, R1)) === 'DCC Proposal Q-2096   [R1-2026.12.13 -- TEST Eric Customer A]');
+ok('TCSS quote uses TCSS', _proposalFileBase(Object.assign({brand:'TCSS'}, q, R1)) === 'TCSS Proposal Q-2088   [R1-2026.12.13 -- Test Company]');
+ok('legacy quote (no brand) → TCSS prefix', _proposalFileBase(Object.assign({}, q, R1)) === 'TCSS Proposal Q-2088   [R1-2026.12.13 -- Test Company]');
+ok('revision not known yet → today\'s date only', _proposalFileBase(Object.assign({brand:'DCC'}, q)) === 'DCC Proposal Q-2088   [' + TODAY + ' -- Test Company]');
+ok('Rev 2 on its own date', _proposalFileBase(Object.assign({brand:'DCC'}, q, { _parts:{ rev:2, date:'2026.12.20' } })) === 'DCC Proposal Q-2088   [R2-2026.12.20 -- Test Company]');
 DB = { settings:{ cname:T.cname, cabbr:'TCSS', dccBrand:{ cname:'Davis Coastal Cabling LLC.' } } };
-ok('DCC short name blank → full DCC company name', _proposalFileBase(Object.assign({brand:'DCC'}, q)) === 'Davis Coastal Cabling LLC. Proposal-Q-2088-Test-Company');
+ok('DCC short name blank → full DCC company name', _proposalFileBase(Object.assign({brand:'DCC'}, q, R1)) === 'Davis Coastal Cabling LLC. Proposal Q-2088   [R1-2026.12.13 -- Test Company]');
 DB = { settings:{ cabbr:'A/B: Co*' } };
-ok('filename-illegal characters are stripped from the prefix', _proposalFileBase({num:'Q-1', cn:'X'}) === 'AB Co Proposal-Q-1-X');
+ok('characters a file name can\'t hold are dropped', _proposalFileBase(Object.assign({num:'Q-1', cn:'X/Y: Z?'}, R1)) === 'A B Co Proposal Q-1   [R1-2026.12.13 -- X Y Z]');
+DB = { settings:{ cabbr:'TCSS', proposalFileName:'{quote} Rev {rev} - {customer} - {job}' } };
+ok('a company can set its own pattern', _proposalFileBase(Object.assign({num:'Q-5', cn:'Acme', jn:'Lobby cameras'}, { _parts:{ rev:3, date:'2026.12.13' } })) === 'Q-5 Rev 3 - Acme - Lobby cameras');
+DB = { settings:{ cabbr:'TCSS' } };
+ok('no customer → no empty "-- ]"', _proposalFileBase(Object.assign({num:'Q-7'}, R1)) === 'TCSS Proposal Q-7   [R1-2026.12.13]');
 // wiring: both the print title and the email attachment use the one helper
 ok('Print/Save title uses _proposalFileBase', /var filename = _proposalFileBase\(q\);/.test(src));
 ok('emailed attachment uses _proposalFileBase', /var pdfName = _proposalFileBase\(q\) \+ '\.pdf';/.test(src));

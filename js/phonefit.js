@@ -11,6 +11,9 @@
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   var MQ = window.matchMedia ? window.matchMedia('(max-width: 768px)') : null;
   var SKIP = '[data-nofit], #page-calendar, #page-dispatch';
+  // r478: full-screen panels that are not .modal-overlay windows (customer / vehicle profile, Review & Send, ⚙ Access,
+  // settings drawer, managed-services editors, notification-rule editor) — fitted whenever they are showing
+  var PANELS = '#customer-profile-overlay, #vehicle-profile-overlay, #modal-email-quote, #modal-email-invoice, #user-perms-overlay, #settings-drawer, #ms-edit-overlay, #rc-invoice-overlay, #rc-ahead-overlay, #rc-paid-overlay, #nr-overlay, #hot-notes-popup';
   function phone(){ return !!(MQ && MQ.matches); }
   function rightOf(el){ return el.getBoundingClientRect().right; }
   function boxRight(el){
@@ -79,7 +82,8 @@
   }
   function run(){
     if (!phone()) return;
-    var roots = [document.getElementById('content')].concat([].slice.call(document.querySelectorAll('.modal-overlay.open .modal-box')));   // r477: the whole window — its title-bar buttons too (were outside .modal-body)
+    var roots = [document.getElementById('content')].concat([].slice.call(document.querySelectorAll('.modal-overlay.open .modal-box')))   // r477: the whole window — its title-bar buttons too (were outside .modal-body)
+      .concat([].slice.call(document.querySelectorAll(PANELS)).filter(function(p){ var cs = getComputedStyle(p), r = p.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.left < window.innerWidth - 4 && r.right > 4; }));   // r478: only panels actually on screen (the settings drawer slides away when closed)
     roots.forEach(function(root){
       if (!root) return;
       var page = root.id === 'content' ? (root.querySelector('.page.active') || root) : root;
@@ -98,7 +102,7 @@
       var t = muts[i].target; if (t && t.nodeType !== 1) t = t.parentElement;
       if (!t || !t.closest) return true;
       if (t.classList && t.classList.contains('page')) return true;                 // a page switch
-      if (t.closest('.page.active') || t.closest('.modal-overlay.open') || (t.classList && t.classList.contains('modal-overlay'))) return true;
+      if (t.closest('.page.active') || t.closest('.modal-overlay.open') || (t.classList && t.classList.contains('modal-overlay')) || t === document.body || t.closest(PANELS)) return true;
     }
     return false;
   }
@@ -135,11 +139,11 @@
   function start(){
     var c = document.getElementById('content');
     if (c && window.MutationObserver) new MutationObserver(soon).observe(c, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });   // page switches flip .active
-    if (window.MutationObserver) new MutationObserver(soon).observe(document.body, { attributes: true, subtree: false, attributeFilter: ['class'] });
+    if (window.MutationObserver) new MutationObserver(soon).observe(document.body, { attributes: true, subtree: false, attributeFilter: ['class'], childList: true });   // r478: panels appended to the page
     // r477: a window opened from a bell, a link or code (not a tap inside it) must be fitted too — watch each window
     // for opening, and its contents for filling in
     if (window.MutationObserver) { var mo = new MutationObserver(soon); document.querySelectorAll('.modal-overlay').forEach(function(m){ mo.observe(m, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true }); }); }
-    document.addEventListener('click', function(e){ if (e.target && e.target.closest && e.target.closest('.modal-overlay')) soon(); }, true);
+    document.addEventListener('click', function(){ soon(); }, true);   // r478: any tap may open a panel (throttled — cheap)
     window.addEventListener('resize', soon);
     if (MQ && MQ.addEventListener) MQ.addEventListener('change', function(){ if (!phone()) document.querySelectorAll('.m-cards,.m-grid,.m-gridhead,.m-wrap,.m-text').forEach(function(e){ e.classList.remove('m-cards','m-grid','m-gridhead','m-wrap','m-text'); }); else soon(); });
     soon();
