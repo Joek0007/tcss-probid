@@ -32,7 +32,7 @@ var _SG_GROUPS = [
   { key:'margin',    label:'Margin Floors',        match:_sgIn('#mf-tbody'),           save:'saveMarginFloors',    reload:_sgCall('mfDiscardDraft') },   // drops the typing working copy
   { key:'terms',     label:'Payment Terms',        match:_sgIn('#pt-tbody'),           save:'savePaymentTerms',    reload:_sgCall('ptDiscardDraft') },   // drops the typing working copy
   { key:'clauses',   label:'Proposal Clause Library', match:_sgIn('#terms-admin-card'), clicks:true, save:'saveTermsAdmin', reload:_sgCall('loadTermsAdmin') },
-  { key:'emailtpl',  label:'Email templates',      match:_sgIds(['s-sgsubject','s-sgbody','s-po-replyto']), save:'saveEmailTemplates', reload:_sgCall('loadSettings') },
+  { key:'emailtpl',  label:'Email templates',      match:_sgIds(['s-sgsubject','s-sgbody','s-po-replyto','s-pfname']), save:'saveEmailTemplates', reload:_sgCall('loadSettings') },
   { key:'sms',       label:'SMS (ClickSend)',      match:_sgIds(['s-cskey','s-csuser','s-csfrom']), save:'saveClickSendSettings', reload:_sgCall('loadSettings') },
   { key:'mail',      label:'Email sending (Mailgun)', match:_sgPre('s-mg-'),           save:'saveEmailSendSettings', reload:_sgCall('loadSettings') },
   { key:'notif',     label:'Notifications',        match:_sgPre('ms-notif-'),          save:'saveNotificationSettings', reload:_sgCall('loadNotificationSettings') },

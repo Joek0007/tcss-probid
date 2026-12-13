@@ -8573,7 +8573,7 @@ function loadSettings() {
     else { csBadge.textContent='⏳ Not configured'; csBadge.style.background='#fff3e0'; csBadge.style.color='#e65100'; }
   }
   // Proposal email templates (subject/body) + PO reply-to. Email itself sends via Mailgun — no key.
-  sv('s-pfname', (typeof proposalFileNameTpl==='function' && proposalFileNameTpl(s.proposalFileName)===proposalFileNameTpl('')) ? '' : (s.proposalFileName||''));   // r479: blank = the built-in default
+  sv('s-pfname', s.proposalFileName || '');   // r483: show the saved pattern as saved (blank = the built-in default)
   sv('s-sgsubject',  (typeof proposalSubjectTpl==='function') ? (proposalSubjectTpl(s.sgSubject)===proposalSubjectTpl('') ? '' : s.sgSubject) : (s.sgSubject||''));   // r403: blank = the built-in default (no hardwired company)
   sv('s-sgbody',     (typeof proposalIntroTpl==='function') ? (proposalIntroTpl(s.sgBody)===proposalIntroTpl('') ? '' : s.sgBody) : (s.sgBody||''));   // r404: blank = the email's built-in opening sentence
   sv('s-po-replyto', s.poReplyTo||'');
