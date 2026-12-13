@@ -17,7 +17,7 @@ var counts = {};
 });
 // Known pre-existing duplicate: Managed Services invoice-history panel is pasted twice; only the first is
 // reachable. Flagged for cleanup — do NOT add to this list; fix the duplicate instead.
-var KNOWN = { 'ms-invoice-history':1, 'ms-inv-filter-client':1, 'ms-invoice-history-body':1 };
+var KNOWN = {};   // r485: the duplicate Managed Services invoice-history panel was removed — no exceptions left
 var dups = Object.keys(counts).filter(function(k){ return counts[k] > 1 && !KNOWN[k]; });
 ok('no new duplicate element ids in index.html' + (dups.length ? ' (found: '+dups.join(', ')+')' : ''), dups.length === 0);
 ['eq-to','eq-from','eq-cc','eq-subject','eq-send-btn'].forEach(function(id){

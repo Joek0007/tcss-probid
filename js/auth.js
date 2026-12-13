@@ -3696,10 +3696,33 @@ function _settingsRemoved(){
   return out;
 }
 // Merge-aware push: sends only changed keys through the atomic merge RPC.
+// r485: the changed FIELDS, not whole keys — descends into plain objects (payroll, dccBrand, _woSettings …) so two
+// people changing different fields of the same section don't overwrite each other. Arrays and plain values are
+// replaced whole at their own path. Returns { sets:[{path,value}], removes:[path] }.
+function _isPlainObj(v){ return v !== null && typeof v === 'object' && !Array.isArray(v); }
+function _settingsPaths(){
+  var cur = _settingsSnapshot(), base = window.__settingsBaseline, sets = [], removes = [];
+  function walk(b, c, path){
+    if (_isPlainObj(b) && _isPlainObj(c)){
+      for (var k in c){ if (c.hasOwnProperty(k)) walk(b[k], c[k], path.concat(k)); }
+      for (var k2 in b){ if (b.hasOwnProperty(k2) && !c.hasOwnProperty(k2)) removes.push(path.concat(k2)); }
+      return;
+    }
+    if (JSON.stringify(b) !== JSON.stringify(c)) sets.push({ path: path, value: (c === undefined ? null : c) });
+  }
+  if (!base){ for (var k in cur){ if (cur.hasOwnProperty(k)) sets.push({ path:[k], value: cur[k] }); } }   // no baseline: send every key, remove nothing
+  else walk(base, cur, []);
+  return { sets: sets, removes: removes };
+}
 async function _settingsMergePush(){
-  var delta = _settingsDelta(), rm = _settingsRemoved();
-  if (!Object.keys(delta).length && !rm.length) return { error:null, noop:true };
-  var rr = await _sb.rpc('merge_company_settings', rm.length ? { delta: delta, remove_keys: rm } : { delta: delta });
+  var ch = _settingsPaths();
+  if (!ch.sets.length && !ch.removes.length) return { error:null, noop:true };
+  var rr = await _sb.rpc('merge_company_settings_paths', { p_sets: ch.sets, p_removes: ch.removes });
+  if (rr && rr.error && (rr.error.code === 'PGRST202' || /merge_company_settings_paths/.test(rr.error.message||''))) {
+    // the field-by-field function isn't on this database yet — fall back to the key-by-key merge (r484)
+    var delta = _settingsDelta(), rm = _settingsRemoved();
+    rr = await _sb.rpc('merge_company_settings', rm.length ? { delta: delta, remove_keys: rm } : { delta: delta });
+  }
   if (!rr.error) { try { window.__settingsBaseline = _settingsSnapshot(); } catch(e){} }
   return rr;
 }
