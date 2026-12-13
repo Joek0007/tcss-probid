@@ -1923,6 +1923,13 @@ async function _syncAllFromCloudImpl(silent) {
   } catch(e) { errors.push('settings: '+e.message); }
   // (ig) snapshot settings baseline so the field-level merge push can send only changed keys
   try { window.__settingsBaseline = (typeof _settingsSnapshot==='function') ? _settingsSnapshot() : null; } catch(e){ window.__settingsBaseline = null; }
+  // r484: if Settings is on screen when the downloaded settings arrive (e.g. the browser was refreshed on the Settings
+  // page), refill its boxes — they were filled from this device's older copy. Never while the person has unsaved changes.
+  try {
+    var _sp = document.getElementById('page-settings');
+    if (_sp && _sp.classList.contains('active') && typeof loadSettings === 'function'
+        && !(typeof settingsDirtyGroups === 'function' && settingsDirtyGroups().length)) loadSettings();
+  } catch(e){}
 
   // r409 (step 5): customers + contacts are pulled for ANYONE allowed to view customers — decided by the one permission
   // matrix (rule 75), not by role. With the database filter (company_scope, rule 87) the pull returns only the person's own
@@ -3681,11 +3688,18 @@ function _settingsDelta(){
   for (var k in cur){ if (cur.hasOwnProperty(k)){ if (JSON.stringify(cur[k]) !== JSON.stringify(base[k])) delta[k] = cur[k]; } }
   return delta;
 }
+// r484: keys this session removed (in the baseline, gone now) — sent as remove_keys so a real removal reaches the cloud.
+function _settingsRemoved(){
+  var cur = _settingsSnapshot(), base = window.__settingsBaseline, out = [];
+  if (!base) return out;   // no baseline (pull failed) → never remove anything
+  for (var k in base){ if (base.hasOwnProperty(k) && !cur.hasOwnProperty(k)) out.push(k); }
+  return out;
+}
 // Merge-aware push: sends only changed keys through the atomic merge RPC.
 async function _settingsMergePush(){
-  var delta = _settingsDelta();
-  if (!Object.keys(delta).length) return { error:null, noop:true };
-  var rr = await _sb.rpc('merge_company_settings', { delta: delta });
+  var delta = _settingsDelta(), rm = _settingsRemoved();
+  if (!Object.keys(delta).length && !rm.length) return { error:null, noop:true };
+  var rr = await _sb.rpc('merge_company_settings', rm.length ? { delta: delta, remove_keys: rm } : { delta: delta });
   if (!rr.error) { try { window.__settingsBaseline = _settingsSnapshot(); } catch(e){} }
   return rr;
 }

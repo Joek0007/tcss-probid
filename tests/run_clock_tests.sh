@@ -194,3 +194,5 @@ echo "── r473 ──"; node tests/quote_open_r473.test.js
 echo "── r474 ──"; node tests/preview_phone_fit_r474.test.js
 echo "── r475 ──"; node tests/phone_fit_alert_secret_r475.test.js
 echo "── r479 ──"; node tests/proposal_filename_r479.test.js
+echo "── r484 ──"; node tests/settings_merge_only_r484.test.js
+echo "── r484 expenses ──"; node tests/expenses_parallel_load_r484.test.js

@@ -8591,7 +8591,18 @@ function loadSettings() {
 }
 
 // Push full DB.settings to Supabase for persistence across devices/reloads
+// r484: this whole-settings write overwrote every setting with THIS device's copy — measured 2026-12-13 06:47:14Z: an
+// older browser (Edge) wiped the proposal file name saved from another browser one minute earlier. With the field-level
+// merge on (the default), every caller now sends only the keys this device changed (merge_company_settings).
 function _pushSettingsToSupabase() {
+  if (typeof _writesBlocked === 'function' && _writesBlocked()) return;
+  if (typeof _settingsMerge === 'function' && _settingsMerge() && typeof _settingsMergePush === 'function' && typeof _sb !== 'undefined' && _sb) {
+    try {
+      var _mp = _settingsMergePush();
+      if (_mp && typeof _mp.then === 'function') _mp.then(function(r){ if (r && r.error) console.warn('[Settings] merge push error:', r.error.message); });
+    } catch(e){ console.warn('[Settings] merge push error:', e && e.message); }
+    return;
+  }
   if (typeof _sb !== 'undefined' && _sb && DB.settings) {
     // Include woSettings so custom statuses/types survive across devices and reloads
     var settingsPayload = Object.assign({}, DB.settings);

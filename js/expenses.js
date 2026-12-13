@@ -43,18 +43,34 @@
   async function loadAllExpenses(){
     var sb = window._sb; if(!sb) return;
     _expLoading = true;
-    var all=[], from=0, PAGE=1000, guard=0;
+    // r484: pages are fetched AT THE SAME TIME (measured on prod 12/13: 9 pages one after another = 1.7 s of a 2.5 s load
+    // when nothing else was running). The order adds id as a tie-breaker so rows can't shift between pages.
+    var all=[], PAGE=1000;
+    function _pg(from){ return sb.from('wo_expenses').select('*')
+        .order('expense_date',{ascending:false, nullsFirst:false}).order('id',{ascending:true})
+        .range(from, from+PAGE-1); }
     try {
-      while(true){
-        var r = await sb.from('wo_expenses').select('*')
-          .order('expense_date',{ascending:false, nullsFirst:false})
-          .range(from, from+PAGE-1);
-        if (r.error){ console.warn('[Expenses load]', r.error.message); break; }
-        var batch = r.data||[];
-        all = all.concat(batch);
-        if (batch.length < PAGE) break;
-        from += PAGE;
-        if (++guard > 60) break;   // safety: 60k rows max
+      var first = await _pg(0);
+      if (first.error) console.warn('[Expenses load]', first.error.message);
+      all = first.data || [];
+      if (!first.error && all.length === PAGE) {
+        var cnt = await sb.from('wo_expenses').select('id', { count:'exact', head:true });
+        var total = (cnt && !cnt.error && typeof cnt.count === 'number') ? cnt.count : 0;
+        var pages = Math.min(60, Math.ceil(Math.max(total, PAGE + 1) / PAGE));   // safety: 60k rows max
+        var rest = [];
+        for (var pi = 1; pi < pages; pi++) rest.push(_pg(pi * PAGE));
+        var got = await Promise.all(rest);
+        for (var gi = 0; gi < got.length; gi++) {
+          if (got[gi].error) { console.warn('[Expenses load]', got[gi].error.message); continue; }
+          all = all.concat(got[gi].data || []);
+        }
+        // a row added while loading could push one past the counted pages — fetch on until a short page
+        var from = pages * PAGE, guard = pages;
+        while (got.length && (got[got.length-1].data||[]).length === PAGE && guard < 60) {
+          var more = await _pg(from); if (more.error) break;
+          all = all.concat(more.data || []); got = [more]; from += PAGE; guard++;
+        }
+        var seen = {}; all = all.filter(function(e){ if (seen[e.id]) return false; seen[e.id] = 1; return true; });
       }
     } catch(e){ console.warn('[Expenses load]', e.message||e); }
     // Build our OWN authoritative snapshot from the cloud (do NOT merge into DB.woExpenses —
@@ -524,6 +540,7 @@
   // ---------- exports ----------
   window.renderExpensesPage=renderExpensesPage;
   window.loadAllExpenses=loadAllExpenses;
+  window._expRowCount=function(){ return _expRows.length; };   // r484: read-only, for tests and checks
   window.expApprove=expApprove; window.expFlag=expFlag; window.expUnflag=expUnflag; window.expMarkReimbursed=expMarkReimbursed;
   window.exportExpensesCSV=exportExpensesCSV;
 })();

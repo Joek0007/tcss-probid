@@ -146,9 +146,9 @@ function _msEditRows(){
     var lt = (parseFloat(li.qty||1)*parseFloat(li.unitPrice||0));
     return '<tr>'
       +'<td style="padding:5px 6px"><input value="'+_mseEscAttr(li.desc)+'" oninput="_msEditUpdateLine('+idx+',\'desc\',this.value)" style="width:100%;box-sizing:border-box;border:1px solid #cfd8e3;border-radius:5px;padding:7px 8px;font-size:13px" placeholder="Description"></td>'
-      +'<td style="padding:5px 6px"><input type="number" min="0" step="1" value="'+parseFloat(li.qty||1)+'" oninput="_msEditUpdateLine('+idx+',\'qty\',this.value)" style="width:60px;box-sizing:border-box;border:1px solid #cfd8e3;border-radius:5px;padding:7px 6px;font-size:13px;text-align:center"></td>'
-      +'<td style="padding:5px 6px"><input type="number" min="0" step="0.01" value="'+parseFloat(li.unitPrice||0).toFixed(2)+'" oninput="_msEditUpdateLine('+idx+',\'unitPrice\',this.value)" onblur="this.value=parseFloat(this.value||0).toFixed(2)" style="width:92px;box-sizing:border-box;border:1px solid #cfd8e3;border-radius:5px;padding:7px 6px;font-size:13px;text-align:right"></td>'
-      +'<td id="mse-lt-'+idx+'" style="padding:5px 8px;text-align:right;font-weight:700;font-size:13px;white-space:nowrap">$'+lt.toFixed(2)+'</td>'
+      +'<td data-l="Qty" style="padding:5px 6px"><input type="number" min="0" step="1" value="'+parseFloat(li.qty||1)+'" oninput="_msEditUpdateLine('+idx+',\'qty\',this.value)" style="width:60px;box-sizing:border-box;border:1px solid #cfd8e3;border-radius:5px;padding:7px 6px;font-size:13px;text-align:center"></td>'
+      +'<td data-l="Unit $" style="padding:5px 6px"><input type="number" min="0" step="0.01" value="'+parseFloat(li.unitPrice||0).toFixed(2)+'" oninput="_msEditUpdateLine('+idx+',\'unitPrice\',this.value)" onblur="this.value=parseFloat(this.value||0).toFixed(2)" style="width:92px;box-sizing:border-box;border:1px solid #cfd8e3;border-radius:5px;padding:7px 6px;font-size:13px;text-align:right"></td>'
+      +'<td id="mse-lt-'+idx+'" data-l="Amount" style="padding:5px 8px;text-align:right;font-weight:700;font-size:13px;white-space:nowrap">$'+lt.toFixed(2)+'</td>'
       +'<td style="padding:5px 4px;text-align:center"><button onclick="_msEditRemoveLine('+idx+')" title="Remove line" style="background:#fff;border:1px solid #ffcdd2;color:#c62828;border-radius:5px;width:26px;height:26px;cursor:pointer;font-size:13px;line-height:1">&times;</button></td>'
     +'</tr>';
   }).join('');
@@ -167,7 +167,7 @@ function _renderMSEditOverlay(){
       +'<button onclick="_closeMSEdit()" style="background:#546e7a;color:#fff;border:none;border-radius:6px;padding:8px 14px;font-size:13px;cursor:pointer">&times; Cancel</button>'
     +'</div>'
     +'<div style="padding:18px 20px">'
-      +'<table style="width:100%;border-collapse:collapse">'
+      +'<table class="mse-table" data-nofit style="width:100%;border-collapse:collapse">'
         +'<thead><tr style="font-size:10px;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px;text-align:left">'
           +'<th style="padding:0 6px 6px">Description</th><th style="padding:0 6px 6px;text-align:center">Qty</th>'
           +'<th style="padding:0 6px 6px;text-align:right">Unit $</th><th style="padding:0 8px 6px;text-align:right">Amount</th><th></th>'
@@ -179,7 +179,7 @@ function _renderMSEditOverlay(){
           +'<input type="checkbox" id="mse-taxable" '+(e.taxable?'checked':'')+' onchange="_msEditSetTaxable(this.checked)" style="width:16px;height:16px"> Taxable'
           +' &nbsp;<span style="color:#90a4ae">rate</span> <input type="number" min="0" step="0.01" id="mse-rate" value="'+parseFloat(e.taxRate||0)+'" oninput="_msEditSetRate(this.value)" '+(e.taxable?'':'disabled')+' style="width:62px;border:1px solid #cfd8e3;border-radius:5px;padding:6px;font-size:13px;text-align:right">%'
         +'</label>'
-        +'<div style="text-align:right;font-size:13px;min-width:200px">'
+        +'<div style="text-align:right;font-size:13px;min-width:min(200px,100%)">'
           +'<div style="display:flex;justify-content:space-between;color:#546e7a"><span>Subtotal</span><span id="mse-subtotal">$0.00</span></div>'
           +'<div style="display:flex;justify-content:space-between;color:#546e7a;margin-top:3px"><span id="mse-taxlabel">Tax</span><span id="mse-tax">$0.00</span></div>'
           +'<div style="display:flex;justify-content:space-between;font-size:17px;font-weight:900;color:#1565c0;margin-top:6px;padding-top:6px;border-top:1px solid #eef2f6"><span>Total</span><span id="mse-total">$0.00</span></div>'
