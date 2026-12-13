@@ -21,5 +21,5 @@ if (fs.existsSync(sqlp)) { const sql=fs.readFileSync(sqlp,'utf8');
   ok('dispatch skips the person who did it (patched in place, refuses if moved)', /v_ctx->>''skip_uid''/.test(sql) && /hook line not found, nothing applied/.test(sql));
   ok('"created" alerts name the signed-in person and pass skip_uid', (sql.match(/coalesce\(v_actor, nullif\(NEW\.(sales_rep_name|created_by_name),''\), 'Someone'\)/g)||[]).length===2 && (sql.match(/jsonb_build_object\('skip_uid'/g)||[]).length===2);
 } else console.log('  (SQL file not in this copy — database checks skipped)');
-ok('versions bumped', /SHELL_VERSION = 'r471'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r471'/.test(H) && /js\/worktracking\.js\?v=r471/.test(H));
+ok('versions bumped', /SHELL_VERSION = 'r4[78][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[78][0-9]'/.test(H) && /js\/worktracking\.js\?v=r4[78][0-9]/.test(H));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);

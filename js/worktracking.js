@@ -160,7 +160,7 @@ function renderNotifPanel() {
   var list = document.getElementById('notif-panel-list'); if(!list) return;
   var all = wtFeedItems();                                 // r206 — read + unread (persistent history)
   var unreadAll = all.filter(function(n){ return !n.read; });
-  var tabs = '<div style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid #f0f0f0;position:sticky;top:0;background:inherit;z-index:1">' +
+  var tabs = '<div style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid #f0f0f0;position:sticky;top:0;background:var(--notif-tabs-bg,#fff);z-index:2">' +
     [['new','New' + (unreadAll.length ? ' (' + unreadAll.length + ')' : '')],['all','All']].map(function(t){
       var on = _notifPanelTab === t[0];
       return '<button type="button" onclick="event.stopPropagation();wtNotifPanelTab(\'' + t[0] + '\')" style="border:1px solid ' + (on?'#1565c0':'#cfd8dc') + ';background:' + (on?'#1565c0':'#fff') + ';color:' + (on?'#fff':'#455a64') + ';border-radius:14px;padding:3px 12px;font-size:12px;font-weight:700;cursor:pointer">' + t[1] + '</button>';
