@@ -233,8 +233,23 @@
     } catch(e){ _toast('Could not save the decision: ' + (e.message || e), 'error', 6000); return false; }
   }
   // Bell / email link → open the quote in the editor with its approval bar on top
-  function qaOpenFromNotif(id){
+  // r473: a bell / email link can name a quote this device hasn't downloaded yet (Joe 12/12: signed in on his phone
+  // from the approval email for brand-new Q-2095 → editQuote found nothing and quietly stopped, so the editor kept
+  // showing the last quote it held, Q-2093). Look locally; if missing, wait for (or run) one cloud sync, look again.
+  async function qaEnsureQuote(id){
+    var find = function(){ return (typeof DB !== 'undefined' && DB.quotes) ? DB.quotes.find(function(x){ return x.id == id; }) : null; };
+    var q = find(); if (q || !id) return q || null;
+    try { if (typeof syncAllFromCloud === 'function' && typeof _sb !== 'undefined' && _sb) await syncAllFromCloud(true); } catch(_){}
+    return find() || null;
+  }
+  if (typeof window !== 'undefined') window.qaEnsureQuote = qaEnsureQuote;
+  async function qaOpenFromNotif(id){
     if (!id) return;
+    if (!(typeof DB !== 'undefined' && DB.quotes && DB.quotes.some(function(x){ return x.id == id; }))) {
+      if (typeof showToast === 'function') showToast('Opening the quote…', 'info', 2500);
+      var found = await qaEnsureQuote(id);
+      if (!found) { if (typeof showToast === 'function') showToast('That quote isn\'t available on this device — it may have been deleted, or you may not have access to it.', 'error', 6000); return; }
+    }
     if (typeof editQuote === 'function') {
       editQuote(id);
       // the bar is the first thing on the page — show the top of the page right away (a late scroll moved buttons

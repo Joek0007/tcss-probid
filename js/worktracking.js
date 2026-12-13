@@ -220,7 +220,7 @@ function _notifModuleMap(){
     wo:       { page:'workorders',     opener:F('openWorkOrder') },
     job:      { page:'workorders',     opener:F('openWorkOrder') },   // jobs → work orders (jobs table frozen)
     rfq:      { page:'rfq',            opener:F('openRFQ') },
-    quote:    { page:'quotes',         opener:F('viewQuote') },
+    quote:    { page:'quotes',         opener:_openQuoteTarget },     // r473: waits for a quote not on this device yet (was viewQuote → silent no-op)
     inv:      { page:'invoices',       opener:F('reprintInvoice') },  // r280 — opens the invoice editor (reprintInvoice has a fetch-by-id fallback for not-in-memory ids)
     ct:       { page:'recurring',       opener:F('openRCDetail') },    // r279 — 'Contract' = Managed Services (recurring_contracts); opens the contract detail
     contract: { page:'contracts',       opener:F('openContractModal') }, // r300 — legal Contracts register renewal/expiry reminder → opens the contract
@@ -233,7 +233,7 @@ function _notifModuleMap(){
     absence:  { page:'dash',           opener:null },     // r426: "can't make it in" → Dashboard (who's out today card)
     clock:    { page:'field',          opener:F('clockReqOpenFromNotif'), openEmpty:true },   // r453: reminder → Time Clock; a decided request → its card
     clockoffice: { page:'timesheet',   opener:F('clockExcOpenFromNotif'), openEmpty:true },   // r453: exceptions / new request → Timesheets → Exceptions
-    qapproval: { page:'qq',            opener:F('qaOpenFromNotif') }    // r464: quote approval → the quote in the editor, approval bar on top
+    qapproval: { page:'quotes',        opener:F('qaOpenFromNotif') }    // r464: quote approval → the quote in the editor, approval bar on top. r473: land on the Quotes LIST first (editQuote opens the editor) — landing on the editor showed whatever quote it last held while the real one loaded
   };
 }
 // (r316) Record openers for bell / email deep-link targets that need resolving first. Each falls back to
@@ -257,6 +257,15 @@ function _openToolTarget(id){
   var co = cos.find(function(c){ return c.id===id; });
   var toolId = co ? co.toolId : id;
   if (toolId && ((DB.tools||[]).some(function(t){ return t.id===toolId; })) && typeof editTool==='function') editTool(toolId);
+}
+// r473: a quote alert can name a quote this device hasn't downloaded yet — wait for one sync, then open it (or say so).
+function _openQuoteTarget(id){
+  if (!id) return;
+  var miss = function(){ if (typeof showToast==='function') showToast('That quote isn\'t available on this device — it may have been deleted, or you may not have access to it.','error',6000); };
+  var go = function(q){ if (!q) return miss(); if (typeof viewQuote==='function') viewQuote(id); };
+  var local = (typeof DB!=='undefined' && DB.quotes) ? DB.quotes.find(function(x){ return x.id==id; }) : null;
+  if (local || typeof qaEnsureQuote!=='function') return go(local);
+  return qaEnsureQuote(id).then(go, function(){ miss(); });
 }
 function _openContactTarget(id){
   var c = ((typeof DB!=='undefined' && DB.contacts) || []).find(function(x){ return x.id===id; });

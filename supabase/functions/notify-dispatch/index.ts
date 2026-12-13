@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { MODULE_TABLES, pickCompany, alertFromFor, brandFor } from "./company.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -35,6 +36,7 @@ function deepLink(appUrl: string, module: any, recId: any) {
 // r360 filled mgFrom with "<Co> Invoicing <invoicing@…>", every alert email showed "TCSS Invoicing".
 // Order: Settings notifFrom ("Alert emails From") → "<company short name> ProBid <notifications@<domain>>".
 // Never mgFrom. The brand comes from Settings (cabbr / cname), not a literal (non-negotiable #7).
+// r473: when the alert's record belongs to a company, the name becomes that company's ("DCC ProBid") — see company.ts.
 export function alertFrom(s: any, mgDomain: string) {
   const own = String(s.notifFrom || "").trim();
   if (own) return own;
@@ -44,6 +46,30 @@ export function alertFrom(s: any, mgDomain: string) {
 function brandName(s: any) {
   const b = String(s.cabbr || s.cname || "").trim();
   return (b ? b + " " : "") + "ProBid";
+}
+
+// r473: companies registry (code → row) + the company of one outbox row's record (cached per run; never throws)
+async function loadRegistry(sb: any) {
+  const reg: Record<string, any> = {};
+  try {
+    const { data } = await sb.from("companies").select("code,name,short_name,is_active");
+    for (const c of (data || [])) if (c && c.code && c.is_active !== false) reg[c.code] = c;
+  } catch (_) { /* no registry → every alert keeps the Settings sender */ }
+  return reg;
+}
+async function rowCompany(sb: any, row: any, reg: Record<string, any>, cache: Map<string, string>) {
+  const m = MODULE_TABLES[String(row.module || "")];
+  const id = String(row.rec_id || "").trim();
+  if (!m || !id || !Object.keys(reg).length) return "";
+  const key = m.table + "|" + id;
+  if (cache.has(key)) return cache.get(key)!;
+  let co = "";
+  try {
+    const { data } = await sb.from(m.table).select(m.brand ? "owner_co,brand" : "owner_co").eq("id", id).maybeSingle();
+    co = pickCompany(data, reg);
+  } catch (_) { co = ""; }
+  cache.set(key, co);
+  return co;
 }
 
 Deno.serve(async (req) => {
@@ -71,6 +97,8 @@ Deno.serve(async (req) => {
         const mgDomain = String(s.mgDomain || "tcss.com").trim();
         const mgFrom   = alertFrom(s, mgDomain);   // r431: never the invoice sender
         out.email.from = mgFrom;
+        const reg = await loadRegistry(sb);          // r473
+        const coCache = new Map<string, string>();
         const { data: rows } = await sb.from("notification_outbox")
           .select("*").eq("channel", "email").eq("state", "pending")
           .order("created_at", { ascending: true }).limit(BATCH);
@@ -82,6 +110,9 @@ Deno.serve(async (req) => {
           out.email.drained++;
           const realTo = String(row.to_addr || "").trim();
           if (!realTo) { await mark(sb, row.id, "skipped", { error: "empty_to" }); continue; }
+          const co = await rowCompany(sb, row, reg, coCache);          // r473
+          const rowFrom = alertFromFor(mgFrom, co, reg);
+          const rowBrand = brandFor(brandName(s), co, reg);
           const to = sandbox ? sandboxTo : realTo;
           const subject = sandbox ? ("[SANDBOX → " + realTo + "] " + (row.subject || "")) : (row.subject || "");
           const link = deepLink(appUrl, row.module, row.rec_id);
@@ -96,11 +127,11 @@ Deno.serve(async (req) => {
                 (row.status   ? '<tr><td style="color:#90a4ae;padding:4px 10px">Status</td><td style="padding:4px 10px">' + esc(row.status) + '</td></tr>' : '') +
               '</table>' +
               (link ? '<div style="margin:6px 0 18px"><a href="' + escAttr(link) + '" style="display:inline-block;background:#1565c0;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:10px 18px;border-radius:6px">Open in ProBid →</a></div>' : '') +
-              '<div style="font-size:12px;color:#90a4ae;border-top:1px solid #eee;padding-top:10px">Sent by ' + esc(brandName(s)) + ' notification rules' + (row.rule_name ? ' · rule: ' + esc(row.rule_name) : '') + '.</div>' +
+              '<div style="font-size:12px;color:#90a4ae;border-top:1px solid #eee;padding-top:10px">Sent by ' + esc(rowBrand) + ' notification rules' + (row.rule_name ? ' · rule: ' + esc(row.rule_name) : '') + '.</div>' +
             '</div>';
           const text = (row.subject || "") + "\n\n" + (row.body || "") + (link ? ("\n\nOpen in ProBid: " + link) : "");
           const form = new FormData();
-          form.append("from", mgFrom); form.append("to", to); form.append("subject", subject);
+          form.append("from", rowFrom); form.append("to", to); form.append("subject", subject);
           form.append("text", text); form.append("html", html);
           form.append("o:tag", "notif-rule");
           form.append("o:tracking-clicks", "no");   // r316: keep the deep link intact (no click-tracking redirect)

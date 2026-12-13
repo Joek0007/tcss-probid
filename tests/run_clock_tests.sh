@@ -190,3 +190,4 @@ echo "── r469 convert gate · out guard · letterhead · waiting on me ─�
 echo "── r470 gate acts on its quote · card refresh · signed convert ──"; node tests/quote_r470.test.js
 echo "── r471 bell cleanup ──"; node tests/notif_bell_r471.test.js
 echo "── r472 ──"; node tests/notif_r472.test.js
+echo "── r473 ──"; node tests/quote_open_r473.test.js

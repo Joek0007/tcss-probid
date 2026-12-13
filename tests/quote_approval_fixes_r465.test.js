@@ -13,5 +13,5 @@ ok('a rep with no people lookup still sees the approver\'s name', pn('o1')==='Te
 ok('names are stored with the rule when the owner saves', /approverName: appr \? _sel\('qa-approver'\) : ''/.test(QA) && /backupName: bk \? _sel\('qa-backup'\) : ''/.test(QA));
 ok('an older rule without names gets them on the next save', /\(!appr \|\| cur\.approverName\) && \(!bk \|\| cur\.backupName\)/.test(QA));
 ok('the reason (e.g. price changed after approval) shows on the bar', /\(ia\.note \? '<div style="margin-top:4px;color:#5d4037">' \+ _esc\(ia\.note\)/.test(QA));
-ok('bell opens the quote at the top, no late scroll', /function qaOpenFromNotif[\s\S]{0,700}window\.scrollTo\(0, 0\)/.test(QA) && !/setTimeout\(function\(\)\{ qaRenderBar\(\); var b = document\.getElementById\('qa-bar'\)/.test(QA));
+ok('bell opens the quote at the top, no late scroll', /function qaOpenFromNotif[\s\S]{0,1400}window\.scrollTo\(0, 0\)/.test(QA) && !/setTimeout\(function\(\)\{ qaRenderBar\(\); var b = document\.getElementById\('qa-bar'\)/.test(QA));
 console.log('\n'+pass+' passed, '+fail+' failed'); if(fail) process.exit(1);

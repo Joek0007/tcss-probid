@@ -18,11 +18,11 @@ var setTimeout = function(fn){ fn(); };
 var goPage = function(p){ page=p; };
 var _canAccessPage = function(){ return true; };
 var DB = { toolCheckouts:[{ id:'co-1', toolId:'t-9', pendingTransfer:{to:'X'} }, { id:'co-2', toolId:'t-9' }],
-           tools:[{ id:'t-9' }], contacts:[{ id:'c-1', customerId:'cust-7' }] };
+           tools:[{ id:'t-9' }], quotes:[{ id:'q-4' }], contacts:[{ id:'c-1', customerId:'cust-7' }] };
 ['openPO','openWorkOrder','openRFQ','viewQuote','reprintInvoice','openRCDetail','openContractModal','openCustomerProfile',
  'openPackingSlipInbox','openAcceptTransfer','editTool','editContact','_expFocus'].forEach(function(n){
   window[n] = function(a){ calls.push(n+'('+(a===undefined?'':a)+')'); }; global[n]=window[n]; });
-eval(['_openPOTarget','_openToolTarget','_openContactTarget','_notifModuleMap','wtOpenNotifTarget'].map(function(n){ return slice(wt,n); }).join(';'));
+eval(['_openPOTarget','_openToolTarget','_openContactTarget','_openQuoteTarget','_notifModuleMap','wtOpenNotifTarget'].map(function(n){ return slice(wt,n); }).join(';'));
 eval(slice(core,'_handleOpenDeepLink'));
 function tap(mod,id){ calls=[]; page=null; wtOpenNotifTarget(mod,id); return { page:page, calls:calls.slice() }; }
 var map=_notifModuleMap();

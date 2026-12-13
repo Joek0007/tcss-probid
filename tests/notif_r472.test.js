@@ -10,5 +10,5 @@ const sqlp=path.join(__dirname,'../migrations/r472-approval-request-no-self-bell
 if (fs.existsSync(sqlp)) { const sql=fs.readFileSync(sqlp,'utf8');
   ok('RUN ON header + patch refuses if moved', /^-- RUN ON: /.test(sql) && /changed — nothing applied/.test(sql) && /'skip_uid'', v_uid::text/.test(sql));
 } else console.log('  (SQL file not in this copy — database checks skipped)');
-ok('versions bumped', /SHELL_VERSION = 'r472'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r472'/.test(H) && /js\/core\.js\?v=r472/.test(H) && /js\/worktracking\.js\?v=r472/.test(H));
+ok('versions bumped', /SHELL_VERSION = 'r4[7-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[7-9][0-9]'/.test(H) && /js\/core\.js\?v=r4[7-9][0-9]/.test(H) && /js\/worktracking\.js\?v=r4[7-9][0-9]/.test(H));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);

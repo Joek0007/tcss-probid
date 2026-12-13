@@ -3639,6 +3639,8 @@ async function sendQuoteConfirmed(){
       } catch(_tokErr){ console.warn('[Email Quote] approval token persist failed', _tokErr); }
       var stEl = document.getElementById('qq-status');
       if (stEl && (stEl.value==='draft' || stEl.value==='followup' || stEl.value==='review')) stEl.value='sent';
+      // r473: redraw the stage bar + status badge — live 12/12 the sent Q-2095 still read 'DRAFT' / Stage 1 (DB said Sent)
+      try { if (typeof updateQQStage3UI==='function') updateQQStage3UI(); if (typeof qqStage4Init==='function') qqStage4Init(); } catch(_stE){}
       closeEmailQuoteModal();
       if (typeof qrFreeze === 'function') qrFreeze(_savedQuote || q, 'email', allTo, pdfBlob);   // r466: freeze this revision with the PDF that went out
     } else {
