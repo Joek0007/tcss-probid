@@ -102,8 +102,33 @@
     }
     return false;
   }
+  // r476: decide list tables BEFORE the browser paints them. Measured on prod (Expenses, 500 rows): the wide 1,820px
+  // table was drawn, then ~1.2 s later re-laid out as cards (a visible flash, and the layout work twice). A
+  // MutationObserver callback runs before the next paint, so a newly added read-only table with 5+ columns becomes
+  // cards right there, without measuring; smaller tables keep the measure-first rule.
+  function quickTables(muts){
+    if (!muts || !muts.length) return;
+    for (var i = 0; i < muts.length; i++) {
+      var added = muts[i].addedNodes; if (!added) continue;
+      for (var j = 0; j < added.length; j++) {
+        var n = added[j]; if (!n || n.nodeType !== 1) continue;
+        var list = n.tagName === 'TABLE' ? [n] : (n.querySelectorAll ? n.querySelectorAll('table') : []);
+        for (var k = 0; k < list.length; k++) quickTable(list[k]);
+        if (n.tagName === 'TR' || n.tagName === 'TBODY') { var t = n.closest && n.closest('table.m-cards'); if (t) label(t, heads(t)); }
+      }
+    }
+  }
+  function quickTable(t){
+    if (t.classList.contains('m-cards') || skipped(t) || !t.tHead || !t.tBodies.length) return;
+    if (!(t.closest && (t.closest('.page.active') || t.closest('.modal-overlay.open')))) return;
+    var hr = t.tHead.rows[t.tHead.rows.length - 1]; if (!hr || hr.cells.length < 5) return;
+    if (t.querySelector('tbody input:not([type=checkbox]):not([type=radio]), tbody textarea, tbody [contenteditable=true]')) return;
+    label(t, heads(t)); t.classList.add('m-cards');
+  }
   function soon(muts){
-    if (!phone() || !relevant(muts)) return;
+    if (!phone()) return;
+    quickTables(muts);
+    if (!relevant(muts)) return;
     if (!timer) timer = setTimeout(function(){ timer = null; run(); }, 300);
     clearTimeout(late); late = setTimeout(run, 1500);
   }

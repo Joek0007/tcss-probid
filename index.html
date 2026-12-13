@@ -250,7 +250,7 @@ body:has(#modal-work-order.open){overflow:hidden}
   table.m-cards tr{border:1px solid rgba(120,144,156,.28);border-radius:10px;margin:0 0 10px;padding:8px 12px;background:var(--m-card-bg,#fff)}
   table.m-cards td{display:flex!important;gap:10px;justify-content:space-between;align-items:flex-start;border:0!important;padding:4px 0!important;text-align:right!important;white-space:normal!important;overflow-wrap:break-word}
   table.m-cards td > *{max-width:62%}
-  table.m-cards td::before{content:attr(data-label);flex:0 0 38%;max-width:38%;text-align:left;font-weight:700;font-size:.82em;color:#78909c;text-transform:uppercase;letter-spacing:.3px}
+  table.m-cards td::before{content:attr(data-label);flex:0 0 38%;max-width:38%;text-align:left;font-weight:700;font-size:.74em;color:#78909c;text-transform:uppercase;letter-spacing:0;overflow-wrap:normal;word-break:normal;hyphens:auto}
   table.m-cards td[data-label=""]{justify-content:flex-start;text-align:left!important}
   table.m-cards td[data-label=""]::before{display:none}
   table.m-cards td:empty{display:none!important}
@@ -8273,7 +8273,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r472"></script>
 <script src="js/quotes.js?v=r474"></script>
-<script src="js/phonefit.js?v=r475"></script>
+<script src="js/phonefit.js?v=r476"></script>
 <script src="js/quoteapproval.js?v=r473"></script>
 <script src="js/quoterevisions.js?v=r467"></script>
 <script src="js/sites.js?v=r443"></script>
@@ -9385,7 +9385,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r475';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r476';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-12';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

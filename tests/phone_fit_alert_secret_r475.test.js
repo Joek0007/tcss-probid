@@ -30,4 +30,6 @@ const F=R('supabase/functions/notify-dispatch/index.ts');
 ok('alert function holds no password', !/tcss_notif_dispatch_/.test(F) && !/NOTIF_DISPATCH_SECRET/.test(F));
 ok('alert function checks the vault secret via the database', /sb\.rpc\("notif_dispatch_secret_ok", \{ p: req\.headers\.get\("x-notif-secret"\) \|\| "" \}\)/.test(F) && /okSecret !== true\) return new Response\("forbidden", \{ status: 401 \}\)/.test(F));
 ok('versions bumped', /SHELL_VERSION = 'r4[7-9][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[7-9][0-9]'/.test(H));
+ok('r476: wide list tables become cards before the first paint (5+ columns, no typing fields)', /function quickTable\(t\)/.test(P) && /hr\.cells\.length < 5\) return;/.test(P) && /quickTables\(muts\);/.test(P));
+ok('r476: card labels stay on one line', /td::before\{content:attr\(data-label\);[^}]*letter-spacing:0;overflow-wrap:normal/.test(H));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);
