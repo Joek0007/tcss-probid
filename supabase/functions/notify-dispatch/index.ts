@@ -3,7 +3,8 @@ import { MODULE_TABLES, pickCompany, alertFromFor, brandFor } from "./company.ts
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const SECRET = Deno.env.get("NOTIF_DISPATCH_SECRET") || "tcss_notif_dispatch_9f2k7x";
+// r475: no password in this file. The caller (the database's once-a-minute job) sends the vault secret
+// "notif_dispatch_secret"; it is checked by notif_dispatch_secret_ok() — callable only with the service key.
 
 function esc(s: any) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -74,8 +75,9 @@ async function rowCompany(sb: any, row: any, reg: Record<string, any>, cache: Ma
 
 Deno.serve(async (req) => {
   try {
-    if (req.headers.get("x-notif-secret") !== SECRET) return new Response("forbidden", { status: 401 });
     const sb = createClient(SUPABASE_URL, SERVICE_KEY);
+    const { data: okSecret, error: secErr } = await sb.rpc("notif_dispatch_secret_ok", { p: req.headers.get("x-notif-secret") || "" });
+    if (secErr || okSecret !== true) return new Response("forbidden", { status: 401 });
 
     const { data: cs } = await sb.from("company_settings").select("settings_json").eq("id", 1).single();
     const s = (cs && cs.settings_json) || {};

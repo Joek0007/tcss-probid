@@ -192,3 +192,4 @@ echo "── r471 bell cleanup ──"; node tests/notif_bell_r471.test.js
 echo "── r472 ──"; node tests/notif_r472.test.js
 echo "── r473 ──"; node tests/quote_open_r473.test.js
 echo "── r474 ──"; node tests/preview_phone_fit_r474.test.js
+echo "── r475 ──"; node tests/phone_fit_alert_secret_r475.test.js
