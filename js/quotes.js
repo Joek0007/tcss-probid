@@ -2760,8 +2760,35 @@ function previewQQ() {
 function _refreshPreview(q) {
   const html = buildPrintHTML(q, '_bodyonly');
   const pc = document.getElementById('preview-content');
-  if (pc) pc.innerHTML = html;
+  if (pc) { pc.innerHTML = html; _previewFit(); setTimeout(_previewFit, 60); }   // r474: again once the window is open (it fills before openModal shows it)
 }
+
+// r474: on a phone the preview showed the proposal squeezed into a ~320px column — wrapped header, cut-off
+// "Prepared For / Project Details", sideways scrolling (Joe 12/12, Q-2096). The proposal is a printed page, so a
+// narrow screen shows the PAGE: laid out at page width (8.5in = 816px) and shrunk to fit, like a PDF viewer.
+// Tap the page to switch between "fit to screen" and actual size. Wide screens are unchanged.
+var _PREVIEW_PAGE_W = 816, _previewActual = false;
+function _previewFit(){
+  var pc = document.getElementById('preview-content'); if (!pc) return;
+  var pw = pc.querySelector('.prop-wrap'); if (!pw) return;
+  var avail = pc.clientWidth;
+  if (!avail) return;                                   // window not open yet — the follow-up call fits it
+  if (avail >= _PREVIEW_PAGE_W) {                       // desktop / tablet: as before
+    pw.style.width = ''; pw.style.maxWidth = ''; pw.style.zoom = ''; pc.style.overflowX = ''; pc.onclick = null; pc.title = '';
+    var h0 = document.getElementById('preview-fit-hint'); if (h0) h0.style.display = 'none';
+    return;
+  }
+  pw.style.width = _PREVIEW_PAGE_W + 'px'; pw.style.maxWidth = _PREVIEW_PAGE_W + 'px';
+  pw.style.zoom = _previewActual ? '' : String(Math.floor(avail / _PREVIEW_PAGE_W * 1000) / 1000);
+  pc.style.overflowX = _previewActual ? 'auto' : 'hidden';
+  pc.title = _previewActual ? 'Tap to fit the page to the screen' : 'Tap to see actual size';
+  pc.onclick = function(e){ if (e.target && e.target.closest && e.target.closest('a,button,input,textarea,select')) return; _previewActual = !_previewActual; _previewFit(); };
+  var hint = document.getElementById('preview-fit-hint');
+  if (!hint) { hint = document.createElement('div'); hint.id = 'preview-fit-hint'; hint.className = 'no-print';
+    hint.style.cssText = 'font-size:11px;color:#607d8b;margin:0 0 8px;text-align:center'; pc.parentNode.insertBefore(hint, pc); }
+  hint.style.display = ''; hint.textContent = _previewActual ? '🔍 Actual size — tap the page to fit it to the screen' : '📄 Whole page shown — tap the page to zoom in';
+}
+if (typeof window !== 'undefined') window.addEventListener('resize', function(){ var m = document.getElementById('modal-preview'); if (m && m.classList.contains('open')) _previewFit(); });
 
 function _updateSummaryBadge(q) {
   const badge  = document.getElementById('summary-edited-badge');
