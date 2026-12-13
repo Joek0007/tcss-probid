@@ -82,7 +82,9 @@ function init() {
         }
       }).catch(function(){ showAuthModal(); });
     } else {
+      _bootMark('session-check');
       _sb.auth.getSession().then(function(result) {
+        _bootMark('session-' + (result.data && result.data.session ? 'yes' : 'none'));
         if (result.data && result.data.session) {
           if (window.__pbAuthArrival && !window.__pbArrivalHandled) { window.__pbArrivalHandled = true; _handleAuthRedirect(); }
           else { loadCurrentUserProfile().then(function(){ if (typeof window._hideBootSplash==='function') window._hideBootSplash(); syncAllFromCloud(); restoreClockSession(); }); }
@@ -194,9 +196,60 @@ var _sb = null;        // Supabase client
 var _currentUser = null;  // logged-in profile
 var _syncPending = false;
 
+// r487: startup stuck on "?" with a blank dashboard (Joe, Edge, right after r486). supabase-js guards the saved sign-in with a
+// browser lock and waits FOREVER for it; a sleeping/frozen ProBid tab holding that lock left a fresh page unable to learn who
+// is signed in (reproduced on staging by holding the lock in a second tab). Same lock, but wait at most 3 s, then go ahead.
+var PB_AUTH_LOCK_MAX_MS = 3000;          // first wait for a busy lock
+var PB_AUTH_LOCK_STUCK_MS = 250;          // once it has timed out: the holder is stuck — later waits are brief for a minute
+var _pbLockStuckAt = {};
+function _pbAuthLock(name, acquireTimeout, fn){
+  var nl = window.supabase && window.supabase.navigatorLock;
+  if (typeof navigator === 'undefined' || !navigator.locks || typeof AbortController === 'undefined') return fn();
+  if (acquireTimeout === 0 && typeof nl === 'function') return nl(name, 0, fn);   // "try once" callers handle a busy lock themselves
+  var wait = (typeof acquireTimeout !== 'number' || acquireTimeout < 0 || acquireTimeout > PB_AUTH_LOCK_MAX_MS) ? PB_AUTH_LOCK_MAX_MS : acquireTimeout;
+  if (_pbLockStuckAt[name] && Date.now() - _pbLockStuckAt[name] < 60000) wait = Math.min(wait, PB_AUTH_LOCK_STUCK_MS);
+  var granted = false, ac = new AbortController(), timer = setTimeout(function(){ try { ac.abort(); } catch(e){} }, wait);
+  // Measured on staging: supabase's own helper rejects a timed-out wait as a plain AbortError, so the wait is run here
+  // and "never got the lock" is known by our own flag — an error from the sign-in work itself is passed back, never re-run.
+  return navigator.locks.request(name, { mode: 'exclusive', signal: ac.signal }, function(){ granted = true; clearTimeout(timer); delete _pbLockStuckAt[name]; return fn(); })
+    .catch(function(e){
+      if (!granted) {
+        clearTimeout(timer);
+        _pbLockStuckAt[name] = Date.now();
+        try { _bootMark('auth-lock-timeout'); } catch(_e){}
+        console.warn('[auth] sign-in lock busy ' + wait + 'ms (another ProBid tab?) — continuing without it');
+        return fn();
+      }
+      throw e;
+    });
+}
+// r487: startup timeline — where a stuck start stopped, kept for the audit log on the next good start.
+window.__bootLog = window.__bootLog || [];
+function _bootMark(step){ try { window.__bootLog.push({ s: step, t: Math.round(performance.now()) }); } catch(e){} }
+function _bootWatchdog(){
+  setTimeout(function(){
+    try {
+      if (_currentUser) return;
+      var am = document.getElementById('modal-auth');
+      if (am && am.style.display === 'flex') return;   // login screen showing = not stuck
+      localStorage.setItem('probid_bootStuck', JSON.stringify({ at: new Date().toISOString(), build: window.APP_BUILD || '', ua: navigator.userAgent, steps: window.__bootLog }));
+    } catch(e){}
+  }, 15000);
+}
+function _bootReportStuck(){
+  try {
+    var raw = localStorage.getItem('probid_bootStuck'); if (!raw) return;
+    localStorage.removeItem('probid_bootStuck');
+    var rec = JSON.parse(raw), st = (rec.steps || []), last = st.length ? st[st.length-1].s : 'none';
+    if (typeof auditLog === 'function') auditLog('boot_stuck', 'app', null, { note: 'Startup stopped after: ' + last + ' (' + (rec.build||'') + ')', new: rec });
+  } catch(e){}
+}
+
 function initSupabase() {
   try {
-    _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    _bootMark('init');
+    _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { lock: _pbAuthLock } });
+    _bootWatchdog();
     _installWriteGate(_sb);   // r36: gate the client once so every write app-wide honors the version gate
     return true;
   } catch(e) {
@@ -1423,7 +1476,9 @@ async function loadCurrentUserProfile() {
   var uid = session.data.session.user.id;
   var email = session.data.session.user.email;
   console.log('[Profile] Loading for uid:', uid, 'email:', email);
+  _bootMark('profile-ask');
   var res = await _sb.from('profiles').select('*').eq('id', uid).single();
+  _bootMark('profile-' + (res.data ? 'got' : 'none'));
   console.log('[Profile] Result:', res);
   if (res.data && res.data.is_active === false) {
     // AZ-6 onboarding: a pending (or deactivated) account has NO access — the database
@@ -1462,6 +1517,7 @@ async function loadCurrentUserProfile() {
     if (_currentUser.role === 'office') _currentUser.role = 'back_office';
     applyRolePermissions(_currentUser.role);
     updateUserBadge(_currentUser);
+    setTimeout(_bootReportStuck, 5000);   // r487: a previous start that got stuck → audit log, now that we can write
     // If this boot arrived with a deep-link hash (#/invoices), land on that page
     // instead of the default. No-op when there is no explicit valid hash.
     if (typeof _applyBootRoute === 'function') setTimeout(_applyBootRoute, 0);
