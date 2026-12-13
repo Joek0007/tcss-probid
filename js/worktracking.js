@@ -140,25 +140,40 @@ function wtGetAllNotifications() {
   return all;
 }
 
+// r471: the bell panel has two tabs — New (unread) and All (recent) — and groups rows by day.
+var _notifPanelTab = 'new';
+function wtNotifPanelTab(t){ _notifPanelTab = (t === 'all') ? 'all' : 'new'; renderNotifPanel(); }
+window.wtNotifPanelTab = wtNotifPanelTab;
+function _notifDayLabel(t){
+  var d = new Date(t); if (isNaN(d)) return 'Earlier';
+  var now = new Date(), sod = function(x){ return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+  var diff = Math.round((sod(now) - sod(d)) / 86400000);
+  if (diff <= 0) return 'Today'; if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' });
+}
+function _notifByDayHTML(items){
+  var out = '', last = null;
+  items.forEach(function(n){ var l = _notifDayLabel(n.time); if (l !== last) { out += '<div class="notif-sec">' + escHtml(l) + '</div>'; last = l; } out += wtNotifRowHTML(n); });
+  return out;
+}
 function renderNotifPanel() {
   var list = document.getElementById('notif-panel-list'); if(!list) return;
   var all = wtFeedItems();                                 // r206 — read + unread (persistent history)
-  var unread = all.filter(function(n){ return !n.read; }).slice(0, 12);     // r210 — cap the dropdown
-  // r210 — the bell is a SHORT peek, not the whole history: show only a few recent read items here.
-  // The full, grouped, collapsible history lives on the "See all notifications" page.
-  var earlier = all.filter(function(n){ return n.read; }).slice(0, 5);
-  var _earlierTotal = all.filter(function(n){ return n.read; }).length;
+  var unreadAll = all.filter(function(n){ return !n.read; });
+  var tabs = '<div style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid #f0f0f0;position:sticky;top:0;background:inherit;z-index:1">' +
+    [['new','New' + (unreadAll.length ? ' (' + unreadAll.length + ')' : '')],['all','All']].map(function(t){
+      var on = _notifPanelTab === t[0];
+      return '<button type="button" onclick="event.stopPropagation();wtNotifPanelTab(\'' + t[0] + '\')" style="border:1px solid ' + (on?'#1565c0':'#cfd8dc') + ';background:' + (on?'#1565c0':'#fff') + ';color:' + (on?'#fff':'#455a64') + ';border-radius:14px;padding:3px 12px;font-size:12px;font-weight:700;cursor:pointer">' + t[1] + '</button>';
+    }).join('') + '</div>';
   var seeAll = '<div class="notif-seeall" onclick="wtOpenNotifPage()">See all notifications'+
-    (_earlierTotal>5 ? ' ('+_earlierTotal+')' : '')+' →</div>';
-  if (!all.length) {
-    list.innerHTML='<div style="padding:24px;text-align:center;color:#90a4ae;font-size:13px">'+
-      '<div style="font-size:28px;margin-bottom:8px">🔔</div>No notifications yet.</div>' + seeAll;
+    (all.length>15 ? ' ('+all.length+')' : '')+' →</div>';
+  var rows = _notifPanelTab === 'all' ? all.slice(0, 15) : unreadAll.slice(0, 15);   // r210 — the bell is a short peek
+  if (!rows.length) {
+    list.innerHTML = tabs + '<div style="padding:24px;text-align:center;color:#90a4ae;font-size:13px">'+
+      '<div style="font-size:28px;margin-bottom:8px">🔔</div>' + (_notifPanelTab === 'all' ? 'No notifications yet.' : 'You\'re all caught up.') + '</div>' + seeAll;
     return;
   }
-  var html = '';
-  if (unread.length)  html += '<div class="notif-sec">New</div>'     + unread.map(wtNotifRowHTML).join('');
-  if (earlier.length) html += '<div class="notif-sec">Earlier</div>' + earlier.map(wtNotifRowHTML).join('');
-  list.innerHTML = html + seeAll;
+  list.innerHTML = tabs + _notifByDayHTML(rows) + seeAll;
 }
 
 function wtReadNotif(id, source, rawId, projectId, refMod, refId) {
@@ -316,9 +331,26 @@ function wtFeedItems(){
   return all;
 }
 
+// r471: what a notification is ABOUT (its module), so the bell can be filtered by kind. Engine bells all share type
+// 'notif_rule', so the old type chips could not tell quotes from work orders. Unknown modules fall under "Other".
+var WT_NOTIF_CATS = {
+  quote:{k:'quotes',l:'Quotes',i:'📝'}, qapproval:{k:'approvals',l:'Approvals',i:'✅'},
+  wo:{k:'wo',l:'Work orders',i:'🔨'}, job:{k:'wo',l:'Work orders',i:'🔨'},
+  clock:{k:'time',l:'Time',i:'⏱'}, clockoffice:{k:'time',l:'Time',i:'⏱'}, absence:{k:'time',l:'Time',i:'⏱'}, timeoff:{k:'time',l:'Time',i:'⏱'},
+  lead:{k:'leads',l:'Leads',i:'🎯'}, po:{k:'purch',l:'Purchasing',i:'📦'}, inv:{k:'money',l:'Invoices & billing',i:'💵'},
+  ct:{k:'money',l:'Invoices & billing',i:'💵'}, expense:{k:'money',l:'Invoices & billing',i:'💵'},
+  contract:{k:'contracts',l:'Contracts',i:'📄'}, tool:{k:'tools',l:'Tools',i:'🧰'}
+};
+function wtNotifCat(n){
+  var c = n && n.refmod && WT_NOTIF_CATS[n.refmod];
+  if (c) return c;
+  if (n && n.type && n.type !== 'notif_rule') return { k:'t_'+n.type, l:_notifTypeLabel(n.type), i:(WT_NOTIF_ICONS[n.type]||'🔔') };
+  return { k:'other', l:'Other', i:'🔔' };
+}
+window.wtNotifCat = wtNotifCat;
 // One clickable notification row — shared by the bell panel and the full page.
 function wtNotifRowHTML(n){
-  var icon = WT_NOTIF_ICONS[n.type] || '🔔';
+  var icon = (n.type && n.type !== 'notif_rule' && WT_NOTIF_ICONS[n.type]) || wtNotifCat(n).i || '🔔';
   var timeStr = (typeof formatTimeAgo==='function') ? formatTimeAgo(n.time) : '';
   return '<div class="notif-item'+(n.read?'':' unread')+'" '+
     'data-nid="'+escHtml(n.nid)+'" data-src="'+escHtml(n.src)+'" '+
@@ -362,18 +394,19 @@ function _renderNotifPageList(){
   var toolbar=document.getElementById('mn-toolbar'); var listEl=document.getElementById('mn-list');
   if(!listEl) return;
   var all = wtFeedItems();
-  var types = {}; all.forEach(function(n){ if(n.type) types[n.type]=(types[n.type]||0)+1; });
+  // r471: filter by what the notification is about (module), with counts
+  var cats = {}; all.forEach(function(n){ var c = wtNotifCat(n); if (!cats[c.k]) cats[c.k] = { c:c, n:0 }; cats[c.k].n++; });
   var typeChips = '<button class="mn-chip'+(_notifPageFilter.type==='all'?' on':'')+'" onclick="notifPageSetType(\'all\')">All</button>' +
-    Object.keys(types).sort().map(function(t){
-      var lbl = _notifTypeLabel(t);
-      return '<button class="mn-chip'+(_notifPageFilter.type===t?' on':'')+'" onclick="notifPageSetType(\''+escHtml(t)+'\')">'+(WT_NOTIF_ICONS[t]||'🔔')+' '+escHtml(lbl)+'</button>';
+    Object.keys(cats).sort(function(a,b){ return cats[a].c.l.localeCompare(cats[b].c.l); }).map(function(k){
+      var c = cats[k].c;
+      return '<button class="mn-chip'+(_notifPageFilter.type===k?' on':'')+'" onclick="notifPageSetType(\''+escHtml(k)+'\')">'+c.i+' '+escHtml(c.l)+' <span style="opacity:.7">'+cats[k].n+'</span></button>';
     }).join('');
   var readChips = [['all','All'],['unread','Unread'],['read','Read']].map(function(c){
     return '<button class="mn-chip'+(_notifPageFilter.read===c[0]?' on':'')+'" onclick="notifPageSetRead(\''+c[0]+'\')">'+c[1]+'</button>';
   }).join('');
   if(toolbar) toolbar.innerHTML = '<div class="mn-chgrp">'+typeChips+'</div><div class="mn-chgrp">'+readChips+'</div>';
   var filtered = all.filter(function(n){
-    if(_notifPageFilter.type!=='all' && n.type!==_notifPageFilter.type) return false;
+    if(_notifPageFilter.type!=='all' && wtNotifCat(n).k!==_notifPageFilter.type) return false;   // r471: by kind
     if(_notifPageFilter.read==='unread' && n.read) return false;
     if(_notifPageFilter.read==='read' && !n.read) return false;
     return true;

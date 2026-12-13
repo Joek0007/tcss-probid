@@ -10,5 +10,5 @@ ok('request for a quote not open in the editor never saves the editor', /var _us
 ok('decide uses the caller\'s quote first', /async function qaDecide\(decision, qidArg\)\{\n    var id = qidArg \|\|/.test(QA));
 ok('Waiting-on-me card re-drawn after each download of approval states', /if \(typeof qaRenderWaitingOnMe === 'function'\) qaRenderWaitingOnMe\(\); \} catch\(_\)\{\}   \/\/ r470/.test(A));
 ok('signed-online Won quote with no work order keeps ▶ Job', /var canConvert = q\.status!=='declined' && \(q\.status!=='approved' \|\| \(q\.approval && q\.approval\.status==='approved' && !_woExistsForQuote\(q\.id, q\.num, DB\.workOrders\)\)\);/.test(RP));
-ok('versions bumped', /SHELL_VERSION = 'r470'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r470'/.test(H) && ['quoteapproval','auth','reports'].every(f=>new RegExp('js/'+f+'\\.js\\?v=r470').test(H)));
+ok('versions bumped', /SHELL_VERSION = 'r4[78][0-9]'/.test(R('sw.js')) && /APP_BUILD = 'v9 · r4[78][0-9]'/.test(H) && ['quoteapproval','auth','reports'].every(f=>new RegExp('js/'+f+'\\.js\\?v=r4[78][0-9]').test(H)));
 console.log('\n'+pass+' passed, '+fail+' failed'); if (fail) process.exit(1);
