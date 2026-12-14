@@ -10,7 +10,7 @@ function calDate(v){
 // "Processed … on Mon, Dec 14" at 9:27 PM Sunday). A plain YYYY-MM-DD is already a day and passes through.
 // r494: the staff list's readable columns — every column EXCEPT the pay rate, which the database lets only pay viewers read
 // (team_rates()). A select('*') on team is refused once the rate column is closed, so team reads name their columns.
-var TEAM_COLS = 'id,full_name,role,title,phone,email,hire_date,show_vacation,show_pto,is_active,sms_enabled,invited_at,deleted_at,purged_at,created_at';
+var TEAM_COLS = 'id,full_name,role,title,phone,email,show_vacation,show_pto,is_active,sms_enabled,invited_at,deleted_at,purged_at,created_at';
 // Pay rates for people who may see pay; {} for everyone else (no rate key is then set on a member — never a 65 default,
 // so a save from that device can't overwrite the real rate).
 async function teamRatesMap(){
@@ -27,6 +27,43 @@ async function teamRatesMap(){
     (r && r.data || []).forEach(function(x){ out[String(x.id)] = x.rate; });
   } catch(e){}
   return out;
+}
+// r495: hire dates are closed like rates. Office people (Manage Team, payroll, time off, all timesheets) get every row;
+// anyone else gets only their OWN row (hire date + leave-balance visibility), for their own balance card.
+// Returns { id: {hire, sv, sp} }. Missing function (older database) → read the column as before.
+function _canSeeHire(){
+  try {
+    if (typeof hasPermission !== 'function') return false;
+    return ['settings.team','payroll.view','leave.approve','time.viewall'].some(function(k){ return hasPermission(k); })
+        || (typeof _canViewPay === 'function' && _canViewPay());
+  } catch(e){ return false; }
+}
+async function teamHireMap(){
+  var out = {};
+  try {
+    if (typeof _sb === 'undefined' || !_sb) return out;
+    var r = await _sb.rpc('team_hire_dates');
+    if (r && r.error) {
+      if (!_canSeeHire()) return out;
+      var r2 = await _sb.from('team').select('id,hire_date,show_vacation,show_pto');
+      (r2 && r2.data || []).forEach(function(x){ out[String(x.id)] = { hire:x.hire_date||'', sv:!!x.show_vacation, sp:!!x.show_pto }; });
+      return out;
+    }
+    (r && r.data || []).forEach(function(x){ out[String(x.id)] = { hire:x.hire_date||'', sv:!!x.show_vacation, sp:!!x.show_pto }; });
+  } catch(e){}
+  return out;
+}
+async function teamSaveHire(id, date){
+  try {
+    if (typeof _sb === 'undefined' || !_sb || !id) return false;
+    var r = await _sb.rpc('team_set_hire_date', { p_id: String(id), p_date: date ? String(date).slice(0,10) : null });
+    if (r && r.error && (r.error.code === 'PGRST202' || /function .*team_set_hire_date/i.test(r.error.message||''))) {
+      var u = await _sb.from('team').update({ hire_date: date || null }).eq('id', String(id));   // database not updated yet
+      return !(u && u.error);
+    }
+    if (r && r.error) { console.warn('[team hire]', r.error.message); return false; }
+    return true;
+  } catch(e){ console.warn('[team hire]', e && e.message); return false; }
 }
 // r494: a pay-rate change goes through team_set_rate (pay rights + Manage Team). The rate column is closed to app reads,
 // and Postgres refuses an insert-or-update that sets a column the caller can't read — so team saves never carry a rate.

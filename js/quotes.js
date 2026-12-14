@@ -6775,10 +6775,10 @@ function _syncTeamFilterButtons(){
     b.style.borderColor= on?'#1565c0':'#cfd6e0';
   });
 }
-function _mapTeamRow(m, rates){
-  var _rt = rates || {};
+function _mapTeamRow(m, rates, hires){
+  var _rt = rates || {}, _hr = hires || {};
   return { id:m.id, name:m.full_name||'', role:m.role||'field', phone:m.phone||'', email:m.email||'',
-           ...((String(m.id) in _rt) ? { rate:_rt[String(m.id)]||65 } : {}), hireDate:m.hire_date||'',   /* r494 */ showVacation:!!m.show_vacation, showPTO:!!m.show_pto,
+           ...((String(m.id) in _rt) ? { rate:_rt[String(m.id)]||65 } : {}), hireDate:(_hr[String(m.id)]||{}).hire||'',   /* r495 */ showVacation:!!m.show_vacation, showPTO:!!m.show_pto,
            active:(m.is_active!==false), smsEnabled:(m.sms_enabled!==false), invitedAt:m.invited_at||null, _inactive:true };
 }
 async function _loadInactiveTeam(){
@@ -6787,7 +6787,8 @@ async function _loadInactiveTeam(){
     // (never hard-deleted) but exclude it from the Inactive view.
     var r = await _sb.from('team').select(TEAM_COLS).eq('is_active', false).is('purged_at', null).order('full_name');   // r494
     var _rts = (typeof teamRatesMap === 'function') ? await teamRatesMap() : {};
-    _teamInactive = (r && !r.error && r.data) ? r.data.map(function(m){ return _mapTeamRow(m, _rts); }) : [];
+    var _hrs = (typeof teamHireMap === 'function') ? await teamHireMap() : {};   // r495
+    _teamInactive = (r && !r.error && r.data) ? r.data.map(function(m){ return _mapTeamRow(m, _rts, _hrs); }) : [];
   }catch(e){ _teamInactive = []; }
 }
 function _lookupLoginUid(email){
@@ -7392,6 +7393,7 @@ function _buildTeamMemberData() {
     showPTO:     !!(document.getElementById('m-tm-show-pto')||{}).checked,
     smsEnabled:  !!(document.getElementById('m-tm-sms-enabled')||{}).checked,
     invitedAt:   existing ? (existing.invitedAt||null) : null,
+    _hireWas:    existing ? (existing.hireDate||'') : '',   // r495: hire date saved separately, only when it changed
     _rateWas:    existing ? existing.rate : undefined,   // r494: rate is saved separately, only when it changed
     authUserId:  existing ? (existing.authUserId||null) : null
   };
@@ -7510,7 +7512,6 @@ function _upsertTeamMember(data) {
       role:         data.access||'field',
       phone:        data.phone||null,
       email:        data.email||null,
-      hire_date:    data.hireDate||null,
       show_vacation:!!data.showVacation,
       show_pto:     !!data.showPTO,
       is_active:    true,
@@ -7520,6 +7521,10 @@ function _upsertTeamMember(data) {
       // r494: the rate is saved on its own, only by someone who may see pay, only when it changed
       if ('rate' in data && (typeof _canViewPay !== 'function' || _canViewPay()) && String(data.rate) !== String(data._rateWas)) {
         if (typeof teamSaveRate === 'function') teamSaveRate(data.id, data.rate).then(function(ok){ if(!ok && typeof showToast==='function') showToast('Saved — but the pay rate could not be changed','warning'); });
+      }
+      // r495: hire date the same way (Manage Team), only when it changed
+      if (String(data.hireDate||'') !== String(data._hireWas||'') && typeof teamSaveHire === 'function') {
+        teamSaveHire(data.id, data.hireDate||null).then(function(ok){ if(!ok && typeof showToast==='function') showToast('Saved — but the hire date could not be changed','warning'); });
       }
     });
   }

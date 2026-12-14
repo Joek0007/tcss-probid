@@ -486,7 +486,7 @@ function _teamRow(tm, tmId){
   return { id: tmId, full_name: tm.name || '', role: tm.role || 'field', phone: tm.phone || null, email: tm.email || null,
     ...(('title' in tm) ? { title: tm.title || null } : {}),   /* r411: per-person job title; omit when absent */
     /* r494: rate is never part of a team save — it changes only through team_set_rate (teamSaveRate) */
-    hire_date: tm.hireDate || null, show_vacation: !!tm.showVacation, show_pto: !!tm.showPTO, is_active: tm.active !== false,
+    /* r495: hire_date never in a team save — team_set_hire_date */ show_vacation: !!tm.showVacation, show_pto: !!tm.showPTO, is_active: tm.active !== false,
     sms_enabled: tm.smsEnabled !== false, created_by: (typeof _currentUser!=='undefined' && _currentUser) ? _currentUser.id : null };
 }
 function _inventoryRow(inv){
@@ -2250,6 +2250,9 @@ async function _syncAllFromCloudImpl(silent) {
             var _me = _meRow && _meRow.data && _meRow.data[0];
             if (_me) DB.team.forEach(function(m){ if (String(m.id) === String(_me.id)) m.email = _me.email || ''; });
           }
+          // r495: my own hire date + leave-balance visibility (the database returns only my row)
+          var _myH = (typeof teamHireMap === 'function') ? await teamHireMap() : {};
+          DB.team.forEach(function(m){ var h = _myH[String(m.id)]; if (h) { m.hireDate = h.hire; m.showVacation = h.sv; m.showPTO = h.sp; } });
         }
       } catch(e) { errors.push('team names: '+e.message); }
     }
@@ -2268,6 +2271,7 @@ async function _syncAllFromCloudImpl(silent) {
       if (te2) { errors.push('team: '+te2.message); }
       else if (teamRows) {
         var _rates = (typeof teamRatesMap === 'function') ? await teamRatesMap() : {};   // r494: rates only for pay viewers
+        var _hires = (typeof teamHireMap === 'function') ? await teamHireMap() : {};     // r495: hire dates only for the office (else own row)
         teamRows = teamRows.filter(function(m){ return delT.indexOf(String(m.id)) < 0; });
         DB.team = teamRows.map(function(m) {
           return {
@@ -2278,7 +2282,7 @@ async function _syncAllFromCloudImpl(silent) {
             phone:        m.phone || '',
             email:        m.email || '',
             ...((String(m.id) in _rates) ? { rate: _rates[String(m.id)] || 65 } : {}),   // r494: no rate key without pay rights (push omits it)
-            hireDate:     m.hire_date || '',
+            hireDate:     (_hires[String(m.id)] || {}).hire || '',   // r495
             showVacation: !!m.show_vacation,
             showPTO:      !!m.show_pto,
             active:       m.is_active !== false,

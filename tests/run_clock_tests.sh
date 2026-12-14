@@ -206,3 +206,4 @@ echo "── r491 ──"; node tests/invoice_from_quote_material_r491.test.js
 echo "── r492 ──"; node tests/story1_fixes_r492.test.js
 echo "── r493 ──"; node tests/story1_display_r493.test.js
 echo "── r494 ──"; node tests/team_pay_private_r494.test.js
+echo "── r495 ──"; node tests/team_hire_private_r495.test.js
