@@ -8,7 +8,7 @@ const build=new Function('resolveLaborRate','qLineEffRate', src+'; return _invIt
 const sum=ls=>Math.round(ls.reduce((s,l)=>s+l.qty*l.unitPrice,0)*100)/100;
 // Q-2041 as stored
 let L=build({laborRate:105, items:[{desc:'Part 103',cat:'Camera',qty:1,mc:43.11,lh:1.75}], materialSell:43.11, laborSell:183.75, sellBeforeTax:226.86, total:242.74},{name:'J'},{total:0});
-ok('one camera line → a material line and a labor line', L.length===2 && L[0].cat==='Camera' && L[0].unitPrice===43.11 && L[1].cat==='Labor' && L[1].qty===1.75 && L[1].unitPrice===105);
+ok('one camera line → a material line and a labor line', L.length===2 && L[0].cat==='Material' && L[0].unitPrice===43.11 && L[1].cat==='Labor' && L[1].qty===1.75 && L[1].unitPrice===105);
 ok('invoice subtotal = the quote\'s sell before tax ($226.86)', sum(L)===226.86);
 ok('the labor line is named after its item', L[1].desc==='Part 103 — Labor');
 // marked-up material spread over lines with and without hours

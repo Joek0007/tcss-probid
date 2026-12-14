@@ -4451,7 +4451,9 @@ function _invItemsFromQuote(quote, invJob, inv) {
     if (li.isComment) { freshItems.push({ desc:li.desc||'', cat:'', qty:1, unitPrice:0, mc:0, isComment:true }); return; }
     if (mc > 0 || (!hrs && !flat)) {
       var sell = Math.round(mc*matMult*100)/100;
-      freshItems.push({ desc:li.desc||'', cat:li.cat||'Material', qty:qty, unitPrice:sell, mc:sell });
+      // r492: invoice lines use the invoice categories; a quote's own category (Camera, Cable…) bills as Material
+      var _ic = ['Labor','Material','Equipment','Expense','Other'].indexOf(li.cat) >= 0 && li.cat !== 'Labor' ? li.cat : 'Material';
+      freshItems.push({ desc:li.desc||'', cat:_ic, qty:qty, unitPrice:sell, mc:sell });
     }
     if (hrs > 0) {
       var _er = (typeof qLineEffRate==='function') ? qLineEffRate(li, laborRate) : laborRate;   // r168: per-line OT/custom rate
@@ -4817,7 +4819,8 @@ function renderInvItemsEditor() {
         'style="border:1px solid #e0e7ef;border-radius:4px;padding:5px 8px;font-size:12px;width:100%">'+
       // Category
       '<select onchange="updateInvItem('+i+',\'cat\',this.value)" style="border:1px solid #e0e7ef;border-radius:4px;padding:5px;font-size:11px;width:100%">'+
-        ['Labor','Material','Equipment','Expense','Other'].map(function(c){return '<option'+(li.cat===c?' selected':'')+'>'+c+'</option>';}).join('')+
+        (function(){ var _cats=['Labor','Material','Equipment','Expense','Other']; if (li.cat && _cats.indexOf(li.cat)<0) _cats=[li.cat].concat(_cats);   /* r492: an older line's own category shows as it is, not as Labor */
+          return _cats.map(function(c){return '<option'+(li.cat===c?' selected':'')+'>'+c+'</option>';}).join(''); })()+
       '</select>'+
       // Qty
       '<input type="number" value="'+(li.qty||1)+'" min="0.01" step="0.01" '+

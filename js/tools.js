@@ -826,6 +826,10 @@ function checkinTool(checkoutId) {
   var toolName = tool ? tool.name : 'tool';
   var toolTag  = tool ? (tool.tag||'Untagged') : '';
   var _selfCI  = _toolCustodyCfg().selfCheckin;   // (gs) allow after-hours self check-in?
+  // r492: only someone with "Inspect Returned Tools" may verify on the spot — a tech returning his own tool no longer gets
+  // "Verify Now" pre-selected with himself as the verifier (story test 12/13); he submits it for the office to inspect.
+  var _canVerify = (typeof hasPermission!=='function') || hasPermission('tool.inspect');
+  var _showLater = _selfCI || !_canVerify;
 
   // Build dynamic return modal
   var modalId = 'modal-tool-ret-dyn';
@@ -842,28 +846,29 @@ function checkinTool(checkoutId) {
           '<span class="asset-tag-badge">'+escHtml(toolTag)+'</span>'+
           ' <span style="font-size:12px;color:#546e7a">Currently assigned to '+escHtml(co.toName||'')+'.</span>'+
         '</div>'+
-        '<div style="display:grid;grid-template-columns:'+(_selfCI?'1fr 1fr':'1fr')+';gap:10px;margin-bottom:14px">'+
+        '<div style="display:grid;grid-template-columns:'+((_canVerify&&_showLater)?'1fr 1fr':'1fr')+';gap:10px;margin-bottom:14px">'+
+          (_canVerify ?
           '<div id="ret-opt-now" onclick="selectReturnOpt(\'now\')" style="border:2px solid #1565c0;background:#e3f2fd;border-radius:10px;padding:14px;cursor:pointer">'+
             '<div style="font-weight:800;font-size:14px;color:#1565c0">Verify Now</div>'+
             '<div style="font-size:11px;color:#546e7a;margin-top:4px">Office verifies immediately and closes the custody record.</div>'+
-          '</div>'+
-          (_selfCI ?
-          '<div id="ret-opt-later" onclick="selectReturnOpt(\'later\')" style="border:2px solid #e0e0e0;border-radius:10px;padding:14px;cursor:pointer">'+
+          '</div>' : '')+
+          (_showLater ?
+          '<div id="ret-opt-later" onclick="selectReturnOpt(\'later\')" style="border:2px solid '+(_canVerify?'#e0e0e0':'#1565c0;background:#e3f2fd')+';border-radius:10px;padding:14px;cursor:pointer">'+
             '<div style="font-weight:800;font-size:14px">Verify Later (self check-in)</div>'+
             '<div style="font-size:11px;color:#546e7a;margin-top:4px">Submit return now, move to Pending Verify for office review.</div>'+
           '</div>' : '')+
         '</div>'+
-        '<div id="ret-now-fields">'+
+        '<div id="ret-now-fields"'+(_canVerify?'':' style="display:none"')+'>'+
           '<label>Verifier Name *</label>'+
           '<input id="ret-verifier" value="'+escHtml(_toolMyName())+'"'+(_toolActForOthers()?'':' readonly title="Locked to your own name" style="background:#f1f5f9;color:#546e7a"')+'>'+
         '</div>'+
-        '<div id="ret-later-fields" style="display:none">'+
+        '<div id="ret-later-fields"'+(_canVerify?' style="display:none"':'')+'>'+
           '<label>Submitted By *</label><input id="ret-submitter" value="'+escHtml(_toolMyName())+'"'+(_toolActForOthers()?' placeholder="Person dropping it off"':' readonly title="Locked to your own name" style="background:#f1f5f9;color:#546e7a"')+'>'+
           '<div style="margin-top:10px"><label>Drop-Off Location / Note</label>'+
           '<input id="ret-dropoff" placeholder="Front office / shop shelf"></div>'+
         '</div>'+
         '<input type="hidden" id="ret-co-id" value="'+escHtml(checkoutId)+'">'+
-        '<input type="hidden" id="ret-opt" value="now">'+
+        '<input type="hidden" id="ret-opt" value="'+(_canVerify?'now':'later')+'">'+
       '</div>'+
       '<div class="modal-foot">'+
         '<button class="btn btn-ghost btn-sm" onclick="document.getElementById(\''+modalId+'\').remove()">Cancel</button>'+
@@ -879,6 +884,7 @@ function selectReturnOpt(opt) {
   var latCard = document.getElementById('ret-opt-later');
   var nowF    = document.getElementById('ret-now-fields');
   var latF    = document.getElementById('ret-later-fields');
+  if (!nowCard || !latCard) return;   // r492: only one choice shown
   if (opt === 'now') {
     nowCard.style.border='2px solid #1565c0'; nowCard.style.background='#e3f2fd';
     latCard.style.border='2px solid #e0e0e0'; latCard.style.background='';
@@ -893,6 +899,7 @@ function selectReturnOpt(opt) {
 function confirmReturn(modalId) {
   var coId = (document.getElementById('ret-co-id')||{}).value||'';
   var opt  = (document.getElementById('ret-opt')||{}).value||'now';
+  if (opt === 'now' && typeof hasPermission==='function' && !hasPermission('tool.inspect')) opt = 'later';   // r492
   var co   = (DB.toolCheckouts||[]).find(function(c){ return c.id===coId; }); if(!co) return;
   var tool = (DB.tools||[]).find(function(t){ return t.id===co.toolId; });
   var now  = getTodayISO();
@@ -902,7 +909,7 @@ function confirmReturn(modalId) {
     // Mark as pending_verify temporarily so verifyToolReturn can find it
     co.status            = 'pending_verify';
     co.returnedAt        = now;
-    co.returnSubmittedAt = now;
+    co.returnSubmittedAt = new Date().toISOString();   // r492: the moment, not midnight (was the date only)
     co.returnSubmittedBy = !_toolActForOthers() ? _toolMyName() : ((document.getElementById('ret-verifier')||{}).value||_toolMyName()||'Office');
     co.dropoffLocation   = 'Direct verify';
     saveDB(); _coPersist(co);
@@ -914,7 +921,7 @@ function confirmReturn(modalId) {
     if (!submitter) { showToast('Please enter who is dropping it off','error'); return; }
     co.returnedAt         = now;
     co.status             = 'pending_verify';
-    co.returnSubmittedAt  = now;
+    co.returnSubmittedAt  = new Date().toISOString();   // r492
     co.returnSubmittedBy  = submitter;
     co.dropoffLocation    = (document.getElementById('ret-dropoff')||{}).value||'';
     showToast((tool&&tool.tag||'Tool')+' return submitted — pending verification','info');
@@ -1084,14 +1091,25 @@ function openTransferModal(toolId) {
 function _notifyToolHandoff(toName, title, message, refId) {
   try {
     if (typeof _sb === 'undefined' || !_sb || !toName) return;
+    // r492: no device carries a login id on the staff list (member.userId was never set), so the hand-off alert
+    // silently went nowhere while the sender was told "they've been notified" (story test 12/13). Look the
+    // receiver's login up by name through list_assignable_people (the same read-only list the pickers use).
     var member = (DB.team||[]).find(function(m){ return m.name===toName; });
-    if (!member || !member.userId) return;
-    _sb.from('wt_notifications').insert({
-      user_id: member.userId, user_name: toName,
+    var _send = function(uid){
+      if (!uid) { console.warn('[tool handoff notif] no login found for', toName); return; }
+      _sb.from('wt_notifications').insert({
+      user_id: uid, user_name: toName,
       type: 'tool_handoff', title: title, message: message, project_id: null,
       ref_module: 'tool',   // r276 — deep-link the bell to the Tools page
       ref_id: refId || null // r316 — 'accept:<checkout>' opens Accept Transfer; a tool id opens that tool
-    }).then(function(){}).catch(function(e){ console.warn('[tool handoff notif]', e&&e.message); });
+      }).then(function(r){ if (r && r.error) console.warn('[tool handoff notif]', r.error.message); }, function(e){ console.warn('[tool handoff notif]', e&&e.message); });
+    };
+    if (member && member.userId) { _send(member.userId); return; }
+    var _nm = String(toName).trim().toLowerCase();
+    _sb.rpc('list_assignable_people').then(function(r){
+      var p = ((r && r.data) || []).find(function(x){ return String(x.full_name||'').trim().toLowerCase() === _nm; });
+      _send(p && p.id);
+    }, function(e){ console.warn('[tool handoff notif]', e&&e.message); });
   } catch(e) { console.warn('[tool handoff notif]', e&&e.message); }
 }
 

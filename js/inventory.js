@@ -1722,7 +1722,7 @@ function renderCountSheet() {
   if (s.status === 'posted' || s.status === 'cancelled') {
     var rows = (s.lines||[]).filter(function(l){ return l.counted != null && parseFloat(l.counted) !== parseFloat(l.expected); });
     if (body) body.innerHTML = (s.status==='posted'
-      ? '<div style="font-size:13px;color:#2e7d32;margin:6px 0">Posted '+escHtml((s.postedAt||'').slice(0,10))+' — '+rows.length+' correction(s) applied.</div>'
+      ? '<div style="font-size:13px;color:#2e7d32;margin:6px 0">Posted '+escHtml((typeof coDayOf==='function') ? coDayOf(s.postedAt) : (s.postedAt||'').slice(0,10))+' — '+rows.length+' correction(s) applied.</div>'
       : '<div style="font-size:13px;color:#78909c;margin:6px 0">This count was cancelled — no changes were made.</div>')+
       (rows.length ? _countVarianceTable(rows, true) : '<div style="color:#90a4ae;font-size:12px">No variances.</div>');
     if (foot) foot.innerHTML = '<button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-count">Close</button>';

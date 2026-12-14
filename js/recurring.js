@@ -1915,7 +1915,7 @@ function renderMSInvoiceHistory() {
     invs.forEach(function(inv){
       var s=_rcInvStatus(inv,today);
       var aging = (s.key==='sent'||s.key==='overdue') && s.days ? '<div style="font-size:10px;color:'+s.color+';margin-top:1px">'+s.days+' day'+(s.days!==1?'s':'')+' since sent</div>' : '';
-      var paidInfo = (s.key==='paid' && inv.paidAmount!=null) ? '<div style="font-size:10px;color:#90a4ae;margin-top:1px">$'+parseFloat(inv.paidAmount).toFixed(2)+(inv.paidAt?(' · '+String(inv.paidAt).slice(0,10)):'')+'</div>' : '';
+      var paidInfo = (s.key==='paid' && inv.paidAmount!=null) ? '<div style="font-size:10px;color:#90a4ae;margin-top:1px">$'+parseFloat(inv.paidAmount).toFixed(2)+(inv.paidAt?(' · '+((typeof coDayOf==='function') ? coDayOf(inv.paidAt) : String(inv.paidAt).slice(0,10))):'')+'</div>' : '';
       var canPay = (s.key==='sent'||s.key==='overdue');
       html += '<div class="ms-inv-row" data-runid="'+runGroupId+'" data-invid="'+inv.id+'" style="display:grid;grid-template-columns:110px 1fr 100px 90px 140px 165px;padding:10px 18px;border-bottom:1px solid #f5f5f5;align-items:center;gap:8px">'
         +'<div style="font-size:12px;font-weight:700;color:#1565c0">' + (inv.num||'') + '</div>'

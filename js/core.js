@@ -5,6 +5,18 @@ function calDate(v){
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v==null?'':v).trim());
   return m ? new Date(+m[1], +m[2]-1, +m[3]) : new Date(v);
 }
+// r492: the COMPANY's day (YYYY-MM-DD) a timestamp falls on — Settings → Time & Payroll → time zone, blank = this device.
+// A stored timestamp is UTC: slicing its first 10 characters shows TOMORROW after 7 PM Eastern (live 12/13: payroll said
+// "Processed … on Mon, Dec 14" at 9:27 PM Sunday). A plain YYYY-MM-DD is already a day and passes through.
+function coDayOf(ts){
+  if (ts == null || ts === '') return '';
+  var s = String(ts);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  var d = new Date(s); if (isNaN(d.getTime())) return s.slice(0,10);
+  var tz = ''; try { tz = (typeof DB!=='undefined' && DB && DB.settings && DB.settings.payroll && DB.settings.payroll.timeZone) || ''; } catch(e){ tz = ''; }
+  if (tz) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit' }).format(d); } catch(e){} }
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
 // r344 (Dawn 2026-12-04: "the TOTAL COMMUNICATIONS is huge" in the emailed invoice). Email logos were sized only by CSS
 // max-width/max-height, which Outlook for Windows IGNORES — it drew the 1198×163 px logo at full size. Give every
 // <img> that has a max-width/max-height but no width attribute real width/height attributes, computed from the

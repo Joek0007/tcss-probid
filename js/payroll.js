@@ -728,7 +728,7 @@ function renderPayrollTab(){
   if (lockEl){
     var _fl = list.filter(function(r){ return r.lunchFlags.length && !r.processed; }).map(function(r){ return r.name; });
     lockEl.style.display = _fl.length ? 'block' : 'none';
-    if (_fl.length) lockEl.innerHTML = '🔒 '+_pyEsc(_fl.join(', '))+' can’t be processed until '+(_fl.length>1?'their':'the')+' lunch flag'+(_fl.length>1?'s are':' is')+' resolved in the Flags tab. Everyone else can be processed.';
+    if (_fl.length) lockEl.innerHTML = '🔒 '+_pyEsc(_fl.join(', '))+' can’t be processed until '+(_fl.length>1?'their':'the')+' lunch flag'+(_fl.length>1?'s are':' is')+' resolved in the ⚠ Exceptions tab. Everyone else can be processed.';
   }
   var head='<div style="font-size:12px;color:#546e7a;margin-bottom:6px"><strong>'+_pyFmtDate(p.startStr)+' — '+_pyFmtDate(p.endStr)+'</strong> · workweek starts '+_MTS_DOW[cfg.workweekStart]+
     ' · overtime after '+(cfg.otWeeklyMins/60)+' h worked per workweek'+(cfg.otCountsLeave?' (paid leave counts)':'')+
@@ -748,7 +748,7 @@ function renderPayrollTab(){
         '<td style="padding:4px 8px;text-align:right;font-weight:700">'+_pyHrs(w.regMins+w.otMins+w.holMins+w.ptoMins+w.vacMins)+'</td></tr>';
     }).join('');
     var issues=[];
-    r.lunchFlags.forEach(function(f){ issues.push('<div class="py-issue py-block">⛔ Lunch flag on '+_pyFmtDate(f.date)+' — resolve it in the Flags tab.</div>'); });
+    r.lunchFlags.forEach(function(f){ issues.push('<div class="py-issue py-block">⛔ Lunch flag on '+_pyFmtDate(f.date)+' — resolve it in the ⚠ Exceptions tab.</div>'); });
     r.dupGroups.forEach(function(g){
       issues.push('<div class="py-issue '+(g.kind==='shift'?'py-block':'py-info')+'">'+(g.kind==='shift'?'⛔ The same shift was saved '+g.records.length+' times':'ℹ The same time off was recorded '+g.records.length+' times')+' on '+_pyFmtDate(g.date)+' — counted once ('+_pyHrs(g.kept.totalPaidMins)+' h). '+
         (canCorrect ? 'Keep: '+g.records.map(function(d){ return '<button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollKeepRecord(\''+q(r.name)+'\',\''+q(d.id)+'\',\''+q(g.key)+'\')">'+_pyHrs(d.totalPaidMins)+' h</button>'; }).join(' ')+' (the others are set to 0 h with an audit note)' : 'Someone allowed to correct time must pick which one to keep.')+'</div>');
@@ -764,7 +764,7 @@ function renderPayrollTab(){
     if (r.unlocked.length) issues.push('<div class="py-issue py-block">⛔ '+r.unlocked.length+' day'+(r.unlocked.length>1?'s':'')+' not yet approved & locked.'+(canCorrect?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollLockAllFor(\''+q(r.name)+'\')">Approve & lock all '+r.unlocked.length+'</button>':'')+' Review them in All Timesheets first.</div>');
     var action='';
     if (r.processed){
-      action='<div style="margin-top:10px;font-size:12px;color:#2e7d32;font-weight:700">✓ Processed by '+_pyEsc(r.processed.processedBy||'')+' on '+_pyFmtDate(String(r.processed.processedAt||'').slice(0,10))+
+      action='<div style="margin-top:10px;font-size:12px;color:#2e7d32;font-weight:700">✓ Processed by '+_pyEsc(r.processed.processedBy||'')+' on '+_pyFmtDate((typeof coDayOf==='function') ? coDayOf(r.processed.processedAt) : String(r.processed.processedAt||'').slice(0,10))+
         (r.processed.other ? ' <span style="font-weight:400;color:#546e7a">(as part of the pay period '+_pyFmtDate(r.processed.ppStart)+' – '+_pyFmtDate(r.processed.ppEnd)+')</span>' : '')+'</div>';
       var _chg=r.processed.other ? [] : _pyProcessedDrift(r.processed, T);
       if (_chg.length) action+='<div class="py-issue py-block">⚠ Hours changed after this was processed — '+_chg.join(', ')+'. Correct it in the payroll system too.</div>';

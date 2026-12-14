@@ -36,7 +36,13 @@
   var _now  = function(){ return new Date().toISOString(); };
   function _ts(v){ if(v==null||v==='') return null; try{ var d=new Date(v); return isNaN(d.getTime())?null:d.toISOString(); }catch(e){ return null; } }
   function _tsFromMs(ms){ if(!ms) return null; try{ var d=new Date(ms); return isNaN(d.getTime())?null:d.toISOString(); }catch(e){ return null; } }
-  function _dateOnly(v){ return v ? String(v).split('T')[0] : ''; }
+  // r492: older rows stored a DATE as UTC midnight — keep that day; a real moment (r492+ return time) shows the company's day.
+  function _dateOnly(v){
+    if (!v) return '';
+    var s = String(v);
+    if (/T00:00:00(\.0+)?(Z|\+00(:?00)?)?$/.test(s) || s.indexOf('T') < 0) return s.split('T')[0];
+    return (typeof coDayOf === 'function') ? coDayOf(s) : s.split('T')[0];
+  }
 
   // The live in-memory tool list. In the real app DB is module-scoped (NOT on
   // window), so we read it through the global getTools() accessor; the self-test

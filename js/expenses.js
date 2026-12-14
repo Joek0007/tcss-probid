@@ -161,7 +161,7 @@
   }
   function _reimbCell(e){
     if (e.paymentType!==REIMB_PAYTYPE) return '<span style="color:#cfd8dc">—</span>';
-    if (e.reimbursed) return '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:#e8f5e9;color:#2e7d32">✓ '+_esc((e.reimbursedAt||'').slice(0,10))+'</span>';
+    if (e.reimbursed) return '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:#e8f5e9;color:#2e7d32">✓ '+_esc((typeof coDayOf==='function') ? coDayOf(e.reimbursedAt) : (e.reimbursedAt||'').slice(0,10))+'</span>';
     return '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:#fff3e0;color:#e65100">Owed</span>';
   }
 
