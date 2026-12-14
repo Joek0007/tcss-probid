@@ -207,3 +207,4 @@ echo "── r492 ──"; node tests/story1_fixes_r492.test.js
 echo "── r493 ──"; node tests/story1_display_r493.test.js
 echo "── r494 ──"; node tests/team_pay_private_r494.test.js
 echo "── r495 ──"; node tests/team_hire_private_r495.test.js
+echo "── r496 ──"; node tests/clock_leave_card_r496.test.js
