@@ -4435,29 +4435,29 @@ function invSyncDue(){
 // r411: the invoice lines a linked QUOTE would produce (labor at its effective rates, flat labor, material at the quote's
 // sell multiplier). Used by the editor's automatic fill for quote invoices and by the 'Copy lines from quote' button.
 function _invItemsFromQuote(quote, invJob, inv) {
+  // r491: ONE builder for quote → invoice lines (the editor's "Copy lines from quote" AND a new invoice from a job).
+  // A quote line can carry material AND labor (a camera + its install hours) — bill BOTH, in the quote's order.
+  // Before r491 a line with hours lost its material (Q-2041: $43.11 camera dropped, invoice $196.61 vs signed $242.74).
+  // Material sells at the quote's own material price (materialSell ÷ every line's material cost); labor at the line's rate.
   var freshItems = [];
   var laborRate = resolveLaborRate({ explicit:quote.laborRate });  // WS-4a: → company default (100), not stray 125
   var qItems = quote.items || [];
-  var laborQItems = qItems.filter(function(li){ return li.lh && parseFloat(li.lh)>0; });
-  var matQItems   = qItems.filter(function(li){ return !li.lh || parseFloat(li.lh)===0; });
-  var totalMatCost = matQItems.reduce(function(s,li){ return s+(parseFloat(li.mc||0))*(parseFloat(li.qty||1)); },0);
-  var matSell = parseFloat(quote.materialSell||0) || (parseFloat(quote.total||0) - (parseFloat(quote.laborSell||0)));
-  var matMult = totalMatCost > 0 ? matSell/totalMatCost : 1;
-  laborQItems.forEach(function(li){
-    var hrs = (parseFloat(li.lh||0))*(parseFloat(li.qty||1));
-    var _er = (typeof qLineEffRate==='function') ? qLineEffRate(li, laborRate) : laborRate;   // r168: per-line OT/custom rate
-    freshItems.push({ desc:li.desc||'Labor', cat:'Labor', qty:hrs, unitPrice:_er, mc:_er });
-    var _flat = (parseFloat(li.flatLabor||0))*(parseFloat(li.qty||1));                          // r168: flat labor $ on a labor line
-    if (_flat>0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:_flat, mc:_flat });
-  });
-  // r168: flat labor on a material / no-hours line → its own labor line (it isn't in laborQItems)
-  matQItems.forEach(function(li){
-    var _flat2 = (parseFloat(li.flatLabor||0))*(parseFloat(li.qty||1));
-    if (_flat2>0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:_flat2, mc:_flat2 });
-  });
-  matQItems.forEach(function(li){
-    var sell = Math.round((parseFloat(li.mc||0)*matMult)*100)/100;
-    freshItems.push({ desc:li.desc||'', cat:li.cat||'Material', qty:parseFloat(li.qty||1), unitPrice:sell, mc:sell });
+  var _n = function(v){ return parseFloat(v||0) || 0; };
+  var totalMatCost = qItems.reduce(function(s,li){ return s + _n(li.mc)*(_n(li.qty)||1); },0);
+  var matSell = _n(quote.materialSell) || Math.max(0, _n(quote.sellBeforeTax) - _n(quote.laborSell));
+  var matMult = (totalMatCost > 0 && matSell > 0) ? matSell/totalMatCost : 1;
+  qItems.forEach(function(li){
+    var qty = _n(li.qty) || 1, mc = _n(li.mc), hrs = _n(li.lh)*qty, flat = _n(li.flatLabor)*qty;
+    if (li.isComment) { freshItems.push({ desc:li.desc||'', cat:'', qty:1, unitPrice:0, mc:0, isComment:true }); return; }
+    if (mc > 0 || (!hrs && !flat)) {
+      var sell = Math.round(mc*matMult*100)/100;
+      freshItems.push({ desc:li.desc||'', cat:li.cat||'Material', qty:qty, unitPrice:sell, mc:sell });
+    }
+    if (hrs > 0) {
+      var _er = (typeof qLineEffRate==='function') ? qLineEffRate(li, laborRate) : laborRate;   // r168: per-line OT/custom rate
+      freshItems.push({ desc:(mc > 0 ? (li.desc ? li.desc+' — ' : '')+'Labor' : (li.desc||'Labor')), cat:'Labor', qty:hrs, unitPrice:_er, mc:_er });
+    }
+    if (flat > 0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:flat, mc:flat });   // r168
   });
   if (freshItems.length) return freshItems.map(function(li,i){ return Object.assign({},li,{_eid:i}); });
   return [{ _eid:0, desc:invJob.name||'Services Rendered', cat:'Labor', qty:1, unitPrice:parseFloat(inv.total||0), mc:parseFloat(inv.total||0) }];
@@ -5038,25 +5038,9 @@ function openInvoiceModal(job) {
     });
   }
 
-  // If WO had nothing logged yet, fall back to quote sell prices
+  // If WO had nothing logged yet, fall back to quote sell prices — r491: the one shared builder (material + labor per line)
   if (!items.length && quote) {
-    var qItems = quote.items||[];
-    var laborQItems = qItems.filter(function(li){ return li.lh && parseFloat(li.lh)>0; });
-    var matQItems   = qItems.filter(function(li){ return !li.lh || parseFloat(li.lh)===0; });
-    var totalMatCost = matQItems.reduce(function(s,li){ return s+(parseFloat(li.mc||0))*(parseFloat(li.qty||1)); },0);
-    var matSell = parseFloat(quote.materialSell||0) || (parseFloat(quote.total||0) - parseFloat(quote.laborSell||0));
-    var matMult = totalMatCost > 0 ? matSell/totalMatCost : 1;
-    laborQItems.forEach(function(li){
-      var hrs = (parseFloat(li.lh||0))*(parseFloat(li.qty||1));
-      if (hrs > 0) items.push({ desc:li.desc||'Labor', cat:'Labor', qty:hrs, unitPrice:laborRate, mc:laborRate });
-    });
-    matQItems.forEach(function(li){
-      var sell = Math.round((parseFloat(li.mc||0)*matMult)*100)/100;
-      items.push({ desc:li.desc||'', cat:li.cat||'Material', qty:parseFloat(li.qty||1), unitPrice:sell, mc:sell });
-    });
-    if (!items.length) {
-      items.push({ desc:job.name||'Services Rendered', cat:'Labor', qty:1, unitPrice:parseFloat(quote.total||0), mc:parseFloat(quote.total||0) });
-    }
+    items = _invItemsFromQuote(quote, { name: job.name }, { total: quote.total }).map(function(li){ var c = Object.assign({}, li); delete c._eid; return c; });
   }
 
   // Last resort — single blank line

@@ -202,3 +202,4 @@ echo "── r487 ──"; node tests/auth_lock_timeout_r487.test.js
 echo "── r488 ──"; node tests/dash_numbers_r488.test.js
 echo "── r489 ──"; node tests/fiscal_year_per_company_r489.test.js
 echo "── r490 ──"; node tests/story1_fixes_r490.test.js
+echo "── r491 ──"; node tests/invoice_from_quote_material_r491.test.js
