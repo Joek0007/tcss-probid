@@ -2232,6 +2232,28 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('contacts: '+e.message); }
 
+    // r490: a field device gets the staff list as NAMES ONLY (id, name, role, title) — no rate, hire date, phone or
+    // other people's email. Without it DB.team was empty on tech phones: a tech could not check out a tool ("not on
+    // the Team roster"), a lead tech's "Checked Out To" list was empty, and the dashboard showed Clocked In 0 / 0.
+    // Their own row also carries their own email (the tools roster match). Never pushed back (team push needs settings.team).
+    if (!_fullPull) {
+      try {
+        var _tn = await _sbSelectAll(function(){ return _sb.from('team').select('id,full_name,role,title').eq('is_active', true).is('deleted_at', null).order('full_name'); });
+        if (_tn.error) { errors.push('team names: '+_tn.error.message); }
+        else if (_tn.data) {
+          var _myEm = String((_currentUser && _currentUser.email) || '').toLowerCase();
+          DB.team = _tn.data.filter(function(m){ return delT.indexOf(String(m.id)) < 0; }).map(function(m){
+            return { id:m.id, name:m.full_name||'', role:m.role||'field', title:m.title||'', email:'', phone:'', active:true, _namesOnly:true };
+          });
+          if (_myEm) {
+            var _meRow = await _sb.from('team').select('id,email').ilike('email', _myEm).eq('is_active', true).is('deleted_at', null).limit(1);
+            var _me = _meRow && _meRow.data && _meRow.data[0];
+            if (_me) DB.team.forEach(function(m){ if (String(m.id) === String(_me.id)) m.email = _me.email || ''; });
+          }
+        }
+      } catch(e) { errors.push('team names: '+e.message); }
+    }
+
     if (_fullPull) { // r409: everything below stays office-only, as before
     // 8. Jobs — RETIRED (r22). The jobs table was purged and is DB-insert-locked; the Work Order is
     // the unit now (see jobs-wo-integration-r13). Pulling it every sync was pure waste — it was part

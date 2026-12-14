@@ -1775,6 +1775,15 @@ async function saveWorkOrder() {
     parentWoId:      isNew ? (window._newWOParentId||null) : (_existingWO.parentWoId||null),
     isChangeOrder:   isNew ? !!(window._newWOParentId) : (_existingWO.isChangeOrder||false),
     changeOrderReason: isNew ? (window._newWOCOReason||null) : (_existingWO.changeOrderReason||null),
+    // r490: the source quote link is not on the screen, so a rebuilt object dropped it and the push wrote
+    // quote_id = null — every office save of a converted WO cut it from its quote (its invoice then had no
+    // "copy lines from quote" and came out $0; the signed revision link went with it). Keep what the WO had.
+    quoteId:      isNew ? null : (_existingWO.quoteId||null),
+    quoteNumber:  isNew ? '' : (_existingWO.quoteNumber||''),
+    quoteRev:     isNew ? null : (_existingWO.quoteRev!=null ? _existingWO.quoteRev : null),
+    quoteRevId:   isNew ? null : (_existingWO.quoteRevId||null),
+    jobId:        isNew ? null : (_existingWO.jobId||null),
+    invoiceId:    isNew ? null : (_existingWO.invoiceId||null),
   };
   // Clear the CO context after consuming it
   if (isNew) { window._newWOParentId=null; window._newWOCOReason=null; }
@@ -4010,13 +4019,13 @@ async function _pushWOToCloud(wo) {
       // SC-3a: job_id / quote_id columns exist on work_orders but were never written,
       // so a WO's link back to its originating job or quote was lost on every cloud
       // round-trip. Persist both (null when the WO isn't tied to one).
-      job_id:           wo.jobId||null,
-      quote_id:         wo.quoteId||null,
+      ...(('jobId' in wo) ? { job_id: wo.jobId||null } : {}),       // r490: omit-on-absent — a copy without the key can't cut the link
+      ...(('quoteId' in wo) ? { quote_id: wo.quoteId||null } : {}),
       date_followup: wo.dateFollowup||null,
       date_opened:   wo.dateOpened||null,
       date_closed:   wo.dateClosed||null,
       // r447: internal_notes is no longer sent — notes live in wo_notes (a stale copy can't refill the old column)
-      invoice_id:    wo.invoiceId||null,
+      ...(('invoiceId' in wo) ? { invoice_id: wo.invoiceId||null } : {}),   // r490: omit-on-absent
       assigned_techs:wo.assignedTechs||[],
       assigned_tech_ids:_woTechIds(wo.assignedTechs),
       created_by:    wo.createdBy||_currentUser.id,
