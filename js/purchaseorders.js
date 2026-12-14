@@ -1684,7 +1684,7 @@ async function _sendPOEmailNow(modalId){
   var noteHtml=note?'<div style="font-family:Arial,Helvetica,sans-serif;max-width:680px;margin:0 auto;padding:0 16px"><div style="background:#f5f8fc;border-left:3px solid #1565c0;padding:12px 14px;border-radius:4px;color:#1a1a1a;font-size:14px;white-space:pre-wrap;margin-bottom:8px">'+escHtml(note)+'</div></div>':'';
   var htmlBody=noteHtml+poHtml;
   var btn=document.querySelector('#'+modalId+' .btn-primary'); if(btn){ btn.disabled=true; btn.textContent='Sending…'; }
-  if(s.mgKey){
+  if(typeof mailKeySet!=='function' || mailKeySet()){   // r497
     try{
       var _mc=mailCfg(); if(_mc.missing){ showToast(_mc.missing,'error',6000); if(btn){btn.disabled=false;btn.textContent='✉️ Send';} return; } var mgDomain=_mc.domain;   // r360: from Settings only
       var fd=new FormData();
@@ -1700,7 +1700,7 @@ async function _sendPOEmailNow(modalId){
       // no DNS set up) → "site can't be reached". Keep open-tracking only so links reach us untouched.
       fd.append('o:tracking','yes'); fd.append('o:tracking-opens','yes'); fd.append('o:tracking-clicks','no');
       fd.append('v:probid_type','po'); fd.append('v:probid_id', String(po.id));
-      var res=await fetch('https://api.mailgun.net/v3/'+mgDomain+'/messages',{method:'POST',headers:{'Authorization':'Basic '+btoa('api:'+s.mgKey)},body:fd});
+      var res=await mgSend(fd, 'po');   // r497: through the server
       var data=await res.json().catch(function(){return {};});
       if(res.ok){
         po.status='Sent'; po.emailedTo=toList.join(', '); po.emailedAt=new Date().toISOString();

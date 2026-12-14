@@ -242,7 +242,7 @@ function _invApplyEditorPerms() {
 function emailInvoiceDirect() {
   if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You do not have permission to send invoices','error',4000); return; }
   var s = DB.settings||{};
-  if (!s.mgKey) { showToast('Mailgun API key not set — go to Settings','error',4000); return; }
+  if (typeof mailKeySet==='function' && !mailKeySet()) { showToast('Email sending key not set — go to Settings → Email sending','error',4000); return; }   // r497
   var modal = document.getElementById('modal-email-invoice');
   if (!modal) { showToast('Email dialog missing','error'); return; }
   var parts;
@@ -270,7 +270,7 @@ async function sendInvoiceConfirmed() {
   var parts = _invEmailParts;
   if (!parts) { showToast('Open the invoice email again','error'); return; }
   var s = DB.settings||{};
-  if (!s.mgKey) { showToast('Mailgun API key not set — go to Settings','error',4000); return; }
+  if (typeof mailKeySet==='function' && !mailKeySet()) { showToast('Email sending key not set — go to Settings → Email sending','error',4000); return; }   // r497
   var toList = _parseEmails((document.getElementById('ei-to')||{}).value);
   var ccList = _parseEmails((document.getElementById('ei-cc')||{}).value);
   var subject = ((document.getElementById('ei-subject')||{}).value||'').trim();
@@ -363,11 +363,7 @@ async function sendInvoiceConfirmed() {
     var _invRecT = (DB.invoices||[]).find(function(i){ return i.num===invNum; });
     fd.append('v:probid_id', String((_invRecT&&_invRecT.id)||invNum));
 
-    var res = await fetch('https://api.mailgun.net/v3/'+_mcI.domain+'/messages', {   // r360: was a hard-coded tcss.com URL
-      method:'POST',
-      headers:{ 'Authorization':'Basic '+btoa('api:'+s.mgKey) },
-      body: fd
-    });
+    var res = await mgSend(fd, 'invoice');   // r497: through the server (the key never reaches a device)
     var data = await res.json();
     if (res.ok) {
       var _allTo = toList.concat(ccList).join(', ');
@@ -3523,7 +3519,7 @@ async function sendQuoteConfirmed(){
   var s = DB.settings || {};
   // (r188) Resolve the brand ONCE for this send — drives the PDF name, from-name, Reply-To and logo.
   var _qb = (typeof _brandFor==='function') ? _brandFor(q) : {_isDCC:false};
-  if (!s.mgKey) { showToast('Mailgun API key not set — go to Settings → Email Settings','error',5000); return; }
+  if (typeof mailKeySet==='function' && !mailKeySet()) { showToast('Email sending key not set — go to Settings → Email sending','error',5000); return; }   // r497
 
   var toList = _parseEmails((document.getElementById('eq-to')||{}).value);
   var ccList = _parseEmails((document.getElementById('eq-cc')||{}).value);
@@ -3629,11 +3625,7 @@ async function sendQuoteConfirmed(){
     fd.append('v:probid_id', String(_canonId));   // r102: canonical id (uuid when saved) so delivery events key to THIS quote
 
     var mgDomain = _mcQ.domain;   // r360
-    var res = await fetch('https://api.mailgun.net/v3/'+mgDomain+'/messages', {
-      method:'POST',
-      headers:{ 'Authorization':'Basic '+btoa('api:'+s.mgKey) },
-      body: fd
-    });
+    var res = await mgSend(fd, 'quote');   // r497: through the server (the key never reaches a device)
     var data = await res.json().catch(function(){ return {}; });
 
     if (res.ok) {

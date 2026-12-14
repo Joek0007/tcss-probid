@@ -11,16 +11,23 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
 function esc(s: string) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 function json(o: unknown) {
-  return new Response(JSON.stringify(o), { status: 200, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(o), { status: 200, headers: { "Content-Type": "application/json", ...CORS } });
 }
 
 const SEV_COLOR: Record<string, string> = { low: "#546e7a", normal: "#1565c0", high: "#e65100", urgent: "#c62828" };
 
 Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
     const payload = await req.json().catch(() => ({}));
     const idIn = (payload.record || payload.new || payload || {}).id;
@@ -33,6 +40,9 @@ Deno.serve(async (req) => {
 
     const { data: cs } = await sb.from("company_settings").select("settings_json").eq("id", 1).single();
     const s = (cs && cs.settings_json) || {};
+    // r497: sending keys live in company_secrets (no app access); the old settings copy is only a fallback.
+    { const { data: secRows } = await sb.from("company_secrets").select("name,value");
+      (secRows || []).forEach((r: any) => { if (r && r.value) (s as any)[r.name] = r.value; }); }
 
     if (!s.vehIssueEmailEnabled) return json({ ok: false, reason: "alerts disabled" });
 

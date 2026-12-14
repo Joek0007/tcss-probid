@@ -52,7 +52,7 @@ ok('sandbox recipient has no hard-coded person', /function _rcSandboxTo\(\)\{ re
 ok('staff roster with personal emails/phones removed from auth.js', !/TCSS_USERS/.test(code('js/auth.js')));
 const html = fs.readFileSync(root + 'index.html', 'utf8');
 ok('Settings has the Email sending card (domain, From, Proposals From, key)', ['s-mg-domain','s-mg-from','s-mg-qfrom','s-mg-key'].every(id => html.includes('id="' + id + '"')));
-ok('the Mailgun key input is saved now (was a dead field)', /function saveEmailSendSettings[\s\S]*DB\.settings\.mgKey = key/.test(code('js/worktracking.js')));
+ok('the Mailgun key input is saved now (was a dead field)', /function saveEmailSendSettings[\s\S]*_saveSendKey\('mgKey', key\)/.test(code('js/worktracking.js')));
 ['js/worktracking.js','js/auth.js','js/core.js'].forEach(f => ok(f + ": no 'TCSS' company-name fallback (brand keys TCSS/DCC are the separation item)", !/\|\|\s*'TCSS'/.test(code(f))));
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

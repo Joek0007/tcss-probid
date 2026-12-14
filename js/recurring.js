@@ -468,7 +468,7 @@ function _rcEmailCoverHTML(inv, sandboxFor){
 // Send ONE invoice. opts={ to:<actual send addr>, sandboxFor:<real client addr or null> }. Returns {ok,error}.
 async function _sendMSInvoice(inv, opts){
   var s=DB.settings||{};
-  if(!s.mgKey) return { ok:false, error:'Mailgun key not set (Settings → Email)' };
+  if(typeof mailKeySet==='function' && !mailKeySet()) return { ok:false, error:'Email sending key not set (Settings → Email sending)' };   // r497
   var toAddr=opts && opts.to;
   if(!toAddr) return { ok:false, error:'No recipient email' };
   var _mc = mailCfg(); if(_mc.missing) return { ok:false, error:_mc.missing };   // r360: identity from Settings only
@@ -501,7 +501,7 @@ async function _sendMSInvoice(inv, opts){
     fd.append('attachment', new File([pdfBlob], (inv.num||'Invoice')+'.pdf', {type:'application/pdf'}));
     fd.append('o:tracking','yes'); fd.append('o:tracking-opens','yes');
     fd.append('v:probid_type','invoice'); fd.append('v:probid_id', String(inv.id||inv.num));
-    var res=await fetch('https://api.mailgun.net/v3/'+domain+'/messages',{method:'POST',headers:{'Authorization':'Basic '+btoa('api:'+s.mgKey)},body:fd});
+    var res=await mgSend(fd, 'ms_invoice');   // r497: through the server
     var data=await res.json().catch(function(){return {};});
     if(res.ok) return { ok:true, id:data.id };
     return { ok:false, error:(data.message||('Mailgun HTTP '+res.status)) };

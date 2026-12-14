@@ -81,6 +81,9 @@ Deno.serve(async (req) => {
 
     const { data: cs } = await sb.from("company_settings").select("settings_json").eq("id", 1).single();
     const s = (cs && cs.settings_json) || {};
+    // r497: sending keys live in company_secrets (no app access); the old settings copy is only a fallback.
+    { const { data: secRows } = await sb.from("company_secrets").select("name,value");
+      (secRows || []).forEach((r: any) => { if (r && r.value) (s as any)[r.name] = r.value; }); }
     if (s.notifMasterOn === false) return json({ ok: true, skipped: "master_off" });
 
     const sandbox   = s.notifSandbox !== false;

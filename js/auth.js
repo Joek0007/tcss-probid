@@ -1964,6 +1964,7 @@ async function _syncAllFromCloudImpl(silent) {
         if (settingsRow.settings_json._msSettings) DB.msSettings = settingsRow.settings_json._msSettings;
         delete DB.settings._woSettings;
         delete DB.settings._msSettings;
+        if (typeof refreshSendKeyStatus === 'function') refreshSendKeyStatus();   // r497: which sending keys are stored (never the keys)
       } else {
         // Fallback: individual field merge (old behavior)
         DB.settings.cname = settingsRow.company_name || DB.settings.cname;
@@ -3765,8 +3766,11 @@ window._settingsMerge = function _settingsMerge(){
   return true;   // (cutover) field-level settings merge is now the default for everyone
 };
 function _settingsSnapshot(){
-  try { return JSON.parse(JSON.stringify(Object.assign({}, DB.settings, { _woSettings: DB.woSettings||null, _msSettings: DB.msSettings||null }))); }
-  catch(e){ return {}; }
+  try {
+    var o = JSON.parse(JSON.stringify(Object.assign({}, DB.settings, { _woSettings: DB.woSettings||null, _msSettings: DB.msSettings||null })));
+    ['mgKey','csKey','csUser'].forEach(function(k){ delete o[k]; });   // r497: sending keys are never part of a settings save
+    return o;
+  } catch(e){ return {}; }
 }
 function _settingsDelta(){
   var cur = _settingsSnapshot(), base = window.__settingsBaseline || {}, delta = {};

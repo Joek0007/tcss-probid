@@ -3949,6 +3949,39 @@ function coFullName() {
 // Returns '' for anything not configured — callers refuse to send and say where to set it up.
 function _mailAddrOf(v){ v = String(v || ''); var m = v.match(/<([^>]+)>/); return (m ? m[1] : v).trim(); }
 function _mailDomOf(v){ var a = _mailAddrOf(v); var i = a.lastIndexOf('@'); return i > 0 ? a.slice(i + 1).toLowerCase() : ''; }
+// r497: email and texts go out through the server (send-mail / send-sms). The Mailgun and ClickSend keys live only in
+// company_secrets, which no device can read — never in DB.settings. mgSend returns the server's Response, shaped
+// like Mailgun's own reply (res.ok, res.status, res.json()).
+async function mgSend(fd, purpose){
+  var ses = (typeof _sb !== 'undefined' && _sb) ? (await _sb.auth.getSession()).data.session : null;
+  if (!ses) return new Response(JSON.stringify({ message:'Sign in again to send email' }), { status:401 });
+  return fetch(SUPABASE_URL + '/functions/v1/send-mail?purpose=' + encodeURIComponent(purpose), {
+    method:'POST', headers:{ Authorization:'Bearer ' + ses.access_token, apikey: (typeof SUPABASE_KEY!=='undefined' ? SUPABASE_KEY : '') }, body: fd });
+}
+async function smsSend(toPhone, message, purpose){
+  try {
+    var ses = (typeof _sb !== 'undefined' && _sb) ? (await _sb.auth.getSession()).data.session : null;
+    if (!ses) return { ok:false, message:'Sign in again' };
+    var r = await fetch(SUPABASE_URL + '/functions/v1/send-sms', { method:'POST',
+      headers:{ Authorization:'Bearer ' + ses.access_token, apikey:(typeof SUPABASE_KEY!=='undefined' ? SUPABASE_KEY : ''), 'Content-Type':'application/json' },
+      body: JSON.stringify({ to: toPhone, message: message, purpose: purpose || 'sms_dispatch' }) });
+    var j = await r.json().catch(function(){ return {}; });
+    return { ok: !!(r.ok && j.ok), message: j.message || ('HTTP ' + r.status) };
+  } catch(e){ return { ok:false, message: (e && e.message) || String(e) }; }
+}
+// Which sending keys are stored (true/false, never the value). Unknown (older database) → read the old setting.
+var _sendKeyStatus = null;
+async function refreshSendKeyStatus(){
+  try {
+    var r = await _sb.rpc('company_secret_status');
+    if (r && !r.error && r.data) { _sendKeyStatus = r.data; return _sendKeyStatus; }
+  } catch(e){}
+  var s = (typeof DB !== 'undefined' && DB && DB.settings) ? DB.settings : {};
+  _sendKeyStatus = { mgKey: !!s.mgKey, csKey: !!s.csKey, csUser: s.csUser || '', _old: true };
+  return _sendKeyStatus;
+}
+function mailKeySet(){ return !_sendKeyStatus || _sendKeyStatus.mgKey !== false; }   // unknown → let the server decide
+var SECRET_SETTING_KEYS = ['mgKey','csKey','csUser'];
 function mailCfg(){
   var s = (typeof DB !== 'undefined' && DB && DB.settings) ? DB.settings : {};
   var domain = String(s.mgDomain || '').trim().toLowerCase() || _mailDomOf(s.mgFrom) || _mailDomOf(s.billingEmail) || _mailDomOf(s.cemail);

@@ -8567,20 +8567,12 @@ function loadSettings() {
     ? '<span style="color:#c62828;font-weight:700">🔒 Hard mode ON</span> — techs are blocked if outside 500 ft of job site.'
     : 'Currently: <strong>Soft mode</strong> — GPS is captured and flagged but techs are never blocked.';
   // ClickSend SMS settings
-  sv('s-csuser', s.csUser||'');
-  var csKeyEl = document.getElementById('s-cskey');
-  if (csKeyEl) csKeyEl.placeholder = s.csKey ? '••••• (key saved)' : 'API key from ClickSend dashboard';
   sv('s-csfrom', s.csFrom||'');   // r360: no hard-coded tenant
   // r360: Email sending card
   sv('s-mg-domain', s.mgDomain||''); sv('s-mg-from', s.mgFrom||''); sv('s-mg-qfrom', s.mgQuoteFrom||''); sv('s-mg-nfrom', s.notifFrom||'');   // r431
-  var mgKeyEl = document.getElementById('s-mg-key');
-  if (mgKeyEl) { mgKeyEl.value=''; mgKeyEl.placeholder = s.mgKey ? '••••• (key saved)' : 'key-xxxxxxxxxxxx'; }
-  if (typeof _renderMailStatus==='function') _renderMailStatus();
-  var csBadge = document.getElementById('clicksend-status-badge');
-  if (csBadge) {
-    if (s.csUser && s.csKey) { csBadge.textContent='✅ Connected'; csBadge.style.background='#e8f5e9'; csBadge.style.color='#2e7d32'; }
-    else { csBadge.textContent='⏳ Not configured'; csBadge.style.background='#fff3e0'; csBadge.style.color='#e65100'; }
-  }
+  // r497: the key boxes show only whether a key is stored (company_secret_status) — the key itself never comes to this device
+  _renderSendKeyBoxes();
+  if (typeof refreshSendKeyStatus==='function') refreshSendKeyStatus().then(_renderSendKeyBoxes);
   // Proposal email templates (subject/body) + PO reply-to. Email itself sends via Mailgun — no key.
   sv('s-pfname', s.proposalFileName || '');   // r483: show the saved pattern as saved (blank = the built-in default)
   sv('s-sgsubject',  (typeof proposalSubjectTpl==='function') ? (proposalSubjectTpl(s.sgSubject)===proposalSubjectTpl('') ? '' : s.sgSubject) : (s.sgSubject||''));   // r403: blank = the built-in default (no hardwired company)
@@ -8771,49 +8763,12 @@ function saveEmailTemplates() {
 }
 
 // ── ClickSend SMS ────────────────────────────────────────────────────────────
-async function sendSMS(toPhone, message) {
-  var s   = DB.settings || {};
-  var user = s.csUser;
-  var key  = s.csKey;
-  if (!user || !key) {
-    console.warn('[SMS] ClickSend credentials not configured');
-    return false;
-  }
-  // Normalize phone — strip non-digits then add +1 if US number
-  var digits = toPhone.replace(/\D/g,'');
-  if (digits.length === 10) digits = '1' + digits;
-  var e164 = '+' + digits;
-
-  try {
-    var res = await fetch('https://rest.clicksend.com/v3/sms/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic ' + btoa(user + ':' + key)
-      },
-      body: JSON.stringify({
-        messages: [{
-          source: 'probid',
-          body: message,
-          to: e164,
-          from: s.csFrom || (typeof coLabel==='function' ? coLabel().slice(0,11) : '')
-        }]
-      })
-    });
-    var data = await res.json();
-    var msgStatus = data && data.data && data.data.messages && data.data.messages[0]
-      ? data.data.messages[0].status : null;
-    if (data.response_code === 'SUCCESS' && msgStatus === 'SUCCESS') {
-      console.log('[SMS] Sent to', e164);
-      return true;
-    } else {
-      console.warn('[SMS] Failed:', msgStatus || data.response_msg || data, data);
-      return false;
-    }
-  } catch(e) {
-    console.error('[SMS] Error:', e);
-    return false;
-  }
+async function sendSMS(toPhone, message, purpose) {
+  // r497: through the server (send-sms) — the ClickSend login and key never reach a device.
+  if (typeof smsSend !== 'function') return false;
+  var r = await smsSend(toPhone, message, purpose || 'sms_dispatch');
+  if (!r.ok) console.warn('[SMS] Failed:', r.message);
+  return r.ok;
 }
 
 // Send SMS to a team member by name
@@ -8835,12 +8790,35 @@ async function sendAssignmentSMS(techName, projectOrWOName, scheduledDate) {
   return sendSMSToTech(techName, msg);
 }
 
+// r497: key boxes show stored / not stored only.
+function _renderSendKeyBoxes(){
+  var st = (typeof _sendKeyStatus !== 'undefined' && _sendKeyStatus) || {};
+  var csu = document.getElementById('s-csuser'); if (csu && document.activeElement !== csu && !csu.dataset.touched) csu.value = st.csUser || '';
+  var csKeyEl = document.getElementById('s-cskey'); if (csKeyEl) csKeyEl.placeholder = st.csKey ? '••••• (key saved)' : 'API key from ClickSend dashboard';
+  var mgKeyEl = document.getElementById('s-mg-key'); if (mgKeyEl && !mgKeyEl.value) mgKeyEl.placeholder = st.mgKey ? '••••• (key saved)' : 'key-xxxxxxxxxxxx';
+  if (typeof _renderMailStatus==='function') _renderMailStatus();
+  var csBadge = document.getElementById('clicksend-status-badge');
+  if (csBadge) {
+    if (st.csUser && st.csKey) { csBadge.textContent='✅ Connected'; csBadge.style.background='#e8f5e9'; csBadge.style.color='#2e7d32'; }
+    else { csBadge.textContent='⏳ Not configured'; csBadge.style.background='#fff3e0'; csBadge.style.color='#e65100'; }
+  }
+}
+async function _saveSendKey(name, value){
+  try {
+    var r = await _sb.rpc('set_company_secret', { p_name: name, p_value: value });
+    if (r && r.error) { showToast('Key not saved: '+r.error.message,'error',6000); return false; }
+    if (typeof refreshSendKeyStatus==='function') { await refreshSendKeyStatus(); _renderSendKeyBoxes(); }
+    return true;
+  } catch(e){ showToast('Key not saved: '+(e.message||e),'error',6000); return false; }
+}
 function saveClickSendSettings() {
   function gv(id){var el=document.getElementById(id);return el?el.value.trim():'';}
   DB.settings = DB.settings || {};
-  var newKey = gv('s-cskey');
-  if (newKey) DB.settings.csKey = newKey;
-  DB.settings.csUser = gv('s-csuser');
+  var newKey = gv('s-cskey'), newUser = gv('s-csuser');
+  var _st = (typeof _sendKeyStatus !== 'undefined' && _sendKeyStatus) || {};
+  if (newKey) { _saveSendKey('csKey', newKey); var _ck=document.getElementById('s-cskey'); if (_ck) _ck.value=''; }   // r497: stored on the server only
+  if (newUser !== (_st.csUser || '')) _saveSendKey('csUser', newUser);
+  delete DB.settings.csKey; delete DB.settings.csUser;
   DB.settings.csFrom = gv('s-csfrom') || (typeof coLabel==='function' ? coLabel().slice(0,11) : '');   // r360: no hard-coded tenant
   saveDB();
   _pushSettingsToSupabase();
@@ -8852,9 +8830,10 @@ function saveClickSendSettings() {
 function _renderMailStatus(){
   var s = DB.settings || {}, mc = (typeof mailCfg==='function') ? mailCfg() : {};
   var badge = document.getElementById('mail-status-badge'), eff = document.getElementById('mail-effective');
-  var ok = !!(s.mgKey && mc.domain && mc.from);
+  var _kst = (typeof _sendKeyStatus !== 'undefined' && _sendKeyStatus) || {};
+  var ok = !!(_kst.mgKey && mc.domain && mc.from);   // r497
   if (badge){ badge.textContent = ok ? '✅ Ready' : '⏳ Not configured'; badge.style.background = ok ? '#e8f5e9' : '#fff3e0'; badge.style.color = ok ? '#2e7d32' : '#e65100'; }
-  if (eff){ eff.innerHTML = 'In use now: domain <b>'+escHtml(mc.domain||'—')+'</b> · from <b>'+escHtml(mc.from||'—')+'</b>' + (s.mgKey ? '' : ' · <span style="color:#c62828">no API key saved</span>'); }
+  if (eff){ eff.innerHTML = 'In use now: domain <b>'+escHtml(mc.domain||'—')+'</b> · from <b>'+escHtml(mc.from||'—')+'</b>' + (_kst.mgKey ? '' : ' · <span style="color:#c62828">no API key saved</span>'); }
 }
 function saveEmailSendSettings(){
   function gv(id){ var el=document.getElementById(id); return el ? el.value.trim() : ''; }
@@ -8869,7 +8848,8 @@ function saveEmailSendSettings(){
   DB.settings.mgDomain = dom;
   DB.settings.mgQuoteFrom = qfrom;
   DB.settings.mgFrom = from;
-  if (key) DB.settings.mgKey = key;
+  if (key) { _saveSendKey('mgKey', key); var _mk=document.getElementById('s-mg-key'); if (_mk) _mk.value=''; }   // r497: stored on the server only
+  delete DB.settings.mgKey;
   saveDB();
   if (typeof _pushSettingsToSupabase==='function') _pushSettingsToSupabase();
   loadSettings();
@@ -8881,7 +8861,7 @@ async function testClickSendSMS() {
   if (!phone) return;
   showToast('Sending test SMS...','info',2000);
   var _coT = (typeof coLabel==='function' ? coLabel() : '');
-  var ok = await sendSMS(phone, (_coT ? _coT+': ' : '') + 'SMS notifications are working correctly.');
+  var ok = await sendSMS(phone, (_coT ? _coT+': ' : '') + 'SMS notifications are working correctly.', 'sms_test');   // r497
   if (ok) {
     showToast('Test SMS sent successfully!','success',4000);
   } else {

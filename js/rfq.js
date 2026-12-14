@@ -439,7 +439,7 @@ async function _rfqSendNow(modalId){
     var vlink=_rfqVendorLink(r.id, ven.token);
     var html=_rfqEmailHTML(r, msg.trim(), vlink);
     var text='Request for Quote '+r.rfqNumber+(r.jobName?(' — '+r.jobName):'')+(r.needBy?('\nNeeded by: '+r.needBy):'')+'\n\n'+(msg.trim()?msg.trim()+'\n\n':'')+'Enter your quote online: '+vlink+'\n\n(Or reply to this email with your pricing.)\n\nItems requested:\n'+textLines+'\n\nThank you.';
-    if(s.mgKey){
+    if(typeof mailKeySet!=='function' || mailKeySet()){   // r497
       try{
         var _mc=mailCfg(); if(_mc.missing){ failed.push(ven.name+': '+_mc.missing); continue; } var mgDomain=_mc.domain;   // r360: from Settings only
         var fd=new FormData();
@@ -455,7 +455,7 @@ async function _rfqSendNow(modalId){
         // link must reach our real page untouched, so we never let it be rewritten.
         fd.append('o:tracking','yes'); fd.append('o:tracking-opens','yes'); fd.append('o:tracking-clicks','no');
         fd.append('v:probid_type','rfq'); fd.append('v:probid_id', String(r.id)); fd.append('v:probid_vendor', String(vid));
-        var res=await fetch('https://api.mailgun.net/v3/'+mgDomain+'/messages',{method:'POST',headers:{'Authorization':'Basic '+btoa('api:'+s.mgKey)},body:fd});
+        var res=await mgSend(fd, 'rfq');   // r497: through the server
         if(res.ok){ ven.sentAt=new Date().toISOString(); ven.status='invited'; sentOk++; }
         else { var ed=await res.json().catch(function(){return {};}); failed.push(ven.name+': '+(ed.message||('HTTP '+res.status))); }
       }catch(e){ failed.push(ven.name+': '+(e.message||e)); }
