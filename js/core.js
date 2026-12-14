@@ -1364,6 +1364,9 @@ function _rerenderActivePage(){
       // renderFieldPage restores the clock job selection; renderDash is a read-only view.
       workorders:     function(){ if(typeof renderWorkOrders==='function')  renderWorkOrders(); },
       field:          function(){ if(typeof renderFieldPage==='function')   renderFieldPage(); },
+      // r493: Tools waited for its own 20 s timer after a sync (story test 12/13: a verified return still showed "Out",
+      // the office's Pending Verify tab stayed empty until a tab was clicked). Redraw it like the other lists.
+      tools:          function(){ if(typeof renderTools==='function') renderTools(); try { if(typeof renderPendingVerifyTab==='function') renderPendingVerifyTab(); } catch(e){} },
       dash:           function(){ if(typeof renderDash==='function')        renderDash(); }
     };
     var fn = R[id];

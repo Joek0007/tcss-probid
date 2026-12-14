@@ -1353,6 +1353,13 @@ function _paintFieldLogsDue(myName, today){
       var logs = _woFieldLogs[id];          // not loaded yet (undefined) → still show (reminder-first)
       if (!logs) return true;
       return !logs.some(function(l){ return l.log_date===today && l.tech_name===myName; });
+    }).filter(function(id){
+      // r493: a job this device doesn't hold (an old/closed job from a time line) showed as a bare "Work Order" row whose
+      // Log Now opened nothing (story test 12/13). Remind only for open work orders the person can actually open.
+      var wo = (DB.workOrders||[]).find(function(w){ return w.id===id; });
+      if (!wo) return false;
+      try { if (typeof _getWOStatusDef==='function' && _getWOStatusDef(wo.status) && _getWOStatusDef(wo.status).open === false) return false; } catch(e){}
+      return true;
     }).map(function(id){
       var wo = (DB.workOrders||[]).find(function(w){ return w.id===id; });
       return { id:id, num: wo?(wo.woNumber||'Work Order'):'Work Order', desc: wo?((typeof stripHtmlToText==='function'?stripHtmlToText(wo.description):String(wo.description||'').replace(/<[^>]*>/g,' '))||''):'' };   // r441: was raw HTML (<p>)
@@ -1843,7 +1850,7 @@ async function loadTimesheets() {
       ? flags.map(function(f){
           return '<tr>'+
             '<td style="font-weight:700">'+escHtml(f.techName||'')+'</td>'+
-            '<td>'+escHtml(f.date||'')+'</td>'+
+            '<td>'+escHtml((function(d){ try { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))) return d||''; return calDate(d).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); } catch(e){ return d||''; } })(f.date))+'</td>'+   // r493: 'Tue, Dec 8' like the clock exceptions above (was 2026-12-08)
             '<td><span class="ts-flag-chip">⚠ Lunch: '+f.lunchMins+' min</span></td>'+
             '<td style="font-size:12px">'+(f.cleared?'Cleared by <strong>'+escHtml(f.approver)+'</strong>':'<span style="color:#c62828">Not cleared</span>')+'</td>'+
             '<td style="font-size:12px">'+escHtml(f.note||'—')+'</td>'+
