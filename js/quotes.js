@@ -6775,17 +6775,19 @@ function _syncTeamFilterButtons(){
     b.style.borderColor= on?'#1565c0':'#cfd6e0';
   });
 }
-function _mapTeamRow(m){
+function _mapTeamRow(m, rates){
+  var _rt = rates || {};
   return { id:m.id, name:m.full_name||'', role:m.role||'field', phone:m.phone||'', email:m.email||'',
-           rate:m.rate||65, hireDate:m.hire_date||'', showVacation:!!m.show_vacation, showPTO:!!m.show_pto,
+           ...((String(m.id) in _rt) ? { rate:_rt[String(m.id)]||65 } : {}), hireDate:m.hire_date||'',   /* r494 */ showVacation:!!m.show_vacation, showPTO:!!m.show_pto,
            active:(m.is_active!==false), smsEnabled:(m.sms_enabled!==false), invitedAt:m.invited_at||null, _inactive:true };
 }
 async function _loadInactiveTeam(){
   try{
     // purged_at rows are leftover/test entries the owner hid from the list — keep the record
     // (never hard-deleted) but exclude it from the Inactive view.
-    var r = await _sb.from('team').select('*').eq('is_active', false).is('purged_at', null).order('full_name');
-    _teamInactive = (r && !r.error && r.data) ? r.data.map(_mapTeamRow) : [];
+    var r = await _sb.from('team').select(TEAM_COLS).eq('is_active', false).is('purged_at', null).order('full_name');   // r494
+    var _rts = (typeof teamRatesMap === 'function') ? await teamRatesMap() : {};
+    _teamInactive = (r && !r.error && r.data) ? r.data.map(function(m){ return _mapTeamRow(m, _rts); }) : [];
   }catch(e){ _teamInactive = []; }
 }
 function _lookupLoginUid(email){
@@ -7305,7 +7307,7 @@ function editTeamMemberV2(id) {
   var t=DB.team.find(function(x){return x.id==id;}); if(!t) return;
   function sv(eid,v){var el=document.getElementById(eid);if(el)el.value=v||'';}
   sv('m-tmname',t.name); sv('m-tmrole',t.title||'');   /* r411: Job Title has its own field (was t.role = access level) */ sv('m-tmph',t.phone||''); sv('m-tmem',t.email||'');
-  sv('m-tmrate',t.rate||65); sv('m-tmid',t.id); sv('m-tmhire',t.hireDate||'');
+  sv('m-tmrate',(t.rate!=null&&t.rate!=='')?t.rate:65); sv('m-tmid',t.id); sv('m-tmhire',t.hireDate||'');
   sv('m-tm-invited',t.invitedAt||'');
   // r423 (Addendum 4 rule 99): open on the person's REAL access level. Rows downloaded from the cloud carry only
   // `role` (no access/systemRole) — the old fallback opened them on Helper Tech and a plain Save demoted the login.
@@ -7383,12 +7385,14 @@ function _buildTeamMemberData() {
     systemRole:  gv('m-tmaccess') || 'field',
     phone:       gv('m-tmph'),
     email:       email,
-    rate:        parseFloat(gv('m-tmrate')) || 65,
+    // r494: the rate is part of a save only for someone who may see pay (the box is hidden otherwise and holds no real value)
+    ...(((typeof _canViewPay === 'function') ? _canViewPay() : true) ? { rate: parseFloat(gv('m-tmrate')) || 65 } : {}),
     hireDate:    gv('m-tmhire'),
     showVacation:!!(document.getElementById('m-tm-show-vacation')||{}).checked,
     showPTO:     !!(document.getElementById('m-tm-show-pto')||{}).checked,
     smsEnabled:  !!(document.getElementById('m-tm-sms-enabled')||{}).checked,
     invitedAt:   existing ? (existing.invitedAt||null) : null,
+    _rateWas:    existing ? existing.rate : undefined,   // r494: rate is saved separately, only when it changed
     authUserId:  existing ? (existing.authUserId||null) : null
   };
 }
@@ -7506,13 +7510,18 @@ function _upsertTeamMember(data) {
       role:         data.access||'field',
       phone:        data.phone||null,
       email:        data.email||null,
-      rate:         data.rate||65,
       hire_date:    data.hireDate||null,
       show_vacation:!!data.showVacation,
       show_pto:     !!data.showPTO,
       is_active:    true,
       created_by:   _currentUser.id
-    }).then(function(r){ if(r.error) console.warn('[Team Push]',r.error.message); });
+    }).then(function(r){
+      if(r.error) { console.warn('[Team Push]',r.error.message); return; }
+      // r494: the rate is saved on its own, only by someone who may see pay, only when it changed
+      if ('rate' in data && (typeof _canViewPay !== 'function' || _canViewPay()) && String(data.rate) !== String(data._rateWas)) {
+        if (typeof teamSaveRate === 'function') teamSaveRate(data.id, data.rate).then(function(ok){ if(!ok && typeof showToast==='function') showToast('Saved — but the pay rate could not be changed','warning'); });
+      }
+    });
   }
 }
 async function delTeamMember(id){

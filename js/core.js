@@ -8,6 +8,40 @@ function calDate(v){
 // r492: the COMPANY's day (YYYY-MM-DD) a timestamp falls on — Settings → Time & Payroll → time zone, blank = this device.
 // A stored timestamp is UTC: slicing its first 10 characters shows TOMORROW after 7 PM Eastern (live 12/13: payroll said
 // "Processed … on Mon, Dec 14" at 9:27 PM Sunday). A plain YYYY-MM-DD is already a day and passes through.
+// r494: the staff list's readable columns — every column EXCEPT the pay rate, which the database lets only pay viewers read
+// (team_rates()). A select('*') on team is refused once the rate column is closed, so team reads name their columns.
+var TEAM_COLS = 'id,full_name,role,title,phone,email,hire_date,show_vacation,show_pto,is_active,sms_enabled,invited_at,deleted_at,purged_at,created_at';
+// Pay rates for people who may see pay; {} for everyone else (no rate key is then set on a member — never a 65 default,
+// so a save from that device can't overwrite the real rate).
+async function teamRatesMap(){
+  var out = {};
+  try {
+    if (typeof _canViewPay === 'function' && !_canViewPay()) return out;
+    if (typeof _sb === 'undefined' || !_sb) return out;
+    var r = await _sb.rpc('team_rates');
+    if (r && r.error) {   // older database without team_rates(): read the column as before (pay viewers only)
+      var r2 = await _sb.from('team').select('id,rate');
+      (r2 && r2.data || []).forEach(function(x){ out[String(x.id)] = x.rate; });
+      return out;
+    }
+    (r && r.data || []).forEach(function(x){ out[String(x.id)] = x.rate; });
+  } catch(e){}
+  return out;
+}
+// r494: a pay-rate change goes through team_set_rate (pay rights + Manage Team). The rate column is closed to app reads,
+// and Postgres refuses an insert-or-update that sets a column the caller can't read — so team saves never carry a rate.
+async function teamSaveRate(id, rate){
+  try {
+    if (typeof _sb === 'undefined' || !_sb || !id || rate == null || rate === '') return false;
+    var r = await _sb.rpc('team_set_rate', { p_id: String(id), p_rate: parseFloat(rate) });
+    if (r && r.error && (r.error.code === 'PGRST202' || /function .*team_set_rate/i.test(r.error.message||''))) {
+      var u = await _sb.from('team').update({ rate: parseFloat(rate) }).eq('id', String(id));   // database not updated yet
+      return !(u && u.error);
+    }
+    if (r && r.error) { console.warn('[team rate]', r.error.message); return false; }
+    return true;
+  } catch(e){ console.warn('[team rate]', e && e.message); return false; }
+}
 function coDayOf(ts){
   if (ts == null || ts === '') return '';
   var s = String(ts);

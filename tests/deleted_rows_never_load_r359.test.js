@@ -7,7 +7,7 @@ function ok(n, c){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++; c
 console.log('── r359 deleted customers / contacts / team never load ──');
 ok('contacts pull skips deleted rows', auth.includes("_sb.from('contacts').select('*').eq('is_active', true).is('deleted_at', null)"));
 ok('customers pull skips deleted rows', auth.includes("_sb.from('customers').select('*').eq('is_active', true).is('deleted_at', null)"));
-ok('team pull skips deleted rows', auth.includes("_sb.from('team').select('*').eq('is_active', true).is('deleted_at', null)"));
+ok('team pull skips deleted rows', /_sb\.from\('team'\)\.select\((?:'\*'|TEAM_COLS)\)\.eq\('is_active', true\)\.is\('deleted_at', null\)/.test(auth));   // r494: named columns
 ok('no main pull of these three filters on is_active alone any more', !/_sb\.from\('(contacts|customers|team)'\)\.select\('\*'\)\.eq\('is_active', true\)\.order/.test(auth));
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

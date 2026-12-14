@@ -485,7 +485,7 @@ function _templateRow(t, tId){
 function _teamRow(tm, tmId){
   return { id: tmId, full_name: tm.name || '', role: tm.role || 'field', phone: tm.phone || null, email: tm.email || null,
     ...(('title' in tm) ? { title: tm.title || null } : {}),   /* r411: per-person job title; omit when absent */
-    ...(('rate' in tm) ? { rate: parseFloat(tm.rate) || 65 } : {}), /* stale client must not reset pay rate to the 65 default */
+    /* r494: rate is never part of a team save — it changes only through team_set_rate (teamSaveRate) */
     hire_date: tm.hireDate || null, show_vacation: !!tm.showVacation, show_pto: !!tm.showPTO, is_active: tm.active !== false,
     sms_enabled: tm.smsEnabled !== false, created_by: (typeof _currentUser!=='undefined' && _currentUser) ? _currentUser.id : null };
 }
@@ -2264,9 +2264,10 @@ async function _syncAllFromCloudImpl(silent) {
 
     // 9. Team — pull from team table (Supabase is authoritative — no local merge)
     try {
-      var { data: teamRows, error: te2 } = await _sbSelectAll(function(){ return _sb.from('team').select('*').eq('is_active', true).is('deleted_at', null).order('full_name'); });
+      var { data: teamRows, error: te2 } = await _sbSelectAll(function(){ return _sb.from('team').select(TEAM_COLS).eq('is_active', true).is('deleted_at', null).order('full_name'); });   // r494: named columns (no rate)
       if (te2) { errors.push('team: '+te2.message); }
       else if (teamRows) {
+        var _rates = (typeof teamRatesMap === 'function') ? await teamRatesMap() : {};   // r494: rates only for pay viewers
         teamRows = teamRows.filter(function(m){ return delT.indexOf(String(m.id)) < 0; });
         DB.team = teamRows.map(function(m) {
           return {
@@ -2276,7 +2277,7 @@ async function _syncAllFromCloudImpl(silent) {
             title:        m.title || '',   // r411: per-person job title
             phone:        m.phone || '',
             email:        m.email || '',
-            rate:         m.rate || 65,
+            ...((String(m.id) in _rates) ? { rate: _rates[String(m.id)] || 65 } : {}),   // r494: no rate key without pay rights (push omits it)
             hireDate:     m.hire_date || '',
             showVacation: !!m.show_vacation,
             showPTO:      !!m.show_pto,
