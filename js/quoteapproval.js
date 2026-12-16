@@ -73,10 +73,38 @@
     catch(e){ _canCache[k] = false; }
     return _canCache[k];
   }
+  // r498: approval is about what goes OUT (Joe 12/16). A quote whose current proposal is exactly what already went out
+  // (same fingerprint as its last frozen revision), or that the customer signed before revisions existed and whose
+  // price hasn't changed since, needs nothing new. Changed after it went out → the normal gate. Unknown → not exempt.
+  var _signedCache = {};
+  function _qaId(q){ return (qaSaved(q) || {}).id || (q && q.id) || null; }
+  function qaWentOutUnchanged(q){
+    var id = _qaId(q); if (!id) return false;
+    var c = (typeof qrCurrent === 'function') ? qrCurrent(q) : null;   // null until this quote's revisions are loaded
+    if (!c) return false;
+    if (c.frozen) return { kind:'rev', rev:c.rev, at:c.at };
+    if (c.last) return false;                                         // went out before, changed since
+    var s = qaSaved(q) || q;
+    if (Math.abs(qaTotal(q) - qaTotal(s)) > 0.005) return false;     // unsaved price change on screen
+    return _signedCache[id + '|' + qaTotal(s).toFixed(2)] === true ? { kind:'signed' } : false;
+  }
+  async function qaPrepare(q){
+    var id = _qaId(q); if (!id) return;
+    try { if (typeof qrLoad === 'function') await qrLoad(q); } catch(e){}
+    var c = (typeof qrCurrent === 'function') ? qrCurrent(q) : null;
+    if (!c || c.last) return;                                         // has revisions → the fingerprint decides
+    var s = qaSaved(q) || q;
+    if (!(s.approval && s.approval.status === 'approved')) return;   // never signed online
+    var k = id + '|' + qaTotal(s).toFixed(2);
+    if (_signedCache[k] != null || typeof _sb === 'undefined' || !_sb) return;
+    try { var r = await _sb.rpc('app_qa_signed_unchanged', { p_quote: id }); _signedCache[k] = !!(r && !r.error && r.data === true); }
+    catch(e){ _signedCache[k] = false; }
+  }
   // Is this quote blocked from leaving? An approver / owner is blocked too until they press Approve (one click) —
   // the approval is then on record with their name.
   function qaBlocks(q){
     if (!qaRequired(q)) return false;
+    if (qaWentOutUnchanged(q)) return false;   // r498
     var ia = qaIA(q);
     return ia.state !== 'approved' || qaPriceChanged(q);
   }
@@ -97,6 +125,7 @@
   // ── the one gate every way out of ProBid passes through (Review & Send, Print / PDF, approval link, mark Sent / Won) ──
   async function qaGateOut(q, action){
     try {
+      await qaPrepare(q);   // r498: know what already went out before deciding
       if (!qaBlocks(q)) return true;
       var ia = qaIA(q), changed = qaPriceChanged(q);
       var what = action === 'print' ? 'printed or saved as a PDF' : action === 'link' ? 'given an approval link' : action === 'status' ? 'marked Sent or Won' : 'sent';
@@ -131,7 +160,16 @@
     var bar = document.getElementById('qa-bar'); if (!bar) return;
     var q = _editorQuote(), seq = ++_barSeq;
     if (!q || !qaRequired(q)) { bar.style.display = 'none'; bar.innerHTML = ''; _wm(false); return; }
+    await qaPrepare(q); if (seq !== _barSeq) return;   // r498
     var ia = qaIA(q), changed = qaPriceChanged(q), saved = qaSaved(q);
+    var out = qaWentOutUnchanged(q);
+    if (out && !(ia.state === 'approved' && !changed)) {
+      bar.style.cssText = 'display:flex;align-items:center;gap:12px;background:#f1f8e9;border-left:4px solid #7cb342;padding:8px 14px;margin-bottom:8px;border-radius:0 6px 6px 0;font-size:13px;color:#33691e';
+      bar.innerHTML = '<div style="flex:1;min-width:240px">' + (out.kind === 'rev'
+        ? '✓ <b>Already went out</b> — Rev ' + _esc(out.rev) + (out.at ? ' · ' + _esc(_when(out.at)) : '') + '. It needs approval only if it changes and goes out again.'
+        : '✓ <b>Signed by the customer</b>. It needs approval only if the price changes.') + '</div>';
+      _wm(false); return;
+    }
     var canDecide = await qaCanDecide(q); if (seq !== _barSeq) return;
     var p = qaPersonCfg(qaRep(q));
     var appr = _pname(ia.approver || p.approver) || 'the approver';
@@ -264,8 +302,9 @@
     var v = t.value; if (['sent','followup','approved'].indexOf(v) < 0) return;
     var q = _editorQuote(); if (!q || !qaBlocks(q)) return;
     var prev = (qaSaved(q) || {}).status || 'draft';
-    t.value = (['sent','followup','approved'].indexOf(prev) >= 0) ? prev : 'draft';
-    await qaGateOut(q, 'status');
+    t.value = (['sent','followup','approved'].indexOf(prev) >= 0) ? prev : 'draft';   // undo at once (other handlers save)
+    // r498: the gate first learns what already went out; if it lets this through, put the choice back
+    if (await qaGateOut(q, 'status') && !qaBlocks(_editorQuote() || q)) { t.value = v; t.dispatchEvent(new Event('change', { bubbles:true })); }
   }, true);
 
   // ── Settings → Quoting card: one row per registered company (r467) ──
@@ -382,7 +421,7 @@
     el.querySelectorAll('[data-wom-open]').forEach(function(b){ b.addEventListener('click', function(){ qaOpenFromNotif(b.getAttribute('data-wom-open')); }); });
   }
 
-  var api = { qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
+  var api = { qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaWentOutUnchanged:qaWentOutUnchanged, qaPrepare:qaPrepare, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
               qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
               qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
               qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal };
