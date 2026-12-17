@@ -12,7 +12,7 @@ console.log('── r413 double clock warnings ──');
 (async () => {
   // crew clock: checks the teammate's own phone clock first
   const ci = field.slice(field.indexOf('async function teamClockIn(){'), field.indexOf('function teamClockOut(){'));
-  ok('Clock a Teammate checks the teammate\'s own clock before clocking them in', /var _own = await _tcOwnClockOpen\(tech\);/.test(ci) && /is already clocked in on their own phone since/.test(ci) && /okLabel:'Clock in anyway'/.test(ci));
+  ok('Clock a Teammate checks the teammate\'s own clock before clocking them in', /var _own = await _tcOwnClockOpen\(tech\);/.test(ci) && /is already clocked in on their own phone since/.test(ci) && /ask them to End Day on their phone first/.test(ci));   // r502: refused, no "anyway"
   ok('…and re-checks for an open crew shift after the wait', ci.indexOf("if (_findOpenTeamShift(tech)){ showToast(tech+' is already clocked in','warning'); return; }   // checked again") > ci.indexOf('var _own = await'));
   const oc = grab(field, /async function _tcOwnClockOpen\(name\)\{[\s\S]*?\n\}/);
   const calls = [];

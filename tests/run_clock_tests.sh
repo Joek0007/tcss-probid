@@ -213,3 +213,4 @@ echo "── r498 ──"; node tests/approval_only_before_out_r498.test.js
 echo "── r499 needs your attention: time-off duplicates + badge + bells, old not-clocked-in alert retired, one list with pluggable sources ──"; node tests/needs_attention_r499.test.js
 echo "── r500 time off: a repeat request is refused (app + database), a sent request shows on the Time Clock at once ──"; node tests/time_off_no_repeat_r500.test.js
 echo "── r501 nothing twice: a payment once and never past the total, one per diem trip per night ──"; node tests/no_twice_r501.test.js
+echo "── r502 forgotten clock-outs asked, no overlapping time, renumbered records ──"; node tests/finish_clock_numbers_r502.test.js

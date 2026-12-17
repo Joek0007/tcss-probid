@@ -200,7 +200,7 @@ if (typeof window !== 'undefined'){
 }
 
 // Record a clock event. Offline → it queues and syncs later (never silently dropped).
-function logTimeEvent(type,lat,lng,acc,note){
+function logTimeEvent(type,lat,lng,acc,note,atIso){   // r502: atIso = the moment it happened (a forgotten clock-out's given time)
   var row = {
     id: _clockNewId(),
     session_id:_clockState.sessionId,
@@ -208,7 +208,7 @@ function logTimeEvent(type,lat,lng,acc,note){
     user_name:_currentUser?_currentUser.full_name:'Unknown',
     job_id:_clockState.jobId, job_name:_clockState.jobName,
     event_type:type, lat:lat, lng:lng, accuracy:acc,
-    timestamp:new Date().toISOString(), note:note||''
+    timestamp:atIso||new Date().toISOString(), note:note||''
   };
   return _clockSubmit({ kind:'time_event', row: row });
 }
@@ -289,6 +289,82 @@ async function undoStartDay(){
   saveDB(); updateClockUI();
   showToast('Start Day undone — nothing was recorded','success');
 }
+
+// r502 — paid time already on this person's timesheet that day that overlaps start–end (lunch and zero-length lines don't count).
+// Same rule as the database's trg_time_entry_no_overlap. Returns the overlapping line or null.
+function _teOverlap(techName, date, start, end, exceptId){
+  var nl=String(techName||'').trim().toLowerCase(), e2=end||'24:00';
+  return (DB.timeEntries||[]).find(function(t){
+    if (!t || t.deleted || t.id===exceptId || String(t.techName||'').trim().toLowerCase()!==nl || t.date!==date) return false;
+    if (t.isPaid===false || String(t.entryType||'').toLowerCase()==='lunch' || !t.startTime) return false;
+    if (t.endTime && !(t.startTime < t.endTime)) return false;
+    return t.startTime < e2 && start < (t.endTime||'24:00');
+  }) || null;
+}
+
+// r502 — "What time did you leave?" A clock left running past the day it started (or past 14 hours) is never closed at the
+// moment the person happens to open the app again (that paid the whole night). The app asks for the real time, ends the day
+// there (punch note "Forgot to clock out — time given by …"), and the day shows on the office's Exceptions tab until approved.
+var _forgotBusy=false, _forgotSnoozeUntil=0;
+function _forgotOpenDay(){
+  if (!_clockState || _clockState.status==='out' || !_clockState.dayStart || !_currentUser) return null;
+  var ds=(_clockState.dayStart instanceof Date)?_clockState.dayStart:new Date(_clockState.dayStart);
+  if (isNaN(ds)) return null;
+  var now=new Date();
+  if (_localDateStr(ds) < _localDateStr(now) || (now-ds) > 14*3600e3) return ds;
+  return null;
+}
+function _forgotLastPunch(){
+  var t=0; (_clockState.todayEvents||[]).forEach(function(e){ var x=e&&e.time?new Date(e.time).getTime():0; if (x>t) t=x; });
+  var ds=_clockState.dayStart?new Date(_clockState.dayStart).getTime():0;
+  return Math.max(t, ds||0);
+}
+async function _forgotClockOutCheck(){
+  if (_forgotBusy || Date.now() < _forgotSnoozeUntil || typeof document==='undefined') return;
+  var ds=_forgotOpenDay(); if (!ds) return;
+  _forgotBusy=true;
+  try {
+    var endAt = await _forgotAskTime(ds, _forgotLastPunch());
+    if (endAt === 'still'){ _forgotSnoozeUntil = Date.now()+2*3600e3; return; }
+    if (!endAt) { _forgotSnoozeUntil = Date.now()+10*60e3; return; }
+    var who=(_currentUser&&_currentUser.full_name)||'';
+    await _doArriveBackActual({ endAt:endAt, forgot:{ endAt:endAt.toISOString(), givenAt:new Date().toISOString(), by:who, startedAt:ds.toISOString() } });
+  } finally { _forgotBusy=false; }
+}
+function _forgotAskTime(ds, lastPunchMs){
+  return new Promise(function(resolve){
+    var old=document.getElementById('forgot-out-modal'); if (old) old.remove();
+    var ov=document.createElement('div'); ov.id='forgot-out-modal'; ov.className='modal-overlay open';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100200;display:flex;align-items:center;justify-content:center;padding:16px';
+    var startTxt=ds.toLocaleString(undefined,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    var dmin=_localDateStr(ds), dmax=_localDateStr(new Date());
+    var lp=new Date(lastPunchMs||ds.getTime());
+    ov.innerHTML='<div class="modal-box" style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:18px 18px 14px;box-shadow:0 8px 30px rgba(0,0,0,.3)">'+
+      '<div style="font-size:18px;font-weight:700;margin-bottom:6px">🕘 You\'re still clocked in</div>'+
+      '<div style="font-size:14px;color:#37474f;line-height:1.45;margin-bottom:12px">Your clock has been running since <b>'+escHtml(startTxt)+'</b>. What time did you stop working? Only the time you give is paid — the office will check it.</div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"><input type="date" id="fo-date" min="'+dmin+'" max="'+dmax+'" value="'+dmin+'" style="flex:1;min-width:140px;padding:8px;border:1px solid #b0bec5;border-radius:8px;font-size:15px">'+
+      '<input type="time" id="fo-time" style="flex:1;min-width:110px;padding:8px;border:1px solid #b0bec5;border-radius:8px;font-size:15px"></div>'+
+      '<div id="fo-err" style="color:#c62828;font-size:13px;min-height:18px;margin-bottom:6px"></div>'+
+      '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn btn-outline" id="fo-still">I\'m still working</button><button type="button" class="btn btn-primary" id="fo-save">End my day at that time</button></div></div>';
+    document.body.appendChild(ov);
+    function done(v){ try{ ov.remove(); }catch(e){} resolve(v); }
+    ov.querySelector('#fo-still').onclick=function(){ done('still'); };
+    ov.querySelector('#fo-save').onclick=function(){
+      var d=ov.querySelector('#fo-date').value, t=ov.querySelector('#fo-time').value, err=ov.querySelector('#fo-err');
+      if (!d || !t){ err.textContent='Pick the day and the time you stopped.'; return; }
+      var p=d.split('-'), q=t.split(':'); var at=new Date(+p[0],+p[1]-1,+p[2],+q[0],+q[1],0,0);
+      if (isNaN(at)) { err.textContent='That time isn\'t valid.'; return; }
+      if (at.getTime() <= lp.getTime()){ err.textContent='It has to be after your last punch ('+lp.toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'})+').'; return; }
+      if (at.getTime() > Date.now()){ err.textContent='That time hasn\'t happened yet.'; return; }
+      done(at);
+    };
+  });
+}
+if (typeof document!=='undefined' && document.addEventListener){
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='visible') setTimeout(function(){ try{ _forgotClockOutCheck(); }catch(e){} }, 1500); });
+  setTimeout(function(){ try{ _forgotClockOutCheck(); }catch(e){} }, 9000);
+}
+window._forgotClockOutCheck=_forgotClockOutCheck;
 
 // PHASE 1 — START TRAVEL (from homebase or from the office, to a work order)
 // #2: shared travel core so travel can begin from the start-of-day base OR mid-day from the office.
@@ -632,13 +708,15 @@ function _buildDaySegments(events){
 }
 
 var _arriveBackBusy=false;   // r322: one end-of-day at a time (a double tap wrote the same shift twice)
-async function _doArriveBackActual(){
+async function _doArriveBackActual(opts){
+  opts = (opts && typeof opts==='object' && opts.endAt) ? opts : null;   // r502: {endAt, forgot} = a forgotten clock-out ended at the time the person gave
   if (_arriveBackBusy || _clockState.status==='out') return;
   _arriveBackBusy=true;
-  getGPS(async function(lat,lng,acc){
+  var _gps = opts ? function(cb){ cb(null,null,null); } : getGPS;   // the person isn't where they left — no location for a past moment
+  _gps(async function(lat,lng,acc){
    try {
     if (_clockState.status==='out') return;
-    var now=new Date();
+    var now = opts ? new Date(opts.endAt) : new Date();
     var travelBackMins=_clockState.travelBackStart?Math.round((now-_clockState.travelBackStart)/60000):0;
     _clockState.travelBackMins+=travelBackMins;
     var _dt=_computeClockDayTotals(_clockState, now);
@@ -653,7 +731,7 @@ async function _doArriveBackActual(){
       var confirmed=await showLunchFlagModal(totalPaid);
       if(!confirmed) return;
     }
-    await logTimeEvent('day_end',lat,lng,acc);
+    await logTimeEvent('day_end',lat,lng,acc, opts ? ('Forgot to clock out — time given by '+((opts.forgot&&opts.forgot.by)||'')) : '', now.toISOString());
     // r18: close the cloud session so OTHER devices and the office dashboard see the day is done.
     // Without this the open session lingered at 'returning' and a second device showed "traveling"
     // after the tech had already arrived back. Goes through the offline queue so it works with no signal.
@@ -697,6 +775,7 @@ async function _doArriveBackActual(){
         events:        i===0 ? _evInStartOrder : [],
         lunchFlagged:  lunchFlag && i===0,
         autoStopped:   !!_split.autoStopped,          // 24h runaway cap hit
+        forgotOut:     (opts && opts.forgot) ? opts.forgot : undefined,   // r502: ended later at a time the person gave — office checks it
         longDayFlagged:!!seg.longDayFlagged           // over the review threshold → office should eyeball
       };
       if (i===0 && _destSegs.length){
@@ -726,7 +805,7 @@ async function _doArriveBackActual(){
     var _capOnsite = _dayEndRecs.reduce(function(s,x){ return s+(x.onsiteMins||0);   }, 0);
     var _capTravel = _dayEndRecs.reduce(function(s,x){ return s+(x.travelMins||0);   }, 0);
     saveDB();
-    showToast('Day complete — '+formatMinutes(_capTotal)+' total paid ('+formatMinutes(_capOnsite)+' on site, '+formatMinutes(_capTravel)+' travel)'+(_split.autoStopped?' · ⚠ auto-stopped at 24h — flagged for office':''),'success',6000);
+    showToast((opts ? 'Day ended at '+_tcFmt12(_hhmm(now))+' — the office will check it. ' : 'Day complete — ')+formatMinutes(_capTotal)+' total paid ('+formatMinutes(_capOnsite)+' on site, '+formatMinutes(_capTravel)+' travel)'+(_split.autoStopped?' · ⚠ auto-stopped at 24h — flagged for office':''),'success',6000);
     clearInterval(_clockState.timerInterval);
     _clockState.status='out';onClockStateChange('out');_clockState.sessionId=null;
     _clockState.travelOutStart=null;_clockState.onsiteStart=null;_clockState.travelBackStart=null;
@@ -735,7 +814,7 @@ async function _doArriveBackActual(){
     _clockState.travelBackMins=0;_clockState.breakMins=0;_clockState.lunchMins=0;_clockState.lunchCount=0;
     _clockState.returnTo='base';
     _eodReminderShown=false;hideEodReminder();updateClockUI();
-    _writeClockSegmentEntries(_destSegs, _capTotal);   // r43/r49/#2: close the day line, split into per-destination itemized rows when the day bounced
+    _writeClockSegmentEntries(_destSegs, _capTotal, opts ? now : null);   // r43/r49/#2: close the day line, split into per-destination itemized rows when the day bounced
    } finally { _arriveBackBusy=false; }
   });
   setTimeout(function(){ _arriveBackBusy=false; }, 120000);   // safety: never leave the guard stuck if GPS never answers
@@ -748,9 +827,15 @@ async function _doArriveBackActual(){
 // and summary aggregation — those keep reading the clock's authoritative workDay — so this moves ZERO
 // payroll minutes. It starts unverified (is_approved=false) → office "Verify" gate (spec Decision 3).
 function _isClockEntry(e){ return !!(e && (e.source==='clock' || (e.isManual===false && e.clockIn))); }
+// r502: the day line belongs to the day the clock STARTED — a day closed after midnight (overnight, or a forgotten
+// clock-out answered the next morning) closes its own line instead of leaving it open forever.
+function _clockDayDate(){
+  try { if (_clockState && _clockState.dayStart){ var d=(_clockState.dayStart instanceof Date)?_clockState.dayStart:new Date(_clockState.dayStart); if(!isNaN(d)) return _localDateStr(d); } } catch(e){}
+  return getTodayISO();
+}
 function _clockDayEntryId(){
   var tid = (_currentUser && _currentUser.id) ? _currentUser.id : 'self';
-  return 'te-clock-'+tid+'-'+getTodayISO();
+  return 'te-clock-'+tid+'-'+_clockDayDate();
 }
 function _findClockDayEntry(){
   var id=_clockDayEntryId();
@@ -786,7 +871,7 @@ function _ensureClockDayEntry(){
       id:         _clockDayEntryId(),
       techName:   _currentUser.full_name || 'Unknown',
       userId:     _currentUser.id || null,
-      date:       getTodayISO(),
+      date:       _clockDayDate(),
       entryType:  isOffice ? 'office' : 'work',
       startTime:  _hhmm(now),
       endTime:    '',
@@ -812,11 +897,11 @@ function _ensureClockDayEntry(){
     if (typeof loadTimesheets==='function') { try { loadTimesheets(); } catch(e){} }
   } catch(e){ console.warn('[clock day entry]', e && e.message); }
 }
-function _closeClockDayEntry(totalPaidMins){
+function _closeClockDayEntry(totalPaidMins, endAt){
   try {
     var entry = _findClockDayEntry();
     if (!entry) return;
-    var now = new Date();
+    var now = endAt ? new Date(endAt) : new Date();   // r502: a forgotten clock-out closes at the time given
     entry.endTime     = _hhmm(now);
     entry.totalMins   = (totalPaidMins!=null) ? totalPaidMins : (entry.totalMins||0);
     entry.totalHours  = Math.round((entry.totalMins/60)*100)/100;
@@ -836,10 +921,10 @@ function _closeClockDayEntry(totalPaidMins){
 // get deterministic ids. All stay clock-sourced (is_manual=false + clockIn) so they remain EXCLUDED
 // from _rebuildDaySummary — zero payroll movement, exactly like the single-row model. A 0/1-segment
 // (plain linear) day falls straight through to the original _closeClockDayEntry, byte-identical.
-function _writeClockSegmentEntries(destSegs, capTotalMins){
+function _writeClockSegmentEntries(destSegs, capTotalMins, endAt){
   try {
-    if (!_currentUser){ _closeClockDayEntry(capTotalMins); return; }
-    if (!destSegs || destSegs.length<=1){ _closeClockDayEntry(capTotalMins); return; }
+    if (!_currentUser){ _closeClockDayEntry(capTotalMins, endAt); return; }
+    if (!destSegs || destSegs.length<=1){ _closeClockDayEntry(capTotalMins, endAt); return; }
     if (!DB.timeEntries) DB.timeEntries = [];
     var base = _findClockDayEntry();            // seg 0 reuses this open row (if present)
     var who = _currentUser.full_name || 'Unknown';
@@ -849,7 +934,7 @@ function _writeClockSegmentEntries(destSegs, capTotalMins){
       var reuse = (i===0 && base);
       var row = reuse ? base : {
         id:        _clockDayEntryId()+(i===0?'':'-s'+i),
-        techName:  who, userId:(_currentUser.id||null), date:getTodayISO(),
+        techName:  who, userId:(_currentUser.id||null), date:_clockDayDate(),
         isPaid:true, isManual:false, source:'clock', isApproved:false,
         addedBy:who, addedAt:new Date().toISOString(),
         auditTrail:[{action:'clock-segment-open', by:who, at:new Date(sMs).toISOString()}]
@@ -2038,7 +2123,9 @@ async function teamClockIn(){   // r413: async — checks the teammate's own clo
   var _own = await _tcOwnClockOpen(tech);
   if (_own) {
     var _ownAt = new Date(_own.clock_in_at); var _ownHHMM = String(_ownAt.getHours()).padStart(2,'0')+':'+String(_ownAt.getMinutes()).padStart(2,'0');
-    if (!(await showConfirm(tech+' is already clocked in on their own phone since '+_tcFmt12(_ownHHMM)+(_own.job_name?' ('+_own.job_name+')':'')+'. Clocking them in here too would count the same time twice.\n\nClock them in anyway?', { title:'Already on the clock', okLabel:'Clock in anyway', cancelLabel:'Cancel' }))) return;
+    // r502: refused, not asked — the same time can't be counted twice (the database refuses it too). They End Day on their phone first.
+    await showConfirm(tech+' is already clocked in on their own phone since '+_tcFmt12(_ownHHMM)+(_own.job_name?' ('+_own.job_name+')':'')+'. The same time can\'t be counted twice — ask them to End Day on their phone first.', { title:'Already on the clock', okLabel:'OK', cancelLabel:'Close' });
+    return;
   }
   if (_findOpenTeamShift(tech)){ showToast(tech+' is already clocked in','warning'); return; }   // checked again after the wait
   var adder = _currentUser ? _currentUser.full_name : 'Unknown';
@@ -2346,6 +2433,11 @@ function saveManualTimeEntry() {
 
   var totalHours = (endMins - startMins) / 60;
   var isPaid = !['lunch'].includes(type);
+  // r502: paid time can't sit on top of time already on this person's timesheet that day (the database refuses it too)
+  if (isPaid && typeof _teOverlap==='function'){
+    var _ov = _teOverlap(techName, date, start, end, editId);
+    if (_ov){ showToast(techName+' already has time from '+_tcFmt12(_ov.startTime)+' to '+(_ov.endTime?_tcFmt12(_ov.endTime):'now')+' on that day — the same time can\'t be counted twice. Change that entry instead.','error',9000); return; }
+  }
 
   // Resolve WO/job link
   var woId = null, jobId = null, woLabel = '';
@@ -2597,7 +2689,8 @@ function _workDayToRow(wd) {
     payroll_unlocked:   (wd.payrollUnlocked != null) ? !!wd.payrollUnlocked : null,
     lock_audit:         wd.lockAudit || null,
     created_by:         wd.techId || (_currentUser ? _currentUser.id : null),
-    updated_at:         new Date().toISOString()
+    updated_at:         new Date().toISOString(),
+    ...(wd.forgotOut ? { forgot_out: wd.forgotOut } : {})   // r502: omit-on-absent
   };
 }
 
@@ -3982,6 +4075,13 @@ function clockExceptionsList(){
   }
   var since=_crDaysAgo(7);
   (DB.workDays||[]).forEach(function(w){ if (w && w.autoStopped && (w.date||'')>=since) out.push({ kind:'autostop', name:w.techName, date:w.date, wd:w }); });
+  // r502: a forgotten clock-out the person ended later at a time they gave — the office checks it (until the day is approved)
+  var _foSeen={};
+  (DB.workDays||[]).slice().sort(function(a,b){ return String(a.date||'').localeCompare(String(b.date||'')); }).forEach(function(w){
+    if (!w || !w.forgotOut || w.approved || (w.date||'')<_crDaysAgo(14)) return;
+    var k=_crNameL(w.techName)+'|'+(w.forgotOut.endAt||''); if (_foSeen[k]) return; _foSeen[k]=1;   // one row per forgotten day (an overnight one writes a record per calendar day)
+    out.push({ kind:'forgot', name:w.techName, date:w.date, wd:w });
+  });
   (window._crRunning||[]).forEach(function(s){ out.push({ kind:'running', name:s.user_name, date:String(s.clock_in_at||'').slice(0,10), at:s.clock_in_at }); });
   return out;
 }
@@ -4000,7 +4100,7 @@ function renderClockExceptions(noFetch){
   var list=clockExceptionsList(), decide=_crCanDecide();
   var badge=document.getElementById('ts-exc-badge');
   if (badge) badge.innerHTML = list.length ? ' <span style="background:#c62828;color:#fff;border-radius:9px;padding:0 6px;font-size:11px">'+list.length+'</span>' : '';
-  var order={request:0,missing:1,running:2,autostop:3};
+  var order={request:0,forgot:1,missing:2,running:3,autostop:4};
   list.sort(function(a,b){ return (order[a.kind]-order[b.kind]) || String(b.date).localeCompare(String(a.date)) || String(a.name).localeCompare(String(b.name)); });
   var row=function(x){
     var issue='', action='';
@@ -4018,6 +4118,11 @@ function renderClockExceptions(noFetch){
     } else if (x.kind==='running'){
       issue='<span class="ts-flag-chip" style="background:#fff3e0;color:#e65100">⏱ Clock still running</span> since '+_crEsc(new Date(x.at).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'}));
       action='<span style="font-size:11px;color:#607d8b">Ask them to End Day</span>';
+    } else if (x.kind==='forgot'){
+      var _fo=x.wd.forgotOut||{};
+      issue='<span class="ts-flag-chip" style="background:#fff8e1;color:#8d6e00">🕘 Forgot to clock out</span> — said they left at '+_crEsc(_fo.endAt?new Date(_fo.endAt).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'}):'?')+
+        '<br><span style="font-size:12px;color:#607d8b">'+_crEsc(formatMinutes(x.wd.totalPaidMins||0))+' paid · told '+_crEsc(_fo.givenAt?new Date(_fo.givenAt).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'}):'')+'</span>';
+      action = (typeof openTimeCorrectionModal==='function' && decide && x.wd.id) ? '<button class="btn btn-outline btn-sm" onclick="openTimeCorrectionModal(\''+_crEsc(x.wd.id)+'\')">✏ Correct</button> <span style="font-size:11px;color:#607d8b">Approving the day in Payroll clears it</span>' : '';
     } else {
       issue='<span class="ts-flag-chip" style="background:#fce4ec;color:#ad1457">⚠ Auto-stopped (clock ran too long)</span>';
       action = (typeof openTimeCorrectionModal==='function' && decide && x.wd && x.wd.id) ? '<button class="btn btn-outline btn-sm" onclick="openTimeCorrectionModal(\''+_crEsc(x.wd.id)+'\')">✏ Correct</button>' : '';

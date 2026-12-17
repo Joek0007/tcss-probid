@@ -1186,6 +1186,7 @@ function _mapWorkDayRow(w){
       approved: (w.approved!=null)?!!w.approved:undefined, approvedBy: w.approved_by||null,
       lunchFlagged: !!w.lunch_flagged, hasManualEntries: !!w.has_manual_entries,
       autoStopped: !!w.auto_stopped,  // r49: 24h runaway cap flag
+      forgotOut: w.forgot_out||undefined,   // r502: ended later at a time the person gave
 
       corrected: !!w.corrected, corrections: w.corrections||null, events: w.events||null,
       segments: w.segments||null,   // #2: per-destination hour breakdown
@@ -1851,11 +1852,31 @@ function runPermissionsSelfTest(role) {
 // while the previous one was still merging (≈17 full pulls in 8 min, 150–500 req/min), stacking main-thread work until
 // the page froze for minutes. A call while a sync runs gets the same promise and queues at most ONE follow-up.
 // finally() always clears the flags, so a crash mid-sync can't leave _syncInProgress on (saveDB skips cloud pushes then).
+// r502 — a brand-new work order / invoice / PO whose number another record already had (only an offline device can do that)
+// is given the next number by the database (trg_number_no_dup) instead of being refused. When the download brings the new
+// number back, tell the person so a number they already wrote down or said out loud isn't silently different.
+function _r502NumSnap(){
+  var m={};
+  try {
+    (DB.workOrders||[]).forEach(function(x){ if (x && x.id && x.woNumber) m['WO|'+x.id]=x.woNumber; });
+    (DB.invoices||[]).forEach(function(x){ if (x && x.id && x.num) m['INV|'+x.id]=x.num; });
+    (DB.purchaseOrders||[]).forEach(function(x){ if (x && x.id && x.poNumber) m['PO|'+x.id]=x.poNumber; });
+  } catch(e){}
+  return m;
+}
+function _r502NumDiff(before){
+  var now=_r502NumSnap(), msgs=[];
+  Object.keys(before||{}).forEach(function(k){ if (now[k] && now[k]!==before[k]) msgs.push(before[k]+' is now '+now[k]); });
+  if (msgs.length && typeof showToast==='function')
+    showToast('Renumbered: '+msgs.slice(0,3).join(', ')+(msgs.length>3?' (+'+(msgs.length-3)+' more)':'')+' — another record already had that number (made while offline).','warning',12000);
+  return msgs;
+}
 var _syncInFlight = null, _syncAgain = false, _lastSyncDoneAt = 0;
 function syncAllFromCloud(silent) {
   if (_syncInFlight) { _syncAgain = true; return _syncInFlight; }
   _syncInFlight = (async function(){
-    try { return await _syncAllFromCloudImpl(silent); }
+    var _numsBefore = (typeof _r502NumSnap==='function') ? _r502NumSnap() : null;   // r502
+    try { var _res = await _syncAllFromCloudImpl(silent); try { if (_numsBefore) _r502NumDiff(_numsBefore); } catch(_e){} return _res; }
     finally {
       window._syncInProgress = false;
       _lastSyncDoneAt = Date.now();

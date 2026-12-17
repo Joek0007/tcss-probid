@@ -235,6 +235,7 @@ function _notifModuleMap(){
     clockoffice: { page:'timesheet',   opener:F('clockExcOpenFromNotif'), openEmpty:true },   // r453: exceptions / new request → Timesheets → Exceptions
     timeoff:  { page:'timesheet',      opener:F('torOpenFromNotif'), openEmpty:true },   // r499: new time-off request → Timesheets → Time Off
     clocklate: { page:'dash',          opener:null },     // r499: someone not clocked in → Dashboard (Needs your attention)
+    clockout: { page:'field',          opener:null, openEmpty:true },   // r502: still clocked in → Time Clock
     qapproval: { page:'quotes',        opener:F('qaOpenFromNotif') }    // r464: quote approval → the quote in the editor, approval bar on top. r473: land on the Quotes LIST first (editQuote opens the editor) — landing on the editor showed whatever quote it last held while the real one loaded
   };
 }
@@ -347,7 +348,7 @@ function wtFeedItems(){
 var WT_NOTIF_CATS = {
   quote:{k:'quotes',l:'Quotes',i:'📝'}, qapproval:{k:'approvals',l:'Approvals',i:'✅'},
   wo:{k:'wo',l:'Work orders',i:'🔨'}, job:{k:'wo',l:'Work orders',i:'🔨'},
-  clock:{k:'time',l:'Time',i:'⏱'}, clockoffice:{k:'time',l:'Time',i:'⏱'}, absence:{k:'time',l:'Time',i:'⏱'}, timeoff:{k:'time',l:'Time',i:'⏱'},
+  clock:{k:'time',l:'Time',i:'⏱'}, clockoffice:{k:'time',l:'Time',i:'⏱'}, clockout:{k:'time',l:'Time',i:'⏱'}, clocklate:{k:'time',l:'Time',i:'⏱'}, absence:{k:'time',l:'Time',i:'⏱'}, timeoff:{k:'time',l:'Time',i:'⏱'},
   lead:{k:'leads',l:'Leads',i:'🎯'}, po:{k:'purch',l:'Purchasing',i:'📦'}, inv:{k:'money',l:'Invoices & billing',i:'💵'},
   ct:{k:'money',l:'Invoices & billing',i:'💵'}, expense:{k:'money',l:'Invoices & billing',i:'💵'},
   contract:{k:'contracts',l:'Contracts',i:'📄'}, tool:{k:'tools',l:'Tools',i:'🧰'}
@@ -7318,6 +7319,9 @@ async function restoreClockSession(opts){
     var now=new Date();
     var floor=new Date(now.getFullYear(),now.getMonth(),now.getDate(),0,0,0,0).getTime();
     if (sess && sess.clock_in_at){ var ci=new Date(sess.clock_in_at).getTime()-60*60000; if(ci<floor) floor=ci; }
+    // r502: with no open session, look back 4 days — a day started at base and never ended (no session) used to be lost at
+    // midnight, so nobody was ever asked what time they left. A later completed day still closes it in the replay.
+    if (!sess){ var _lb=now.getTime()-4*86400e3; if (_lb<floor) floor=_lb; }
     var evRes = await _sb.from('time_events')
       .select('event_type,timestamp,job_id,job_name,session_id,note')
       .eq('user_id',uid).gte('timestamp', new Date(floor).toISOString())
@@ -7384,6 +7388,7 @@ async function restoreClockSession(opts){
     if (typeof startClockTimer==='function') startClockTimer();
     if (!opts.resync){ try { showToast('Welcome back — picking up your day where you left off','info',4000); } catch(e){} }
     console.log('[Clock restore] resumed', _clockState.status, 'job:', _clockState.jobName);
+    if (typeof _forgotClockOutCheck==='function') setTimeout(function(){ try{ _forgotClockOutCheck(); }catch(e){} }, 800);   // r502: a day left running → ask what time they left
   } catch(e){ console.warn('[Clock restore] failed', e&&e.message); }
 }
 

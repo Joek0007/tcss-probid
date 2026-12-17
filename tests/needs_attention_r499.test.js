@@ -55,7 +55,7 @@ ok('its Settings → Notifications boxes are gone', html.indexOf('ms-notif-clock
 
 // --- engine rules ---
 ok('two default rules (time off → leave.approve, not clocked in → time.viewall), bell only', /module:'clocklate', event:'date'[\s\S]{0,260}id:'time\.viewall'[^\n]*ch:\{ bell:1 \}/.test(nr) && /module:'timeoff', event:'created'[\s\S]{0,260}id:'leave\.approve'[^\n]*ch:\{ bell:1 \}/.test(nr));
-ok('seeded once more (v15) so existing companies get them', /notifDefaultsSeededV\)>=15\)/.test(nr) && /notifDefaultsSeededV = 15;/.test(nr));
+ok('seeded once more (v15) so existing companies get them', /notifDefaultsSeededV\)>=(1[5-9]|[2-9]\d)\)/.test(nr) && /notifDefaultsSeededV = (1[5-9]|[2-9]\d);/.test(nr));
 ok('both modules on the Notification Rules screen', /key:'clocklate'/.test(nr) && /key:'timeoff'/.test(nr));
 
 // --- the list ---

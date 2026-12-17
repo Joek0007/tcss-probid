@@ -63,8 +63,8 @@ ok('clock-in opens/fills the line (doStartTravel)',    /travel_start[\s\S]{0,120
 // #2: clock-out now routes through _writeClockSegmentEntries (splits a bounced day into per-destination
 // rows), which for a plain linear day falls straight through to _closeClockDayEntry(_capTotal) — so the
 // single day line is still closed exactly as before.
-ok('clock-out closes the line',                        /_writeClockSegmentEntries\(_destSegs, _capTotal\)/.test(src), true);
-ok('segment writer still closes the single line for a linear day', /destSegs\.length<=1\)\{ _closeClockDayEntry\(capTotalMins\); return; \}/.test(src), true);
+ok('clock-out closes the line',                        /_writeClockSegmentEntries\(_destSegs, _capTotal(, opts \? now : null)?\)/.test(src), true);
+ok('segment writer still closes the single line for a linear day', /destSegs\.length<=1\)\{ _closeClockDayEntry\(capTotalMins(, endAt)?\); return; \}/.test(src), true);
 ok('edit preserves clock-source marker',               /orig\.isManual\s*=\s*wasClock \? false : true/.test(src), true);
 
 console.log('\n'+(fail? '✗ '+fail+' FAILED, '+pass+' passed' : 'ALL '+pass+' PASSED'));
