@@ -43,7 +43,7 @@
     {key:'clockoffice', label:'Time clock — the office', emoji:'🕘', statuses:[]},              // r453: morning exceptions (fn_clock_sweep), new forgot-to-clock request
     {key:'clocklate', label:'Time clock — not clocked in (office)', emoji:'⏰', statuses:[]},   // r499: per person at the reminder time (fn_clock_sweep); cleared when a punch arrives
     {key:'clockout', label:'Time clock — still clocked in (evening)', emoji:'⏱', statuses:[]},   // r502: fn_clock_sweep at Settings → Time & Payroll → Still clocked in alert
-    {key:'timeoff', label:'Time off request', emoji:'🏖', statuses:[]},   // r499: new request (trg_notif_timeoff)
+    {key:'timeoff', label:'Time off request', emoji:'🏖', statuses:['approved','denied','cancelled']},   // r499: new request (trg_notif_timeoff); r506: decided (trg_notif_timeoff_decided)
     {key:'qapproval', label:'Quote approval', emoji:'✅', statuses:['pending','approved','returned']},   // r464: internal approval (quote_request_approval / quote_decide_approval)
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
   ];
@@ -357,6 +357,10 @@
     { name:'Time off requested → everyone with Approve Time Off', module:'timeoff', event:'created', status:'',
       subject:'🏖 {number} asked for time off', body:'{comment}',
       recipients:[ { cat:'perm', id:'leave.approve', label:'Everyone with Approve Time Off', ch:{ bell:1 }, extval:'@perm' } ] },
+    // r506 — the person hears when their time off is approved / denied / cancelled, or the office records a day off for them
+    { name:'Time off decided → the person', module:'timeoff', event:'status', status:'',
+      subject:'🏖 Your time off was {status}', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'The person', ch:{ bell:1 } } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -383,12 +387,12 @@
   // r464: bumped 13→14 so seeded tenants pick up the three quote-approval rules.
   // r499: bumped 14→15 so seeded tenants pick up the time-off + not-clocked-in office rules (also seeded by the r499 SQL).
   // r502: bumped 15→16 so seeded tenants pick up the still-clocked-in rule (also seeded by the r502 SQL).
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=16); }catch(e){ return false; } }
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=17); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 16;
+      DB.settings.notifDefaultsSeededV = 17;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

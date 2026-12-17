@@ -42,6 +42,7 @@ var PAYROLL_DEFAULTS = {
   eodReminder: '16:45',                   // end-of-day clock-out reminder (HH:MM, local)
   absenceLateAfter: '05:30',              // r426: a "can't make it in" report after this time (HH:MM, local) is marked a late notice (TCSS: 5:30 AM)
   autoStopHours: 24,                      // forgotten clock-out cap (hours) — capped + flagged
+  noClock: [],                            // r506: people who don't use the time clock (owners / salaried) — never "not clocked in" (app + server)
   stillClockedIn: '19:00',                // r502: anyone still clocked in at this time gets a text + bell from the server (blank = off)
   timeZone: '',                           // r453: the company's time zone (IANA, e.g. America/New_York) — the server's 15-min clock check uses it; blank = this device's
   observedHolidays: [],                   // r453: observed holiday dates this year + 3, written on save, read by fn_clock_sweep (holiday rules are computed here, not in SQL)
@@ -70,6 +71,7 @@ function payrollCfg(){
   if (!Array.isArray(c.holidays) || !c.holidays.length) c.holidays = PAYROLL_DEFAULT_HOLIDAYS;
   if (!Array.isArray(c.workdays) || !c.workdays.length) c.workdays = PAYROLL_DEFAULTS.workdays;
   if (!Array.isArray(c.holidayExclude)) c.holidayExclude = [];
+  if (!Array.isArray(c.noClock)) c.noClock = [];   // r506
   c.workweekStart = parseInt(c.workweekStart,10); if (isNaN(c.workweekStart)) c.workweekStart = 1;
   c.otWeeklyMins = parseInt(c.otWeeklyMins,10) || 2400;
   c.holidayHours = parseFloat(c.holidayHours) || 0;
@@ -551,6 +553,10 @@ function renderMsTimeSettings(){
     row('Absence late after','<input type="time" id="mts-abslate" value="'+_pyEsc(c.absenceLateAfter)+'" style="'+inp+'"'+dis+'>','A "can\'t make it in" report sent after this time is marked a late notice (the alert says so).')+
     row('Company time zone','<input type="text" id="mts-tz" value="'+_pyEsc(c.timeZone||'')+'" placeholder="'+_pyEsc(_mtsDeviceTZ())+'" list="mts-tz-list" style="'+inp+';width:220px"'+dis+'><datalist id="mts-tz-list">'+['America/New_York','America/Chicago','America/Denver','America/Phoenix','America/Los_Angeles','America/Anchorage','Pacific/Honolulu'].map(function(z){ return '<option value="'+z+'">'; }).join('')+'</datalist>','Used for the morning "you haven\'t clocked in" reminder, which is sent by the server even when the app is closed. Blank = this device\'s time zone.')+
     row('Still clocked in alert','<input type="time" id="mts-still" value="'+_pyEsc(c.stillClockedIn||'')+'" style="'+inp+'"'+dis+'>','Anyone still clocked in at this time gets a text and a bell — sent by the server even when the app is closed. Next time they open ProBid it asks what time they left. Leave blank to turn it off.')+
+    row('Doesn\'t use the time clock','<div class="mts-col" style="columns:2;font-size:13px">'+team.slice().sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); }).map(function(m){
+        var on=c.noClock.indexOf(m.name)>=0;
+        return '<label style="display:block;white-space:nowrap"><input type="checkbox" class="mts-noclock" value="'+_pyEsc(m.name)+'"'+(on?' checked':'')+dis+'> '+_pyEsc(m.name)+' <span style="color:#90a4ae;font-size:11px">'+_pyEsc(m.role||'')+'</span></label>'; }).join('')+'</div>',
+        'Tick owners and salaried people who don\'t clock in. They never show as "No clock-in" in Exceptions, and get no "you haven\'t clocked in" reminder or office alert. They can still clock in if they want to.')+
     row('Forgotten clock-out cap','<input type="number" id="mts-autostop" min="1" max="24" step="1" value="'+c.autoStopHours+'" style="'+inp+';width:80px"'+dis+'> hours','A shift left running longer than this is cut off at this length and flagged for the office.')+
     (ro?'':'<div style="margin-top:14px;font-size:12px;color:#78909c">Saved with <b>💾 Save Settings</b> at the top or bottom of the page.</div>');   // r401: one Save Settings
 }
@@ -575,6 +581,7 @@ function _mtsCollect(silent){
     eodReminder: v('mts-eod',c.eodReminder)||'16:45',
     absenceLateAfter: v('mts-abslate',c.absenceLateAfter)||'05:30',
     autoStopHours: Math.max(1, Math.min(24, parseFloat(v('mts-autostop',c.autoStopHours))||24)),
+    noClock: (typeof document!=='undefined' && document.querySelector && document.querySelector('.mts-noclock')) ? Array.prototype.slice.call(document.querySelectorAll('.mts-noclock')).filter(function(x){return x.checked;}).map(function(x){return x.value;}) : c.noClock,   // r506
     stillClockedIn: (function(){ var x=String(v('mts-still',c.stillClockedIn)||'').trim(); return /^\d{1,2}:\d{2}$/.test(x) ? x : ''; })(),   // r502: blank = off
     holidays: _mtsHolidays || c.holidays,
     dayHours: Math.max(1, parseFloat(v('mts-dayhrs',c.dayHours))||8),

@@ -216,3 +216,4 @@ echo "── r501 nothing twice: a payment once and never past the total, one pe
 echo "── r502 forgotten clock-outs asked, no overlapping time, renumbered records ──"; node tests/finish_clock_numbers_r502.test.js
 echo "── r504 a clock request approval is one real step (never half-approved) ──"; node tests/clock_request_approve_r504.test.js
 echo "── r505 shared log items: no old copies re-sent after a reload, never-sent items kept ──"; node tests/collections_no_stale_resend_r505.test.js
+echo "── r506 Mark as off: PTO / vacation / unpaid / not scheduled from Exceptions; people who don't clock in ──"; node tests/mark_off_r506.test.js

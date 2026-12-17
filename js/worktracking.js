@@ -6823,7 +6823,7 @@ async function resolveTimeOff(id, status) {
     _plan.days.forEach(function(x){
       var id='wd-toff-'+r.id+'-'+x.date; _keep[id]=1;
       var rec={ id:id, techName:r.techName, date:x.date, totalPaidMins:x.mins, onsiteMins:0, travelMins:0, lunchMins:0, breakMins:0,
-                jobName:x.mins?'':'Unpaid time off', dayType:x.mins?r.type:'unpaid', approved:true, approvedBy:_who, timeOffRequestId:r.id };
+                jobName:x.mins?'':(r.offReason||'Unpaid time off'), dayType:x.mins?r.type:'unpaid', approved:true, approvedBy:_who, timeOffRequestId:r.id };
       var ex=DB.workDays.find(function(d){ return d.id===id; });
       if (ex) Object.assign(ex,rec); else { DB.workDays.push(rec); ex=rec; }
       if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(ex);
@@ -6835,12 +6835,14 @@ async function resolveTimeOff(id, status) {
   } else if (status==='denied' || status==='cancelled') {
     _mine.forEach(function(d){ _zero(d, status==='cancelled' ? 'Approved time off cancelled: '+String(r.denyReason||'').replace(/^Cancelled: /,'') : 'Time-off request denied'); });
   }  saveDB();
-  // per-row cloud sync (upsert the resolved request immediately)
+  // per-row cloud sync (upsert the resolved request immediately). r506: the result is returned so "Mark as off" can undo on a refusal.
+  var _push = null;
   if (typeof _sb!=='undefined' && _sb && typeof _timeOffToRow==='function') {
-    try { _sb.from('time_off_requests').upsert(_timeOffToRow(r), { onConflict:'id' }).then(function(rr){ if(rr&&rr.error)console.warn('[TimeOff push]',rr.error.message); else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', r); }); } catch(e){}
+    try { _push = _sb.from('time_off_requests').upsert(_timeOffToRow(r), { onConflict:'id' }).then(function(rr){ if(rr&&rr.error)console.warn('[TimeOff push]',rr.error.message); else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', r); return rr; }); } catch(e){}
   }
   renderTimeOffTab();
   showToast('Request '+status,'success');
+  return { status: r.status, push: _push };
 }
 
 // ============================================================

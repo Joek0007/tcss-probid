@@ -59,7 +59,7 @@ ok('Clock a Teammate refuses (no "anyway") when they are on their own clock', !/
 
 // --- evening alert: setting + rule + bell routing
 ok('setting "Still clocked in alert" (default 7:00 PM, blank = off)', /stillClockedIn: '19:00'/.test(pay) && /id="mts-still"/.test(pay) && /return \/\^\\d\{1,2\}:\\d\{2\}\$\/\.test\(x\) \? x : ''/.test(pay));
-ok('rule "Still clocked in → the person" seeded (v16)', /module:'clockout', event:'date'/.test(nr) && /notifDefaultsSeededV\)>=16/.test(nr));
+ok('rule "Still clocked in → the person" seeded (v16)', /module:'clockout', event:'date'/.test(nr) && /notifDefaultsSeededV\)>=(1[6-9]|[2-9]\d)/.test(nr));
 ok('the bell opens the Time Clock', /clockout: \{ page:'field'/.test(wt));
 
 // --- renumber message

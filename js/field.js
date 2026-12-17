@@ -4137,7 +4137,9 @@ async function clockReqDeny(id){
 function _crClockPeople(){
   var since=_crDaysAgo(14), set={};
   (DB.timeEntries||[]).forEach(function(e){ if (e && !e.deleted && (e.date||'')>=since && _isClockEntry(e) && e.techName) set[_crNameL(e.techName)]=e.techName; });
+  var _nc=((typeof payrollCfg==='function' && payrollCfg().noClock)||[]).map(_crNameL);   // r506: owners / salaried who don't use the clock
   return Object.keys(set).map(function(k){ return set[k]; }).filter(function(n){
+    if (_nc.indexOf(_crNameL(n))>=0) return false;
     var m=(DB.team||[]).find(function(t){ return _crNameL(t.name)===_crNameL(n); });
     return !m || m.active!==false;
   });
@@ -4216,7 +4218,9 @@ function renderClockExceptions(noFetch){
         : (_crMine(r) ? '<button class="btn btn-outline btn-sm" onclick="clockReqCancel(\''+_crEsc(r.id)+'\')">Cancel</button>' : '<span style="font-size:11px;color:#90a4ae">Needs "Edit Time Corrections"</span>');
     } else if (x.kind==='missing'){
       issue='<span class="ts-flag-chip">⛔ No clock-in</span>';
-      action = (typeof hasPermission!=='function'||hasPermission('time.clockteam')) ? '<button class="btn btn-outline btn-sm" onclick="openAddTimeEntry(\''+_crEsc(String(x.name).replace(/'/g,"\\'"))+'\',\''+x.date+'\')">+ Add time</button>' : '';
+      var _qn=_crEsc(String(x.name).replace(/'/g,"\\'"));
+      action = ((typeof hasPermission!=='function'||hasPermission('time.clockteam')) ? '<button class="btn btn-outline btn-sm" onclick="openAddTimeEntry(\''+_qn+'\',\''+x.date+'\')">+ Add time</button> ' : '')+
+               ((typeof hasPermission!=='function'||hasPermission('leave.approve')) ? '<button class="btn btn-outline btn-sm" onclick="crMarkOff(\''+_qn+'\',\''+x.date+'\')">Mark as off…</button>' : '');   // r506
     } else if (x.kind==='running'){
       issue='<span class="ts-flag-chip" style="background:#fff3e0;color:#e65100">⏱ Clock still running</span> since '+_crEsc(new Date(x.at).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'}));
       action='<span style="font-size:11px;color:#607d8b">Ask them to End Day</span>';
@@ -4237,6 +4241,84 @@ function renderClockExceptions(noFetch){
       : '<div style="color:#90a4ae;padding:12px 0 18px">Nothing to fix — everyone’s clock looks right.</div>');
   if (!noFetch) _crFetchRunning();
 }
+// r506 — "No clock-in" with no time that should be there (Joe 12/16): sick, didn't work, not scheduled, or PTO / vacation.
+// Every choice is an office-entered time-off record approved through the ONE time-off path (resolveTimeOff): balance and
+// advance checks, duplicate refusal, the paid/unpaid day records payroll reads, the person's bell, and Cancel time off as undo.
+var CR_OFF_REASONS = [
+  { key:'pto',      type:'pto',      label:'PTO — paid from their PTO balance' },
+  { key:'vacation', type:'vacation', label:'Vacation — paid from their vacation balance' },
+  { key:'sick',     type:'unpaid',   label:'Sick — unpaid',                 reason:'Sick (unpaid)' },
+  { key:'off',      type:'unpaid',   label:'Didn’t work — unpaid',          reason:'Did not work (unpaid)' },
+  { key:'nosched',  type:'unpaid',   label:'Not scheduled that day — no pay', reason:'Not scheduled' }
+];
+function _crMarkOffDialog(name, date){
+  return new Promise(function(resolve){
+    var old=document.getElementById('cr-off-modal'); if (old) old.remove();
+    var cfg=(typeof payrollCfg==='function')?payrollCfg():{dayHours:8,minLeaveHours:2};
+    var ov=document.createElement('div'); ov.id='cr-off-modal'; ov.className='modal-overlay open';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100200;display:flex;align-items:center;justify-content:center;padding:16px';
+    var inp='padding:8px;border:1px solid #b0bec5;border-radius:8px;font-size:15px';
+    ov.innerHTML='<div class="modal-box" style="background:#fff;border-radius:12px;max-width:460px;width:100%;padding:18px 18px 14px;box-shadow:0 8px 30px rgba(0,0,0,.3)">'+
+      '<div style="font-size:18px;font-weight:700;margin-bottom:6px">Mark '+escHtml(name)+' as off</div>'+
+      '<div style="font-size:14px;color:#37474f;margin-bottom:10px">No time on <b>'+escHtml(_crFmtDate(date))+'</b>. Why?</div>'+
+      CR_OFF_REASONS.map(function(o,i){ return '<label style="display:flex;gap:8px;align-items:center;font-size:15px;padding:5px 0"><input type="radio" name="cro-why" value="'+o.key+'"'+(i===0?' checked':'')+'> '+escHtml(o.label)+'</label>'; }).join('')+
+      '<div id="cro-paid" style="display:flex;gap:8px;align-items:center;margin:8px 0 2px;flex-wrap:wrap"><label style="font-size:13px;color:#546e7a">Hours</label><input type="number" id="cro-hours" min="0.25" step="0.25" value="'+(cfg.dayHours||8)+'" style="'+inp+';width:90px"><span style="font-size:12px;color:#78909c">for the whole stretch — blank = a full day each</span></div>'+
+      '<div style="display:flex;gap:8px;align-items:center;margin:8px 0 2px;flex-wrap:wrap"><label style="font-size:13px;color:#546e7a">Through</label><input type="date" id="cro-end" value="'+escHtml(date)+'" min="'+escHtml(date)+'" style="'+inp+'"><span style="font-size:12px;color:#78909c">change it if they were out more than one day</span></div>'+
+      '<input id="cro-note" placeholder="Note (optional)" style="'+inp+';width:100%;box-sizing:border-box;margin-top:8px">'+
+      '<div id="cro-err" style="color:#c62828;font-size:13px;min-height:18px;margin:6px 0"></div>'+
+      '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline" id="cro-cancel">Cancel</button><button type="button" class="btn btn-primary" id="cro-ok">Save</button></div></div>';
+    document.body.appendChild(ov);
+    function pick(){ var c=ov.querySelector('input[name="cro-why"]:checked'); return CR_OFF_REASONS.find(function(o){ return o.key===(c&&c.value); })||CR_OFF_REASONS[0]; }
+    function sync(){ ov.querySelector('#cro-paid').style.display = pick().type==='unpaid' ? 'none' : 'flex'; }
+    Array.prototype.forEach.call(ov.querySelectorAll('input[name="cro-why"]'), function(r){ r.onchange=sync; });
+    ov.querySelector('#cro-end').onchange=function(){ if (this.value && this.value!==date) ov.querySelector('#cro-hours').value=''; };   // several days → full days each unless they type a total
+    function done(v){ try{ ov.remove(); }catch(e){} resolve(v); }
+    ov.querySelector('#cro-cancel').onclick=function(){ done(null); };
+    ov.querySelector('#cro-ok').onclick=function(){
+      var o=pick(), end=ov.querySelector('#cro-end').value||date, hv=String(ov.querySelector('#cro-hours').value||'').trim(), err=ov.querySelector('#cro-err');
+      if (end<date){ err.textContent='“Through” is before '+_crFmtDate(date)+'.'; return; }
+      var hours=null;
+      if (o.type!=='unpaid' && hv!==''){ hours=parseFloat(hv); var mn=(cfg.minLeaveHours!=null?cfg.minLeaveHours:2);
+        if (isNaN(hours) || hours<mn){ err.textContent='At least '+mn+' hours (or leave Hours blank for full days).'; return; } }
+      done({ opt:o, end:end, hours:hours, note:String(ov.querySelector('#cro-note').value||'').trim() });
+    };
+    sync();
+  });
+}
+async function crMarkOff(name, date){
+  if (typeof hasPermission==='function' && !hasPermission('leave.approve')) { showToast('You need "Approve Time Off" to mark someone as off','error'); return; }
+  var tm=(DB.team||[]).find(function(m){ return m && _crNameL(m.name)===_crNameL(name); }); if (tm) name=tm.name;
+  var pick=await _crMarkOffDialog(name, date); if (!pick) return;
+  var end=pick.end;
+  // anything already asked for or approved on these days is handled on the Time Off tab, not doubled here
+  var dup=(typeof _torOverlaps==='function') ? _torOverlaps({ id:'', techName:name, startDate:date, endDate:end }, ['pending','approved']) : [];
+  if (dup.length){ showToast(name+' already has '+dup.map(function(x){ return _torSpan(x); }).join(', ')+' — approve, change or cancel it on the Time Off tab.','error',9000); return; }
+  var who=_currentUser?_currentUser.full_name:'Office';
+  var tor={ id:'tor-'+Date.now(), techName:name, type:pick.opt.type, startDate:date, endDate:end, hours:pick.hours,
+            note:(pick.opt.reason||pick.opt.label.split(' — ')[0])+(pick.note?' — '+pick.note:'')+' (entered from Exceptions by '+who+')',
+            status:'pending', submittedAt:getTodayISO(), offReason:pick.opt.reason||'' };
+  if (!DB.timeOffRequests) DB.timeOffRequests=[];
+  DB.timeOffRequests.push(tor);
+  var res=null;
+  try { res=await resolveTimeOff(tor.id, 'approved'); } catch(e){ res=null; }
+  var cur=(DB.timeOffRequests||[]).find(function(x){ return x.id===tor.id; })||tor;
+  function undo(why){
+    DB.timeOffRequests=(DB.timeOffRequests||[]).filter(function(x){ return x.id!==tor.id; });
+    (DB.workDays||[]).forEach(function(d){ if (d && d.timeOffRequestId===tor.id && (d.totalPaidMins||0)>0){
+      if (!Array.isArray(d.corrections)) d.corrections=[];
+      d.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:who, reason:why, original:{ totalPaidMins:d.totalPaidMins, dayType:d.dayType } });
+      d.totalPaidMins=0; d.approved=false; d.corrected=true; if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d); } });
+    saveDB();
+  }
+  if (!res || cur.status!=='approved'){ undo('Mark as off cancelled'); renderClockExceptions(true); showToast('Not saved — '+name+' is still listed','info',6000); return; }
+  var rr=res.push ? await res.push : null;
+  if (rr && rr.error){ undo('Mark as off refused by the server: '+(rr.error.message||'')); renderClockExceptions(true);
+    showToast('Not saved — '+(rr.error.message||'the server refused it'),'error',9000); return; }
+  if (typeof auditLog==='function') auditLog('marked_off','time_off',tor.id,{ tech:name, from:date, to:end, why:pick.opt.key, by:who });
+  renderClockExceptions(true);
+  showToast(name+' — '+_crFmtDate(date)+(end!==date?' to '+_crFmtDate(end):'')+' marked '+(pick.opt.reason||pick.opt.label.split(' — ')[0])+(cur.paidHours?' · '+cur.paidHours+' h paid':''),'success',6000);
+}
+window.crMarkOff=crMarkOff;
 // Bell taps (worktracking.js _notifModuleMap): clock → Time Clock (scroll to my requests); clockoffice → Timesheets → Exceptions
 function clockReqOpenFromNotif(id){ setTimeout(function(){ var el=document.getElementById('clockreq-mine'); if (el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'center'}); }, 250); }
 function clockExcOpenFromNotif(id){ try{ switchTsTab('flags'); }catch(e){} }
