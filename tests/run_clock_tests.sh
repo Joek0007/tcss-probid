@@ -219,3 +219,4 @@ echo "── r505 shared log items: no old copies re-sent after a reload, never-
 echo "── r506 Mark as off: PTO / vacation / unpaid / not scheduled from Exceptions; people who don't clock in ──"; node tests/mark_off_r506.test.js
 echo "── r507 time off never approved into a processed / locked day ──"; node tests/sealed_day_timeoff_r507.test.js
 echo "── r510 lead window redesign + lead sheet ──"; node tests/lead_window_r510.test.js
+echo "── r511 lead sheet: PDF libs load + save-first ──"; node tests/lead_sheet_r511.test.js

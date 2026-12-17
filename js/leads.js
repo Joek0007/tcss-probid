@@ -1003,7 +1003,14 @@ function _ldSheetHTML(l, acts){
     '<div style="margin-top:18px;font-size:10px;color:#94a3b8">Internal — not for the customer</div>' +
   '</div>';
 }
+// r511 (live check r510): the sheet reads the SAVED lead — unsaved changes in the open window are saved first,
+// like Convert lead, so the paper never shows an old stage or note.
+async function _ldSaveOpenFirst(id){
+  if (!document.getElementById('modal-ld') || !document.getElementById('ld-f-save') || !_ldCan('lead.edit')) return true;
+  return !!(await ldSave(id, { keepOpen: true }));
+}
 async function _ldSheetData(id){
+  if (!(await _ldSaveOpenFirst(id))) return null;
   var l = _ld.leads.find(function(x){ return x.id === id; }); if (!l) { _ldcToast('Lead not found.', 'error'); return null; }
   var r = await _ldActsFetch(id); if (r.error) { _ldcToast('Could not load the timeline: ' + (r.error.message || 'error'), 'error'); return null; }
   return { l: l, acts: r.data || [] };
@@ -1016,8 +1023,15 @@ async function ldSheetPrint(id){
     '<style>@page{size:letter;margin:0.5in}body{margin:0}tr{break-inside:avoid}[data-pb-keep]{break-inside:avoid}</style></head><body>' + _ldSheetHTML(d.l, d.acts) + '</body></html>');
   w.document.close(); w.focus(); setTimeout(function(){ try { w.print(); } catch(e){} }, 400);
 }
+// The PDF libraries load on first use, the same way the proposal email loads them (r510 live check: they weren't there).
+async function _ldPdfLibs(){
+  var add = function(src){ return new Promise(function(res, rej){ var el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = rej; document.head.appendChild(el); }); };
+  if (typeof html2canvas === 'undefined') await add('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+  if (typeof window.jspdf === 'undefined' && typeof window.jsPDF === 'undefined') await add('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+}
 async function _ldSheetPdf(d){
-  if (typeof _pdfFromDiv !== 'function' || typeof html2canvas === 'undefined') { _ldcToast('The PDF maker is still loading — try again in a moment.', 'error'); return null; }
+  try { await _ldPdfLibs(); } catch(e){ _ldcToast('Could not load the PDF maker — check the connection and try again.', 'error'); return null; }
+  if (typeof _pdfFromDiv !== 'function') { _ldcToast('The PDF maker is not available — reload ProBid and try again.', 'error'); return null; }
   var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff';
   host.innerHTML = _ldSheetHTML(d.l, d.acts); document.body.appendChild(host);
   try { return await _pdfFromDiv(host.firstChild, { footer: _ldSheetName(d.l), blocks: 'tr,[data-pb-keep]' }); } finally { host.remove(); }
@@ -1030,7 +1044,8 @@ async function ldSheetPdf(id){
 }
 // Email: a review window first (To / CC / subject / message), then the sheet goes as a PDF through the server
 // (send-mail purpose 'lead' = lead.edit). Sent as the company's alert sender; replies go to the person who sent it.
-function ldSheetEmail(id){
+async function ldSheetEmail(id){
+  if (!(await _ldSaveOpenFirst(id))) return;
   var l = _ld.leads.find(function(x){ return x.id === id; }); if (!l) return;
   if (!_ldCan('lead.edit')) { _ldcToast('Emailing a lead needs "Create & Edit Leads".', 'error'); return; }
   var me = (typeof _currentUser !== 'undefined' && _currentUser) ? _currentUser.full_name : '';
