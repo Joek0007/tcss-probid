@@ -1007,7 +1007,10 @@ function _ldSheetHTML(l, acts){
 // like Convert lead, so the paper never shows an old stage or note.
 async function _ldSaveOpenFirst(id){
   if (!document.getElementById('modal-ld') || !document.getElementById('ld-f-save') || !_ldCan('lead.edit')) return true;
-  return !!(await ldSave(id, { keepOpen: true }));
+  var ok = !!(await ldSave(id, { keepOpen: true }));
+  // r512: the window stays open, so its timeline must show what the save just recorded (stage change etc.).
+  if (ok && document.getElementById('modal-ld')) { try { await ldLoadActivities(id); } catch(e){} }
+  return ok;
 }
 async function _ldSheetData(id){
   if (!(await _ldSaveOpenFirst(id))) return null;

@@ -15,4 +15,5 @@ const data = s.slice(s.indexOf('async function _ldSheetData'), s.indexOf('async 
 ok(/_ldSaveOpenFirst\(id\)/.test(data), 'Print and Save PDF save the open lead first');
 const em = s.slice(s.indexOf('async function ldSheetEmail'), s.indexOf('async function ldSheetEmail') + 200);
 ok(/_ldSaveOpenFirst\(id\)/.test(em), 'Email saves the open lead first');
+ok(/ldLoadActivities\(id\)/.test(s.slice(s.indexOf('async function _ldSaveOpenFirst'), s.indexOf('async function _ldSaveOpenFirst')+500)), 'r512: open window timeline redraws after the save-first');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
