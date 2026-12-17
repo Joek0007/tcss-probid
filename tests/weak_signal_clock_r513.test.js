@@ -70,6 +70,12 @@ function grab(src, name){ const i = src.indexOf('function ' + name); const a = s
     ok(t1 === true && t2 === false && t3 === true, 'the same button again within 2 s with nothing changed is ignored; once the clock moved on it works');
   }
   ok(!/await _sb\.from\('clock_sessions'\)\.update/.test(F), 'break / lunch no longer write straight to the server (they use the queue)');
+  // r516: live 12/17 the queue emptied but the pill stayed on Offline — once nothing waits, Offline must clear
+  { const c3 = { window: { _netDown: true }, console: { warn(){}, log(){} }, localStorage: { getItem: () => '[]', setItem(){} }, navigator: { onLine: true }, JSON, Promise, setTimeout };
+    vm.createContext(c3);
+    vm.runInContext("var _CLOCK_QUEUE_KEY='q'; var _sb={}; function _updateConnPill(){}\n" + grab(F, '_clockQueueGet') + grab(F, '_clockOnline') + 'var _clockFlushing = false;\n' + grab(F, '_clockFlush'), c3);
+    await vm.runInContext('_clockFlush()', c3);
+    ok(c3.window._netDown === false, 'nothing left waiting to send → the pill does not stay on Offline'); }
   const WT = fs.readFileSync(path.join(__dirname, '..', 'js', 'worktracking.js'), 'utf8');
   ok(/if \(_r && _r\.error\) failed\.push\(ev\)/.test(WT) && !/if \(!_isOnline\) \{\s+queueOfflineEvent/.test(WT), 'one punch queue only; the old one keeps refused saves');
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

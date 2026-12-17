@@ -181,7 +181,12 @@ async function _clockFlush(){
       var q2 = _clockQueueGet(), i = q2.findIndex(function(x){ return JSON.stringify(x) === key; });
       if (i >= 0){ q2.splice(i, 1); _clockQueueSet(q2); }
     }
-  } finally { _clockFlushing = false; _updateConnPill(); }
+  } finally {
+    // r516: nothing left waiting = nothing failing to send → the pill must not stay on Offline (live 12/17: queue
+    // emptied but the pill still said Offline; cause not pinned — this makes that state impossible).
+    try { if (_clockQueueGet().length === 0) window._netDown = false; } catch(e){}
+    _clockFlushing = false; _updateConnPill();
+  }
 }
 // r513: the punch is saved on the phone (queue) before this returns; sending happens in the background, so a weak
 // signal never freezes the clock screen (live 12/17: the screen waited, the tech tapped again → two travel sessions).
