@@ -5022,10 +5022,6 @@ function _sdBuildBody(moduleKey) {
       ]) +
       _sdSection('🏢', 'Office location', [
         _sdRow('Office address', _sdInput('sd-fi-addr', s.officeAddr || '', 'text', '123 Main St, Asheboro, NC')),
-      ]) +
-      _sdSection('🔔', 'Clock-in anomaly alerts', [
-        _sdToggle('Alert when tech hasn\'t clocked in by threshold time', 'sd-fi-notif-enabled', s.notifClockInEnabled !== false),
-        _sdRow('Alert threshold time', _sdInput('sd-fi-notif-time', s.notifClockInTime || '07:00', 'time')),
       ]);
 
     case 'inventory':
@@ -5136,8 +5132,6 @@ function _saveDrawerField() {
     autoDetectArrivals:   _sdCv('sd-fi-autodetect'),
     clockInReminderTime:  _sdGv('sd-fi-reminder') || '',
     officeAddr:           _sdGv('sd-fi-addr')     || '',
-    notifClockInEnabled:  _sdCv('sd-fi-notif-enabled'),
-    notifClockInTime:     _sdGv('sd-fi-notif-time') || '07:00',
   });
   saveDB(); if (typeof _pushSettingsToSupabase==='function') _pushSettingsToSupabase();
   showToast('Time clock settings saved ✓','success'); closeSettingsDrawer();
@@ -5465,6 +5459,11 @@ function _checkLowStockDaily() {
 // tech has a WO scheduled today but hasn't clocked in
 // ============================================================
 function _checkClockInAnomalies() {
+  // r499: RETIRED. It decided who had clocked in from DB.clockLogs, which nothing has written for a long time, so it
+  // reported every tech on a work order scheduled today, every workday (Dawn 12/16: Pretend Tech had clocked in at 7:02).
+  // The office alert now comes from the server sweep (fn_clock_sweep → fn_notif_dispatch 'clocklate') and the dashboard's
+  // Needs your attention list — one rule (fn_clock_not_in), and a late punch clears it.
+  return;
   if (DB.settings.notifClockInEnabled === false) return;
 
   var isOffice = typeof _currentUser !== 'undefined' && _currentUser &&

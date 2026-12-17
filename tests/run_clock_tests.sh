@@ -210,3 +210,4 @@ echo "── r495 ──"; node tests/team_hire_private_r495.test.js
 echo "── r496 ──"; node tests/clock_leave_card_r496.test.js
 echo "── r497 ──"; node tests/send_keys_off_devices_r497.test.js
 echo "── r498 ──"; node tests/approval_only_before_out_r498.test.js
+echo "── r499 needs your attention: time-off duplicates + badge + bells, old not-clocked-in alert retired, one list with pluggable sources ──"; node tests/needs_attention_r499.test.js

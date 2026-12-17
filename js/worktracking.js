@@ -233,6 +233,8 @@ function _notifModuleMap(){
     absence:  { page:'dash',           opener:null },     // r426: "can't make it in" → Dashboard (who's out today card)
     clock:    { page:'field',          opener:F('clockReqOpenFromNotif'), openEmpty:true },   // r453: reminder → Time Clock; a decided request → its card
     clockoffice: { page:'timesheet',   opener:F('clockExcOpenFromNotif'), openEmpty:true },   // r453: exceptions / new request → Timesheets → Exceptions
+    timeoff:  { page:'timesheet',      opener:F('torOpenFromNotif'), openEmpty:true },   // r499: new time-off request → Timesheets → Time Off
+    clocklate: { page:'dash',          opener:null },     // r499: someone not clocked in → Dashboard (Needs your attention)
     qapproval: { page:'quotes',        opener:F('qaOpenFromNotif') }    // r464: quote approval → the quote in the editor, approval bar on top. r473: land on the Quotes LIST first (editQuote opens the editor) — landing on the editor showed whatever quote it last held while the real one loaded
   };
 }
@@ -6595,6 +6597,16 @@ function submitTimeOffRequest() {
   if (end && end < start) { showToast('The end date is before the start date','error'); return; }
   var _minH = (typeof payrollCfg==='function') ? payrollCfg().minLeaveHours : 2;   // r332: setting (TCSS 2 h), was hard-coded 4
   if (hours!==null && (isNaN(hours) || hours < _minH)) { showToast('Minimum '+_minH+' hours per request (or leave Hours blank for full days)','error'); return; }
+  // r499: the same person asking for the same days again (Dawn + Pretend Tech sent 12/28–12/29 twice, and both of Dawn's got approved)
+  var _w = (typeof window!=='undefined') ? window : {};
+  var _skipDup = _w._torSkipDup === true; _w._torSkipDup = false;
+  var _dupT = (_skipDup || typeof _torOverlaps!=='function') ? [] : _torOverlaps({ id:'', techName:name, startDate:start, endDate:end||start }, ['pending','approved']);
+  if (_dupT.length) {
+    var _dupMsg = name+' already has '+_dupT.map(function(x){ return _torSpan(x); }).join(', ')+' for these dates. Send another request anyway?';
+    var _again = function(ok){ if (ok) { _w._torSkipDup = true; submitTimeOffRequest(); } };
+    if (typeof showConfirm==='function') showConfirm(_dupMsg,{title:'Already asked for these days',okLabel:'Send anyway'}).then(_again); else _again(true);
+    return;
+  }
   if (!DB.timeOffRequests) DB.timeOffRequests=[];
   var _newTor = {
     id:          'tor-'+Date.now(),
@@ -6619,7 +6631,27 @@ function submitTimeOffRequest() {
   showToast('Time off request submitted — pending approval','success');
 }
 
+// r499: other requests by the same person whose dates overlap this one (statuses given)
+function _torOverlaps(r, statuses){
+  var nl=String(r.techName||'').trim().toLowerCase(), a=r.startDate||'', b=r.endDate||r.startDate||'';
+  return (DB.timeOffRequests||[]).filter(function(x){
+    return x && x.id!==r.id && !x.deleted && statuses.indexOf(x.status)>=0 && String(x.techName||'').trim().toLowerCase()===nl &&
+      (x.startDate||'')<=b && (x.endDate||x.startDate||'')>=a;
+  });
+}
+function _torSpan(x){ return (x.status==='approved'?'an approved':'a pending')+' request ('+x.startDate+(x.endDate&&x.endDate!==x.startDate?' – '+x.endDate:'')+')'; }
+// r499: red count on the Time Off tab for approvers (same look as Exceptions)
+function _torRenderBadge(){
+  var b=document.getElementById('ts-tor-badge'); if(!b) return;
+  var can=(typeof hasPermission!=='function')||hasPermission('leave.approve');
+  var n=can?(DB.timeOffRequests||[]).filter(function(r){ return r && !r.deleted && r.status==='pending'; }).length:0;
+  b.innerHTML = n ? ' <span style="background:#c62828;color:#fff;border-radius:9px;padding:0 6px;font-size:11px">'+n+'</span>' : '';
+}
+function torOpenFromNotif(id){ try{ switchTsTab('time-off'); }catch(e){} }
+window.torOpenFromNotif=torOpenFromNotif; window._torOverlaps=_torOverlaps; window._torRenderBadge=_torRenderBadge;
+
 function renderTimeOffTab() {
+  try{ _torRenderBadge(); }catch(e){}
   var myName  = _currentUser ? _currentUser.full_name : '';
   var myRole  = _currentUser ? _currentUser.role : '';
   // The approve/deny queue is governed by the leave.approve permission (owner can adjust
@@ -6714,7 +6746,19 @@ function _torRefresh(r, id){
 async function resolveTimeOff(id, status) {
   if (typeof hasPermission==='function' && !hasPermission('leave.approve')) { showToast('You do not have permission to approve or deny time off','error'); return; }
   var r = (DB.timeOffRequests||[]).find(function(x){ return x.id===id; }); if(!r) return;
-  if (status==='denied') {
+  // r499: approving the same days a second time paid them twice (Dawn 12/28–12/29 on prod) — ask first
+  if (status==='approved') {
+    var _ov = (typeof _torOverlaps==='function') ? _torOverlaps(r, ['approved']) : [];
+    if (_ov.length) {
+      var _dmsg = r.techName+' already has '+_ov.map(function(x){ return _torSpan(x); }).join(', ')+'. Approving this one too pays the same days twice.';
+      var _dp = (typeof _pyChoice==='function') ? await _pyChoice('Same days already approved', _dmsg, [{key:'approve',label:'Approve anyway'},{key:'deny',label:'Deny as duplicate',cls:'btn-primary'}])
+                : null;
+      r = _torRefresh(r, id);
+      if (!_dp) { if (typeof _pyChoice!=='function') showToast(_dmsg,'error',8000); return; }
+      if (_dp==='deny') { status='denied'; r.denyReason='Duplicate — the same days are already approved'; }
+    }
+  }
+  if (status==='denied' && r.denyReason!=='Duplicate — the same days are already approved') {
     var reason = (typeof _pyAskText==='function') ? await _pyAskText('Deny time off','Reason for denial (optional):','Reason') : (prompt('Reason for denial (optional):','')||'');
     if (reason===null) return;                 // cancelled
     r.denyReason = reason||'';

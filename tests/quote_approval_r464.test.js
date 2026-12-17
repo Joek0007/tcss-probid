@@ -37,7 +37,7 @@ ok('approval state pulled from the cloud and always wins the merge', /ia: \(type
 ok('an editor save keeps the approval state', /ia: \(existing && existing\.ia\) \|\| undefined/.test(R));
 ok('state changes only through the database functions', /rpc\('quote_request_approval'/.test(QA) && /rpc\('quote_decide_approval'/.test(QA) && !/\.update\(\{[^}]*ia_state/.test(QA+Q+A));
 ok('send back needs a note', /Add a note saying what to change/.test(QA));
-ok('three default rules through the one engine, seeded once (v14)', /module:'qapproval', event:'status', status:'pending'/.test(N) && /status:'approved'/.test(N) && /module:'qapproval', event:'status', status:'returned'/.test(N) && /notifDefaultsSeededV\)>=14\)/.test(N));
+ok('three default rules through the one engine, seeded once (v14)', /module:'qapproval', event:'status', status:'pending'/.test(N) && /status:'approved'/.test(N) && /module:'qapproval', event:'status', status:'returned'/.test(N) && /notifDefaultsSeededV\)>=(1[4-9]|[2-9]\d)\)/.test(N));
 ok('bell / email link opens the quote with the bar (r473: lands on the Quotes list, editQuote opens the editor)', /qapproval: \{ page:'quotes',\s+opener:F\('qaOpenFromNotif'\) \}/.test(W));
 ok('Settings card: company switch + backup rule, saved by the one Save Settings (r467: one row per company)', /<div id="qa-co-rows">/.test(H) && /id="s-qa-en-' \+ k/.test(QA) && /id="s-qa-mode-' \+ k/.test(QA) && /key:'qa',[^\n]*save:'saveQuoteApprovalSettings'/.test(S));
 ok('⚙ Access: two toggles side by side + approver + backup', /id="qa-every"/.test(QA) && /id="qa-floor"/.test(QA) && /id="qa-approver"/.test(QA) && /id="qa-backup"/.test(QA) && /qa-access-slot/.test(Q) && /qaAccessSave\(uid\)/.test(Q));

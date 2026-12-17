@@ -3755,7 +3755,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
   <div class="inv-tab-nav" style="margin-bottom:14px">
     <button class="inv-tab active" onclick="switchTsTab('my-hours')">👤 My Hours</button>
     <button class="inv-tab" onclick="switchTsTab('pay-period')">💰 Pay Period</button>
-    <button class="inv-tab" onclick="switchTsTab('time-off')">🏖 Time Off</button>
+    <button class="inv-tab" onclick="switchTsTab('time-off')">🏖 Time Off<span id="ts-tor-badge"></span></button>
     <button class="inv-tab" id="ts-tab-all" onclick="switchTsTab('all-timesheets')">📋 All Timesheets</button>
     <button class="inv-tab" id="ts-tab-payroll" onclick="switchTsTab('payroll')">💵 Payroll</button>
     <button class="inv-tab" onclick="switchTsTab('flags')">⚠ Exceptions<span id="ts-exc-badge"></span></button>
@@ -6148,19 +6148,10 @@ body.role-lead-tech .page-settings-btn{display:none!important}
     </div>
     <div class="ms-grid">
       <div>
-        <div class="card-title">🔔 Clock-In Anomaly Alerts</div>
+        <div class="card-title">🔔 Not-Clocked-In Alerts</div>
         <div class="card-body">
-          <p style="font-size:12px;color:#546e7a;margin-bottom:12px">Notifies office staff when a tech has a work order scheduled for today but hasn't clocked in by the threshold time.</p>
-          <div class="form-row"><label>Enable Clock-In Alerts</label>
-            <select id="ms-notif-clockin-enabled">
-              <option value="1">Enabled</option>
-              <option value="0">Disabled</option>
-            </select>
-          </div>
-          <div class="form-row"><label>Alert Threshold Time</label>
-            <input type="time" id="ms-notif-clockin-time" value="07:00">
-            <div style="font-size:11px;color:#90a4ae;margin-top:4px">Fire alert if tech hasn't clocked in by this time</div>
-          </div>
+          <p style="font-size:12px;color:#546e7a;margin-bottom:6px">At the <b>Clock-in reminder time</b> (Time &amp; Payroll), anyone who normally clocks in and hasn't gets a reminder, and the office gets a bell per person plus a line on the dashboard's <b>Needs your attention</b> list. A punch that arrives later (a phone that was offline) clears it.</p>
+          <p style="font-size:12px;color:#546e7a;margin:0">Who is told, and whether by bell, text or email: <b>Notification Rules</b> → "Not clocked in → everyone with View All Timesheets".</p>   <!-- r499: the old browser-side alert (it read a list nothing fills) is gone -->
         </div>
       </div>
       <div>
@@ -8279,10 +8270,11 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r497"></script>
+<script src="js/core.js?v=r499"></script>
 <script src="js/quotes.js?v=r497"></script>
 <script src="js/phonefit.js?v=r478"></script>
-<script src="js/quoteapproval.js?v=r498"></script>
+<script src="js/quoteapproval.js?v=r499"></script>
+<script src="js/attention.js?v=r499"></script>
 <script src="js/quoterevisions.js?v=r479"></script>
 <script src="js/sites.js?v=r443"></script>
 <script src="js/leads.js?v=r439"></script>
@@ -8301,7 +8293,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r492"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r497"></script>
+<script src="js/worktracking.js?v=r499"></script>
 <script src="js/payroll.js?v=r492"></script>
 <script src="js/calendar.js?v=r418"></script>
 <script src="js/workorders.js?v=r490"></script>
@@ -8314,7 +8306,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/reports.js?v=r489"></script>
 <script src="js/expenses.js?v=r492"></script>
 <script src="js/perdiem.js?v=r404"></script>
-<script src="js/notifrules.js?v=r464"></script>
+<script src="js/notifrules.js?v=r499"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=r382"></script>
 <script src="js/contracts.js?v=r421"></script>
@@ -9393,8 +9385,8 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r498';          // <-- the number to bump every deploy
-  window.APP_BUILD_DATE = '2026-12-13';  // <-- date of this build (human context)
+  window.APP_BUILD = 'v9 · r499';          // <-- the number to bump every deploy
+  window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
     var withDate = full + ' · ' + window.APP_BUILD_DATE;

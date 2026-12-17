@@ -398,6 +398,7 @@
     return out;
   }
   function qaRenderWaitingOnMe(){
+    if (typeof attnRender === 'function') return attnRender();   // r499: the card is now the whole "Needs your attention" list (js/attention.js)
     var el = document.getElementById('dash-waiting-on-me'); if (!el) return;
     var it = qaWaitingItems(), total = it.approve.length + it.returned.length + it.ready.length;
     if (!total) { el.style.display = 'none'; el.innerHTML = ''; return; }
@@ -421,7 +422,7 @@
     el.querySelectorAll('[data-wom-open]').forEach(function(b){ b.addEventListener('click', function(){ qaOpenFromNotif(b.getAttribute('data-wom-open')); }); });
   }
 
-  var api = { qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaWentOutUnchanged:qaWentOutUnchanged, qaPrepare:qaPrepare, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
+  var api = { qaTotal:qaTotal, qaFmt:_fmt, qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaWentOutUnchanged:qaWentOutUnchanged, qaPrepare:qaPrepare, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
               qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
               qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
               qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal };

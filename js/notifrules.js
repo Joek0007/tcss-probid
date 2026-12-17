@@ -41,6 +41,8 @@
     {key:'absence', label:'Absence (can\'t make it in)', emoji:'🚨', statuses:[]},   // r426: "can't make it into work" reports (trg_notif_absence)
     {key:'clock', label:'Time clock — the person', emoji:'⏰', statuses:['approved','denied']},   // r453: not-clocked-in reminder (fn_clock_sweep), forgot-to-clock decided
     {key:'clockoffice', label:'Time clock — the office', emoji:'🕘', statuses:[]},              // r453: morning exceptions (fn_clock_sweep), new forgot-to-clock request
+    {key:'clocklate', label:'Time clock — not clocked in (office)', emoji:'⏰', statuses:[]},   // r499: per person at the reminder time (fn_clock_sweep); cleared when a punch arrives
+    {key:'timeoff', label:'Time off request', emoji:'🏖', statuses:[]},   // r499: new request (trg_notif_timeoff)
     {key:'qapproval', label:'Quote approval', emoji:'✅', statuses:['pending','approved','returned']},   // r464: internal approval (quote_request_approval / quote_decide_approval)
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
   ];
@@ -342,6 +344,14 @@
     { name:'Quote sent back → the rep', module:'qapproval', event:'status', status:'returned',
       subject:'↩ {number} was sent back', body:'{author} sent {number} back: {comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'The rep', ch:{ bell:1, email:1 } } ] },
+    // r499 — the office is told per person at the reminder time (no grace; Joe 12/16), bell only — add texts per person here.
+    { name:'Not clocked in → everyone with View All Timesheets', module:'clocklate', event:'date', status:'',
+      subject:'⏰ {number} hasn\'t clocked in', body:'{comment}',
+      recipients:[ { cat:'perm', id:'time.viewall', label:'Everyone with View All Timesheets', ch:{ bell:1 }, extval:'@perm' } ] },
+    // r499 — a new time-off request (trg_notif_timeoff). Never the person asking.
+    { name:'Time off requested → everyone with Approve Time Off', module:'timeoff', event:'created', status:'',
+      subject:'🏖 {number} asked for time off', body:'{comment}',
+      recipients:[ { cat:'perm', id:'leave.approve', label:'Everyone with Approve Time Off', ch:{ bell:1 }, extval:'@perm' } ] },
     { name:'WO comment → office', module:'wo', event:'comment', status:'',
       subject:'💬 Comment on {number}', body:'{author} commented on {number}: {comment}',
       recipients:[ _R('owner','Owner'), _R('manager','Manager'), _R('back_office','Back Office') ] }
@@ -366,12 +376,13 @@
   // r426: bumped 11→12 so seeded tenants pick up the absence rule (+ the old absence phone list carried into it).
   // r453: bumped 12→13 so seeded tenants pick up the four clock rules.
   // r464: bumped 13→14 so seeded tenants pick up the three quote-approval rules.
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=14); }catch(e){ return false; } }
+  // r499: bumped 14→15 so seeded tenants pick up the time-off + not-clocked-in office rules (also seeded by the r499 SQL).
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=15); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 14;
+      DB.settings.notifDefaultsSeededV = 15;
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();
