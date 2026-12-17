@@ -26,7 +26,7 @@ ok('comment row is bold, across the whole row, nothing else on it', /colspan="6"
 ok('every proposal layout uses it (itemized, lump-sum list, phases)', (q.match(/if \(item\.isComment\) \{ if \(item\.desc\) rows \+= _qCommentRow\(item\.desc, 6\); return; \}/g) || []).length === 3);
 ok('no italic comment rows left in proposals', !/isComment[^\n]{0,160}font-style:italic/.test(q));
 ok('lump-sum item list numbers skip comment lines', /var _inc = 0;[\s\S]{0,900}\(\+\+_inc\)/.test(q));
-ok('invoice comment lines bold too', /i\.isComment\) \{ return i\.desc \? '<tr><td colspan="4"[^']*font-weight:700/.test(q));
+ok('invoice comment lines bold too', /li\.isComment\) return '<tr><td colspan="4"[^']*font-weight:700/.test(q));   // r517: one invoice layout (invDocHTML)
 if (fs.existsSync(__dirname + '/../migrations/r456a-one-line-save-at-a-time-PROD.sql')) {
   ok('database: one line-item save per quote at a time', /perform pg_advisory_xact_lock\(hashtext\('quote_line_items:' \|\| p_quote_id::text\)\);/.test(R('migrations/r456a-one-line-save-at-a-time-PROD.sql')));
 } else console.log('  (SQL file not in this copy — database check skipped)');

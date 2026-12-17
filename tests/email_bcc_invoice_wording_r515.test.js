@@ -34,8 +34,9 @@ const c2 = { String }; vm.createContext(c2); vm.runInContext(grab(Q, '_invCustDe
 ok(vm.runInContext("_invCustDesc('Labor (2.50 hrs @ $95/hr)')", c2) === 'Labor (2.50 hrs)', 'line description: "@ $95/hr" left off (rate is in its own column)');
 ok(vm.runInContext("_invCustDesc('Cat6 drop — 3 @ 10 ft')", c2) === 'Cat6 drop — 3 @ 10 ft', 'other "@" text untouched');
 ok(vm.runInContext("_invCustNotes('Labor: 2.50 hrs @ $95/hr\\nAll good. Nothing to change.')", c2) === 'All good. Nothing to change.', 'notes: the auto "Labor: … @ $…/hr" line left off, real notes kept');
-ok(/grid-template-columns:repeat\(3,1fr\)/.test(Q) && !/'Paid':totalPaid>0\?'Partial':'Unpaid'/.test(Q), 'no Paid/Unpaid status on the customer\'s invoice');
-ok(!/'<strong>'\+escHtml\(_invClean\(\(inv\.job&&inv\.job\.name\)/.test(Q.slice(Q.indexOf('Project / Job'), Q.indexOf('Project / Job') + 400)), 'Project / Job: the work order task text is left off (WO # stays)');
-ok(/Work Order: /.test(Q.slice(Q.indexOf('Project / Job'), Q.indexOf('Project / Job') + 1400)), 'Project / Job still shows the Work Order number');
+ok(!/'Paid':totalPaid>0\?'Partial':'Unpaid'/.test(Q) && !/Status/.test(Q.slice(Q.indexOf('function invDocHTML('), Q.indexOf('function buildInvoiceHTML('))), 'no Paid/Unpaid status on the customer\'s invoice (r517: one layout)');
+const _doc = Q.slice(Q.indexOf('function invDocHTML('), Q.indexOf('function buildInvoiceHTML('));   // r517: one layout
+ok(!/job\.name/.test(_doc), 'Job site: the work order task text (job name) is left off');
+ok(/\['Work order', e\(woNum\)/.test(_doc), 'the Work Order number still shows');
 ok(/desc:'Labor \('\+totalHrs\.toFixed\(2\)\+' hrs\)'/.test(W) && !/notes:'Labor: '\+totalHrs/.test(W), 'new work-order invoices are written without the rate repeats');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

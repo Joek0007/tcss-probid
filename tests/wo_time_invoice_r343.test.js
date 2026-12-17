@@ -50,8 +50,8 @@ ok('Create Invoice asks BEFORE a number is taken or anything is written', iConfi
 
 // WO number on the invoice
 ok('new WO invoices store the WO number', /woNum:wo\.woNumber\|\|''/.test(inv));
-const b = grab(q, 'buildInvoiceHTML');
-ok('invoice prints "Work Order: WO-…" (stored, or looked up from woId)', /Work Order: '\+escHtml\(n\)/.test(b) && /inv\.woNum \|\| ''/.test(b));
+const b = grab(q, 'invDocHTML');   // r517: one layout for print + email
+ok('invoice prints "Work order WO-…" (stored, or looked up from woId)', /\['Work order', e\(woNum\)/.test(b) && /inv\.woNum \|\| ''/.test(b) && /inv\.woId/.test(b));
 ok('opening an invoice fetches an unloaded work order once so the number can print', /fetchWorkOrderById\(inv\.woId\)\.then\(function\(\)\{ reprintInvoice\(invId\); \}/.test(grab(q, 'reprintInvoice')));
 
 console.log('  ' + pass + ' passed, ' + fail + ' failed');

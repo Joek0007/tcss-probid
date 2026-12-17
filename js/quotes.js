@@ -129,98 +129,22 @@ function _invEmailBuild() {
   // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never the address typed
   // into the review's To box, which is only where to SEND it (e.g. an office copy).
   var _billEmailShown = (document.getElementById('inv-bill-email')||{}).value||'';
-  var s = DB.settings||{};
-
   // (r187) DCC brand: a DCC-flagged invoice emails as DCC (name/address/phone/remit email/sender).
   var co = _brandFor({ brand: _currentInvBrand() });
   // Emailed invoice remit/contact uses the Billing/Invoicing email (Settings) for TCSS; DCC keeps its own.
   var _remitEmail = co._isDCC ? (co.cemail || mailCfg().billing) : ((DB.settings&&DB.settings.billingEmail) || co.cemail || mailCfg().billing);   // r360
-  function esc(x){ return (x||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-
-  var lineItems = _invItems||[];
-  var taxRate = parseFloat((document.getElementById('inv-tax')||{}).value||0);
-  var _r2inv = function(n){ return Math.round((Number(n)||0)*100)/100; };
-  var subtotal = _r2inv(lineItems.reduce(function(a,i){ return a+(parseFloat(i.unitPrice||i.mc||0)*parseFloat(i.qty||1)); },0));
-  var taxAmt = _r2inv(subtotal*(taxRate/100));
-  var grandTotal = _r2inv(subtotal+taxAmt);
-  var billName = (document.getElementById('inv-bill-name')||{}).value||'';
-  var invNum   = (document.getElementById('inv-num')||{}).value||'';
-  var invDate  = (document.getElementById('inv-date')||{}).value||'';
-
-  // (r191) Professional invoice helpers: money with thousands separators, friendly date, meta row.
-  function _m(n){ return '$'+(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
-  function _fd(x){ if(!x) return ''; var dd=new Date(String(x)+'T00:00:00'); return isNaN(dd)? String(x) : dd.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
-  function _metaRow(l,v){ return '<tr><td style="padding:3px 0;font-size:12px;color:#8a94a6;text-align:right;white-space:nowrap">'+l+'</td><td style="padding:3px 0 3px 18px;font-size:12.5px;color:#111827;text-align:right;white-space:nowrap;font-weight:700">'+v+'</td></tr>'; }
-
-  var lineRows = lineItems.map(function(i){
-    if (i.isComment) { return i.desc ? '<tr><td colspan="4" style="padding:11px 0;border-bottom:1px solid #f0f1f3;font-size:13px;font-weight:700;color:#0d1b2a">'+esc(i.desc)+'</td></tr>' : ''; }   // r456: bold, no qty/price
-    var lt = parseFloat(i.unitPrice||i.mc||0)*parseFloat(i.qty||1);
-    return '<tr>'
-      +'<td style="padding:14px 0;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#1f2937">'+esc(_invCustDesc(i.desc||i.description||''))+'</td>'
-      +'<td style="padding:14px 8px;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#4b5563;text-align:center">'+parseFloat(i.qty||1)+'</td>'
-      +'<td style="padding:14px 8px;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#4b5563;text-align:right">'+_m(parseFloat(i.unitPrice||i.mc||0))+'</td>'
-      +'<td style="padding:14px 0;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#111827;text-align:right;font-weight:700">'+_m(lt)+'</td>'
-    +'</tr>';
-  }).join('');
-
-  // (r191) Brand-aware header: the brand's logo if one is set (TCSS or DCC), else the company name.
-  // r314: logo size MATCHES the print/Save-PDF view (buildInvoiceHTML: max 54px tall × 240px wide) — the emailed
-  // PDF used a fixed 52px height with no width cap, so a wide wordmark printed ~40% larger than the print view.
-  var _coHead = co.logoDataUrl
-    ? '<img src="'+co.logoDataUrl+'" alt="'+esc(co.cname||'')+'" style="max-height:54px;max-width:240px;width:auto;height:auto;object-fit:contain;display:block;margin-bottom:14px">'
-    : '<div style="font-size:19px;font-weight:800;color:#111827;margin-bottom:12px">'+esc(co.cname||'Total Communications Systems & Solutions, Inc.')+'</div>';
-  var _acctLine = (function(){ var _c=(DB.customers||[]).find(function(x){return (x.name||'').toLowerCase()===(billName||'').toLowerCase();}); return (_c&&_c.accountNumber)?('<div style="font-size:11.5px;color:#9aa4b2;margin-top:2px">Account #'+esc(_c.accountNumber)+'</div>'):''; })();
-
-  // (r191) Professional invoice — logo + contact (left), INVOICE + metadata (right), Bill To, spacious
-  // line items, right-aligned totals, slim payment note, footer strip. Table-based + inline styles only
-  // so it renders consistently in email clients and the attached PDF.
-  var invoiceHTML =
-  '<div style="max-width:760px;margin:0 auto;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2937">'
-   +'<div style="padding:40px 44px 36px">'
-     +'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
-       +'<td style="vertical-align:top">'+_coHead
-         +'<div style="font-size:11.5px;color:#6b7280;line-height:1.7">'+esc(co.caddr||'')+'<br>'+esc(co.cphone||'')+((co.cphone&&_remitEmail)?' &nbsp;&middot;&nbsp; ':'')+esc(_remitEmail||'')+'</div>'
-       +'</td>'
-       +'<td style="vertical-align:top;text-align:right">'
-         +'<div style="font-size:26px;font-weight:800;letter-spacing:3px;color:#9aa4b2;text-transform:uppercase">Invoice</div>'
-         +'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-left:auto;margin-top:14px">'
-           +_metaRow('Invoice No.', esc(invNum))
-           +_metaRow('Issue date', _fd(invDate))
-           +_metaRow('Due date', 'Upon receipt')
-         +'</table>'
-       +'</td>'
-     +'</tr></table>'
-     +'<div data-pb-keep="1" style="margin-top:34px">'
-       +'<div style="font-size:10.5px;font-weight:700;letter-spacing:1px;color:#9aa4b2;text-transform:uppercase;margin-bottom:7px">Bill To</div>'
-       +'<div style="font-size:15px;font-weight:700;color:#111827">'+esc(billName)+'</div>'
-       +_acctLine
-       +(function(){ function g(id){ return ((document.getElementById(id)||{}).value||'').trim(); }
-           var a=g('inv-bill-addr'), cl=[g('inv-bill-city'), g('inv-bill-state')].filter(Boolean).join(', '); var z=g('inv-bill-zip'); if(z) cl=(cl?cl+' ':'')+z;
-           return (a?'<div style="font-size:12.5px;color:#374151;margin-top:3px">'+esc(a)+'</div>':'')+(cl?'<div style="font-size:12.5px;color:#374151">'+esc(cl)+'</div>':''); })()
-       +(_billEmailShown?'<div style="font-size:12.5px;color:#6b7280;margin-top:3px">'+esc(_billEmailShown)+'</div>':'')
-     +'</div>'
-     +'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:30px">'
-       +'<thead><tr>'
-         +'<th style="padding:0 0 11px;border-bottom:1.5px solid #e5e7eb;text-align:left;font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#9aa4b2;text-transform:uppercase">Description</th>'
-         +'<th style="padding:0 8px 11px;border-bottom:1.5px solid #e5e7eb;text-align:center;font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#9aa4b2;text-transform:uppercase;width:52px">Qty</th>'
-         +'<th style="padding:0 8px 11px;border-bottom:1.5px solid #e5e7eb;text-align:right;font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#9aa4b2;text-transform:uppercase;width:96px">Rate</th>'
-         +'<th style="padding:0 0 11px;border-bottom:1.5px solid #e5e7eb;text-align:right;font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#9aa4b2;text-transform:uppercase;width:104px">Amount</th>'
-       +'</tr></thead><tbody>'+lineRows+'</tbody></table>'
-     +'<table data-pb-keep="1" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-left:auto;margin-top:18px;width:300px">'
-       +'<tr><td style="padding:5px 0;font-size:13px;color:#6b7280;text-align:left">Subtotal</td><td style="padding:5px 0;font-size:13px;color:#374151;text-align:right">'+_m(subtotal)+'</td></tr>'
-       +(taxAmt>0?'<tr><td style="padding:5px 0;font-size:13px;color:#6b7280;text-align:left">Tax ('+pctTax(taxRate)+')</td><td style="padding:5px 0;font-size:13px;color:#374151;text-align:right">'+_m(taxAmt)+'</td></tr>':'')
-       +'<tr><td style="padding:12px 0 0;border-top:2px solid #1f2937;font-size:14px;font-weight:800;color:#111827;text-align:left">Total Due</td>'
-         +'<td style="padding:12px 0 0;border-top:2px solid #1f2937;font-size:18px;font-weight:800;color:#1565c0;text-align:right">'+_m(grandTotal)+'</td></tr>'
-     +'</table>'
-     +'<div data-pb-keep="1" style="margin-top:38px;padding-top:18px;border-top:1px solid #eef1f4;font-size:12px;color:#6b7280;line-height:1.7"><span style="color:#111827;font-weight:700">Payment due upon receipt.</span> Make checks payable to <span style="color:#111827;font-weight:700">'+esc((co.cname||'Total Communications Systems & Solutions, Inc.').replace(/\.+$/,''))+'</span>.</div>'
-   +'</div>'
-   +'<div data-pb-keep="1" style="background:#f8fafc;border-top:1px solid #eef1f4;padding:16px 44px;text-align:center;font-size:11px;color:#9aa4b2">'+esc(co.cname||'')+' &nbsp;&middot;&nbsp; '+esc(co.cphone||'')+' &nbsp;&middot;&nbsp; '+esc(_remitEmail)+' &nbsp;&middot;&nbsp; Thank you for your business.</div>'
-  +'</div>';
-
+  // r517: the SAME layout as Preview / Print (invDocHTML) from the same form fields (buildInvoiceData) — the real
+  // terms + due date (was always "Upon receipt") and payments taken off (was the full total).
+  var inv = buildInvoiceData();
+  inv.billEmail = _billEmailShown;
+  if (!inv.woNum) { var _ex = (DB.invoices||[]).find(function(i){ return i.id === inv.id; }); if (_ex && _ex.woNum) inv.woNum = _ex.woNum; }
+  var _pays = (DB.invoicePayments||[]).filter(function(p){ return p && p.invoiceId === inv.id; });
+  var _paid = _pays.reduce(function(a,p){ return a + (parseFloat(p.amount)||0); }, 0);
+  var invoiceHTML = '<div style="background:#ffffff;padding:32px 36px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays }) + '</div>';   // white margin in the email + PDF
   var _coInvS0 = (typeof coLabel==='function' ? coLabel() : '');
   var _brandShort = co._isDCC ? (co.cabbr || co.cname || 'DCC') : (_coInvS0 || 'Invoice');
-  return { invoiceHTML: invoiceHTML, co: co, invNum: invNum, billName: billName, billEmail: _billEmailShown,
-           remitEmail: _remitEmail, grandTotal: grandTotal, pdfName: (_brandShort||'Invoice')+'-'+invNum+'.pdf' };
+  return { invoiceHTML: invoiceHTML, co: co, invNum: inv.num, billName: inv.billName, billEmail: _billEmailShown,
+           remitEmail: _remitEmail, grandTotal: Math.round((inv.total - _paid)*100)/100, pdfName: (_brandShort||'Invoice')+'-'+inv.num+'.pdf' };
 }
 
 // Who the invoice goes to by default: the invoice's billing email → the customer's invoicing email → the
@@ -5104,218 +5028,137 @@ function buildInvoiceData(job) {
 
 function _invClean(s){ return String(s==null?'':s).replace(/<[^>]*>/g,' ').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\s+/g,' ').trim(); }
 
+// r517 (Joe 12/17 picked design C "Traditional, compact" — https://claude.ai/artifact/DH3Ywh8uuF8oYhkqYoEawP):
+// ONE invoice layout for Preview, Print, the email body and the emailed PDF (before: two different layouts, and the
+// emailed one always said "Upon receipt" and never took payments off). Table-based + inline styles only, so the same
+// HTML works in email clients, html2canvas (PDF) and the print window. Company details come only from the invoice's
+// brand (_brandFor / Settings) — a blank field is simply left out (no hardwired company values).
+function _invDateUS(x){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(x||'')); return m ? (m[2]+'/'+m[3]+'/'+m[1]) : String(x||''); }
+function _invDueDisplay(inv){
+  inv = inv || {};
+  if (inv.due) return _invDateUS(inv.due);
+  var t = String(inv.terms||''), m = /net\s*(\d+)/i.exec(t), d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(inv.date||''));
+  if (m && d){ var dt = new Date(Date.UTC(+d[1], +d[2]-1, +d[3] + parseInt(m[1],10))); return _invDateUS(dt.toISOString().slice(0,10)); }
+  if (!t || /receipt/i.test(t)) return 'Due on receipt';
+  return '';   // other terms (e.g. "50% deposit") — the Terms row says it; no due date is invented
+}
+function invDocHTML(inv, co, opts){
+  inv = inv || {}; co = co || {}; opts = opts || {};
+  function e(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function m(n){ n = Number(n)||0; return (n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  var r2 = function(n){ return Math.round((Number(n)||0)*100)/100; };
+  var INK = '#1b3a63', LINE = '#c9d1dc', SOFT = '#f1f4f8', MUTED = '#4a5363', TXT = '#1a202c', FONT = 'Arial,Helvetica,sans-serif';
+  var items = inv.items || [];
+  var subtotal = (inv.subtotal != null && inv.subtotal !== '') ? r2(inv.subtotal) : r2(items.reduce(function(a,li){ return li && li.isComment ? a : a + (parseFloat(li.unitPrice||li.mc||0))*(parseFloat(li.qty||1)); },0));
+  var taxRate = parseFloat(inv.taxRate||0) || 0;
+  var taxAmt = (inv.taxAmt != null && inv.taxAmt !== '') ? r2(inv.taxAmt) : r2(subtotal*taxRate/100);
+  var total = (inv.total != null && inv.total !== '') ? r2(inv.total) : r2(subtotal + taxAmt);
+  var pays = (opts.payments != null) ? opts.payments : ((typeof DB!=='undefined' && DB.invoicePayments) || []).filter(function(p){ return p && inv.id && p.invoiceId === inv.id; });
+  var paid = r2(pays.reduce(function(a,p){ return a + (parseFloat(p.amount)||0); }, 0));
+  var balance = r2(total - paid);
+  var remitEmail = opts.remitEmail != null ? opts.remitEmail : (co.cemail || '');
+  var job = inv.job || {};
+  var woNum = inv.woNum || '';
+  if (!woNum && inv.woId && typeof DB!=='undefined'){ var w = (DB.workOrders||[]).find(function(x){ return x.id===inv.woId; }); woNum = w ? (w.woNumber||'') : ''; }
+  var billName = inv.billName || job.customer || '';
+  var acct = (function(){ if (typeof DB==='undefined') return ''; var c = (DB.customers||[]).find(function(x){ return (x.name||'').toLowerCase() === billName.toLowerCase(); }); return (c && c.accountNumber) ? c.accountNumber : ''; })();
+  var cityLine = [inv.billCity, inv.billState].filter(Boolean).join(', '); if (inv.billZip) cityLine = (cityLine ? cityLine + ' ' : '') + inv.billZip;
+  var cust = function(t){ return typeof _invCustDesc==='function' ? _invCustDesc(t) : t; };
+  var notes = typeof _invCustNotes==='function' ? _invCustNotes(inv.notes) : String(inv.notes||'');
+  var hasNotes = !!String(notes).replace(/<[^>]*>|&nbsp;|\s/g,'');
+  var notesHTML = hasNotes ? (typeof rtfDisplayHTML==='function' ? rtfDisplayHTML(notes) : e(notes).replace(/\n/g,'<br>')) : '';
+  var lbl = 'font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:'+MUTED;
+  var cell = 'padding:5px 9px;font-size:12px;border-bottom:1px solid '+LINE;
+
+  var head = co.logoDataUrl
+    ? '<img src="'+co.logoDataUrl+'" alt="'+e(co.cname||'')+'" style="display:block;max-height:46px;max-width:230px;width:auto;height:auto;margin:0 0 8px">'
+    : '<div style="font-size:18px;font-weight:800;color:'+TXT+';margin:0 0 6px">'+e(co.cname||'')+'</div>';
+  var contact = [co.logoDataUrl ? e(co.cname||'') : '', e(co.caddr||''), [e(co.cphone||''), e(remitEmail||'')].filter(Boolean).join(' &nbsp;·&nbsp; '), co.clic ? 'License: '+e(co.clic) : ''].filter(Boolean).join('<br>');
+
+  var meta = [['Invoice #', e(inv.num||''), true], ['Date', e(_invDateUS(inv.date)), false], ['Terms', e(inv.terms||''), false],
+              ['Due date', e(_invDueDisplay(inv)), true], ['Customer PO', e(inv.po||''), false], ['Work order', e(woNum), false]]
+    .filter(function(r){ return r[1]; });
+  var metaRows = meta.map(function(r, i){ var last = i === meta.length-1; var b = last ? '' : 'border-bottom:1px solid '+LINE+';';
+    return '<tr><td style="padding:5px 9px;font-size:12px;background:'+SOFT+';color:'+MUTED+';'+b+'white-space:nowrap">'+r[0]+'</td>'
+         + '<td style="padding:5px 9px;font-size:12px;text-align:right;color:'+TXT+';'+b+(r[2]?'font-weight:700;':'')+'white-space:nowrap">'+r[1]+'</td></tr>'; }).join('');
+
+  function box(title, body){
+    return '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'
+      + '<tr><td style="background:'+SOFT+';padding:5px 10px;border-bottom:1px solid '+LINE+';'+lbl+'">'+title+'</td></tr>'
+      + '<tr><td style="padding:8px 10px;font-size:12.5px;line-height:1.5;color:#3a4352">'+body+'</td></tr></table>';
+  }
+  var billBody = '<span style="font-weight:700;color:'+TXT+'">'+e(billName)+'</span>'
+    + (acct ? '<br><span style="font-size:11.5px;color:'+MUTED+'">Account #'+e(acct)+'</span>' : '')
+    + (inv.billAddr ? '<br>'+e(inv.billAddr) : '') + (cityLine ? '<br>'+e(cityLine) : '')
+    + (inv.billEmail ? '<br>'+e(inv.billEmail) : '');
+  // r515 (Dawn): the job title is the work order's task text — internal, left off. Site address + job # stay.
+  var siteBody = [e(job.address||''), job.num ? 'Job #'+e(job.num) : ''].filter(Boolean).join('<br>');
+  var boxes = siteBody
+    ? '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px"><tr>'
+      + '<td width="50%" style="vertical-align:top;padding-right:10px">'+box('Bill to', billBody)+'</td>'
+      + '<td width="50%" style="vertical-align:top;padding-left:10px">'+box('Job site', siteBody)+'</td></tr></table>'
+    : '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px"><tr>'
+      + '<td width="50%" style="vertical-align:top;padding-right:10px">'+box('Bill to', billBody)+'</td><td width="50%"></td></tr></table>';
+
+  var th = 'padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#ffffff;background:'+INK;
+  var shown = items.filter(function(li){ return li && !(li.isComment && !li.desc); });
+  var rows = shown.map(function(li, i){
+    var bg = i % 2 ? 'background:#fafbfc;' : '', bb = i === shown.length-1 ? '' : 'border-bottom:1px solid #e3e7ee;';
+    if (li.isComment) return '<tr><td colspan="4" style="padding:8px 10px;font-size:12.5px;font-weight:700;color:'+TXT+';'+bg+bb+'">'+e(li.desc)+'</td></tr>';
+    var qty = parseFloat(li.qty||1), price = parseFloat(li.unitPrice||li.mc||0);
+    var td = 'padding:8px 10px;font-size:12.5px;color:'+TXT+';'+bg+bb;
+    return '<tr><td style="'+td+'">'+e(cust(li.desc||li.description||''))+'</td>'
+      + '<td style="'+td+'text-align:right">'+(isFinite(qty)?qty:1)+'</td>'
+      + '<td style="'+td+'text-align:right;white-space:nowrap">'+m(price)+'</td>'
+      + '<td style="'+td+'text-align:right;white-space:nowrap">'+m(qty*price)+'</td></tr>';
+  }).join('');
+  if (!rows) rows = '<tr><td colspan="4" style="padding:10px;font-size:12.5px;color:'+MUTED+'">Services rendered</td></tr>';
+
+  var tr = function(l, v, top){ var b = top ? 'border-top:1px solid #e3e7ee;' : ''; return '<tr><td style="padding:6px 10px;font-size:12.5px;color:'+MUTED+';'+b+'">'+l+'</td><td style="padding:6px 10px;font-size:12.5px;text-align:right;color:'+TXT+';white-space:nowrap;'+b+'">'+v+'</td></tr>'; };
+  var tot = tr('Subtotal', m(subtotal))
+    + (taxAmt ? tr('Tax'+(taxRate ? ' ('+(typeof pctTax==='function' ? pctTax(taxRate) : taxRate+'%')+')' : ''), m(taxAmt)) : '')
+    + (pays.length ? tr('Invoice total', m(total), true) + pays.map(function(p){ var d = _invDateUS(p.paymentDate||p.date||''); return tr('Payment received'+(d ? ' '+e(d.slice(0,5)) : ''), m(-(parseFloat(p.amount)||0))); }).join('') : '')
+    + '<tr><td style="padding:8px 10px;font-size:13px;font-weight:700;color:#ffffff;background:'+INK+'">Balance due</td>'
+    + '<td style="padding:8px 10px;font-size:16px;font-weight:800;text-align:right;color:#ffffff;background:'+INK+';white-space:nowrap">'+m(balance)+'</td></tr>';
+
+  var remitLine = [e(co.cname||''), e(co.caddr||'')].filter(Boolean).join(', ');
+  return '<div style="max-width:720px;margin:0 auto;background:#ffffff;font-family:'+FONT+';color:'+TXT+'">'
+    + '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
+      + '<td style="vertical-align:top;padding-right:20px">'+head+'<div style="font-size:12px;line-height:1.5;color:'+MUTED+'">'+contact+'</div></td>'
+      + '<td style="vertical-align:top;width:250px"><div style="font-size:22px;font-weight:800;letter-spacing:3px;text-align:right;color:'+INK+';margin:0 0 8px">INVOICE</div>'
+        + '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'+metaRows+'</table></td>'
+    + '</tr></table>'
+    + boxes
+    + '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px;border:1px solid '+LINE+'">'
+      + '<thead><tr><th style="'+th+';text-align:left">Description</th><th style="'+th+';text-align:right;width:56px">Qty</th><th style="'+th+';text-align:right;width:90px">Rate</th><th style="'+th+';text-align:right;width:100px">Amount</th></tr></thead>'
+      + '<tbody>'+rows+'</tbody></table>'
+    + '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:16px"><tr>'
+      + '<td style="vertical-align:top;padding-right:24px;font-size:12px;line-height:1.5;color:#3a4352">'
+        + (hasNotes ? '<div style="'+lbl+';margin-bottom:4px">Notes</div>'+notesHTML : '') + '</td>'
+      + '<td style="vertical-align:top;width:280px"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'+tot+'</table></td>'
+    + '</tr></table>'
+    + '<div data-pb-keep="1" style="margin-top:28px;padding-top:12px;border-top:1px solid '+LINE+';font-size:11.5px;line-height:1.5;color:'+MUTED+'">'
+      + (remitLine ? '<span style="font-weight:700;color:'+TXT+'">Remit to:</span> '+remitLine+'. ' : '')
+      + 'Please include '+e(inv.num||'the invoice number')+' with your payment.<br>Thank you for your business.</div>'
+  + '</div>';
+}
+
 function buildInvoiceHTML(inv) {
-  var s = DB.settings||{};
-  var b = _brandFor(inv);   // r187: DCC brand when inv.brand==='DCC', else TCSS
-  var cphone = b.cphone || '(336) 629-7474';
-  // Invoices show the Billing/Invoicing email (Settings) for the TCSS brand; DCC keeps its own.
-  var cemail = b._isDCC ? (b.cemail || mailCfg().info) : ((DB.settings&&DB.settings.billingEmail) || b.cemail || mailCfg().info);   // r360
-  var caddr  = b.caddr  || '3203 US Hwy 220 Business S., Asheboro, NC 27205';
-  var clic   = b.clic   || '';
-  // r213: company-name block is logo-FIRST for BOTH brands. If the resolved brand has a logo graphic
-  // in Settings (TCSS → DB.settings.logoDataUrl, DCC → dccBrand.logoDataUrl), the invoice uses that
-  // IMAGE — same as the emailed invoice (emailInvoiceDirect) and the DCC path already did, so the
-  // printed/viewed invoice and the emailed one finally match and both honor the Settings logo live.
-  // The styled TEXT wordmark is now only a fallback for when a brand has NO logo configured.
-  var coNameBlock = b.logoDataUrl
-    ? '<img src="'+b.logoDataUrl+'" alt="'+escHtml(b.cname||'')+'" style="max-height:54px;max-width:240px;object-fit:contain;margin-bottom:4px">'
-    : (b._isDCC
-        ? '<div class="co-name"><span class="blue" style="color:#0d1b2a;letter-spacing:-0.5px">'+escHtml(b.cname||'DCC')+'</span></div>'+(b.ctag?'<div class="co-sub">'+escHtml(b.ctag)+'</div>':'')
-        : '<div class="co-name"><span class="red">TOTAL </span><span class="blue">COMMUNICATIONS</span></div><div class="co-sub">Systems &amp; Solutions, Inc.</div>');
-
-  // Build billing address block
-  var invJob = inv.job || {};
-  var billLines = [inv.billName||invJob.customer||''];
-  if (inv.billEmail) billLines.push(inv.billEmail);
-  if (inv.billAddr) billLines.push(inv.billAddr);
-  var cityLine = [inv.billCity, inv.billState].filter(Boolean).join(', ');
-  if (cityLine) { if (inv.billZip) cityLine += ' ' + inv.billZip; billLines.push(cityLine); }
-  else if (inv.billZip) billLines.push(inv.billZip);
-
-  // Payments applied
-  var payments = (DB.invoicePayments||[]).filter(function(p){return p.invoiceId===inv.id;});
-  var totalPaid = payments.reduce(function(s,p){return s+parseFloat(p.amount||0);},0);
-  var balanceDue = inv.total - totalPaid;
-
-  // Line items — group by Labor vs Material vs Other
-  var laborItems = (inv.items||[]).filter(function(li){ return (li.cat||'').toLowerCase()==='labor'; });
-  var matItems   = (inv.items||[]).filter(function(li){ return (li.cat||'').toLowerCase()==='material'; });
-  var otherItems = (inv.items||[]).filter(function(li){ var c=(li.cat||'').toLowerCase(); return c!=='labor'&&c!=='material'; });
-  var allItems   = (inv.items||[]);
-
-  function itemRows(items, headerColor) {
-    return items.map(function(li) {
-      var lineTotal = (parseFloat(li.unitPrice||li.mc||0))*(parseFloat(li.qty||1));
-      return '<tr>'+
-        '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;font-size:13px">'+escHtml(_invCustDesc(li.desc||''))+'</td>'+
-        '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px;color:#546e7a">'+escHtml(li.cat||'')+'</td>'+
-        '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">'+(parseFloat(li.qty)||1)+'</td>'+
-        '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">'+fmt(parseFloat(li.unitPrice||li.mc||0))+'</td>'+
-        '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:700">'+fmt(lineTotal)+'</td>'+
-      '</tr>';
-    }).join('');
-  }
-
-  var lineItemsHTML = '';
-  if (laborItems.length && matItems.length) {
-    // Separate sections
-    lineItemsHTML += '<tr><td colspan="5" style="padding:8px 14px;background:#f0f4f8;font-size:11px;font-weight:700;color:#1565c0;text-transform:uppercase;letter-spacing:.5px">Labor</td></tr>';
-    lineItemsHTML += itemRows(laborItems);
-    lineItemsHTML += '<tr><td colspan="5" style="padding:8px 14px;background:#f0f4f8;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px">Materials &amp; Equipment</td></tr>';
-    lineItemsHTML += itemRows(matItems);
-    if (otherItems.length) {
-      lineItemsHTML += '<tr><td colspan="5" style="padding:8px 14px;background:#f0f4f8;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px">Other</td></tr>';
-      lineItemsHTML += itemRows(otherItems);
-    }
-  } else {
-    lineItemsHTML = itemRows(allItems);
-  }
-
-  if (!lineItemsHTML) {
-    lineItemsHTML = '<tr><td colspan="5" style="padding:16px 14px;color:#546e7a;font-style:italic;font-size:13px">'+escHtml(_invClean((inv.job&&inv.job.name)||'Services Rendered'))+'</td></tr>';
-  }
-
-  return '<!DOCTYPE html><html><head><meta charset="UTF-8">'+
-    '<title>Invoice '+escHtml(inv.num)+'</title>'+
-    '<style>'+
-      '*{box-sizing:border-box;margin:0;padding:0}'+
-      'body{font-family:Arial,sans-serif;color:#1a1a1a;font-size:13px;background:#fff}'+
-      '.page{max-width:800px;margin:0 auto;padding:40px 48px}'+
-      '.no-print{padding:12px 48px;background:#f8f9fa;border-bottom:1px solid #e0e0e0;display:flex;gap:10px;align-items:center}'+
-      '.btn-print{background:#1565c0;color:#fff;border:none;border-radius:6px;padding:8px 20px;font-size:13px;cursor:pointer;font-weight:700}'+
-      '.btn-close{background:#fff;border:1px solid #ddd;border-radius:6px;padding:8px 16px;font-size:13px;cursor:pointer}'+
-      /* Header */
-      '.inv-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:36px;padding-bottom:24px;border-bottom:3px solid #1565c0}'+
-      '.co-name{margin-bottom:3px}.co-name .red{color:#cc0000;font-size:28px;font-weight:900;font-family:Arial,sans-serif;letter-spacing:-0.5px}'+
-      '.co-name .blue{color:#1565c0;font-size:28px;font-weight:900;font-family:Arial,sans-serif;letter-spacing:-0.5px}'+
-      '.co-sub{font-size:12px;color:#546e7a;margin-bottom:2px}'+
-      '.co-contact{font-size:11px;color:#546e7a;line-height:1.7}'+
-      '.inv-label{font-size:36px;font-weight:900;color:#1565c0;letter-spacing:2px;text-transform:uppercase}'+
-      '.inv-num{font-size:14px;color:#546e7a;text-align:right;margin-top:4px;font-weight:600}'+
-      /* Address grid */
-      '.addr-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px;margin-bottom:28px}'+
-      '.addr-block label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#90a4ae;display:block;margin-bottom:6px;border-bottom:1px solid #e0e0e0;padding-bottom:4px}'+
-      '.addr-block .val{font-size:13px;line-height:1.7;color:#1a1a1a}'+
-      '.addr-block .val strong{font-size:14px;font-weight:700;color:#0d1b2a}'+
-      /* Summary bar */
-      '.summary-bar{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #e0e0e0;border-radius:8px;overflow:hidden;margin-bottom:28px}'+
-      '.summary-cell{padding:12px 16px;border-right:1px solid #e0e0e0;background:#f8f9fa}'+
-      '.summary-cell:last-child{border-right:none}'+
-      '.summary-cell .slabel{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#90a4ae;margin-bottom:3px}'+
-      '.summary-cell .sval{font-size:13px;font-weight:700;color:#0d1b2a}'+
-      '.summary-cell .sval.red{color:#c62828}.summary-cell .sval.blue{color:#1565c0;font-size:15px}'+
-      /* Table */
-      'table{width:100%;border-collapse:collapse;margin-bottom:20px}'+
-      'thead th{background:#1565c0;color:#fff;padding:10px 14px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;text-align:left}'+
-      'thead th:nth-child(3){text-align:center}thead th:nth-child(4),thead th:nth-child(5){text-align:right}'+
-      'tbody tr:nth-child(even){background:#fafafa}'+
-      /* Totals */
-      '.totals-wrap{display:flex;justify-content:flex-end;margin-bottom:28px}'+
-      '.totals-table{width:300px}'+
-      '.tot-row{display:flex;justify-content:space-between;padding:7px 0;font-size:13px;border-bottom:1px solid #f0f0f0;color:#546e7a}'+
-      '.tot-row.paid{color:#2e7d32}'+
-      '.tot-final{display:flex;justify-content:space-between;padding:12px 0 0;font-size:20px;font-weight:900;color:#1565c0;border-top:2px solid #1565c0;margin-top:4px}'+
-      /* Notes */
-      '.inv-notes{background:#f8f9fa;border-left:4px solid #1565c0;padding:14px 18px;border-radius:0 8px 8px 0;margin-bottom:28px;font-size:12px;color:#37474f;line-height:1.7}'+
-      '.inv-notes strong{color:#1a1a1a;display:block;margin-bottom:4px}'+
-      /* Footer */
-      '.inv-footer{border-top:1px solid #e0e0e0;padding-top:16px;display:flex;justify-content:space-between;align-items:center}'+
-      '.inv-footer .left{font-size:11px;color:#90a4ae;line-height:1.6}'+
-      '.inv-footer .right{font-size:12px;color:#1565c0;font-weight:700;text-align:right}'+
-      '@media print{.no-print{display:none!important}@page{margin:12mm}body{font-size:12px}.page{padding:0}}'+
-    '</style></head><body>'+
-
-    '<div class="no-print">'+
-      '<button class="btn-print" onclick="window.print()">🖨 Print Invoice</button>'+
-      '<button class="btn-close" onclick="window.close()">Close</button>'+
-      '<span style="font-size:12px;color:#90a4ae;margin-left:8px">'+escHtml(inv.num)+' · '+escHtml((inv.job&&inv.job.customer)||'')+'</span>'+
-    '</div>'+
-
-    '<div class="page">'+
-
-    /* Header */
-    '<div class="inv-header">'+
-      '<div>'+
-        coNameBlock+
-        '<div class="co-contact">'+
-          (caddr?escHtml(caddr)+'<br>':'')+
-          (cphone?'📞 '+escHtml(cphone)+'<br>':'')+
-          (cemail?'✉️ '+escHtml(cemail):'')+
-          (clic?'<br>License: '+escHtml(clic):'')+
-        '</div>'+
-      '</div>'+
-      '<div style="text-align:right">'+
-        '<div class="inv-label">INVOICE</div>'+
-        '<div class="inv-num">'+escHtml(inv.num)+'</div>'+
-      '</div>'+
-    '</div>'+
-
-    /* Address grid */
-    '<div class="addr-grid">'+
-      '<div class="addr-block"><label>Bill To</label><div class="val">'+
-        '<strong>'+escHtml(inv.billName||(inv.job&&inv.job.customer)||'')+'</strong>'+ (function(){ var _bn=(inv.billName||(inv.job&&inv.job.customer)||''); var _c=(DB.customers||[]).find(function(x){return (x.name||'').toLowerCase()===_bn.toLowerCase();}); return (_c&&_c.accountNumber)?('<br><span style="font-size:11px;color:#90a4ae">Account #'+escHtml(_c.accountNumber)+'</span>'):''; })()+
-        (inv.billAddr?'<br>'+escHtml(inv.billAddr):'')+
-        (inv.billCity||inv.billState?'<br>'+[inv.billCity,inv.billState].filter(Boolean).join(', ')+(inv.billZip?' '+escHtml(inv.billZip):''):'')+
-      '</div></div>'+
-      // r515 (Dawn 12/17): the job title is the work order's task text ("Log in remotely and…") — internal, left off;
-      // the site address, job #, work order # and PO stay.
-      '<div class="addr-block"><label>Project / Job</label><div class="val">'+
-        ((inv.job&&inv.job.address)?escHtml(inv.job.address):'')+
-        ((inv.job&&inv.job.num)?'<br><span style="color:#546e7a">Job #'+escHtml(inv.job.num)+'</span>':'')+
-        // r343 (Dawn 2026-12-04, INV-13013): show which work order this bills — stored woNum, else looked up from woId
-        (function(){ var n = inv.woNum || ''; if (!n && inv.woId){ var w=(DB.workOrders||[]).find(function(x){ return x.id===inv.woId; }); n = w ? (w.woNumber||'') : ''; } return n ? '<br><span style="color:#546e7a">Work Order: '+escHtml(n)+'</span>' : ''; })()+
-        (inv.po?'<br><span style="color:#546e7a">PO: '+escHtml(inv.po)+'</span>':'')+
-      '</div></div>'+
-      '<div class="addr-block"><label>Payment</label><div class="val">'+
-        '<strong>'+escHtml(inv.terms||'Net 30')+'</strong>'+
-        (inv.due?'<br>Due: <span style="color:#c62828;font-weight:700">'+escHtml(inv.due)+'</span>':'')+
-      '</div></div>'+
-    '</div>'+
-
-    /* Summary bar */
-    '<div class="summary-bar">'+
-      '<div class="summary-cell"><div class="slabel">Invoice Date</div><div class="sval">'+escHtml(inv.date||'')+'</div></div>'+
-      '<div class="summary-cell"><div class="slabel">Due Date</div><div class="sval red">'+escHtml(inv.due||'On Receipt')+'</div></div>'+
-      /* r515 (Dawn 12/17): no Paid/Unpaid status on the customer's copy — that's our own bookkeeping */
-      '<div class="summary-cell"><div class="slabel">Amount Due</div><div class="sval blue">'+fmt(balanceDue)+'</div></div>'+
-    '</div>'+
-
-    /* Line items table */
-    '<table>'+
-      '<thead><tr>'+
-        '<th style="width:45%">Description</th>'+
-        '<th style="width:12%;text-align:center">Category</th>'+
-        '<th style="width:8%;text-align:center">Qty</th>'+
-        '<th style="width:15%;text-align:right">Unit Price</th>'+
-        '<th style="width:15%;text-align:right">Total</th>'+
-      '</tr></thead>'+
-      '<tbody>'+lineItemsHTML+'</tbody>'+
-    '</table>'+
-
-    /* Totals */
-    '<div class="totals-wrap"><div class="totals-table">'+
-      '<div class="tot-row"><span>Subtotal</span><span>'+fmt(inv.subtotal)+'</span></div>'+
-      (inv.taxRate>0?'<div class="tot-row"><span>Tax ('+pctTax(inv.taxRate)+')</span><span>'+fmt(inv.taxAmt)+'</span></div>':'')+
-      (totalPaid>0?'<div class="tot-row paid"><span>Payments Applied</span><span>-'+fmt(totalPaid)+'</span></div>':'')+
-      '<div class="tot-final"><span>Total Due</span><span>'+fmt(balanceDue)+'</span></div>'+
-    '</div></div>'+
-
-    /* Notes */
-    (function(){ var _n = _invCustNotes(inv.notes); return _n.replace(/<[^>]*>|&nbsp;|\s/g,'') ? '<div class="inv-notes"><strong>Notes &amp; Payment Instructions</strong>'+(typeof rtfDisplayHTML==='function'?rtfDisplayHTML(_n):escHtml(_n).replace(/\n/g,'<br>'))+'</div>' : ''; })()+
-
-    /* Footer */
-    (b._isDCC
-      ? '<div style="background:#f6eefb;border-left:4px solid #6a1b9a;padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:20px;font-size:12px;color:#37474f;line-height:1.7">'+
-          '<strong style="color:#4a148c;display:block;margin-bottom:3px">Remit payment to</strong>'+
-          escHtml(b.cname||'DCC')+(b.caddr?'<br>'+escHtml(b.caddr):'')+(b.cemail?'<br>'+escHtml(b.cemail):'')+(b.cphone?'<br>'+escHtml(b.cphone):'')+
-        '</div>'
-      : '')+
-    '<div class="inv-footer">'+
-      '<div class="left">'+escHtml(b.cname||'Total Communications Systems & Solutions, Inc.')+'<br>Thank you for your business!</div>'+
-      '<div class="right">'+escHtml(inv.num)+'<br><span style="font-size:11px;color:#90a4ae;font-weight:normal">Issued '+escHtml(inv.date||getTodayISO())+'</span></div>'+
-    '</div>'+
-
-    '</div></body></html>';
+  // r517: the print / preview window = the one invoice layout (invDocHTML) on a letter page with a Print / Close bar.
+  var b = _brandFor(inv);
+  var remit = b._isDCC ? (b.cemail || mailCfg().info) : ((DB.settings&&DB.settings.billingEmail) || b.cemail || mailCfg().info);   // r360
+  return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Invoice '+escHtml(inv.num||'')+'</title>'
+    + '<style>body{margin:0;background:#eef1f5;font-family:Arial,Helvetica,sans-serif}'
+    + '.no-print{padding:10px 16px;background:#f8f9fa;border-bottom:1px solid #e0e0e0;display:flex;gap:10px;align-items:center}'
+    + '.no-print button{border-radius:6px;padding:7px 16px;font-size:13px;cursor:pointer}'
+    + '.sheet{width:816px;max-width:100%;box-sizing:border-box;margin:16px auto;background:#fff;padding:44px 48px;box-shadow:0 1px 4px rgba(0,0,0,.12)}'
+    + '@media print{body{background:#fff}.no-print{display:none!important}.sheet{margin:0;padding:0;box-shadow:none;width:auto}@page{size:letter;margin:0.5in}}'
+    + '</style></head><body>'
+    + '<div class="no-print"><button onclick="window.print()" style="background:#1b3a63;color:#fff;border:none;font-weight:700">Print invoice</button>'
+    + '<button onclick="window.close()" style="background:#fff;border:1px solid #ccc">Close</button>'
+    + '<span style="font-size:12px;color:#5a6474;margin-left:6px">'+escHtml(inv.num||'')+' · '+escHtml(inv.billName||(inv.job&&inv.job.customer)||'')+'</span></div>'
+    + '<div class="sheet">'+invDocHTML(inv, b, { remitEmail: remit })+'</div>'
+    + '</body></html>';
 }
 
 // ---- RENDER CUSTOMERS ----

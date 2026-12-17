@@ -20,7 +20,7 @@ ok('tax input step is 0.01 (not .1)', /id="qq-tx"[^>]*step="0\.01"/.test(html) &
 ok('pctTax(n) formats to two decimals', /function pctTax\(n\) \{ return \(isFinite\(n\) \? Number\(n\)\.toFixed\(2\) : '0\.00'\) \+ '%'/.test(core));
 ok('margin pct() left as one decimal (not globally changed)', /function pct\(n\) \{ return \(isFinite\(n\) \? n\.toFixed\(1\) : '0\.0'\) \+ '%'/.test(core));
 ok('proposal pricing summary shows tax via pctTax', /Tax \(' \+ pctTax\(q\.taxRate\|\|0\)/.test(q));
-ok('invoice tax lines use pctTax too', (q.match(/pctTax\(/g)||[]).length >= 3);
+ok('invoice tax lines use pctTax too', /pctTax\(taxRate\)/.test(q.slice(q.indexOf('function invDocHTML('), q.indexOf('function buildInvoiceHTML('))) && (q.match(/pctTax\(/g)||[]).length >= 2);   // r517: print + email share invDocHTML
 
 // TEETH: run the REAL pctTax from source — quarter-point rates read exactly as entered
 (function(){

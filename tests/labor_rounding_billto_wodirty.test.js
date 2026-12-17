@@ -36,7 +36,7 @@ ok('WO invoice carries customer bill-to address + customerId', /billAddr:_bt\.ad
 ok('WO invoice notes show billed hours only (no clocked/manual breakdown)', wo.indexOf("' manual + '")<0);
 ok('invoice-editor WO fill uses the same helper when rounding is on', /_billableLaborHours\(_actual, _lrc\)/.test(qs));
 ok('emailed PDF Bill To uses the invoice billing email, not the prompt address', /var _billEmailShown = \(document\.getElementById\('inv-bill-email'\)\|\|\{\}\)\.value\|\|'';/.test(qs) && qs.indexOf("'+esc(toEmail)+'</div>")<0);   // r318: built in _invEmailBuild from the billing field; the review's To box never prints
-ok('emailed PDF Bill To prints the address', /g\('inv-bill-addr'\)/.test(qs));
+ok('emailed PDF Bill To prints the address', /billAddr: *gv\('inv-bill-addr'\)/.test(qs) && /inv\.billAddr \? '<br>'\+e\(inv\.billAddr\)/.test(qs));   // r517: buildInvoiceData -> invDocHTML
 ok('WO dirty guard ignores an instant-saved status pick on an existing WO', /t\.id === 'wo-status' && typeof _woCurrentId !== 'undefined' && _woCurrentId\) return;/.test(wo));
 console.log((fail===0?'✅':'❌')+' r314: '+pass+' passed, '+fail+' failed');
 process.exit(fail===0?0:1);

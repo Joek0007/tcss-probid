@@ -222,3 +222,4 @@ echo "── r510 lead window redesign + lead sheet ──"; node tests/lead_win
 echo "── r511 lead sheet: PDF libs load + save-first ──"; node tests/lead_sheet_r511.test.js
 echo "── r513 weak-signal clock-in ──"; node tests/weak_signal_clock_r513.test.js
 echo "── r515 email BCC + invoice send + wording ──"; node tests/email_bcc_invoice_wording_r515.test.js
+echo "── r517 one invoice layout ──"; node tests/invoice_one_layout_r517.test.js
