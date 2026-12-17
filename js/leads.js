@@ -710,6 +710,14 @@ function _ldPeopleOptions(selected, co){
   return out;
 }
 
+// r510 (Joe 12/17, design "Lead window — layouts" D): shaded cards, stage bar, Convert lead card, dark Log activity
+// panel, timeline with who + when, Print / Save PDF / Email of a one-page lead sheet. Field ids are unchanged, so
+// ldSave / _ldFormFill / ldFormStage work as before.
+function _ldInitials(n){ n = String(n || '').trim(); if (!n) return '?'; var p = n.split(/\s+/); return ((p[0] || '')[0] || '').toUpperCase() + ((p.length > 1 ? p[p.length - 1][0] : '') || '').toUpperCase(); }
+function _ldCard(title, color, bg, border, inner){
+  return '<section style="background:' + bg + ';border:1px solid ' + border + ';border-radius:12px;padding:14px 16px;margin-bottom:14px">' +
+    '<h2 style="margin:0 0 10px;font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:' + color + '">' + title + '</h2>' + inner + '</section>';
+}
 function ldOpen(id, stageId){
   if (!_ld.loaded || !_ld.co) { _ldcToast('Leads are still loading — try again in a moment.', 'error'); return; }
   var l = id ? _ld.leads.find(function(x){ return x.id === id; }) : null;
@@ -721,65 +729,113 @@ function ldOpen(id, stageId){
                  est_value: '', probability: '', priority: '', expected_close: '', next_action_date: '', next_action_time: '', next_action_note: '',
                  source_id: '', assigned_to: (typeof _currentUser !== 'undefined' && _currentUser) ? _currentUser.id : null };
   var old = document.getElementById('modal-ld'); if (old) old.remove();
-  var inp = 'width:100%;padding:7px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;box-sizing:border-box;min-height:0';
-  var lab = 'font-size:11px;font-weight:700;color:#546e7a;display:block;margin:8px 0 2px';
+  var inp = 'width:100%;height:40px;padding:0 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box;background:#fff';
+  var lab = 'font-size:12px;font-weight:600;color:#475569;display:block;margin:0 0 4px';
   var dis = canEdit ? '' : ' disabled';
-  var f = function(label, idf, val, type, extra){ return '<div><label style="' + lab + '">' + label + '</label><input id="' + idf + '" type="' + (type || 'text') + '" value="' + _ldcEsc(val == null ? '' : val) + '" style="' + inp + '"' + dis + (extra || '') + '></div>'; };
-  var html = '<div class="modal-overlay open" id="modal-ld" style="z-index:12000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:820px">' +
-    '<div class="modal-head"><h3>🎯 ' + (l ? _ldcEsc(l.title || l.company_name || 'Lead') : 'New lead') + '</h3><button class="btn-icon" onclick="ldClose()">✕</button></div>' +
-    '<style>@media (max-width:720px){#modal-ld .ld-form-grid{grid-template-columns:1fr!important}}</style>' +
-    '<div class="modal-body ld-form-grid" style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px">' +
-    '<div>' +
-      (!l && _ld.cos.length > 1 ? '<div><label style="' + lab + '">Company</label><select id="ld-f-co" onchange="ldFormCo(this.value)" style="' + inp + '">' + _ld.cos.map(function(c){ return '<option value="' + _ldcEsc(c) + '"' + (c === co ? ' selected' : '') + '>' + _ldcEsc(coShortName(c)) + '</option>'; }).join('') + '</select></div>'
-        : '<input type="hidden" id="ld-f-co" value="' + _ldcEsc(co) + '">' + (_ld.cos.length > 1 ? '<div style="font-size:11px;color:#78909c">Company: <strong>' + _ldcEsc(coShortName(co)) + '</strong></div>' : '')) +
-      f('Lead / project name', 'ld-f-title', v.title) +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' + f('Prospect company', 'ld-f-company', v.company_name) + f('Contact name', 'ld-f-contact', v.contact_name) + '</div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' + f('Email', 'ld-f-email', v.contact_email, 'email') + f('Phone', 'ld-f-phone', v.contact_phone, 'tel') + '</div>' +
-      f('Site address', 'ld-f-site', v.site_address) +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
-        '<div><label style="' + lab + '">Source</label><select id="ld-f-source" style="' + inp + '"' + dis + '></select></div>' +
-        f('Service interest', 'ld-f-service', v.service_interest) + '</div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">' + f('Est. value ($)', 'ld-f-value', v.est_value, 'number', ' min="0" step="1"') +
-        f('Chance to win (%)', 'ld-f-prob', v.probability, 'number', ' min="0" max="100" step="5"') + f('Expected close', 'ld-f-close', v.expected_close, 'date') + '</div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
-        '<div><label style="' + lab + '">Pipeline</label><select id="ld-f-pipe" onchange="ldFormPipe(this.value)" style="' + inp + '"' + dis + '></select></div>' +
-        '<div><label style="' + lab + '">Stage</label><select id="ld-f-stage" onchange="ldFormStage()" style="' + inp + '"' + dis + '></select></div></div>' +
-      '<div id="ld-f-lostwrap" style="display:none;background:#fbe9e7;border-radius:6px;padding:6px 8px;margin-top:6px"><label style="' + lab + ';margin-top:0">Lost reason</label><select id="ld-f-lost" style="' + inp + '"' + dis + '></select>' +
-        '<input id="ld-f-lostnote" placeholder="Note (optional)" value="' + _ldcEsc(v.lost_note || '') + '" style="' + inp + ';margin-top:6px"' + dis + '></div>' +
-      '<div style="background:#f3e5f5;border-radius:6px;padding:6px 8px;margin-top:10px"><label style="' + lab + ';margin-top:0">⏰ Next action</label>' +
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input id="ld-f-nadate" type="date" value="' + _ldcEsc(v.next_action_date || '') + '" style="' + inp + '"' + dis + '>' +
-        '<input id="ld-f-natime" type="time" value="' + _ldcEsc((v.next_action_time || '').slice(0, 5)) + '" style="' + inp + '"' + dis + ' title="Optional — without a time the reminder goes out at the company\'s reminder hour"></div>' +
-        '<input id="ld-f-nanote" placeholder="What is the next step? (call back, site visit, send quote…)" value="' + _ldcEsc(v.next_action_note || '') + '" style="' + inp + ';margin-top:6px"' + dis + '></div>' +
-      // r384 (4e): where the work went + turn an OPEN lead into a customer / quote / work order
-      (l && _ldLinks(l).length ? '<div style="margin-top:10px"><label style="' + lab + ';margin-top:0">Linked</label>' + _ldLinksHTML(l, false) + '</div>' : '') +
-      (l && _ldNeedsReason(l) ? '<div style="margin-top:8px;font-size:12px;font-weight:700;color:#e65100">⚠ Lost automatically' + (l.lost_note ? ' (' + _ldcEsc(l.lost_note) + ')' : '') + ' — pick why it was lost above.</div>' : '') +
-      (l && canEdit && l.status === 'open' ? '<div style="background:#e8f5e9;border-radius:6px;padding:8px;margin-top:10px"><label style="' + lab + ';margin-top:0">Turn this lead into…</label>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
-          // r439: only the actions this person may finish (Test Eric run 12/8: an estimator was offered Create work order)
-          (_ldCan('quote.create') ? '<button class="btn btn-primary btn-sm" onclick="ldCreateQuote(\'' + l.id + '\')">📄 Create quote</button>' : '') +
-          (_ldCan('wo.create') ? '<button class="btn btn-outline btn-sm" onclick="ldCreateWO(\'' + l.id + '\')">🔧 Create work order</button>' : '') +
-          (!l.customer_id && _ldCan('cust.edit') ? '<button class="btn btn-outline btn-sm" onclick="ldMakeCustomer(\'' + l.id + '\')">🏢 Make customer</button>' : '') +
-        '</div><div style="font-size:11px;color:#558b2f;margin-top:4px">Uses this lead\'s customer (or makes one in ' + _ldcEsc(coShortName(l.owner_co)) + ', assigned to the lead\'s person). Save any changes to the lead first. The quote or work order links when you save it; after that the lead follows it.</div></div>' : '') +
-      '<div><label style="' + lab + '">Assigned to</label>' + (canReassign
-        ? '<select id="ld-f-asg" style="' + inp + '">' + _ldPeopleOptions(v.assigned_to, co) + '</select>'
-        : '<div style="font-size:13px;padding:6px 0">' + _ldcEsc(_ldPerson(v.assigned_to) || (l ? '' : 'You')) + '</div>') + '</div>' +
+  var f = function(label, idf, val, type, extra){ return '<div><label for="' + idf + '" style="' + lab + '">' + label + '</label><input id="' + idf + '" type="' + (type || 'text') + '" value="' + _ldcEsc(val == null ? '' : val) + '" style="' + inp + '"' + dis + (extra || '') + '></div>'; };
+  var grid = function(n, inner){ return '<div style="display:grid;grid-template-columns:repeat(' + n + ',minmax(0,1fr));gap:10px 12px;margin-bottom:10px">' + inner + '</div>'; };
+  var asgName = _ldPerson(v.assigned_to) || (l ? '' : ((typeof _currentUser !== 'undefined' && _currentUser) ? _currentUser.full_name : ''));
+  var hb = 'height:38px;padding:0 13px;border:0;background:#fff;color:#334155;font-weight:600;font-size:13px;cursor:pointer';
+  var who =
+    (!l && _ld.cos.length > 1 ? '<div style="margin-bottom:10px"><label for="ld-f-co" style="' + lab + '">Company</label><select id="ld-f-co" onchange="ldFormCo(this.value)" style="' + inp + '">' + _ld.cos.map(function(c){ return '<option value="' + _ldcEsc(c) + '"' + (c === co ? ' selected' : '') + '>' + _ldcEsc(coShortName(c)) + '</option>'; }).join('') + '</select></div>'
+      : '<input type="hidden" id="ld-f-co" value="' + _ldcEsc(co) + '">') +
+    '<div style="margin-bottom:10px">' + f('Lead / project name', 'ld-f-title', v.title) + '</div>' +
+    grid(2, f('Prospect company', 'ld-f-company', v.company_name) + f('Contact name', 'ld-f-contact', v.contact_name) +
+            f('Email', 'ld-f-email', v.contact_email, 'email') + f('Phone', 'ld-f-phone', v.contact_phone, 'tel')) +
+    f('Site address', 'ld-f-site', v.site_address);
+  var deal =
+    grid(3, '<div><label for="ld-f-source" style="' + lab + '">Source</label><select id="ld-f-source" style="' + inp + '"' + dis + '></select></div>' +
+            '<div style="grid-column:span 2">' + f('Service interest', 'ld-f-service', v.service_interest).slice(5)) +
+    grid(3, f('Est. value ($)', 'ld-f-value', v.est_value, 'number', ' min="0" step="1"') + f('Chance to win (%)', 'ld-f-prob', v.probability, 'number', ' min="0" max="100" step="5"') + f('Expected close', 'ld-f-close', v.expected_close, 'date')) +
+    grid(3, '<div><label for="ld-f-pipe" style="' + lab + '">Pipeline</label><select id="ld-f-pipe" onchange="ldFormPipe(this.value)" style="' + inp + '"' + dis + '></select></div>' +
+            '<div style="grid-column:span 2"><label for="ld-f-asg" style="' + lab + '">Assigned to</label>' + (canReassign
+              ? '<select id="ld-f-asg" style="' + inp + '">' + _ldPeopleOptions(v.assigned_to, co) + '</select>'
+              : '<div style="font-size:14px;padding:9px 0">' + _ldcEsc(asgName) + '</div>') + '</div>') +
+    '<select id="ld-f-stage" onchange="ldFormStage()" style="display:none"' + dis + ' aria-hidden="true"></select>' +
+    '<div id="ld-f-lostwrap" style="display:none;background:#fbe9e7;border-radius:8px;padding:10px;margin-top:4px"><label for="ld-f-lost" style="' + lab + '">Lost reason</label><select id="ld-f-lost" style="' + inp + '"' + dis + '></select>' +
+      '<input id="ld-f-lostnote" aria-label="Lost note" placeholder="Note (optional)" value="' + _ldcEsc(v.lost_note || '') + '" style="' + inp + ';margin-top:8px"' + dis + '></div>';
+  var next =
+    grid(3, '<div><label for="ld-f-nadate" style="' + lab + '">Date</label><input id="ld-f-nadate" type="date" value="' + _ldcEsc(v.next_action_date || '') + '" style="' + inp + '"' + dis + '></div>' +
+            '<div><label for="ld-f-natime" style="' + lab + '">Time</label><input id="ld-f-natime" type="time" value="' + _ldcEsc((v.next_action_time || '').slice(0, 5)) + '" style="' + inp + '"' + dis + ' title="Optional — without a time the reminder goes out at the company\'s reminder hour"></div><div></div>') +
+    '<label for="ld-f-nanote" style="' + lab + '">What to do</label><input id="ld-f-nanote" placeholder="Call back, site visit, send quote…" value="' + _ldcEsc(v.next_action_note || '') + '" style="' + inp + '"' + dis + '>';
+  var convBtns = l && canEdit && l.status === 'open' ? [
+      _ldCan('quote.create') ? '<button class="btn" style="height:46px;border:0;border-radius:8px;background:#2e7d32;color:#fff;font-weight:700;font-size:15px" onclick="ldConvert(\'' + l.id + '\',\'quote\')">Quote</button>' : '',
+      _ldCan('wo.create') ? '<button class="btn" style="height:46px;border:1px solid #2e7d32;border-radius:8px;background:#fff;color:#2e7d32;font-weight:700;font-size:15px" onclick="ldConvert(\'' + l.id + '\',\'wo\')">Work order</button>' : '',
+      !l.customer_id && _ldCan('cust.edit') ? '<button class="btn" style="height:46px;border:1px solid #2e7d32;border-radius:8px;background:#fff;color:#2e7d32;font-weight:700;font-size:15px" onclick="ldConvert(\'' + l.id + '\',\'customer\')">Customer</button>' : ''
+    ].filter(Boolean) : [];
+  var conv = convBtns.length ? '<section style="background:#e8f5e9;border:2px solid #81c784;border-radius:12px;padding:14px 16px;margin-bottom:14px">' +
+      '<h2 style="margin:0 0 4px;font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#2e7d32">Convert lead</h2>' +
+      '<p style="margin:0 0 10px;font-size:13px;color:#33691e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Saves the lead, then opens the new quote, work order or customer.</p>' +
+      '<div style="display:grid;grid-template-columns:repeat(' + convBtns.length + ',minmax(0,1fr));gap:10px">' + convBtns.join('') + '</div></section>' : '';
+  var types = [['call', 'Call'], ['email', 'Email'], ['text', 'Text'], ['meeting', 'Meeting'], ['note', 'Note']];
+  var act = l ? ((canEdit ? '<div style="background:#0f2f57;border-radius:12px;padding:14px;color:#fff;margin-bottom:14px">' +
+        '<h2 style="margin:0 0 10px;font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff">Log activity</h2>' +
+        '<input type="hidden" id="ld-a-type" value="call"><div role="group" aria-label="Activity type" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' +
+        types.map(function(t, i){ return '<button type="button" class="ld-a-pill" data-t="' + t[0] + '" aria-pressed="' + (i === 0) + '" onclick="ldPickActType(this)" style="height:34px;padding:0 13px;border-radius:999px;font-weight:700;font-size:13px;cursor:pointer;' + (i === 0 ? 'border:0;background:#ffb74d;color:#3e2200' : 'border:1px solid #4d6c94;background:transparent;color:#fff') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+        '<label for="ld-a-body" style="font-size:12px;font-weight:600;color:#c7d6ea;display:block;margin-bottom:4px">What happened?</label>' +
+        '<textarea id="ld-a-body" rows="3" placeholder="e.g. Spoke with them — wants a site walk next week" style="width:100%;box-sizing:border-box;border:0;border-radius:8px;padding:9px 11px;font-size:14px;resize:vertical;min-height:64px"></textarea>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px"><span style="font-size:12px;color:#c7d6ea">Stamped with date, time and your name.</span>' +
+        '<button type="button" onclick="ldAddActivity(\'' + l.id + '\')" style="height:38px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:#0f2f57;font-weight:800;cursor:pointer">+ Add</button></div></div>' : '') +
+      '<h2 style="margin:0 0 8px;font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#0f2f57">Timeline <span style="font-weight:600;color:#64748b;text-transform:none;letter-spacing:0;font-size:13px">· newest first</span></h2>' +
+      '<div id="ld-acts" style="font-size:13px;color:#90a4ae">Loading…</div>')
+    : '<div style="font-size:13px;color:#64748b;background:#f6f8fb;border-radius:12px;padding:14px">Calls, emails, meetings and notes can be logged once the lead is saved. Stage changes and hand-overs are recorded automatically.</div>';
+  var html = '<div class="modal-overlay open" id="modal-ld" style="z-index:12000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:1080px">' +
+    '<div style="padding:16px 20px 12px;border-bottom:1px solid #e2e8f0">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">' +
+          '<h3 style="margin:0;font-size:22px;color:#1f2933">' + (l ? _ldcEsc(l.title || l.company_name || 'Lead') : 'New lead') + '</h3>' +
+          (asgName ? '<span style="display:inline-flex;align-items:center;gap:7px;background:#eef2f7;border:1px solid #d5dde8;padding:4px 11px 4px 5px;border-radius:999px;font-size:13px;color:#334155"><span aria-hidden="true" style="width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(asgName)) + '</span>Assigned to <b>' + _ldcEsc(asgName) + '</b></span>' : '') +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+          (l ? '<div role="group" aria-label="Share this lead" style="display:flex;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden">' +
+            '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPrint(\'' + l.id + '\')">Print</button>' +
+            '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPdf(\'' + l.id + '\')">Save PDF</button>' +
+            (_ldCan('lead.edit') ? '<button type="button" style="' + hb + '" onclick="ldSheetEmail(\'' + l.id + '\')">Email</button>' : '') + '</div>' : '') +
+          (canEdit ? '<button data-save-main class="btn btn-primary" id="ld-f-save" onclick="ldSave(' + (l ? '\'' + l.id + '\'' : 'null') + ')">Save</button>' : '') +
+          '<button class="btn-icon" aria-label="Close" onclick="ldClose()">✕</button>' +
+        '</div></div>' +
+      '<div id="ld-stagebar" role="group" aria-label="Stage" style="display:flex;gap:4px;margin-top:12px;flex-wrap:wrap"></div>' +
     '</div>' +
-    '<div><div style="font-size:12px;font-weight:700;color:#5e35b1;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Activity</div>' +
-      (l ? ((canEdit ? '<div style="display:flex;gap:6px;margin-bottom:6px"><select id="ld-a-type" style="padding:6px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;width:auto;min-height:0">' +
-            [['call', '📞 Call'], ['email', '✉️ Email'], ['text', '💬 Text'], ['meeting', '🤝 Meeting'], ['note', '📝 Note']].map(function(t){ return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select>' +
-            '<button class="btn btn-outline btn-sm" onclick="ldAddActivity(\'' + l.id + '\')">Add</button></div>' +
-            '<textarea id="ld-a-body" rows="2" placeholder="What happened?" style="' + inp + '"></textarea>' : '') +
-          '<div id="ld-acts" style="margin-top:8px;max-height:420px;overflow-y:auto;font-size:12px;color:#90a4ae">Loading…</div>')
-        : '<div style="font-size:12px;color:#90a4ae">Calls, emails, meetings and notes can be logged once the lead is saved. Stage changes and hand-overs are recorded automatically.</div>') +
-    '</div></div>' +
-    '<div style="display:flex;justify-content:space-between;gap:8px;padding:12px 20px;border-top:1px solid #eceff1">' +
-      '<div>' + (l && canDelete ? '<button class="btn btn-outline btn-sm" style="color:#c62828;border-color:#ef9a9a" onclick="ldDelete(\'' + l.id + '\')">🗑 Delete lead</button>' : '') + '</div>' +
-      '<div style="display:flex;gap:8px"><button class="btn btn-ghost" onclick="ldClose()">' + (canEdit ? 'Cancel' : 'Close') + '</button>' +
-      (canEdit ? '<button data-save-main class="btn btn-primary" id="ld-f-save" onclick="ldSave(' + (l ? '\'' + l.id + '\'' : 'null') + ')">💾 Save lead</button>' : '') + '</div></div>' +
+    '<style>@media (max-width:760px){#modal-ld .ld-form-grid{grid-template-columns:1fr!important}}</style>' +
+    '<div class="modal-body ld-form-grid" style="display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:20px">' +
+    '<div>' +
+      _ldCard('Who', '#1565c0', '#f4f7fb', '#dde5ef', who) +
+      _ldCard('The deal', '#a15c00', '#fff8ec', '#f1dfbd', deal) +
+      _ldCard('Next step', '#6a3fb5', '#f5f0fb', '#e2d6f3', next) +
+      (l && _ldLinks(l).length ? '<div style="margin-bottom:12px"><div style="' + lab + '">Linked</div>' + _ldLinksHTML(l, false) + '</div>' : '') +
+      (l && _ldNeedsReason(l) ? '<div style="margin-bottom:12px;font-size:13px;font-weight:700;color:#e65100">⚠ Lost automatically' + (l.lost_note ? ' (' + _ldcEsc(l.lost_note) + ')' : '') + ' — pick why it was lost in The deal.</div>' : '') +
+      conv +
+      (l && canDelete ? '<button class="btn btn-outline btn-sm" style="color:#c62828;border-color:#ef9a9a" onclick="ldDelete(\'' + l.id + '\')">Delete lead</button>' : '') +
+    '</div>' +
+    '<div>' + act + '</div></div>' +
     '</div></div>';
   var w = document.createElement('div'); w.innerHTML = html; document.body.appendChild(w.firstChild);
   _ldFormFill(co, pipe, st0, v.source_id, v.lost_reason_id, l);
   if (l) ldLoadActivities(l.id);
+}
+// The stage bar mirrors the (hidden) stage select — one source of truth for ldSave.
+function _ldStageBar(){
+  var bar = document.getElementById('ld-stagebar'), sel = document.getElementById('ld-f-stage'); if (!bar || !sel) return;
+  var can = !sel.disabled;
+  bar.innerHTML = Array.prototype.map.call(sel.options, function(o){
+    var s = _ldStage(o.value) || {}, on = o.value === sel.value;
+    var col = on ? (s.kind === 'won' ? '#2e7d32' : s.kind === 'lost' ? '#c62828' : '#1565c0') : '#e3eaf3';
+    return '<button type="button" aria-pressed="' + on + '"' + (can ? ' onclick="ldPickStage(\'' + o.value + '\')"' : ' disabled') +
+      ' style="flex:1 1 90px;min-width:0;height:36px;border:0;border-radius:6px;background:' + col + ';color:' + (on ? '#fff' : '#475569') + ';font-weight:' + (on ? 700 : 600) + ';font-size:13px;cursor:' + (can ? 'pointer' : 'default') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _ldcEsc(s.label || o.text) + '</button>';
+  }).join('');
+}
+function ldPickStage(id){ var sel = document.getElementById('ld-f-stage'); if (!sel || sel.disabled) return; sel.value = id; ldFormStage(); }
+function ldPickActType(b){
+  document.querySelectorAll('#modal-ld .ld-a-pill').forEach(function(x){ var on = x === b; x.setAttribute('aria-pressed', on);
+    x.style.border = on ? '0' : '1px solid #4d6c94'; x.style.background = on ? '#ffb74d' : 'transparent'; x.style.color = on ? '#3e2200' : '#fff'; });
+  var h = document.getElementById('ld-a-type'); if (h) h.value = b.getAttribute('data-t');
+}
+// Convert lead: save the lead first (a refused save stops), then the existing create path.
+async function ldConvert(id, kind){
+  if (_ldCan('lead.edit')) { var ok = await ldSave(id, { keepOpen: true }); if (!ok) return; }
+  if (kind === 'quote') return ldCreateQuote(id);
+  if (kind === 'wo') return ldCreateWO(id);
+  return ldMakeCustomer(id);
 }
 function ldClose(){ var m = document.getElementById('modal-ld'); if (m) m.remove(); }
 
@@ -802,16 +858,17 @@ function _ldFormFill(co, pipe, stageId, sourceId, lostId, l){
 }
 function ldFormCo(co){ _ldFormFill(co, null, null, null, null); }
 function ldFormPipe(p){ var co = document.getElementById('ld-f-co').value; _ldFormFill(co, p, null, document.getElementById('ld-f-source').value, document.getElementById('ld-f-lost').value); }
-function ldFormStage(){ var s = _ldStage((document.getElementById('ld-f-stage') || {}).value); var w = document.getElementById('ld-f-lostwrap'); if (w) w.style.display = (s && s.kind === 'lost') ? '' : 'none'; }
+function ldFormStage(){ var s = _ldStage((document.getElementById('ld-f-stage') || {}).value); var w = document.getElementById('ld-f-lostwrap'); if (w) w.style.display = (s && s.kind === 'lost') ? '' : 'none'; _ldStageBar(); }
 
-async function ldSave(id){
+async function ldSave(id, opts){
+  opts = opts || {};
   var g = function(i){ var e = document.getElementById(i); return e ? e.value : ''; };
   var l = id ? _ld.leads.find(function(x){ return x.id === id; }) : null;
   var title = g('ld-f-title').trim(), company = g('ld-f-company').trim();
-  if (!title && !company) { _ldcToast('Give the lead a name or a prospect company.', 'error'); return; }
+  if (!title && !company) { _ldcToast('Give the lead a name or a prospect company.', 'error'); return false; }
   var stage = _ldStage(g('ld-f-stage')), co = g('ld-f-co');
-  if (!stage || stage.owner_co !== co) { _ldcToast('Pick a stage.', 'error'); return; }
-  if (stage.kind === 'lost' && !g('ld-f-lost')) { _ldcToast('Pick why the lead was lost.', 'error'); return; }
+  if (!stage || stage.owner_co !== co) { _ldcToast('Pick a stage.', 'error'); return false; }
+  if (stage.kind === 'lost' && !g('ld-f-lost')) { _ldcToast('Pick why the lead was lost.', 'error'); return false; }
   var num = function(x, lo, hi){ if (x === '' || x == null) return null; var n = Number(x); if (!isFinite(n)) return null; if (lo != null && n < lo) n = lo; if (hi != null && n > hi) n = hi; return n; };
   var row = {
     title: title, company_name: company || null, contact_name: g('ld-f-contact').trim() || null, contact_email: g('ld-f-email').trim() || null,
@@ -842,15 +899,16 @@ async function ldSave(id){
       _ldcToast('Lead saved');
     } else {
       if (wantAsg && wantAsg !== l.assigned_to) row.assigned_to = wantAsg;
-      var saved = await _ldUpdate(l.id, row); if (!saved) return;
+      var saved = await _ldUpdate(l.id, row); if (!saved) return false;
       if (row.assigned_to) {
         if (saved.assigned_to === row.assigned_to) {
           if (typeof auditLog === 'function') auditLog('lead_reassigned', 'lead', l.id, { old: { id: l.assigned_to, name: _ldPerson(l.assigned_to) }, new: { id: saved.assigned_to, name: _ldPerson(saved.assigned_to) }, note: 'Lead "' + (saved.title || saved.company_name) + '" reassigned from ' + (_ldPerson(l.assigned_to) || '?') + ' to ' + (_ldPerson(saved.assigned_to) || '?') });
         } else _ldcToast('Saved, but the assignment was kept — you do not have permission to reassign leads.', 'error');
       }
-      if (saved.assigned_to === row.assigned_to || !row.assigned_to) _ldcToast('Lead saved');
+      if ((saved.assigned_to === row.assigned_to || !row.assigned_to) && !opts.keepOpen) _ldcToast('Lead saved');
     }
-    ldClose(); _ldRedrawView();
+    if (!opts.keepOpen) ldClose(); _ldRedrawView();
+    return true;
   } finally { var b = document.getElementById('ld-f-save'); if (b) b.disabled = false; }
 }
 
@@ -868,18 +926,26 @@ async function ldDelete(id){
 
 // ── activity timeline ──
 var _LD_ACT_ICON = { call: '📞', email: '✉️', text: '💬', meeting: '🤝', note: '📝', stage_change: '➡️', assigned: '👤', converted: '✅', created: '✨' };
+// r510: each entry = a coloured type tag, when, and WHO (profile name; no person → the website form or ProBid itself).
+var _LD_ACT_TAG = { call: ['Call', '#ffb74d', '#3e2200'], email: ['Email', '#64b5f6', '#0d2b4a'], text: ['Text', '#4db6ac', '#00332e'],
+  meeting: ['Meeting', '#9575cd', '#fff'], note: ['Note', '#90a4ae', '#fff'], stage_change: ['Stage', '#e2e8f0', '#334155'],
+  assigned: ['Assigned', '#e2e8f0', '#334155'], converted: ['Converted', '#81c784', '#123d16'], created: ['Created', '#e2e8f0', '#334155'] };
+function _ldActWho(a, l){ if (a.actor) return _ldPerson(a.actor) || 'Someone'; return (l && l.inbound_meta) ? 'Website form' : 'ProBid'; }
+async function _ldActsFetch(leadId){ return _sb.from('lead_activities').select('*').eq('lead_id', leadId).order('occurred_at', { ascending: false }).limit(500); }
 async function ldLoadActivities(leadId){
   var el = document.getElementById('ld-acts'); if (!el) return;
-  var r = await _sb.from('lead_activities').select('*').eq('lead_id', leadId).order('occurred_at', { ascending: false }).limit(500);
+  var r = await _ldActsFetch(leadId);
   el = document.getElementById('ld-acts'); if (!el) return;
   if (r.error) { el.innerHTML = '<span style="color:#c62828">Could not load the history.</span>'; return; }
-  var rows = r.data || [];
+  var rows = r.data || [], l = _ld.leads.find(function(x){ return x.id === leadId; });
   if (!rows.length) { el.innerHTML = 'No activity yet.'; return; }
   el.innerHTML = rows.map(function(a){
-    var when = new Date(a.occurred_at);
-    return '<div style="border-left:3px solid ' + (['stage_change', 'assigned', 'created', 'converted'].indexOf(a.type) >= 0 ? '#cfd8dc' : '#7e57c2') + ';padding:4px 8px;margin-bottom:6px;color:#37474f">' +
-      '<div style="font-size:11px;color:#90a4ae">' + (_LD_ACT_ICON[a.type] || '•') + ' ' + _ldcEsc(when.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + (a.actor ? ' · ' + _ldcEsc(_ldPerson(a.actor)) : '') + '</div>' +
-      '<div style="white-space:pre-wrap">' + _ldcEsc(a.body || '') + '</div></div>';
+    var when = new Date(a.occurred_at), t = _LD_ACT_TAG[a.type] || [a.type || 'Entry', '#e2e8f0', '#334155'];
+    return '<div style="border-left:3px solid ' + t[1] + ';padding:4px 0 4px 11px;margin-bottom:12px;color:#1f2933">' +
+      '<div style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+        '<span style="background:' + t[1] + ';color:' + t[2] + ';font-weight:700;padding:1px 8px;border-radius:999px">' + _ldcEsc(t[0]) + '</span>' +
+        _ldcEsc(when.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + ' · <b style="color:#1f2933">' + _ldcEsc(_ldActWho(a, l)) + '</b></div>' +
+      '<div style="white-space:pre-wrap;font-size:14px;line-height:1.45;margin-top:2px">' + _ldcEsc(a.body || '') + '</div></div>';
   }).join('');
 }
 async function ldAddActivity(leadId){
@@ -890,6 +956,137 @@ async function ldAddActivity(leadId){
   document.getElementById('ld-a-body').value = '';
   var l = _ld.leads.find(function(x){ return x.id === leadId; }); if (l) l.last_activity_at = new Date().toISOString();
   ldLoadActivities(leadId);
+}
+
+// ============================================================
+// r510 — LEAD SHEET (Joe 12/17, design E). One page: the letterhead of the lead's company from Settings (same as
+// proposals — _brandFor), who printed it and when, WHO / THE DEAL / NEXT STEP, the timeline. Print, Save PDF and Email
+// all use this one builder. Internal paper, never for the customer.
+// ============================================================
+function _ldSheetHTML(l, acts){
+  var b = (typeof _brandFor === 'function') ? _brandFor({ brand: l.owner_co }) : { cname: coShortName(l.owner_co) };
+  var e = _ldcEsc, st = _ldStage(l.stage_id) || {}, me = (typeof _currentUser !== 'undefined' && _currentUser) ? _currentUser.full_name : '';
+  var now = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  var dash = function(x){ return (x == null || x === '') ? '—' : e(x); };
+  var row = function(k, v){ return '<span style="color:#64748b">' + k + '</span><span>' + v + '</span>'; };
+  var h2 = function(t, c){ return '<h2 style="margin:0 0 8px;font-size:14px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:' + c + '">' + t + '</h2>'; };
+  var na = l.next_action_date ? '<b>' + e(_ldDateLbl(l.next_action_date)) + (l.next_action_time ? ' ' + e(_ldTimeLbl(l.next_action_time)) : '') + '</b>' + (l.next_action_note ? ' — ' + e(l.next_action_note) : '') : (l.next_action_note ? e(l.next_action_note) : '—');
+  var tl = (acts || []).map(function(a){
+    var t = _LD_ACT_TAG[a.type] || [a.type || 'Entry'];
+    return '<tr data-pb-keep><td style="padding:7px 8px 7px 0;border-bottom:1px solid #e2e8f0;color:#475569;white-space:nowrap;vertical-align:top">' + e(new Date(a.occurred_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</td>' +
+      '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;vertical-align:top">' + e(t[0]) + '</td>' +
+      '<td style="padding:7px 0 7px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top"><b>' + e(_ldActWho(a, l)) + '</b> — <span style="white-space:pre-wrap">' + e(a.body || '') + '</span></td></tr>';
+  }).join('') || '<tr><td colspan="3" style="padding:8px 0;color:#64748b">No activity yet.</td></tr>';
+  return '<div class="ld-sheet" style="width:704px;box-sizing:border-box;padding:8px 4px;font-family:Inter,Arial,Helvetica,sans-serif;color:#1f2933;font-size:13px;background:#fff">' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:3px solid #0f2f57;padding-bottom:12px">' +
+      '<div><div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#64748b">Lead sheet</div>' +
+        '<div style="margin-top:4px;font-size:19px;font-weight:700">' + e(l.title || l.company_name || 'Lead') + '</div>' +
+        '<div style="margin-top:5px;color:#475569">Stage <b>' + e(st.label || '') + '</b> · Assigned to <b>' + e(_ldPerson(l.assigned_to) || '—') + '</b></div></div>' +
+      '<div style="text-align:right;font-size:11px;color:#475569;line-height:1.5">' +
+        (b.logoDataUrl ? '<img src="' + b.logoDataUrl + '" alt="" style="max-width:230px;max-height:48px;display:inline-block">' : '') +
+        '<div><b style="color:#1f2933">' + e(b.cname || '') + '</b>' + (b.caddr ? '<br>' + e(b.caddr) : '') +
+        '<br>' + [b.cphone, b.cemail, b.cweb].filter(Boolean).map(e).join(' · ') + '</div>' +
+        '<div style="color:#94a3b8">Printed ' + e(now) + (me ? ' by ' + e(me) : '') + '</div></div></div>' +
+    '<div data-pb-keep style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px">' +
+      '<div style="background:#f4f7fb;border-radius:10px;padding:12px 14px">' + h2('Who', '#1565c0') +
+        '<div style="line-height:1.7"><b>' + dash(l.company_name) + '</b><br>' + dash(l.contact_name) + '<br>' + dash(l.contact_email) + '<br>' + dash(l.contact_phone) +
+        '<br><span style="color:#64748b">Site address: </span>' + dash(l.site_address) + '</div></div>' +
+      '<div style="background:#fff8ec;border-radius:10px;padding:12px 14px">' + h2('The deal', '#a15c00') +
+        '<div style="display:grid;grid-template-columns:110px 1fr;row-gap:3px">' +
+          row('Source', dash(_ldLabel(_ld.sources, l.source_id))) + row('Interest', dash(l.service_interest)) + row('Est. value', _ldMoney(l.est_value) || '—') +
+          row('Chance to win', l.probability != null && l.probability !== '' ? e(l.probability) + '%' : '—') + row('Expected close', l.expected_close ? e(_ldDateLbl(l.expected_close)) : '—') +
+          row('Pipeline', dash(_ldLabel(_ld.pipes, l.pipeline_id))) + '</div></div></div>' +
+    '<div data-pb-keep style="background:#f5f0fb;border-radius:10px;padding:12px 14px;margin-top:14px">' + h2('Next step', '#6a3fb5') + '<div>' + na + '</div></div>' +
+    '<hr style="width:85%;margin:16px auto;border:0;border-top:2px solid #cbd5e1">' +
+    h2('Timeline', '#0f2f57') +
+    '<table style="width:100%;border-collapse:collapse;border-top:1px solid #cbd5e1">' + tl + '</table>' +
+    '<div style="margin-top:18px;font-size:10px;color:#94a3b8">Internal — not for the customer</div>' +
+  '</div>';
+}
+async function _ldSheetData(id){
+  var l = _ld.leads.find(function(x){ return x.id === id; }); if (!l) { _ldcToast('Lead not found.', 'error'); return null; }
+  var r = await _ldActsFetch(id); if (r.error) { _ldcToast('Could not load the timeline: ' + (r.error.message || 'error'), 'error'); return null; }
+  return { l: l, acts: r.data || [] };
+}
+function _ldSheetName(l){ var b = (typeof _brandFor === 'function') ? _brandFor({ brand: l.owner_co }) : {}; return ((b.cabbr || coShortName(l.owner_co) || '') + ' Lead - ' + (l.title || l.company_name || 'lead')).replace(/[\\/:*?"<>|]+/g, ' ').trim(); }
+async function ldSheetPrint(id){
+  var w = window.open('', '_blank'); if (!w) { _ldcToast('Allow pop-ups to print.', 'error'); return; }
+  var d = await _ldSheetData(id); if (!d) { w.close(); return; }
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + _ldcEsc(_ldSheetName(d.l)) + '</title>' +
+    '<style>@page{size:letter;margin:0.5in}body{margin:0}tr{break-inside:avoid}[data-pb-keep]{break-inside:avoid}</style></head><body>' + _ldSheetHTML(d.l, d.acts) + '</body></html>');
+  w.document.close(); w.focus(); setTimeout(function(){ try { w.print(); } catch(e){} }, 400);
+}
+async function _ldSheetPdf(d){
+  if (typeof _pdfFromDiv !== 'function' || typeof html2canvas === 'undefined') { _ldcToast('The PDF maker is still loading — try again in a moment.', 'error'); return null; }
+  var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff';
+  host.innerHTML = _ldSheetHTML(d.l, d.acts); document.body.appendChild(host);
+  try { return await _pdfFromDiv(host.firstChild, { footer: _ldSheetName(d.l), blocks: 'tr,[data-pb-keep]' }); } finally { host.remove(); }
+}
+async function ldSheetPdf(id){
+  var d = await _ldSheetData(id); if (!d) return;
+  _ldcToast('Making the PDF…', 'info');
+  var pdf = await _ldSheetPdf(d); if (!pdf) return;
+  pdf.save(_ldSheetName(d.l) + '.pdf');
+}
+// Email: a review window first (To / CC / subject / message), then the sheet goes as a PDF through the server
+// (send-mail purpose 'lead' = lead.edit). Sent as the company's alert sender; replies go to the person who sent it.
+function ldSheetEmail(id){
+  var l = _ld.leads.find(function(x){ return x.id === id; }); if (!l) return;
+  if (!_ldCan('lead.edit')) { _ldcToast('Emailing a lead needs "Create & Edit Leads".', 'error'); return; }
+  var me = (typeof _currentUser !== 'undefined' && _currentUser) ? _currentUser.full_name : '';
+  var o = document.getElementById('modal-ld-mail'); if (o) o.remove();
+  var inp = 'width:100%;height:40px;padding:0 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box';
+  var lab = 'font-size:12px;font-weight:600;color:#475569;display:block;margin:10px 0 4px';
+  var h = '<div class="modal-overlay open" id="modal-ld-mail" style="z-index:12100" data-no-backdrop-close="1"><div class="modal-box" style="max-width:560px">' +
+    '<div class="modal-head"><h3>Email lead sheet</h3><button class="btn-icon" aria-label="Close" onclick="document.getElementById(\'modal-ld-mail\').remove()">✕</button></div>' +
+    '<div class="modal-body">' +
+      '<label for="ldm-to" style="' + lab + ';margin-top:0">To</label><input id="ldm-to" style="' + inp + '" placeholder="name@company.com" data-email-lookup="1">' +
+      '<label for="ldm-cc" style="' + lab + '">CC</label><input id="ldm-cc" style="' + inp + '" data-email-lookup="1">' +
+      '<label for="ldm-subj" style="' + lab + '">Subject</label><input id="ldm-subj" style="' + inp + '" value="' + _ldcEsc('Lead: ' + (l.title || l.company_name || '')) + '">' +
+      '<label for="ldm-msg" style="' + lab + '">Message</label><textarea id="ldm-msg" rows="4" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:9px 11px;font-size:14px">' + _ldcEsc('Lead sheet attached.' + (me ? '\n\n— ' + me : '')) + '</textarea>' +
+      '<div style="font-size:12px;color:#64748b;margin-top:8px">Attached: ' + _ldcEsc(_ldSheetName(l)) + '.pdf · internal — not for the customer. Replies come back to you.</div>' +
+    '</div>' +
+    '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #eceff1">' +
+      '<button class="btn btn-ghost" onclick="document.getElementById(\'modal-ld-mail\').remove()">Cancel</button>' +
+      '<button class="btn btn-primary" id="ldm-send" onclick="ldSheetEmailSend(\'' + l.id + '\')">Send</button></div></div></div>';
+  var w = document.createElement('div'); w.innerHTML = h; document.body.appendChild(w.firstChild);
+  if (typeof attachEmailLookup === 'function') { try { attachEmailLookup(document.getElementById('ldm-to')); attachEmailLookup(document.getElementById('ldm-cc')); } catch(e){} }
+  setTimeout(function(){ var t = document.getElementById('ldm-to'); if (t) t.focus(); }, 50);
+}
+async function ldSheetEmailSend(id){
+  var split = function(v){ return String(v || '').split(/[,;\s]+/).map(function(x){ return x.trim(); }).filter(Boolean); };
+  var to = split((document.getElementById('ldm-to') || {}).value), cc = split((document.getElementById('ldm-cc') || {}).value);
+  var subj = ((document.getElementById('ldm-subj') || {}).value || '').trim(), msg = ((document.getElementById('ldm-msg') || {}).value || '').trim();
+  var re = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+  if (!to.length) { _ldcToast('Add at least one recipient.', 'error'); return; }
+  var bad = to.concat(cc).filter(function(x){ return !re.test(x); }); if (bad.length) { _ldcToast('Check this email address: ' + bad[0], 'error'); return; }
+  if (typeof confirmRecipients === 'function') { var rc = await confirmRecipients(to, cc); if (!rc) return; to = rc.to; cc = rc.cc; }
+  var mc = (typeof mailCfg === 'function') ? mailCfg() : {}; if (mc.missing) { _ldcToast(mc.missing, 'error'); return; }
+  var s = (typeof DB !== 'undefined' && DB.settings) ? DB.settings : {};
+  var btn = document.getElementById('ldm-send'); if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try {
+    var d = await _ldSheetData(id); if (!d) return;
+    var pdf = await _ldSheetPdf(d); if (!pdf) return;
+    var fd = new FormData();
+    var b = (typeof _brandFor === 'function') ? _brandFor({ brand: d.l.owner_co }) : {};
+    fd.append('from', String(s.notifFrom || '').trim() || ((b.cabbr || b.cname || coShortName(d.l.owner_co)) + ' ProBid <notifications@' + mc.domain + '>'));
+    fd.append('to', to.join(','));
+    if (cc.length) fd.append('cc', cc.join(','));
+    var meEmail = (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.email) || '';
+    if (meEmail) fd.append('h:Reply-To', meEmail);
+    fd.append('subject', subj || ('Lead: ' + (d.l.title || d.l.company_name || '')));
+    fd.append('text', msg || 'Lead sheet attached.');
+    fd.append('html', '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;white-space:pre-wrap">' + _ldcEsc(msg || 'Lead sheet attached.') + '</div>');
+    fd.append('attachment', pdf.output('blob'), _ldSheetName(d.l) + '.pdf');
+    fd.append('o:tracking-clicks', 'no'); fd.append('v:probid_type', 'lead'); fd.append('v:probid_id', String(id));
+    var res = await mgSend(fd, 'lead'); var j = await res.json().catch(function(){ return {}; });
+    if (!res.ok) { _ldcToast('Not sent: ' + (j.message || ('status ' + res.status)), 'error'); return; }
+    await _sb.from('lead_activities').insert({ lead_id: id, type: 'email', body: 'Lead sheet emailed to ' + to.join(', ') + (cc.length ? ' (cc ' + cc.join(', ') + ')' : '') });
+    var m = document.getElementById('modal-ld-mail'); if (m) m.remove();
+    _ldcToast('Lead sheet emailed to ' + to.join(', '));
+    ldLoadActivities(id);
+  } catch(e){ _ldcToast('Not sent: ' + ((e && e.message) || e), 'error'); }
+  finally { var bt = document.getElementById('ldm-send'); if (bt) { bt.disabled = false; bt.textContent = 'Send'; } }
 }
 
 // r382: a lead reminder (bell or email link #/open/lead/<id>) opens that lead once the board has loaded.

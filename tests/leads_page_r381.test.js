@@ -138,7 +138,7 @@ eval(leads.replace(/^var (_ldc?\w*|_LD\w+|_LDC\w+) =/gm, 'global.$1 ='));
   ok('delete is a soft delete (update of deleted_at), never a hard delete', /from\('leads'\)\.update\(\{ deleted_at:/.test(leads) && !/from\('leads'\)\.delete\(/.test(leads));
 
   // activity: only manual types offered; blank refused
-  ok('the activity form offers only call / email / text / meeting / note', /\[\['call', '📞 Call'\], \['email', '✉️ Email'\], \['text', '💬 Text'\], \['meeting', '🤝 Meeting'\], \['note', '📝 Note'\]\]/.test(leads));
+  ok('the activity form offers only call / email / text / meeting / note', /\[\['call', 'Call'\], \['email', 'Email'\], \['text', 'Text'\], \['meeting', 'Meeting'\], \['note', 'Note'\]\]/.test(leads));
   els['ld-a-type'] = { value: 'call' }; els['ld-a-body'] = { value: '   ' }; toasts = []; calls = [];
   await ldAddActivity('L1');
   ok('a blank activity is refused before anything is sent', calls.length === 0 && /Write what happened/.test(toasts[0].m));

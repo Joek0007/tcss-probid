@@ -23,7 +23,7 @@ ok('no match → none (a new customer is made as before)', ids({ company_name:'Z
 
 // 2. lead actions gated
 ok('Create quote / Create work order / Make customer only for people who can finish them',
-   /_ldCan\('quote\.create'\) \? '<button[^']*ldCreateQuote/.test(leads) && /_ldCan\('wo\.create'\) \? '<button[^']*ldCreateWO/.test(leads) && /!l\.customer_id && _ldCan\('cust\.edit'\) \?/.test(leads));
+   /_ldCan\('quote\.create'\) \? '<button[^']*ldConvert\(\\''[\s\S]{0,40}'quote/.test(leads) && /_ldCan\('wo\.create'\) \? '<button[^']*ldConvert\(\\''[\s\S]{0,40}'wo/.test(leads) && /!l\.customer_id && _ldCan\('cust\.edit'\) \?/.test(leads));
 
 // 3. dashboard tiles
 const need = (re, key) => { const m = html.match(re); return m && m[0].indexOf('data-needs-perm="' + key + '"') >= 0; };
