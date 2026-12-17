@@ -17,7 +17,7 @@ const run = (inv, co, opts) => { ctx.__a = [inv, co, opts]; return vm.runInConte
 const co = { cname: 'Coastal Cabling LLC.', caddr: '9 Dock St, Port, NC 28400', cphone: '555-0200', cemail: 'office@coastal.test' };
 const inv = { id: 'i1', num: 'INV-1', date: '2026-12-01', due: '2026-12-31', terms: 'Net 30', billName: 'Cust', job: { address: '1 Site Rd' },
   items: [{ desc: 'A', qty: 1, unitPrice: 10 }, { desc: 'B', qty: 2, unitPrice: 5 }], subtotal: 20, taxAmt: 0, total: 20 };
-const h = run(inv, co, {});
+inv.notes = 'Installed 12 drops.'; const h = run(inv, co, {});
 
 // 1) no app style leaks: every <td>/<th> sets its own border + padding
 const cells = h.match(/<t[dh][\s>][^>]*>/g) || [];
@@ -42,4 +42,7 @@ const P2 = s => { c2.__s = s; return vm.runInContext('_pushErrPlain(__s)', c2); 
 ok(P2('customer Acme Inc: duplicate key value violates unique constraint "customers_account_number_uidx"') === 'customer Acme Inc (its account # is already used by another customer)', 'account # clash said in plain words, with the customer\'s name');
 ok(P2('contact Bob: insert or update on table "contacts" violates foreign key constraint "contacts_customer_id_fkey"') === 'contact Bob (its customer is not saved yet)', 'contact waiting on its customer said in plain words');
 ok(/could not be saved to the cloud — kept locally and will retry: ' \+ _pushErrors\.slice\(0,3\)\.map\(_pushErrPlain\)/.test(A), 'the warning toast names up to 3 items and why');
+// r519 (Joe): "Work Performed" heading; navy edges on the header cells (no light seams)
+ok(/>Work Performed<\/div>/.test(h) && !/>Notes<\/div>/.test(h), 'r519: the notes box is headed "Work Performed"');
+ok(/<th style="border:1px solid #1b3a63;padding:7px 10px;/.test(h), 'r519: header cells have navy edges (no seams)');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

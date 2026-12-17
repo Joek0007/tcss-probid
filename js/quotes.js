@@ -5110,7 +5110,7 @@ function invDocHTML(inv, co, opts){
     : '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px"><tr>'
       + '<td width="50%" style="vertical-align:top;padding:0 10px 0 0;border:0">'+box('Bill to', billBody)+'</td><td width="50%" style="padding:0;border:0"></td></tr></table>';
 
-  var th = 'border:0;padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#ffffff;background:'+INK;
+  var th = 'border:1px solid '+INK+';padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#ffffff;background:'+INK;
   var shown = items.filter(function(li){ return li && !(li.isComment && !li.desc); });
   var rows = shown.map(function(li, i){
     var bg = i % 2 ? 'background:#fafbfc;' : '', bb = 'border-top:0;border-left:0;border-right:0;' + (i === shown.length-1 ? 'border-bottom:0;' : 'border-bottom:1px solid #e3e7ee;');
@@ -5145,7 +5145,7 @@ function invDocHTML(inv, co, opts){
       + '<tbody>'+rows+'</tbody></table>'
     + '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:16px"><tr>'
       + '<td style="vertical-align:top;padding:0 24px 0 0;border:0;font-size:12px;line-height:1.5;color:#3a4352">'
-        + (hasNotes ? '<div style="'+lbl+';margin-bottom:4px">Notes</div>'+notesHTML : '') + '</td>'
+        + (hasNotes ? '<div style="'+lbl+';margin-bottom:4px">Work Performed</div>'+notesHTML : '') + '</td>'   // r519 (Joe 12/17): "Work Performed", not "Notes"
       + '<td style="vertical-align:top;width:280px;padding:0;border:0"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'+tot+'</table></td>'
     + '</tr></table>'
     // r518 (Joe 12/17): a short footer - one small remit line; "Thank you for your business." centered at the very
