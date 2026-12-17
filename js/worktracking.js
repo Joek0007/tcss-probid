@@ -6597,14 +6597,12 @@ function submitTimeOffRequest() {
   if (end && end < start) { showToast('The end date is before the start date','error'); return; }
   var _minH = (typeof payrollCfg==='function') ? payrollCfg().minLeaveHours : 2;   // r332: setting (TCSS 2 h), was hard-coded 4
   if (hours!==null && (isNaN(hours) || hours < _minH)) { showToast('Minimum '+_minH+' hours per request (or leave Hours blank for full days)','error'); return; }
-  // r499: the same person asking for the same days again (Dawn + Pretend Tech sent 12/28–12/29 twice, and both of Dawn's got approved)
-  var _w = (typeof window!=='undefined') ? window : {};
-  var _skipDup = _w._torSkipDup === true; _w._torSkipDup = false;
-  var _dupT = (_skipDup || typeof _torOverlaps!=='function') ? [] : _torOverlaps({ id:'', techName:name, startDate:start, endDate:end||start }, ['pending','approved']);
+  // r499/r500: the same person asking for the same days again is REFUSED (Joe 12/16 — Dawn asked for 12/28–12/29 three times,
+  // Pretend Tech four times, and two of Dawn's got approved). The office changes or cancels the existing request instead.
+  // The database refuses it too (trg_time_off_no_dup), so a second phone or an old tab can't slip one through.
+  var _dupT = (typeof _torOverlaps!=='function') ? [] : _torOverlaps({ id:'', techName:name, startDate:start, endDate:end||start }, ['pending','approved']);
   if (_dupT.length) {
-    var _dupMsg = name+' already has '+_dupT.map(function(x){ return _torSpan(x); }).join(', ')+' for these dates. Send another request anyway?';
-    var _again = function(ok){ if (ok) { _w._torSkipDup = true; submitTimeOffRequest(); } };
-    if (typeof showConfirm==='function') showConfirm(_dupMsg,{title:'Already asked for these days',okLabel:'Send anyway'}).then(_again); else _again(true);
+    showToast(name+' already has '+_dupT.map(function(x){ return _torSpan(x); }).join(', ')+'. Ask the office to change or cancel it instead of sending another.','error',9000);
     return;
   }
   if (!DB.timeOffRequests) DB.timeOffRequests=[];
@@ -6624,11 +6622,16 @@ function submitTimeOffRequest() {
   saveDB();
   // per-row cloud sync (upsert the single new request immediately)
   if (typeof _sb!=='undefined' && _sb && typeof _timeOffToRow==='function') {
-    try { _sb.from('time_off_requests').upsert(_timeOffToRow(_newTor), { onConflict:'id' }).then(function(r){ if(r&&r.error){ console.warn('[TimeOff push]',r.error.message); showToast('Time off request was NOT saved to the cloud: '+r.error.message,'error',8000); } else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', _newTor); }); } catch(e){}
+    try { _sb.from('time_off_requests').upsert(_timeOffToRow(_newTor), { onConflict:'id' }).then(function(r){ if(r&&r.error){ console.warn('[TimeOff push]',r.error.message); showToast('Time off request was NOT saved to the cloud: '+r.error.message,'error',9000);
+        if (/already asked/i.test(r.error.message||'')) {   // r500: the database refused a repeat — take it back off this device too
+          DB.timeOffRequests = (DB.timeOffRequests||[]).filter(function(x){ return x.id!==_newTor.id; }); saveDB();
+          try{ renderTimeOffTab(); if (typeof renderFieldTimeOffList==='function') renderFieldTimeOffList(); }catch(e){}
+        } } else if (typeof _officeMarkSynced==='function') _officeMarkSynced('time_off_requests', _newTor); }); } catch(e){}
   }
   closeModal('modal-time-off');
   renderTimeOffTab();
-  showToast('Time off request submitted — pending approval','success');
+  try{ if (typeof renderFieldTimeOffList==='function') renderFieldTimeOffList(); }catch(e){}   // r500: the request shows on the Time Clock page at once
+  showToast('Time off request sent — it shows below as ⏳ Pending','success');
 }
 
 // r499: other requests by the same person whose dates overlap this one (statuses given)

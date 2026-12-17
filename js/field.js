@@ -1508,22 +1508,7 @@ function renderFieldPage(){
       return '<div onclick="openWOForTech(\''+escHtml(j.id)+'\')" title="Open this work order to enter its Field Log" style="display:flex;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid #f5f5f5;cursor:pointer;border-radius:8px"><div><div style="font-weight:700;font-size:13px">'+_fieldJobTitleHtml(j)+'</div><div style="font-size:11px;color:#90a4ae">'+escHtml(j.customer||'')+(j.address?' · '+escHtml(j.address):'')+' · '+(ha?'<span style="color:#2e7d32">📍 Anchor set</span>':'<span style="color:#90a4ae">No anchor yet</span>')+'</div></div><div style="display:flex;align-items:center;gap:8px"><span class="status-badge '+(j.status==='In Progress'?'s-inprogress':'s-pending')+'" style="font-size:10px">'+escHtml(j.status)+'</span><span style="color:#90a4ae;font-size:18px;font-weight:700">›</span></div></div>';}).join('');}
   }
 
-  // Show recent time off requests for this tech
-  var toffEl = document.getElementById('field-timeoff-status');
-  if (toffEl) {
-    var myName = _currentUser ? _currentUser.full_name : '';
-    var recent = (DB.timeOffRequests||[]).filter(function(r){ return r.techName===myName; }).slice(-3).reverse();
-    toffEl.innerHTML = recent.length
-      ? recent.map(function(r){
-          var color = r.status==='approved'?'#2e7d32':r.status==='denied'?'#c62828':'#e65100';
-          var label = r.status==='approved'?'✓ Approved':r.status==='denied'?'✗ Denied':'⏳ Pending';
-          return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:12px;border-bottom:1px solid #f5f5f5">'+
-            '<span>'+escHtml(r.startDate)+(r.endDate&&r.endDate!==r.startDate?' — '+escHtml(r.endDate):'')+'</span>'+
-            '<span style="color:'+color+';font-weight:700">'+label+'</span>'+
-          '</div>';
-        }).join('')
-      : '';
-  }
+  try{ renderFieldTimeOffList(); }catch(e){}   // r500: one function, also called right after a request is sent
 
   // Vehicle-issue report card — show only to roles allowed to report
   var viCard = document.getElementById('field-vehicle-issue-card');
@@ -1556,6 +1541,24 @@ function _saveFieldSettingsOld(){
 function scheduleEodReminder(){clearInterval(window._eodInterval);window._eodInterval=setInterval(function(){if(_clockState.status==='out'){clearInterval(window._eodInterval);return;}var now=new Date(),_eo=String(((typeof payrollCfg==='function')?payrollCfg().eodReminder:'16:45')||'16:45').split(':'),_eh=parseInt(_eo[0],10),_em=parseInt(_eo[1],10)||0;if(isNaN(_eh)){_eh=16;_em=45;}if(now.getHours()*60+now.getMinutes()>=_eh*60+_em){if(!_eodReminderShown){_eodReminderShown=true;showEodReminder();}}},60000);}
 function showEodReminder(){if(document.getElementById('eod-reminder'))return;var div=document.createElement('div');div.id='eod-reminder';div.className='eod-reminder';var btn=_clockState.status==='onsite'?'<button class="eod-clock-out-btn" onclick="doLeaveOnSite()">Leave Site</button>':_clockState.status==='returning'?'<button class="eod-clock-out-btn" onclick="doArriveBack()">End Day</button>':'<button class="eod-clock-out-btn" onclick="doArriveBack()">Clock Out</button>';div.innerHTML='<div class="eod-reminder-text">⏰ It\'s the end of the day — don\'t forget to clock out!</div>'+btn+'<button onclick="hideEodReminder()" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0 4px">×</button>';document.body.appendChild(div);}
 function hideEodReminder(){var el=document.getElementById('eod-reminder');if(el)el.remove();}
+
+// r500: the person's own time-off requests on the Time Clock page — newest first, pending included, redrawn the moment one is sent
+// (before: only on a page redraw, so a sent request didn't appear and people sent it again — prod: Dawn ×3, Pretend Tech ×4).
+function renderFieldTimeOffList(){
+  var toffEl = document.getElementById('field-timeoff-status'); if (!toffEl) return;
+  var myName = String((_currentUser && _currentUser.full_name) || '').trim().toLowerCase();
+  var mine = (DB.timeOffRequests||[]).filter(function(r){ return r && !r.deleted && String(r.techName||'').trim().toLowerCase()===myName; })
+    .sort(function(a,b){ return String(b.id).localeCompare(String(a.id)); }).slice(0,4);
+  toffEl.innerHTML = mine.map(function(r){
+    var st = r.status;
+    var color = st==='approved'?'#2e7d32':st==='denied'?'#c62828':st==='cancelled'?'#546e7a':'#e65100';
+    var label = st==='approved'?'✓ Approved':st==='denied'?'✗ Denied':st==='cancelled'?'Cancelled':'⏳ Pending';
+    return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:12px;border-bottom:1px solid #f5f5f5">'+
+      '<span>'+escHtml(r.startDate)+(r.endDate&&r.endDate!==r.startDate?' — '+escHtml(r.endDate):'')+'</span>'+
+      '<span style="color:'+color+';font-weight:700">'+label+'</span></div>';
+  }).join('');
+}
+window.renderFieldTimeOffList = renderFieldTimeOffList;
 
 // TIMESHEET TABS
 function switchTsTab(tab) {

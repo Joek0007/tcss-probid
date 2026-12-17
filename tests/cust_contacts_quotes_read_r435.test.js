@@ -30,6 +30,6 @@ ok('a tech downloads customers + contacts (the database returns only his jobs\')
 ok('for a tech, an empty answer is real (old copies are not kept)', /cCloudComplete = custs\.length > 0 \|\| !_custAll/.test(auth) && /ctCloudComplete = conts\.length > 0 \|\| !_custAll/.test(auth));
 ok('the device keeps a tech\'s job customers (r433 list allows page.workorders)', /view: \['cust\.view', 'cust\.edit', 'page\.workorders'\]/.test(auth) && /\[\]\.concat\(g\.view\)\.some/.test(auth));
 ok('crew-clock day records limited to yesterday…today', /d >= _ydayIso && d <= _todayIso/.test(auth));
-ok('build r435 everywhere', /APP_BUILD = 'v9 · r(43[5-9]|4[4-9]\d)'/.test(html) && /SHELL_VERSION = 'r(43[5-9]|4[4-9]\d)'/.test(sw) && /js\/auth\.js\?v=r(43[5-9]|4[4-9]\d)/.test(html));
+ok('build r435 everywhere', /APP_BUILD = 'v9 · r(43[5-9]|4[4-9]\d|[5-9]\d\d)'/.test(html) && /SHELL_VERSION = 'r(43[5-9]|4[4-9]\d|[5-9]\d\d)'/.test(sw) && /js\/auth\.js\?v=r(43[5-9]|4[4-9]\d|[5-9]\d\d)/.test(html));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -62,6 +62,6 @@ ok('refused inventory row is not re-sent while unchanged', inv.api._rowDirty('in
 ok('…and is tried again once it changes', inv.api._rowDirty('inventory', 'i1', Object.assign({}, row, { qty: 9 })) === true);
 ok('inventory + contracts pass the row hash to the memory', /'inventory', inv, _rowHash\(_invMRow\)\)/.test(auth) && /'contracts', ctr, _rowHash\(_ctrRow\)\)/.test(auth));
 
-ok('build r434 everywhere', /APP_BUILD = 'v9 · r(43[4-9]|4[4-9]\d)'/.test(html) && /SHELL_VERSION = 'r(43[4-9]|4[4-9]\d)'/.test(sw) && /js\/auth\.js\?v=r(43[4-9]|4[4-9]\d)/.test(html));
+ok('build r434 everywhere', /APP_BUILD = 'v9 · r(43[4-9]|4[4-9]\d|[5-9]\d\d)'/.test(html) && /SHELL_VERSION = 'r(43[4-9]|4[4-9]\d|[5-9]\d\d)'/.test(sw) && /js\/auth\.js\?v=r(43[4-9]|4[4-9]\d|[5-9]\d\d)/.test(html));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

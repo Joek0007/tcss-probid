@@ -31,7 +31,7 @@ ok('"Deny as duplicate" turns the approval into a denial with a reason', /status
 // --- submit warns on duplicates (in-app dialog, never a native one) ---
 var sub = slice(wt, 'submitTimeOffRequest');
 ok('submit checks pending + approved requests for the same days', /_torOverlaps\(\{ id:'', techName:name/.test(sub) && /\['pending','approved'\]/.test(sub));
-ok('the duplicate question is the in-app showConfirm', /showConfirm\(_dupMsg/.test(sub) && !/[^.\w]confirm\(/.test(sub.replace(/showConfirm/g,'')));
+ok('a repeat is refused with a message (r500 — no "send anyway"), never a native dialog', /_dupT\.length\) \{[\s\S]{0,260}showToast\([\s\S]{0,200}return;/.test(sub) && !/Send anyway/.test(sub) && !/[^.\w]confirm\(/.test(sub));
 
 // --- badge ---
 var els = {}; global.document = { getElementById: function(id){ return els[id] || (els[id] = { innerHTML:'' }); } };

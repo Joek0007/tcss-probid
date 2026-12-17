@@ -6,5 +6,5 @@ ok(/inp\.focus\(\)/.test(s)&&/setSelectionRange\(n, n\)/.test(s),'focus + caret 
 ok(/function addCommentRow\(\)[\s\S]{0,260}_focusCommentInput\(_c\._id\)/.test(s),'+ Comment focuses the new box');
 ok(/e\.key !== 'Enter'/.test(s)&&/_commentDone\(t\.getAttribute/.test(s),'Enter finishes a comment box');
 ok(/_liCommentEnterWired/.test(s),'Enter listener wired once');
-ok(/SHELL_VERSION = 'r4[5-9][0-9]'/.test(fs.readFileSync(__dirname+'/../sw.js','utf8')),'sw bumped');
+ok(/SHELL_VERSION = 'r(4[5-9][0-9]|[5-9][0-9][0-9])'/.test(fs.readFileSync(__dirname+'/../sw.js','utf8')),'sw bumped');
 console.log(`comment_line_focus_enter_r458: ${pass} passed, ${fail} failed`); if(fail) process.exit(1);

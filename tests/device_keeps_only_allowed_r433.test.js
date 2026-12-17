@@ -83,6 +83,6 @@ ok('nothing unsent → the device copy is cleared before signing out', /\} else 
 ok('clearing removes the main copy + both backup snapshots and blocks a late re-save', /localStorage\.removeItem\(DB_KEY\)/.test(so) && /BACKUP_LASTGOOD_KEY, BACKUP_DAILY_KEY/.test(so) && /idbDel\(_bkKey\(b\)\)/.test(so) && /__probidNoPersist = true/.test(so));
 ok('the persist step honours the block', /if \(window\.__probidNoPersist\) \{ _persistPending = false; return; \}/.test(core) && /function idbDel\(key\)/.test(core));
 
-ok('build r433 everywhere', /APP_BUILD = 'v9 · r(43[3-9]|4[4-9]\d)'/.test(html) && /SHELL_VERSION = 'r(43[3-9]|4[4-9]\d)'/.test(sw) && /js\/auth\.js\?v=r(43[3-9]|4[4-9]\d)/.test(html) && /js\/core\.js\?v=r(43[3-9]|4[4-9]\d)/.test(html));
+ok('build r433 everywhere', /APP_BUILD = 'v9 · r(43[3-9]|4[4-9]\d|[5-9]\d\d)'/.test(html) && /SHELL_VERSION = 'r(43[3-9]|4[4-9]\d|[5-9]\d\d)'/.test(sw) && /js\/auth\.js\?v=r(43[3-9]|4[4-9]\d|[5-9]\d\d)/.test(html) && /js\/core\.js\?v=r(43[3-9]|4[4-9]\d|[5-9]\d\d)/.test(html));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

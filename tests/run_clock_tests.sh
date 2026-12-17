@@ -211,3 +211,4 @@ echo "── r496 ──"; node tests/clock_leave_card_r496.test.js
 echo "── r497 ──"; node tests/send_keys_off_devices_r497.test.js
 echo "── r498 ──"; node tests/approval_only_before_out_r498.test.js
 echo "── r499 needs your attention: time-off duplicates + badge + bells, old not-clocked-in alert retired, one list with pluggable sources ──"; node tests/needs_attention_r499.test.js
+echo "── r500 time off: a repeat request is refused (app + database), a sent request shows on the Time Clock at once ──"; node tests/time_off_no_repeat_r500.test.js
