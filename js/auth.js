@@ -2862,7 +2862,12 @@ async function _syncAllFromCloudImpl(silent) {
     if (typeof _collectionsPerRow==='function' && _collectionsPerRow() && window.CollectionsDB) {
       for (var _ck=0; _ck<_COLLECTION_KEYS.length; _ck++){
         var _cname = _COLLECTION_KEYS[_ck];
-        try { DB[_cname] = await CollectionsDB.load(_cname); window.__collBaselines[_cname] = (DB[_cname]||[]).map(function(x){ return String(x && x.id); }); }
+        try {
+          var _collCloud = (typeof CollectionsDB.loadKeepingNew==='function') ? await CollectionsDB.loadKeepingNew(_cname, DB[_cname]||[]) : await CollectionsDB.load(_cname);   // r505: keep never-sent new items
+          DB[_cname] = _collCloud;
+          // baseline = what the cloud confirmed (a kept new item is not in it, so it is never "retired" before it is sent)
+          window.__collBaselines[_cname] = Object.keys(CollectionsDB._hashes[_cname]||{});
+        }
         catch(e){ errors.push('collectionsdb load '+_cname+': '+(e&&e.message)); }
       }
     }

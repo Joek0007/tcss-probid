@@ -14,10 +14,11 @@ function q(table){
   const api = {
     select(){ st.op = st.op || 'select'; return api; },
     eq(k, v){ st.f[k] = v; return api; },
+    in(k, v){ st.f[k + '_in'] = v; return api; },   // r505: the cloud check for never-confirmed items
     upsert(row){ st.op = 'upsert'; st.row = row; return api; },
     update(row){ st.op = 'update'; st.row = row; return api; },
     then(res){ calls.push(st.op + ':' + (st.row && st.row.item_id || st.f.item_id || st.f.collection || ''));
-      if (st.op === 'select') return res({ data: store[st.f.collection] || [], error:null });
+      if (st.op === 'select') { var rows = store[st.f.collection] || []; if (st.f.item_id_in) rows = rows.filter(function(r){ return st.f.item_id_in.indexOf(r.item_id) >= 0; }); return res({ data: rows, error:null }); }
       return res(refuse ? { error:{ message:'permission denied' } } : { error:null }); }
   };
   return api;
@@ -40,7 +41,7 @@ const C = window.CollectionsDB;
   ok('…and after it is confirmed, nothing again', calls.length === 0);
   items.push({ id:'p3', week:'2026-12-07', total:8 });
   calls.length = 0; await C.syncArray('payrollLog', items, ['p1','p2']);
-  ok('a new item (no baseline) is sent', calls.length === 1 && calls[0] === 'upsert:p3');
+  ok('a new item (no baseline) is checked against the cloud, then sent', calls.filter(c => !/^select/.test(c)).length === 1 && calls.indexOf('upsert:p3') >= 0);
   const key = JSON.stringify(Object.keys(C._hashes.payrollLog).sort());
   calls.length = 0; await C.syncArray('payrollLog', items.filter(x => x.id !== 'p1'), ['p1','p2','p3']);
   ok('a removed item is retired (update is_active=false) and its baseline dropped', calls.length === 1 && calls[0] === 'update:p1' && !C._hashes.payrollLog.p1 && key.includes('p1'));
