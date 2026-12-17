@@ -52,7 +52,7 @@ function run(state, opts){
   ok('every state offers the Time Clock page', /goPage\('field'\)/.test(run({ status: 'out' }, {}).html));
   ok('closed work order → nothing', run({ status: 'out' }, { locked: true }).html === '');
   ok('no "Clock In / Out" permission → nothing', run({ status: 'out' }, { noClock: true }).html === '');
-  ok('Start Day can carry the job to travel to (and ignores an onclick event)', /async function doStartDay\(afterJob\)/.test(field) && /if \(afterJob && \(typeof afterJob !== 'object' \|\| !afterJob\.id\)\) afterJob = null;/.test(field) && /if \(afterJob && typeof _beginTravel === 'function'\) _beginTravel\(afterJob\.id, afterJob\.name\);/.test(field));
+  ok('Start Day can carry the job to travel to (and ignores an onclick event)', /async function doStartDay\(afterJob(, startAt)?\)/.test(field) && /if \(afterJob && \(typeof afterJob !== 'object' \|\| !afterJob\.id\)\) afterJob = null;/.test(field) && /if \(afterJob && typeof _beginTravel === 'function'\) _beginTravel\(afterJob\.id, afterJob\.name\);/.test(field));
   ok('the open work order follows every clock change', /function updateClockUI\(\)\{\s*try \{ if \(typeof _woClockRender === 'function'\) _woClockRender\(\); \}/.test(field) && /_woClockRender\(\);   \/\/ r440/.test(wo));
 
   console.log(`\n${pass} passed, ${fail} failed`);

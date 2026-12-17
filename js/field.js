@@ -214,8 +214,10 @@ function logTimeEvent(type,lat,lng,acc,note,atIso){   // r502: atIso = the momen
 }
 
 // PHASE 0 — START OF DAY (GPS required, must be at office/hotel)
-async function doStartDay(afterJob) {   // r440: afterJob {id,name} = "Start my day & go to this job" from a work order
+async function doStartDay(afterJob, startAt) {   // r440: afterJob {id,name} = "Start my day & go to this job" from a work order
   if (afterJob && (typeof afterJob !== 'object' || !afterJob.id)) afterJob = null;   // an onclick event is not a job
+  // r504: startAt = the time the person says they really started (they forgot to clock in) — today, earlier than now
+  if (!(startAt instanceof Date) || isNaN(startAt) || startAt > new Date() || _localDateStr(startAt) !== _localDateStr(new Date())) startAt = null;
   // r412 (Dawn): someone already has this person on the clock (crew clock) — starting their own day too would count twice.
   var _ts = (typeof _findOpenTeamShift==='function' && _currentUser) ? _findOpenTeamShift(_currentUser.full_name) : null;
   if (_ts && !(await showConfirm((_ts.addedBy||'A teammate')+' already has you on the clock since '+_tcFmt12(_ts.startTime)+'. Starting your own day too would count the same time twice.\n\nStart your own day anyway?', { title:'You\'re already on the clock', okLabel:'Start my own day anyway', cancelLabel:'Cancel' }))) return;
@@ -234,13 +236,13 @@ async function doStartDay(afterJob) {   // r440: afterJob {id,name} = "Start my 
         else { showGeoAlert('⚠️ You appear to be '+dist+' ft from the office. Proceeding — flagged for review.'); }
       } else { clearGeoAlert(); }
     }
-    var now = new Date();
+    var now = startAt || new Date();
     _clockState.status = 'at_homebase';
     _clockState.dayStart = now;
     _clockState.homebaseStart = now;
     _clockState.gpsLat = lat; _clockState.gpsLng = lng; _clockState.gpsAccuracy = acc;
     _clockState.todayEvents.push({type:'day_start', time:now, lat:lat, lng:lng, label:'Started Day at Base'});
-    await logTimeEvent('day_start', lat, lng, acc);
+    await logTimeEvent('day_start', lat, lng, acc, startAt ? ('Forgot to clock in — start time given by '+((_currentUser&&_currentUser.full_name)||'')) : '', now.toISOString());
     _ensureClockDayEntry();   // r43: open the day's itemized timesheet line now (base/office)
     updateClockUI(); startClockTimer();
     showToast('Day started — select a job and start travel when ready', 'success');
@@ -873,7 +875,7 @@ function _ensureClockDayEntry(){
       userId:     _currentUser.id || null,
       date:       _clockDayDate(),
       entryType:  isOffice ? 'office' : 'work',
-      startTime:  _hhmm(now),
+      startTime:  _hhmm((_clockState.dayStart && _clockState.dayStart < now && _localDateStr(new Date(_clockState.dayStart))===_localDateStr(now)) ? new Date(_clockState.dayStart) : now),   // r504: a late-entered start
       endTime:    '',
       totalHours: 0, totalMins: 0,
       isPaid:     true,
@@ -3978,6 +3980,15 @@ function clockReqSubmit(){
   var m=document.getElementById('clockreq-modal'); if (m) m.remove();
   showToast('Sent — the office will check it ✓','success');
   try{ if (typeof updateClockUI==='function') updateClockUI(); }catch(e){}
+  // r504: forgot to clock in TODAY and still not clocked in → start the clock from that time now, so the day has an end later
+  // (12/10 and 12/15 requests had a start and nothing after it — the office could not approve them without guessing).
+  if (kind==='in' && date===getTodayISO() && _clockState && _clockState.status==='out' && start){
+    var _p=start.split(':'), _at=new Date(); _at.setHours(+_p[0], +_p[1], 0, 0);
+    if (_at < new Date()){
+      showConfirm('Start your clock now from '+_tcFmt12(start)+'? Then tap End Day when you finish — the office still checks the start time.', { title:'Start your day', okLabel:'Start from '+_tcFmt12(start), cancelLabel:'Not now' })
+        .then(function(ok){ if (ok) doStartDay(null, _at); });
+    }
+  }
 }
 async function clockReqCancel(id){
   var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
@@ -3990,12 +4001,105 @@ async function clockReqCancel(id){
   try{ renderClockExceptions(); }catch(e){}
 }
 
-// Office: approve = the normal "+ Add Time Entry" window filled in; saving it marks the request approved (saveManualTimeEntry hook)
-function clockReqApprove(id){
+// r504 (Joe 12/16: "I answered those" — none saved): approving used to open the Add Time Entry window with only the start
+// filled in (a forgot-to-clock-in request has no end time), and nothing was approved until someone typed an end time and
+// pressed Save — every approval stopped at that window. Now one step: the end time is worked out from the person's own clock
+// when there is one, the window shows both times, and Approve saves the entry, waits for the server, then marks the request.
+function _crClockStart(name, date){
+  var nl=_crNameL(name), first=null;
+  (DB.timeEntries||[]).forEach(function(e){
+    if (!e || e.deleted || e.date!==date || _crNameL(e.techName)!==nl || !_isClockEntry(e) || !e.startTime) return;
+    if (e.endTime && !(e.startTime < e.endTime)) return;   // a zero-length line doesn't count
+    if (!first || e.startTime < first) first=e.startTime;
+  });
+  return first;
+}
+async function clockReqApprove(id){
   var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
   if (!r || r.status!=='pending'){ showToast('That request was already handled','warning'); return; }
   if (!_crCanDecide()){ showToast('Approving needs "Edit Time Corrections"','error'); return; }
   if (_crMine(r) && !(_currentUser && _currentUser.role==='owner')){ showToast('Someone else approves your own request','error'); return; }
+  if (r.kind==='out') return _clockReqApproveWindow(r);   // a forgotten clock-out: the person answers it themselves now (r502); the office corrects in the window
+  if (typeof _dayEditBlockMsg==='function'){ var b=_dayEditBlockMsg(r.techName, r.date); if (b){ showToast(b,'error',7000); return; } }
+  var start=r.start||'', end=r.end||'', cs=_crClockStart(r.techName, r.date), note='';
+  if (r.kind==='in' && cs){
+    if (start && cs<=start){
+      if (!(await showConfirm(r.techName+'’s clock that day already starts at '+_tcFmt12(cs)+' — nothing to add. Mark the request approved?', { title:'Approve request', okLabel:'Approve', cancelLabel:'Cancel' }))) return;
+      return _crSetDecision(r, 'approved', '');
+    }
+    end=cs; note='until their clock-in at '+_tcFmt12(cs);
+  }
+  var got = await _crApproveDialog(r, start, end, note);
+  if (!got){ showToast('Not approved — the request is still waiting','warning'); return; }
+  await _crAddEntryAndApprove(r, got.start, got.end);
+}
+function _crApproveDialog(r, start, end, note){
+  return new Promise(function(resolve){
+    var old=document.getElementById('cr-approve-modal'); if (old) old.remove();
+    var ov=document.createElement('div'); ov.id='cr-approve-modal'; ov.className='modal-overlay open';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100200;display:flex;align-items:center;justify-content:center;padding:16px';
+    var inp='flex:1;min-width:110px;padding:8px;border:1px solid #b0bec5;border-radius:8px;font-size:15px';
+    ov.innerHTML='<div class="modal-box" style="background:#fff;border-radius:12px;max-width:440px;width:100%;padding:18px 18px 14px;box-shadow:0 8px 30px rgba(0,0,0,.3)">'+
+      '<div style="font-size:18px;font-weight:700;margin-bottom:6px">✓ Approve '+escHtml(r.techName)+'’s request</div>'+
+      '<div style="font-size:14px;color:#37474f;line-height:1.45;margin-bottom:10px">'+escHtml(CLOCKREQ_KINDS[r.kind]||r.kind)+' on <b>'+escHtml(_crFmtDate(r.date))+'</b> — “'+escHtml(r.reason||'')+'”.<br>This adds the time below to their timesheet.'+(note?' <span style="color:#607d8b">(end = '+escHtml(note)+')</span>':'')+'</div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px"><label style="font-size:13px;color:#546e7a">From</label><input type="time" id="cra-start" value="'+escHtml(start)+'" style="'+inp+'"><label style="font-size:13px;color:#546e7a">to</label><input type="time" id="cra-end" value="'+escHtml(end)+'" style="'+inp+'"></div>'+
+      (end?'':'<div style="font-size:13px;color:#8d6e00;margin-bottom:4px">They never clocked in that day — enter the time they stopped.</div>')+
+      '<div id="cra-err" style="color:#c62828;font-size:13px;min-height:18px;margin-bottom:6px"></div>'+
+      '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn btn-outline" id="cra-cancel">Cancel</button><button type="button" class="btn btn-success" id="cra-ok">✓ Approve</button></div></div>';
+    document.body.appendChild(ov);
+    function done(v){ try{ ov.remove(); }catch(e){} resolve(v); }
+    ov.querySelector('#cra-cancel').onclick=function(){ done(null); };
+    ov.querySelector('#cra-ok').onclick=function(){
+      var a=ov.querySelector('#cra-start').value, z=ov.querySelector('#cra-end').value, err=ov.querySelector('#cra-err');
+      if (!a || !z){ err.textContent='Both times are needed.'; return; }
+      if (z<=a){ err.textContent='The end time is before the start time.'; return; }
+      var ov2=(typeof _teOverlap==='function') ? _teOverlap(r.techName, r.date, a, z, '') : null;
+      if (ov2){ err.textContent=r.techName+' already has time from '+_tcFmt12(ov2.startTime)+' to '+(ov2.endTime?_tcFmt12(ov2.endTime):'now')+' that day.'; return; }
+      done({ start:a, end:z });
+    };
+  });
+}
+async function _crAddEntryAndApprove(r, start, end){
+  var who=_currentUser?_currentUser.full_name:'Unknown', now=new Date().toISOString();
+  var sm=parseInt(start.split(':')[0],10)*60+parseInt(start.split(':')[1],10), em=parseInt(end.split(':')[0],10)*60+parseInt(end.split(':')[1],10);
+  var entry={
+    id:'te-'+Date.now()+'-'+Math.random().toString(36).slice(2,5), techName:r.techName, date:r.date, entryType:'work',
+    startTime:start, endTime:end, totalMins:em-sm, totalHours:Math.round((em-sm)/60*100)/100, isPaid:true,
+    woId:r.woId||null, jobId:null, woLabel:r.woLabel||'Office / General',
+    notes:'Forgot to clock — '+(r.reason||'')+' (request from '+r.techName+', approved by '+who+')',
+    isManual:true, addedBy:who, addedAt:now, auditTrail:[{ action:'created', by:who, at:now, note:'clock request '+r.id }]
+  };
+  // the server first — a refusal must not leave the request looking approved
+  if (typeof _sb!=='undefined' && _sb && typeof _timeEntryToRow==='function'){
+    var res=await _sb.from('time_entries').upsert(_timeEntryToRow(entry), {onConflict:'id'}).select('id');
+    if (res && res.error){ showToast('Not approved — '+(res.error.message||'the server refused the time'),'error',9000); return false; }
+  }
+  if (!DB.timeEntries) DB.timeEntries=[];
+  DB.timeEntries.push(entry); entry._synced=true;
+  if (typeof auditTimeEntry==='function') auditTimeEntry('added', entry.id, r.techName, r.date+' work (clock request approved)');
+  if (typeof _rebuildDaySummary==='function') { try{ _rebuildDaySummary(r.techName, r.date); }catch(e){} }
+  await _crSetDecision(r, 'approved', entry.id);
+  try{ if (typeof loadTimesheets==='function') loadTimesheets(); }catch(e){}
+  return true;
+}
+// One place that decides a request and sends it now (not left for the background save).
+async function _crSetDecision(r, status, entryId){
+  r.status=status; r.decidedBy=_currentUser?_currentUser.full_name:''; r.decidedAt=new Date().toISOString(); if (entryId!=null) r.entryId=entryId;
+  saveDB();
+  var ok=true;
+  if (typeof _sb!=='undefined' && _sb){
+    try{
+      var res=await _sb.from('app_collections').update({ data:r, updated_at:new Date().toISOString() }).eq('collection','clockRequests').eq('item_id', r.id).select('item_id');
+      if (res && res.error){ ok=false; showToast('Saved here but not on the server yet — '+res.error.message,'warning',9000); }
+    }catch(e){ ok=false; }
+  }
+  if (ok) showToast(status==='approved' ? 'Request approved — '+r.techName+' gets a bell' : 'Request '+status,'success');
+  try{ renderClockExceptions(true); }catch(e){}
+  try{ if (typeof attnRender==='function') attnRender(true); }catch(e){}
+  return ok;
+}
+// The old window path, kept for a forgotten clock-OUT request (start comes from their clock; the office fixes it there)
+function _clockReqApproveWindow(r){
   openAddTimeEntry(r.techName, r.date, r.woId||null);
   if (!document.getElementById('modal-time-entry') || !document.getElementById('modal-time-entry').classList.contains('open')) return;   // blocked (permission / sealed day) — toast already shown
   window._crApproving = r.id;
@@ -4022,10 +4126,8 @@ async function clockReqDeny(id){
   var why = await showPrompt('Deny request', 'Tell '+r.techName+' why (they see this):', { placeholder:'e.g. no work that day — call me', okLabel:'Deny' });
   if (why===null) return;
   why=String(why).trim(); if (!why){ showToast('Give a short reason','error'); return; }
-  r.status='denied'; r.denyReason=why; r.decidedBy=_currentUser?_currentUser.full_name:''; r.decidedAt=new Date().toISOString();
-  saveDB();
-  showToast('Request denied — '+r.techName+' gets a bell','success');
-  try{ renderClockExceptions(); }catch(e){}
+  r.denyReason=why;
+  await _crSetDecision(r, 'denied', null);   // r504: sent now, not left for the background save
 }
 
 // Timesheets → ⚠ Exceptions: last 7 days. Office (Edit Time Corrections / View All Timesheets) sees everyone; a tech sees

@@ -24,7 +24,7 @@ ok('never approve your own (owner excepted)', /Someone else approves your own re
 ok('approve opens the normal manual entry window filled in', /openAddTimeEntry\(r\.techName, r\.date, r\.woId\|\|null\);/.test(f) && /set\('te-start', r\.start\); set\('te-end', r\.end\);/.test(f));
 ok('saving that entry marks the request approved (new entries only)', /if \(!editId && window\._crApproving && typeof _crMarkApproved==='function'\) _crMarkApproved\(/.test(f));
 ok('opening the entry window any other way clears the approval link', (f.match(/window\._crApproving = null;/g) || []).length >= 2);
-ok('deny asks the reason the person will see', /showPrompt\('Deny request', 'Tell '\+r\.techName\+' why \(they see this\):'/.test(f) && /r\.status='denied'; r\.denyReason=why;/.test(f));
+ok('deny asks the reason the person will see', /showPrompt\('Deny request', 'Tell '\+r\.techName\+' why \(they see this\):'/.test(f) && /r\.denyReason=why;\s*\n\s*await _crSetDecision\(r, 'denied', null\);/.test(f));   // r504: sent at once
 
 // exceptions
 ok('Flags tab renamed ⚠ Exceptions with a count', /switchTsTab\('flags'\)">⚠ Exceptions<span id="ts-exc-badge"><\/span>/.test(ix));
