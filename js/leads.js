@@ -1060,6 +1060,7 @@ async function ldSheetEmail(id){
     '<div class="modal-body">' +
       '<label for="ldm-to" style="' + lab + ';margin-top:0">To</label><input id="ldm-to" style="' + inp + '" placeholder="name@company.com" data-email-lookup="1">' +
       '<label for="ldm-cc" style="' + lab + '">CC</label><input id="ldm-cc" style="' + inp + '" data-email-lookup="1">' +
+      '<div style="margin-top:10px"></div>' + (typeof bccRowHTML === 'function' ? bccRowHTML('ldm-bcc', 'font-size:12px;font-weight:600;color:#475569;display:block;margin:0 0 4px', 'flex:1;min-width:0;height:40px;padding:0 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box') : '') +   // r515
       '<label for="ldm-subj" style="' + lab + '">Subject</label><input id="ldm-subj" style="' + inp + '" value="' + _ldcEsc('Lead: ' + (l.title || l.company_name || '')) + '">' +
       '<label for="ldm-msg" style="' + lab + '">Message</label><textarea id="ldm-msg" rows="4" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:9px 11px;font-size:14px">' + _ldcEsc('Lead sheet attached.' + (me ? '\n\n— ' + me : '')) + '</textarea>' +
       '<div style="font-size:12px;color:#64748b;margin-top:8px">Attached: ' + _ldcEsc(_ldSheetName(l)) + '.pdf · internal — not for the customer. Replies come back to you.</div>' +
@@ -1068,17 +1069,17 @@ async function ldSheetEmail(id){
       '<button class="btn btn-ghost" onclick="document.getElementById(\'modal-ld-mail\').remove()">Cancel</button>' +
       '<button class="btn btn-primary" id="ldm-send" onclick="ldSheetEmailSend(\'' + l.id + '\')">Send</button></div></div></div>';
   var w = document.createElement('div'); w.innerHTML = h; document.body.appendChild(w.firstChild);
-  if (typeof attachEmailLookup === 'function') { try { attachEmailLookup(document.getElementById('ldm-to')); attachEmailLookup(document.getElementById('ldm-cc')); } catch(e){} }
+  if (typeof attachEmailLookup === 'function') { try { attachEmailLookup(document.getElementById('ldm-to')); attachEmailLookup(document.getElementById('ldm-cc')); attachEmailLookup(document.getElementById('ldm-bcc')); } catch(e){} }
   setTimeout(function(){ var t = document.getElementById('ldm-to'); if (t) t.focus(); }, 50);
 }
 async function ldSheetEmailSend(id){
   var split = function(v){ return String(v || '').split(/[,;\s]+/).map(function(x){ return x.trim(); }).filter(Boolean); };
-  var to = split((document.getElementById('ldm-to') || {}).value), cc = split((document.getElementById('ldm-cc') || {}).value);
+  var to = split((document.getElementById('ldm-to') || {}).value), cc = split((document.getElementById('ldm-cc') || {}).value), bcc = split((document.getElementById('ldm-bcc') || {}).value);   // r515
   var subj = ((document.getElementById('ldm-subj') || {}).value || '').trim(), msg = ((document.getElementById('ldm-msg') || {}).value || '').trim();
   var re = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   if (!to.length) { _ldcToast('Add at least one recipient.', 'error'); return; }
-  var bad = to.concat(cc).filter(function(x){ return !re.test(x); }); if (bad.length) { _ldcToast('Check this email address: ' + bad[0], 'error'); return; }
-  if (typeof confirmRecipients === 'function') { var rc = await confirmRecipients(to, cc); if (!rc) return; to = rc.to; cc = rc.cc; }
+  var bad = to.concat(cc, bcc).filter(function(x){ return !re.test(x); }); if (bad.length) { _ldcToast('Check this email address: ' + bad[0], 'error'); return; }
+  if (typeof confirmRecipients === 'function') { var rc = await confirmRecipients(to, cc, bcc); if (!rc) return; to = rc.to; cc = rc.cc; bcc = rc.bcc || bcc; }
   var mc = (typeof mailCfg === 'function') ? mailCfg() : {}; if (mc.missing) { _ldcToast(mc.missing, 'error'); return; }
   var s = (typeof DB !== 'undefined' && DB.settings) ? DB.settings : {};
   var btn = document.getElementById('ldm-send'); if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
@@ -1090,6 +1091,7 @@ async function ldSheetEmailSend(id){
     fd.append('from', String(s.notifFrom || '').trim() || ((b.cabbr || b.cname || coShortName(d.l.owner_co)) + ' ProBid <notifications@' + mc.domain + '>'));
     fd.append('to', to.join(','));
     if (cc.length) fd.append('cc', cc.join(','));
+    if (bcc.length) fd.append('bcc', bcc.join(','));   // r515
     var meEmail = (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.email) || '';
     if (meEmail) fd.append('h:Reply-To', meEmail);
     fd.append('subject', subj || ('Lead: ' + (d.l.title || d.l.company_name || '')));

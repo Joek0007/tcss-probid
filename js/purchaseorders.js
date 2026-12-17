@@ -1638,6 +1638,7 @@ function openPOEmailDialog(po){
         (toEmail?'':'<div style="font-size:12px;color:#c62828;margin-bottom:8px">No email is on file for this vendor — enter one below.</div>')+
         _poEmailField('To','pe-to',escHtml(toEmail),'vendor@example.com')+
         _poEmailField('CC (optional)','pe-cc','','name@example.com')+
+        (typeof bccRowHTML==='function' ? bccRowHTML('pe-bcc','font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;display:block;margin-bottom:4px','flex:1;min-width:0;padding:9px;border:1px solid #e0e7ef;border-radius:6px;font-size:14px;box-sizing:border-box') : '')+   // r515
         _poEmailField('Subject','pe-subject',escHtml(subject),'')+
         '<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;display:block;margin-bottom:4px">Message (optional)</label>'+
           '<textarea id="pe-msg" rows="4" placeholder="Add a note to the vendor — appears at the top of the email." style="width:100%;padding:9px;border:1px solid #e0e7ef;border-radius:6px;font-size:14px;box-sizing:border-box;resize:vertical"></textarea></div>'+
@@ -1664,13 +1665,13 @@ async function _sendPOEmailNow(modalId){
   var hidePricing=(function(){ var c=document.getElementById('pe-withprice'); return c?!c.checked:false; })();  // (r148)
   var splitEmails=function(x){ return (x||'').split(/[;,]/).map(function(e){return e.trim();}).filter(Boolean); };
   var validEmail=function(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); };
-  var toList=splitEmails(toRaw), ccList=splitEmails(ccRaw);
+  var toList=splitEmails(toRaw), ccList=splitEmails(ccRaw), bccList=splitEmails(g('pe-bcc'));   // r515
   if(!toList.length){ showToast('Enter at least one recipient email','error'); return; }
   var bad=toList.concat(ccList).filter(function(e){ return !validEmail(e); });
   if(bad.length){ showToast('Check this email address: '+bad[0],'error',5000); return; }
   if(typeof confirmRecipients==='function'){   // r358: typo check (e.g. tss.com vs tcss.com) before anything is sent
-    var _rc=await confirmRecipients(toList, ccList); if(!_rc) return;
-    toList=_rc.to; ccList=_rc.cc;
+    var _rc=await confirmRecipients(toList, ccList, bccList); if(!_rc) return;
+    toList=_rc.to; ccList=_rc.cc; bccList=_rc.bcc||bccList;
     var _pt=document.getElementById('pe-to'), _pc=document.getElementById('pe-cc');
     if(_pt) _pt.value=toList.join(', '); if(_pc) _pc.value=ccList.join(', ');
     toRaw=toList.join(','); ccRaw=ccList.join(',');
@@ -1691,6 +1692,7 @@ async function _sendPOEmailNow(modalId){
       fd.append('from', s.mgFrom || ((s.cname||'Purchasing')+' Purchasing <purchasing@'+mgDomain+'>'));
       fd.append('to', toList.join(','));
       if(ccList.length) fd.append('cc', ccList.join(','));
+      if(bccList.length) fd.append('bcc', bccList.join(','));   // r515
       var poReply=s.poReplyTo||s.cemail||s.uemail||'';   // (r137) PO replies go to the configured PO contact
       if(poReply) fd.append('h:Reply-To', poReply);
       fd.append('subject', subject);

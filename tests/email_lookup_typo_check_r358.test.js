@@ -53,7 +53,7 @@ eval('global.confirmRecipients = async ' + grab('confirmRecipients').replace(/^f
   r = await confirmRecipients(['dawnb@tcss.com'], ['chrisj@alscan.com']);
   ok('clean addresses go straight through without a question', !asked && r.to[0] === 'dawnb@tcss.com');
 
-  ok('proposal, invoice and PO send all run the check before sending', (quotes.match(/await confirmRecipients\(toList, ccList(, bccList)?\)/g) || []).length === 2 && /await confirmRecipients\(toList, ccList\)/.test(po));
+  ok('proposal, invoice and PO send all run the check before sending', (quotes.match(/await confirmRecipients\(toList, ccList(, bccList)?\)/g) || []).length === 2 && /await confirmRecipients\(toList, ccList(, bccList)?\)/.test(po));
   ok('the four To/CC boxes + the PO boxes carry the lookup', ['eq-to','eq-cc','ei-to','ei-cc'].every(i => html.includes('id="' + i + '" type="text" data-email-lookup')) && /id==='pe-to'\|\|id==='pe-cc'\) \? ' data-email-lookup/.test(po));
   ok('the list lines up under the box at any Text Size (divides by the body zoom)', /left:'\+\(r\.left\/z\)\+'px;top:'\+\(\(r\.bottom\+2\)\/z\)/.test(core));
   ok('no native dialogs in the new module', !/[^.\w](confirm|alert|prompt)\(/.test(core.slice(core.indexOf('r358 — EMAIL ADDRESS BOOK'), core.indexOf('_wireEmailLookup);')).replace(/\/\/.*$/gm,'')));

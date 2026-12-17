@@ -3890,14 +3890,14 @@ async function createWOInvoice() {
     taxAmt:taxAmt,
     taxRate:taxRate,
     // r314: notes print on the invoice → show BILLED hours only (actual time is kept in laborActualHrs).
-    notes:'Labor: '+totalHrs.toFixed(2)+' hrs @ $'+rate+'/hr'+'\n'+
-          (expAmt>0?'Expenses: $'+expAmt.toFixed(2)+'\n':'')+
+    // r515 (Dawn 12/17): no "Labor: … @ $…/hr" line on the customer's invoice — hours + rate are in the line items.
+    notes:(expAmt>0?'Expenses: $'+expAmt.toFixed(2)+'\n':'')+
           (parts.length?'Parts: '+parts.map(function(p){return p.name;}).join(', ')+'\n':'')+
           ((typeof htmlToPlain==='function') ? htmlToPlain(wo.workPerformed||'') : (wo.workPerformed||'')),   // r344: no '&nbsp;' in notes
     items:[]
   };
   // Add labor as invoice item
-  if(totalHrs>0) inv.items.push({_id:'woi-l',desc:'Labor ('+totalHrs.toFixed(2)+' hrs @ $'+rate+'/hr)',cat:'Labor',qty:totalHrs,unit:'hr',mc:rate,lh:0});
+  if(totalHrs>0) inv.items.push({_id:'woi-l',desc:'Labor ('+totalHrs.toFixed(2)+' hrs)',cat:'Labor',qty:totalHrs,unit:'hr',mc:rate,lh:0});
   // Add expenses as items
   expenses.forEach(function(e){ inv.items.push({_id:'woi-e-'+e.id,desc:escHtml(e.category||'Expense')+(e.description?' — '+e.description:''),cat:'Expense',qty:1,unit:'EA',mc:e.amount,lh:0}); });
   // Wave 1c: add billable parts as line items priced cost + markup. Each carries cost + _part so the

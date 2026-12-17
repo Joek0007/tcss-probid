@@ -221,3 +221,4 @@ echo "── r507 time off never approved into a processed / locked day ──";
 echo "── r510 lead window redesign + lead sheet ──"; node tests/lead_window_r510.test.js
 echo "── r511 lead sheet: PDF libs load + save-first ──"; node tests/lead_sheet_r511.test.js
 echo "── r513 weak-signal clock-in ──"; node tests/weak_signal_clock_r513.test.js
+echo "── r515 email BCC + invoice send + wording ──"; node tests/email_bcc_invoice_wording_r515.test.js

@@ -14,7 +14,7 @@ ok('Log activity dark panel with type pills', /Log activity<\/h2>/.test(L) && /c
 ok('timeline: tag + when + who (Website form / ProBid when no person)', /function _ldActWho\(a, l\)/.test(L) && /'Website form' : 'ProBid'/.test(L) && /_LD_ACT_TAG/.test(L));
 ok('one sheet builder, letterhead via _brandFor by the lead company', /function _ldSheetHTML\(l, acts\)/.test(L) && /_brandFor\(\{ brand: l\.owner_co \}\)/.test(L) && /Internal — not for the customer/.test(L) && /width:85%;margin:16px auto/.test(L));
 ok('Print / Save PDF / Email all use the sheet', /async function ldSheetPrint/.test(L) && /async function ldSheetPdf/.test(L) && /_pdfFromDiv\(host\.firstChild/.test(L) && /function ldSheetEmail\(/.test(L));
-ok('Email: review window, typo check, server send purpose lead, Reply-To sender, logged on the timeline', /confirmRecipients\(to, cc\)/.test(L) && /mgSend\(fd, 'lead'\)/.test(L) && /h:Reply-To/.test(L) && /type: 'email', body: 'Lead sheet emailed to '/.test(L));
+ok('Email: review window, typo check, server send purpose lead, Reply-To sender, logged on the timeline', /confirmRecipients\(to, cc(, bcc)?\)/.test(L) && /mgSend\(fd, 'lead'\)/.test(L) && /h:Reply-To/.test(L) && /type: 'email', body: 'Lead sheet emailed to '/.test(L));
 const S=path.join(__dirname,'..','migrations/r510-lead-sheet-email-permission.sql');
 if (fs.existsSync(S)) ok('server: send purpose lead = lead.edit (owner, manager)', /when ''lead''\s+then public\.app_perm_or_default\(''lead\.edit'', array\[''owner'',''manager''\]\)/.test(fs.readFileSync(S,'utf8')));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

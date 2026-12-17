@@ -45,6 +45,6 @@ ok('Audit Log page explains the permission instead of an empty list', /See Audit
 const hv = new Function(wo.slice(wo.indexOf('function _woHistVal'), wo.indexOf('\n', wo.indexOf('function _woHistVal'))) + '; return _woHistVal;')();
 ok('reads both stored forms of a status', hv('"Open -- Ready For Office-Review"') === 'Open -- Ready For Office-Review' && hv('Scheduled') === 'Scheduled' && hv(null) === '');
 
-ok('build r432 everywhere', /APP_BUILD = 'v9 · r(43[2-9]|4[4-9]\d|[5-9]\d\d)'/.test(html) && /SHELL_VERSION = 'r(43[2-9]|4[4-9]\d|[5-9]\d\d)'/.test(sw) && /js\/workorders\.js\?v=r(43[2-9]|4[4-9]\d)/.test(html));
+ok('build r432 everywhere', /APP_BUILD = 'v9 · r(43[2-9]|4[4-9]\d|[5-9]\d\d)'/.test(html) && /SHELL_VERSION = 'r(43[2-9]|4[4-9]\d|[5-9]\d\d)'/.test(sw) && /js\/workorders\.js\?v=r(43[2-9]|4[4-9]\d|[5-9]\d\d)/.test(html));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

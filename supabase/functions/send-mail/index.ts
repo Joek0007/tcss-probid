@@ -7,7 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY     = Deno.env.get("SUPABASE_ANON_KEY")!;
-const PURPOSES = ["quote", "invoice", "ms_invoice", "po", "rfq"];
+const PURPOSES = ["quote", "invoice", "ms_invoice", "po", "rfq", "lead"];   // r515: lead sheet (r510 added the SQL side only)
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -20,6 +20,9 @@ function out(status: number, o: any) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return out(405, { message: "POST only" });
+  // r515: read the whole upload FIRST — answering before the body is read left the browser hanging on "Sending…"
+  // (live 12/17: an early "Unknown purpose" refusal never reached the screen).
+  const buf = await req.arrayBuffer();
   const purpose = new URL(req.url).searchParams.get("purpose") || "";
   if (!PURPOSES.includes(purpose)) return out(400, { message: "Unknown purpose" });
   const auth = req.headers.get("Authorization") || "";
@@ -45,8 +48,6 @@ Deno.serve(async (req) => {
   // 3. Forward the form unread
   const ct = req.headers.get("Content-Type") || "";
   if (!ct.startsWith("multipart/form-data")) return out(400, { message: "Expected a form" });
-  // Read the whole form first (a streamed body stalled when Mailgun answered before reading it — measured).
-  const buf = await req.arrayBuffer();
   if (buf.byteLength > 24 * 1024 * 1024) return out(413, { message: "Email too large (over 24 MB)" });
   const mg = await fetch("https://api.mailgun.net/v3/" + domain + "/messages", {
     method: "POST",

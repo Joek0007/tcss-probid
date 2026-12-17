@@ -116,6 +116,15 @@ window.onInvBrandChange=onInvBrandChange;
 //   emailInvoiceDirect()    opens the review (builds ONCE and stores it in _invEmailParts)
 //   sendInvoiceConfirmed()  renders the PDF from THAT stored HTML and sends to To + CC with the edited subject
 var _invEmailParts = null;
+// r515 (Dawn 12/17): what the CUSTOMER sees on an invoice — the hourly rate is already in the Rate / Unit Price
+// column, so " @ $95/hr" is not repeated in a line's description, and the auto "Labor: 2.50 hrs @ $95/hr" note line
+// (internal) is left off. Stored invoices are not changed — this only cleans what is shown, printed and emailed.
+function _invCustDesc(d){ return String(d == null ? '' : d).replace(/\s*@\s*\$\s*[\d,]+(?:\.\d+)?\s*\/\s*hr\b/gi, ''); }
+function _invCustNotes(n){
+  return String(n == null ? '' : n).split(/\r?\n/).filter(function(line){
+    return !/^\s*Labor:\s*[\d.]+\s*hrs?\s*(@|×|x)\s*\$\s*[\d,.]+\s*\/\s*hr\b/i.test(line.replace(/<[^>]*>/g, ''));
+  }).join('\n').replace(/^\s+/, '');
+}
 function _invEmailBuild() {
   // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never the address typed
   // into the review's To box, which is only where to SEND it (e.g. an office copy).
@@ -147,7 +156,7 @@ function _invEmailBuild() {
     if (i.isComment) { return i.desc ? '<tr><td colspan="4" style="padding:11px 0;border-bottom:1px solid #f0f1f3;font-size:13px;font-weight:700;color:#0d1b2a">'+esc(i.desc)+'</td></tr>' : ''; }   // r456: bold, no qty/price
     var lt = parseFloat(i.unitPrice||i.mc||0)*parseFloat(i.qty||1);
     return '<tr>'
-      +'<td style="padding:14px 0;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#1f2937">'+esc(i.desc||i.description||'')+'</td>'
+      +'<td style="padding:14px 0;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#1f2937">'+esc(_invCustDesc(i.desc||i.description||''))+'</td>'
       +'<td style="padding:14px 8px;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#4b5563;text-align:center">'+parseFloat(i.qty||1)+'</td>'
       +'<td style="padding:14px 8px;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#4b5563;text-align:right">'+_m(parseFloat(i.unitPrice||i.mc||0))+'</td>'
       +'<td style="padding:14px 0;border-bottom:1px solid #f0f1f3;font-size:13.5px;color:#111827;text-align:right;font-weight:700">'+_m(lt)+'</td>'
@@ -256,6 +265,8 @@ function emailInvoiceDirect() {
   var fromEl=document.getElementById('ei-from'); if(fromEl) fromEl.textContent = fromShown;
   sv('ei-to', _invEmailDefaultTo(parts.billName, parts.billEmail));
   sv('ei-cc', '');
+  var _bccRow = document.getElementById('ei-bcc-row');   // r515: BCC with your own copy filled in
+  if (_bccRow && typeof bccRowHTML === 'function') { _bccRow.innerHTML = bccRowHTML('ei-bcc'); try { if (typeof attachEmailLookup === 'function') attachEmailLookup(document.getElementById('ei-bcc')); } catch(e){} }
   sv('ei-subject', 'Invoice '+parts.invNum+' from '+(co.cname||(typeof coFullName==='function'?coFullName():'')||'us'));
   var an=document.getElementById('ei-attach-name'); if(an) an.textContent = parts.pdfName;
   var frame=document.getElementById('ei-preview');
@@ -273,16 +284,17 @@ async function sendInvoiceConfirmed() {
   if (typeof mailKeySet==='function' && !mailKeySet()) { showToast('Email sending key not set — go to Settings → Email sending','error',4000); return; }   // r497
   var toList = _parseEmails((document.getElementById('ei-to')||{}).value);
   var ccList = _parseEmails((document.getElementById('ei-cc')||{}).value);
+  var bccList = _parseEmails((document.getElementById('ei-bcc')||{}).value);   // r515: was used below but never defined — Send did nothing since r461
   var subject = ((document.getElementById('ei-subject')||{}).value||'').trim();
   if (!toList.length) { showToast('Add at least one recipient','error'); return; }
   var bad = toList.concat(ccList, bccList).filter(function(e){ return !_validEmail(e); });
   if (bad.length) { showToast('Invalid email: '+bad[0],'error',4000); return; }
   if (!subject) { showToast('Add a subject','error'); return; }
   if (typeof confirmRecipients === 'function') {   // r358: typo check before sending
-    var _rcI = await confirmRecipients(toList, ccList); if (!_rcI) return;
-    toList = _rcI.to; ccList = _rcI.cc;
-    var _eiT = document.getElementById('ei-to'), _eiC = document.getElementById('ei-cc');
-    if (_eiT) _eiT.value = toList.join(', '); if (_eiC) _eiC.value = ccList.join(', ');
+    var _rcI = await confirmRecipients(toList, ccList, bccList); if (!_rcI) return;
+    toList = _rcI.to; ccList = _rcI.cc; bccList = _rcI.bcc || bccList;
+    var _eiT = document.getElementById('ei-to'), _eiC = document.getElementById('ei-cc'), _eiB = document.getElementById('ei-bcc');
+    if (_eiT) _eiT.value = toList.join(', '); if (_eiC) _eiC.value = ccList.join(', '); if (_eiB) _eiB.value = bccList.join(', ');
   }
   var invoiceHTML = parts.invoiceHTML, co = parts.co, invNum = parts.invNum, _remitEmail = parts.remitEmail;
   var toEmail = toList.join(',');
@@ -337,6 +349,7 @@ async function sendInvoiceConfirmed() {
       fd.append('from', _mgFromRaw);
     }
     fd.append('to', toEmail);
+    if (bccList.length) fd.append('bcc', bccList.join(','));   // r515
     if (ccList.length) fd.append('cc', ccList.join(','));
     fd.append('subject', subject);   // r318: the subject as reviewed/edited
     // (r190/r191) Brand logo in the EMAIL body: a raw data: URL is blocked by Gmail/Outlook, so swap it
@@ -5134,7 +5147,7 @@ function buildInvoiceHTML(inv) {
     return items.map(function(li) {
       var lineTotal = (parseFloat(li.unitPrice||li.mc||0))*(parseFloat(li.qty||1));
       return '<tr>'+
-        '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;font-size:13px">'+escHtml(li.desc||'')+'</td>'+
+        '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;font-size:13px">'+escHtml(_invCustDesc(li.desc||''))+'</td>'+
         '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px;color:#546e7a">'+escHtml(li.cat||'')+'</td>'+
         '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">'+(parseFloat(li.qty)||1)+'</td>'+
         '<td style="padding:10px 14px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">'+fmt(parseFloat(li.unitPrice||li.mc||0))+'</td>'+
@@ -5185,7 +5198,7 @@ function buildInvoiceHTML(inv) {
       '.addr-block .val{font-size:13px;line-height:1.7;color:#1a1a1a}'+
       '.addr-block .val strong{font-size:14px;font-weight:700;color:#0d1b2a}'+
       /* Summary bar */
-      '.summary-bar{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #e0e0e0;border-radius:8px;overflow:hidden;margin-bottom:28px}'+
+      '.summary-bar{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #e0e0e0;border-radius:8px;overflow:hidden;margin-bottom:28px}'+
       '.summary-cell{padding:12px 16px;border-right:1px solid #e0e0e0;background:#f8f9fa}'+
       '.summary-cell:last-child{border-right:none}'+
       '.summary-cell .slabel{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#90a4ae;margin-bottom:3px}'+
@@ -5244,9 +5257,10 @@ function buildInvoiceHTML(inv) {
         (inv.billAddr?'<br>'+escHtml(inv.billAddr):'')+
         (inv.billCity||inv.billState?'<br>'+[inv.billCity,inv.billState].filter(Boolean).join(', ')+(inv.billZip?' '+escHtml(inv.billZip):''):'')+
       '</div></div>'+
+      // r515 (Dawn 12/17): the job title is the work order's task text ("Log in remotely and…") — internal, left off;
+      // the site address, job #, work order # and PO stay.
       '<div class="addr-block"><label>Project / Job</label><div class="val">'+
-        '<strong>'+escHtml(_invClean((inv.job&&inv.job.name)||''))+'</strong>'+
-        ((inv.job&&inv.job.address)?'<br>'+escHtml(inv.job.address):'')+
+        ((inv.job&&inv.job.address)?escHtml(inv.job.address):'')+
         ((inv.job&&inv.job.num)?'<br><span style="color:#546e7a">Job #'+escHtml(inv.job.num)+'</span>':'')+
         // r343 (Dawn 2026-12-04, INV-13013): show which work order this bills — stored woNum, else looked up from woId
         (function(){ var n = inv.woNum || ''; if (!n && inv.woId){ var w=(DB.workOrders||[]).find(function(x){ return x.id===inv.woId; }); n = w ? (w.woNumber||'') : ''; } return n ? '<br><span style="color:#546e7a">Work Order: '+escHtml(n)+'</span>' : ''; })()+
@@ -5262,8 +5276,7 @@ function buildInvoiceHTML(inv) {
     '<div class="summary-bar">'+
       '<div class="summary-cell"><div class="slabel">Invoice Date</div><div class="sval">'+escHtml(inv.date||'')+'</div></div>'+
       '<div class="summary-cell"><div class="slabel">Due Date</div><div class="sval red">'+escHtml(inv.due||'On Receipt')+'</div></div>'+
-      '<div class="summary-cell"><div class="slabel">Status</div><div class="sval" style="color:'+(totalPaid>=inv.total?'#2e7d32':totalPaid>0?'#e65100':'#c62828')+'">'+
-        (totalPaid>=inv.total?'Paid':totalPaid>0?'Partial':'Unpaid')+'</div></div>'+
+      /* r515 (Dawn 12/17): no Paid/Unpaid status on the customer's copy — that's our own bookkeeping */
       '<div class="summary-cell"><div class="slabel">Amount Due</div><div class="sval blue">'+fmt(balanceDue)+'</div></div>'+
     '</div>'+
 
@@ -5288,7 +5301,7 @@ function buildInvoiceHTML(inv) {
     '</div></div>'+
 
     /* Notes */
-    (inv.notes?'<div class="inv-notes"><strong>Notes &amp; Payment Instructions</strong>'+(typeof rtfDisplayHTML==='function'?rtfDisplayHTML(inv.notes):escHtml(inv.notes).replace(/\n/g,'<br>'))+'</div>':'')+
+    (function(){ var _n = _invCustNotes(inv.notes); return _n.replace(/<[^>]*>|&nbsp;|\s/g,'') ? '<div class="inv-notes"><strong>Notes &amp; Payment Instructions</strong>'+(typeof rtfDisplayHTML==='function'?rtfDisplayHTML(_n):escHtml(_n).replace(/\n/g,'<br>'))+'</div>' : ''; })()+
 
     /* Footer */
     (b._isDCC

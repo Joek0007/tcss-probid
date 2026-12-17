@@ -3952,11 +3952,30 @@ function _mailDomOf(v){ var a = _mailAddrOf(v); var i = a.lastIndexOf('@'); retu
 // r497: email and texts go out through the server (send-mail / send-sms). The Mailgun and ClickSend keys live only in
 // company_secrets, which no device can read — never in DB.settings. mgSend returns the server's Response, shaped
 // like Mailgun's own reply (res.ok, res.status, res.json()).
+// r515 (Joe 12/17): every email window has a BCC box filled with the sender's own email — × sends no copy.
+function bccMyEmail(){ try { return String((_currentUser && _currentUser.email) || '').trim(); } catch(e){ return ''; } }
+function bccRowHTML(id, labelStyle, inputStyle){
+  var ls = labelStyle || 'display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px';
+  var is = inputStyle || 'flex:1;min-width:0;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px';
+  return '<label for="' + id + '" style="' + ls + '">BCC <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">(a hidden copy — your own copy is filled in; × to send none)</span></label>' +
+    '<div style="display:flex;gap:6px;align-items:center;margin-bottom:14px">' +
+      '<input id="' + id + '" type="text" data-email-lookup autocomplete="off" placeholder="add a hidden copy" value="' + String(bccMyEmail()).replace(/"/g, '&quot;') + '" style="' + is + '">' +
+      '<button type="button" class="btn btn-outline btn-sm" title="Send no hidden copy" onclick="var b=document.getElementById(\'' + id + '\'); if(b){ b.value=\'\'; b.focus(); }" style="padding:6px 10px">×</button>' +
+    '</div>';
+}
 async function mgSend(fd, purpose){
   var ses = (typeof _sb !== 'undefined' && _sb) ? (await _sb.auth.getSession()).data.session : null;
   if (!ses) return new Response(JSON.stringify({ message:'Sign in again to send email' }), { status:401 });
-  return fetch(SUPABASE_URL + '/functions/v1/send-mail?purpose=' + encodeURIComponent(purpose), {
-    method:'POST', headers:{ Authorization:'Bearer ' + ses.access_token, apikey: (typeof SUPABASE_KEY!=='undefined' ? SUPABASE_KEY : '') }, body: fd });
+  // r515: never leave a "Sending…" button forever — after 90 s give up and say it was NOT sent (live 12/17: a send hung).
+  var ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var t = ac ? setTimeout(function(){ try { ac.abort(); } catch(e){} }, 90000) : null;
+  try {
+    return await fetch(SUPABASE_URL + '/functions/v1/send-mail?purpose=' + encodeURIComponent(purpose), {
+      method:'POST', headers:{ Authorization:'Bearer ' + ses.access_token, apikey: (typeof SUPABASE_KEY!=='undefined' ? SUPABASE_KEY : '') }, body: fd, signal: ac ? ac.signal : undefined });
+  } catch(e){
+    var timedOut = e && e.name === 'AbortError';
+    return new Response(JSON.stringify({ message: timedOut ? 'No answer from the mail service after 90 seconds — NOT sent. Try again.' : ('Could not reach the mail service — NOT sent (' + ((e && e.message) || e) + ')') }), { status: timedOut ? 504 : 503 });
+  } finally { if (t) clearTimeout(t); }
 }
 async function smsSend(toPhone, message, purpose){
   try {
