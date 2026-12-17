@@ -272,6 +272,12 @@
       wo_id: (document.getElementById('pdm-wo')||{}).value||null,
       notes: (document.getElementById('pdm-notes')||{}).value||''
     };
+    // r501: one trip per person per night (the database refuses an overlap too). A correction with a negative rate may sit inside a trip.
+    if (row.rate>0 && row.start_date){
+      var _nl=String(tech).trim().toLowerCase(), _a=row.start_date, _b=row.end_date||row.start_date;
+      var _hit=_pdRows.find(function(e){ return e.id!==id && (e.rate||0)>0 && String(e.techName||'').trim().toLowerCase()===_nl && (e.startDate||'')<=_b && (e.endDate||e.startDate||'')>=_a; });
+      if (_hit){ if(typeof showToast==='function') showToast('Already on a trip: '+tech+' has per diem '+_hit.startDate+' – '+(_hit.endDate||_hit.startDate)+(_hit.tripLabel?' ('+_hit.tripLabel+')':'')+'. Change that trip instead (a correction with a negative rate is allowed).','error',9000); return; }
+    }
     var sb=window._sb;
     try {
       if (id){

@@ -493,6 +493,17 @@ async function savePaymentRecord() {
   if (!invId || !amount || !date) { showToast('Amount and date are required','error'); return; }
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) return;
+  // r501: a payment is recorded once, and payments never add up to more than the invoice (the database refuses both too —
+  // prod: legacy 71255's $651.54 was entered on 10/6 and again on 10/20, showing $1,303.08 paid on a $651.54 invoice).
+  var _refNew = String((document.getElementById('rp-ref')||{}).value||'').trim().toLowerCase();
+  var _prior = (DB.invoicePayments||[]).filter(function(p){ return p.invoiceId===invId; });
+  if (_prior.some(function(p){ return Math.abs(parseFloat(p.amount||0)-amount)<0.005 && (p.paymentDate||'')===date && String(p.reference||'').trim().toLowerCase()===_refNew; })) {
+    showToast('Already recorded: a payment of $'+amount.toFixed(2)+' on '+date+(_refNew?' (ref '+_refNew+')':'')+' is already on this invoice.','error',8000); return;
+  }
+  var _paidSoFar = _prior.reduce(function(s,p){ return s+parseFloat(p.amount||0); },0);
+  if (amount > 0 && (inv.total||0) > 0 && _paidSoFar + amount > (inv.total||0) + 0.01) {
+    showToast('Too much: this invoice is $'+(inv.total||0).toFixed(2)+' and $'+_paidSoFar.toFixed(2)+' is already paid — the most you can record now is $'+Math.max(0,(inv.total||0)-_paidSoFar).toFixed(2)+'.','error',9000); return;
+  }
   var payment = {
     id:            'pmt-' + Date.now(),
     invoiceId:     invId,
