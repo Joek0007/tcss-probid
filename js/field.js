@@ -4171,7 +4171,7 @@ function clockExceptionsList(){
     people.forEach(function(n){
       var nl=_crNameL(n);
       var has=(DB.timeEntries||[]).some(function(e){ return e && !e.deleted && e.date===d && _crNameL(e.techName)===nl; }) ||
-              (DB.workDays||[]).some(function(w){ return w && w.date===d && _crNameL(w.techName)===nl && !w.timeOffRequestId; });   // r508: a time-off day record isn't worked time (approved time off is checked by _crOffThatDay; a cancelled one must bring the row back)
+              (DB.workDays||[]).some(function(w){ return w && w.date===d && _crNameL(w.techName)===nl && !w.timeOffRequestId && String(w.id||'').indexOf('wd-toff-')!==0; });   // r509: the link isn't stored in the cloud — the id prefix is   // r508: a time-off day record isn't worked time (approved time off is checked by _crOffThatDay; a cancelled one must bring the row back)
       if (has || _crOffThatDay(n, d)) return;
       if (_crList().some(function(r){ return r.date===d && _crNameL(r.techName)===nl && r.status==='pending'; })) return;   // already listed as a request
       out.push({ kind:'missing', name:n, date:d });
@@ -4304,7 +4304,7 @@ async function crMarkOff(name, date){
   var cur=(DB.timeOffRequests||[]).find(function(x){ return x.id===tor.id; })||tor;
   function undo(why){
     DB.timeOffRequests=(DB.timeOffRequests||[]).filter(function(x){ return x.id!==tor.id; });
-    (DB.workDays||[]).forEach(function(d){ if (d && d.timeOffRequestId===tor.id && (d.totalPaidMins||0)>0){
+    (DB.workDays||[]).forEach(function(d){ if (d && (d.timeOffRequestId===tor.id || String(d.id||'').indexOf('wd-toff-'+tor.id+'-')===0) && (d.totalPaidMins||0)>0){
       if (!Array.isArray(d.corrections)) d.corrections=[];
       d.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:who, reason:why, original:{ totalPaidMins:d.totalPaidMins, dayType:d.dayType } });
       d.totalPaidMins=0; d.approved=false; d.corrected=true; if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d); } });

@@ -12,7 +12,7 @@ ok('Mark as off undoes quietly when blocked (the dialog already said why)', /if 
 ok('Mark as off radio rows: circle beside its words', /name="cro-why"[^>]*style="width:18px;height:18px;min-width:18px;flex:0 0 18px;margin:0"/.test(F) && /justify-content:flex-start;text-align:left/.test(F));
 ok('Time Off tab lists approved time off from the last 30 days with Cancel (Mark-as-off undo)', /Approved — last 30 days/.test(W) && /e < _today && e >= _since/.test(W));
 ok('cancel refuses when a paid day is in a processed period without Unlock Processed Payroll', /_sealedDays\.length && !\(typeof hasPermission==='function' && hasPermission\('payroll\.unlock'\)\)/.test(W));
-ok('r508: time-off day records never count as worked time on Exceptions (cancelled → row comes back)', /_crNameL\(w\.techName\)===nl && !w\.timeOffRequestId; \}\)/.test(F));
+ok('r508: time-off day records never count as worked time on Exceptions (cancelled → row comes back)', /_crNameL\(w\.techName\)===nl && !w\.timeOffRequestId && String\(w\.id\|\|''\)\.indexOf\('wd-toff-'\)!==0; \}\)/.test(F));
 ok('r508: time-off bell for someone without Timesheets → Time Clock My Time Off', /fallback:\{ page:'field', opener:F\('torOpenMineFromNotif'\)/.test(W) && /function torOpenMineFromNotif/.test(W));
 ok('r508: a bell to a page the person can\'t open says so (no silent dead end)', /That opens a page you don/.test(W));
 ok('r508: processed-period message has readable dates and one OK button', /noCancel:true/.test(W) && /_fd\(x\.date\)/.test(W) && /noCancel \? ''/.test(R('js/core.js')));
