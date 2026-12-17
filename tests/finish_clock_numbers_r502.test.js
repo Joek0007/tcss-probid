@@ -75,7 +75,7 @@ ok('nothing announced when nothing changed', _r502NumDiff(_r502NumSnap()).length
 ok('runs around every sync', /var _numsBefore = \(typeof _r502NumSnap==='function'\) \? _r502NumSnap\(\) : null;/.test(auth));
 
 const attn = fs.readFileSync(root + 'js/attention.js', 'utf8');
-ok('r503: the offline wrapper passes the given time through (live check found it dropped)', /logTimeEvent = async function\(type,lat,lng,acc,note,atIso\)/.test(wt) && /return _origLogTimeEvent\(type,lat,lng,acc,note,atIso\);/.test(wt) && /timestamp:atIso\|\|new Date\(\)\.toISOString\(\)\}\);/.test(wt));
+ok('r503: the offline wrapper passes the given time through (live check found it dropped)', /logTimeEvent = async function\(type,lat,lng,acc,note,atIso\)/.test(wt) && /return _origLogTimeEvent\(type,lat,lng,acc,note,atIso\);/.test(wt));   // r514: the old second queue is gone — every punch goes through field.js (which keeps atIso)
 ok('an open Time Off tab redraws after a download (a denied request stopped showing Pending)', /_to && _to\.classList\.contains\('active'\) && typeof renderTimeOffTab === 'function'\) renderTimeOffTab\(\)/.test(attn));
 ok('…but not while a window is open on top of it', /var _busy = !!document\.querySelector\('\.modal-overlay\.open, #forgot-out-modal'\)/.test(attn));
 var sqlPath = root + 'migrations/r502-finish-clock-and-numbers.sql';

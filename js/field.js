@@ -171,15 +171,30 @@ async function _clockFlush(){
   if (_clockFlushing || !_clockOnline()) return;
   _clockFlushing = true;
   try {
-    var q = _clockQueueGet();
-    while (q.length){
-      var ok = await _clockApplyOp(q[0]);
+    // r513: read the queue fresh every time and remove only the op that was sent — a punch tapped while this
+    // loop was waiting on the network was overwritten by the old copy of the list before (found live 12/17).
+    for (;;){
+      var q = _clockQueueGet(); if (!q.length) break;
+      var op = q[0], key = JSON.stringify(op);
+      var ok = await _clockApplyOp(op);
       if (!ok) break;            // keep this op + the rest, in order, for the next attempt
-      q.shift(); _clockQueueSet(q);
+      var q2 = _clockQueueGet(), i = q2.findIndex(function(x){ return JSON.stringify(x) === key; });
+      if (i >= 0){ q2.splice(i, 1); _clockQueueSet(q2); }
     }
   } finally { _clockFlushing = false; _updateConnPill(); }
 }
-function _clockSubmit(op){ var q=_clockQueueGet(); q.push(op); _clockQueueSet(q); _updateConnPill(); return _clockFlush(); }
+// r513: the punch is saved on the phone (queue) before this returns; sending happens in the background, so a weak
+// signal never freezes the clock screen (live 12/17: the screen waited, the tech tapped again → two travel sessions).
+function _clockSubmit(op){ var q=_clockQueueGet(); q.push(op); _clockQueueSet(q); _updateConnPill(); _clockFlush(); return Promise.resolve(true); }
+// r513: a second press of a clock button within 2 s is ignored (a weak signal makes people tap again).
+// A double tap = the same button again within 2 s while nothing has changed (same clock state, same job).
+function _clockTapOk(btn){
+  var st = (typeof _clockState !== 'undefined' && _clockState) ? _clockState : {};
+  var key = btn + '|' + (st.status || '') + '|' + (st.jobId || '') + '|' + (st.sessionId || '');
+  var n = Date.now(), L = window._lastClockTap;
+  if (L && L.key === key && n - L.t < 2000) return false;
+  window._lastClockTap = { key: key, t: n }; return true;
+}
 
 // r19: global connection indicator (topbar pill), on every page / both devices. Shows Online /
 // Offline, and — the part that matters for a field tech — "Offline · N to sync" / "Syncing… N"
@@ -251,6 +266,7 @@ function logTimeEvent(type,lat,lng,acc,note,atIso){   // r502: atIso = the momen
 
 // PHASE 0 — START OF DAY (GPS required, must be at office/hotel)
 async function doStartDay(afterJob, startAt) {   // r440: afterJob {id,name} = "Start my day & go to this job" from a work order
+  if (!_clockTapOk('doStartDay')) return;   // r514: same button pressed again within 2 s
   if (afterJob && (typeof afterJob !== 'object' || !afterJob.id)) afterJob = null;   // an onclick event is not a job
   // r504: startAt = the time the person says they really started (they forgot to clock in) — today, earlier than now
   if (!(startAt instanceof Date) || isNaN(startAt) || startAt > new Date() || _localDateStr(startAt) !== _localDateStr(new Date())) startAt = null;
@@ -431,7 +447,7 @@ async function _beginTravel(jobId, jobName){
     _ensureClockDayEntry();   // r43/#2: open or re-point the day's itemized timesheet line to this destination
     await logTimeEvent('travel_start',lat,lng,acc);
     updateClockUI();startClockTimer();
-    if(_clockPending()>0){
+    if(_netIsDown() && _clockPending()>0){
       showToast('Travel started — saved on this device. No signal right now, so it will sync to the office automatically when you’re back online.','info',6000);
     } else {
       showToast('Travel started — drive safe!','success');
@@ -440,6 +456,7 @@ async function _beginTravel(jobId, jobName){
   });
 }
 async function doStartTravel(){
+  if (!_clockTapOk('doStartTravel')) return;   // r514: same button pressed again within 2 s
   if (typeof hasPermission==='function' && !hasPermission('time.clock')) { showToast('You do not have permission to clock in','error'); return; }
   // #2: the office state uses its own picker id so both pickers can coexist in the DOM.
   var jobSel=(_clockState.status==='office' ? document.getElementById('clock-office-job-select') : null)
@@ -455,6 +472,7 @@ async function doStartTravel(){
 // The day already opened an office/base line at doStartDay; this just moves the UI into a real
 // "working at the office" state the tech can stay in all day or leave for a work order later.
 async function doWorkAtOffice(){
+  if (!_clockTapOk('doWorkAtOffice')) return;   // r514: same button pressed again within 2 s
   if (typeof hasPermission==='function' && !hasPermission('time.clock')) { showToast('You do not have permission to clock in','error'); return; }
   var now=new Date();
   // Open (or update) the clock_session so the office LIVE board sees an office worker, exactly like a
@@ -484,6 +502,7 @@ async function doWorkAtOffice(){
 // working. Mirrors "Leave Site" but marks the return destination so the "Arrived" button lands the
 // tech back in the office working state instead of ending the day.
 async function doReturnToOffice(){
+  if (!_clockTapOk('doReturnToOffice')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
     var enforce=!!(DB.settings&&DB.settings.geofenceEnforce);
     var geo=checkGeofence(lat,lng,_clockState.jobId);
@@ -510,6 +529,7 @@ async function doReturnToOffice(){
 // leg and resume an office working leg. The segment engine attributes the travel-back to the WO just
 // left (it is that job's departure trip), and the fresh office leg starts here.
 async function doArriveAtOffice(){
+  if (!_clockTapOk('doArriveAtOffice')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
     var now=new Date();
     var tb=_clockState.travelBackStart?Math.round((now-_clockState.travelBackStart)/60000):0;
@@ -526,6 +546,7 @@ async function doArriveAtOffice(){
 
 // PHASE 2 — ARRIVE ON SITE
 async function doArriveOnSite(){
+  if (!_clockTapOk('doArriveOnSite')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
     var enforce=!!(DB.settings&&DB.settings.geofenceEnforce);
     var geo=checkGeofence(lat,lng,_clockState.jobId);
@@ -552,6 +573,7 @@ async function doArriveOnSite(){
 
 // PHASE 3 — LEAVE SITE
 async function doLeaveOnSite(){
+  if (!_clockTapOk('doLeaveOnSite')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
     var enforce=!!(DB.settings&&DB.settings.geofenceEnforce);
     var geo=checkGeofence(lat,lng,_clockState.jobId);
@@ -574,6 +596,7 @@ async function doLeaveOnSite(){
 
 // PHASE 4 — ARRIVE BACK / END DAY
 async function doArriveBack(){
+  if (!_clockTapOk('doArriveBack')) return;   // r514: same button pressed again within 2 s
   // Check for incomplete field logs before ending the day
   if (typeof checkFieldLogBeforeClockOut === 'function') {
     checkFieldLogBeforeClockOut(function(){
@@ -999,6 +1022,7 @@ function _writeClockSegmentEntries(destSegs, capTotalMins, endAt){
 
 // NEXT JOB — Done at current site, heading to another job
 async function doNextJob(pickId, pickName){   // r441: the "Where are you headed?" cards pass the job straight in
+  if (!_clockTapOk('doNextJob')) return;   // r514: same button pressed again within 2 s
   var sel=document.getElementById('clock-next-job-select');
   var nextId=(typeof pickId==='string'&&pickId)?pickId:(sel?sel.value:'');
   var nextName=(typeof pickId==='string'&&pickId)?(pickName||''):(sel&&sel.selectedIndex>0?sel.options[sel.selectedIndex].text:'');
@@ -1082,10 +1106,11 @@ function submitLunchFlag(){
 }
 
 // BREAK & LUNCH
-async function doBreakStart(){_clockSnapForUndo();var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.breakStart=now;_clockState.status='break';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'on_break'}).eq('id',_clockState.sessionId);await logTimeEvent('break_start',null,null,null);_clockState.todayEvents.push({type:'break_start',time:now,label:'Break Started'});_clockArmUndo('break','Break started');updateClockUI();showToast('Break started','info');}
-async function doBreakEnd(){var now=new Date();_clockState.breakMins+=Math.round((now-_clockState.breakStart)/60000);_clockState.breakStart=null;_clockState.status=_clockState.resumeStatus||'onsite';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'clocked_in',break_minutes:_clockState.breakMins}).eq('id',_clockState.sessionId);await logTimeEvent('break_end',null,null,null);_clockState.todayEvents.push({type:'break_end',time:now,label:'Break Ended'});updateClockUI();showToast('Back on the clock','success');}
-async function doLunchStart(){_clockSnapForUndo();var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.lunchStart=now;_clockState.status='lunch';if(_clockState.sessionId&&_sb)await _sb.from('clock_sessions').update({status:'at_lunch'}).eq('id',_clockState.sessionId);await logTimeEvent('lunch_start',null,null,null);_clockState.todayEvents.push({type:'lunch_start',time:now,label:'Lunch Started'});_clockArmUndo('lunch','Lunch started');updateClockUI();showToast('Lunch started','info');}
+async function doBreakStart(){if(!_clockTapOk('doBreakStart'))return;_clockSnapForUndo();var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.breakStart=now;_clockState.status='break';if(_clockState.sessionId)await _clockSubmit({kind:'session_update',id:_clockState.sessionId,patch:{status:'on_break'}});await logTimeEvent('break_start',null,null,null);_clockState.todayEvents.push({type:'break_start',time:now,label:'Break Started'});_clockArmUndo('break','Break started');updateClockUI();showToast('Break started','info');}
+async function doBreakEnd(){if(!_clockTapOk('doBreakEnd'))return;var now=new Date();_clockState.breakMins+=Math.round((now-_clockState.breakStart)/60000);_clockState.breakStart=null;_clockState.status=_clockState.resumeStatus||'onsite';if(_clockState.sessionId)await _clockSubmit({kind:'session_update',id:_clockState.sessionId,patch:{status:'clocked_in',break_minutes:_clockState.breakMins}});await logTimeEvent('break_end',null,null,null);_clockState.todayEvents.push({type:'break_end',time:now,label:'Break Ended'});updateClockUI();showToast('Back on the clock','success');}
+async function doLunchStart(){if(!_clockTapOk('doLunchStart'))return;_clockSnapForUndo();var now=new Date();_clockState.resumeStatus=(_clockState.status==='office'?'office':'onsite');_clockState.lunchStart=now;_clockState.status='lunch';if(_clockState.sessionId)await _clockSubmit({kind:'session_update',id:_clockState.sessionId,patch:{status:'at_lunch'}});await logTimeEvent('lunch_start',null,null,null);_clockState.todayEvents.push({type:'lunch_start',time:now,label:'Lunch Started'});_clockArmUndo('lunch','Lunch started');updateClockUI();showToast('Lunch started','info');}
 async function doLunchEnd(){
+  if (!_clockTapOk('doLunchEnd')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
     var now=new Date();
     var lunchMins=Math.round((now-_clockState.lunchStart)/60000);

@@ -6372,7 +6372,7 @@ async function flushOfflineQueue() {
   for (var i=0; i<q.length; i++) {
     var ev = q[i];
     try {
-      await _sb.from('time_events').insert({
+      var _r = await _sb.from('time_events').insert({
         user_id: _currentUser.id,
         user_name: _currentUser.full_name,
         event_type: ev.type,
@@ -6384,6 +6384,7 @@ async function flushOfflineQueue() {
         timestamp: ev.timestamp||ev.queuedAt,
         note: ev.note||'Offline sync'
       });
+      if (_r && _r.error) failed.push(ev);   // r513: a refused save is NOT sent — keep it
     } catch(e) {
       failed.push(ev);
     }
@@ -6402,10 +6403,8 @@ async function flushOfflineQueue() {
 // The assignment form captures field.js's version first, then replaces the global.
 var _origLogTimeEvent = logTimeEvent;
 logTimeEvent = async function(type,lat,lng,acc,note,atIso){   // r503: pass the moment through (a forgotten clock-out's given time — r502 live check found it dropped here)
-  if (!_isOnline) {
-    queueOfflineEvent({type:type,lat:lat,lng:lng,accuracy:acc,note:note,jobId:_clockState.jobId,jobName:_clockState.jobName,timestamp:atIso||new Date().toISOString()});
-    return;
-  }
+  // r513: one queue only — field.js's clock queue already keeps punches with no signal (and keeps the session link).
+  // The old second queue (below) only drains what phones already hold; it counted a refused save as sent.
   return _origLogTimeEvent(type,lat,lng,acc,note,atIso);
 };
 

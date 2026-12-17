@@ -47,5 +47,30 @@ function grab(src, name){ const i = src.indexOf('function ' + name); const a = s
   ok(/No need to tap again, close the app or use airplane mode/.test(W), 'weak signal: plain message tells the person their punch is saved and not to retry');
   ok(/__pbSessionFromDevice === true/.test(W) && /if \(!show\)\{ if \(el\) el\.remove\(\)/.test(W), 'message shows while sends fail or the app runs from the phone, and goes away by itself');
   ok(/_weakSignalUpdate\(\);\n\}/.test(grab(F, '_updateConnPill')), 'message refreshed with the connection pill (every 3 s)');
+
+  // 5) the queue: a punch tapped while a send is hanging is NOT lost, and the screen doesn't wait
+  {
+    const st = {}; const sentOps = []; let release; const gate = new Promise(r => release = r); let first = true;
+    const c2 = { window: {}, console: { warn(){}, log(){} }, localStorage: { getItem: k => st[k] ?? null, setItem: (k, v) => { st[k] = String(v); } },
+      navigator: { onLine: true }, document: undefined, JSON, Promise, setTimeout, clearTimeout, String };
+    vm.createContext(c2);
+    vm.runInContext("var _CLOCK_QUEUE_KEY='q'; var _sb={}; var _clockFlushing=false; function _updateConnPill(){}; function _pbTimed(p){return p;};" +
+      grab(F, '_clockQueueGet') + grab(F, '_clockQueueSet') + grab(F, '_clockPending') + grab(F, '_clockOnline') + grab(F, '_netIsDown') +
+      grab(F, '_clockApplyOp') + grab(F, '_clockFlush') + grab(F, '_clockSubmit') + grab(F, '_clockTapOk'), c2);
+    c2._sb.from = () => ({ upsert: row => ({ then: (a, b) => (first ? (first = false, gate) : Promise.resolve()).then(() => { sentOps.push(row.id); return { error: null }; }).then(a, b) }) });
+    const t0 = Date.now();
+    await c2._clockSubmit({ kind: 'time_event', row: { id: 'A' } });
+    ok(Date.now() - t0 < 200, 'the screen does not wait for the server after a punch');
+    await c2._clockSubmit({ kind: 'time_event', row: { id: 'B' } });   // tapped while A is still hanging
+    ok(c2._clockPending() === 2, 'both punches are kept on the phone while the first send hangs');
+    release(); await new Promise(r => setTimeout(r, 50)); await c2._clockFlush(); await new Promise(r => setTimeout(r, 50));
+    ok(sentOps.join(',') === 'A,B' && c2._clockPending() === 0, 'when the signal returns, both punches are sent in order — none lost');
+    c2._clockState = { status: 'at_homebase', jobId: 'A' };
+    const t1 = c2._clockTapOk('x'), t2 = c2._clockTapOk('x'); c2._clockState.jobId = 'B'; const t3 = c2._clockTapOk('x');
+    ok(t1 === true && t2 === false && t3 === true, 'the same button again within 2 s with nothing changed is ignored; once the clock moved on it works');
+  }
+  ok(!/await _sb\.from\('clock_sessions'\)\.update/.test(F), 'break / lunch no longer write straight to the server (they use the queue)');
+  const WT = fs.readFileSync(path.join(__dirname, '..', 'js', 'worktracking.js'), 'utf8');
+  ok(/if \(_r && _r\.error\) failed\.push\(ev\)/.test(WT) && !/if \(!_isOnline\) \{\s+queueOfflineEvent/.test(WT), 'one punch queue only; the old one keeps refused saves');
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();
