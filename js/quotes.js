@@ -253,7 +253,7 @@ async function sendInvoiceConfirmed() {
 
     // r450: same paging as proposals — no line row / totals / payment note cut by a page line; margins; footer
     var pdf;
-    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
+    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
     finally { if (div.parentNode) div.parentNode.removeChild(div); }
 
     var pdfBlob = pdf.output('blob');
@@ -1866,6 +1866,15 @@ function _pdfPaginate(root, pageH, opts){
 // r450: ONE way to turn a rendered page into a PDF picture — proposals, invoices and managed-services invoices.
 // Blocks never cut by a page line (_pdfPaginate), top/bottom margins, a footer "<label> · Page X of Y".
 // Measures in the browser's own units (Text Size zoom — rule 121). The caller removes the element afterwards.
+// r520: true when a canvas has something drawn on it (a blank white capture means the drawing failed)
+function _pdfCanvasHasInk(c){
+  try {
+    if (!c || !c.width || !c.height) return false;
+    var ctx = c.getContext('2d'), step = Math.max(1, Math.floor(c.height / 60));
+    for (var y = 0; y < c.height; y += step){ var d = ctx.getImageData(0, y, c.width, 1).data; for (var k = 0; k < d.length; k += 16){ if (d[k] < 200 || d[k+1] < 200 || d[k+2] < 200) return true; } }
+    return false;
+  } catch(e){ return true; }   // can't read it (tainted) — trust it
+}
 async function _pdfFromDiv(el, opts){
   opts = opts || {};
   var jspdf = window.jspdf || window.jsPDF;
@@ -1878,8 +1887,23 @@ async function _pdfFromDiv(el, opts){
   var rh = el.getBoundingClientRect().height;
   // r518: html2canvas copies the WHOLE page before drawing (live 12/17: ~16,000 app elements, 8.2 s vs 0.5 s) - skip the
   // app's own top-level blocks; only the PDF element (and the page's styles) are needed.
-  var canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff',
-    ignoreElements: function(n){ return !!(n && n.parentElement === document.body && n !== el && !n.contains(el) && !/^(STYLE|LINK|SCRIPT)$/.test(n.tagName)); } });
+  var _skipApp = function(n){ return !!(n && n.parentElement === document.body && n !== el && !n.contains(el) && !/^(STYLE|LINK|SCRIPT)$/.test(n.tagName)); };
+  var canvas = null;
+  // r520 (measured on Joe's laptop, Windows at 150%): html2canvas re-draws text word piece by word piece with its own
+  // letter widths → gaps like "Inc ." / "@tcss .com" and light seams between navy header cells. Letting the BROWSER draw
+  // the element (foreignObject) gives exact text and no seams (0.6 s, a 45-line invoice drawn in full). It only draws an
+  // element that sits on the screen, so it is moved to the top-left BEHIND the app for the moment of the capture.
+  // Any failure or a blank result falls back to the old drawing.
+  if (opts.browserDraw) {
+    var _prev = el.style.cssText;
+    try {
+      el.style.left = '0px'; el.style.top = '0px'; el.style.zIndex = '-1';
+      canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', foreignObjectRendering:true, x:0, y:0, scrollX:0, scrollY:0, ignoreElements:_skipApp });
+      if (!_pdfCanvasHasInk(canvas)) canvas = null;
+    } catch(_fo){ console.warn('[pdf] browser drawing failed — old drawing used', _fo && _fo.message); canvas = null; }
+    finally { el.style.cssText = _prev; }
+  }
+  if (!canvas) canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', ignoreElements:_skipApp });
   var slice = Math.floor(pageDom * (rh > 0 ? canvas.height / rh : canvas.width / rw));
   var pages = Math.max(1, Math.ceil((canvas.height - 2) / slice)), foot = String(opts.footer || '');
   for (var pi = 0; pi < pages; pi++) {

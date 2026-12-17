@@ -34,7 +34,7 @@ ok(!/Thank you for your business/.test(hp), 'PDF copy leaves the thank-you to th
 // 4) PDF builder: invoice footer + skips the app's own elements
 const P = grab(Q, '_pdfFromDiv');
 ok(/opts\.invoiceFooter/.test(P) && /'Page ' \+ \(pi \+ 1\) \+ ' of ' \+ pages, pageW - 18/.test(P) && /pi === pages - 1[^\n]*Thank you for your business\./.test(P), 'PDF footer: invoice # left, page # bottom right, "Thank you" centered on the last page');
-ok(/ignoreElements: function\(n\)/.test(P) && /n\.parentElement === document\.body && n !== el && !n\.contains\(el\)/.test(P), 'PDF capture skips the app\'s other top-level blocks (8.2 s → 0.5 s measured live)');
+ok(/var _skipApp = function\(n\)/.test(P) && /ignoreElements:_skipApp/.test(P) && /n\.parentElement === document\.body && n !== el && !n\.contains\(el\)/.test(P), 'PDF capture skips the app\'s other top-level blocks (8.2 s → 0.5 s measured live)');
 ok(/invoiceFooter:true/.test(grab(Q, 'sendInvoiceConfirmed')) && /parts\.pdfHTML \|\| invoiceHTML/.test(grab(Q, 'sendInvoiceConfirmed')) && /pdf: true/.test(grab(Q, '_invEmailBuild')), 'invoice email: PDF made from the pdf copy with the invoice footer');
 // 5) named sync warnings (run the real helper)
 const c2 = { String }; vm.createContext(c2); vm.runInContext(grab(A, '_pushErrPlain'), c2);
@@ -45,4 +45,12 @@ ok(/could not be saved to the cloud — kept locally and will retry: ' \+ _pushE
 // r519 (Joe): "Work Performed" heading; navy edges on the header cells (no light seams)
 ok(/>Work Performed<\/div>/.test(h) && !/>Notes<\/div>/.test(h), 'r519: the notes box is headed "Work Performed"');
 ok(/<th style="border:1px solid #1b3a63;padding:7px 10px;/.test(h), 'r519: header cells have navy edges (no seams)');
+// r520 (measured on Joe's Windows laptop at 150%): the browser draws the invoice (exact text, no seams); blank/failed → old drawing
+const P3 = grab(Q, '_pdfFromDiv');
+ok(/if \(opts\.browserDraw\)/.test(P3) && /foreignObjectRendering:true/.test(P3) && /el\.style\.cssText = _prev/.test(P3) && /if \(!canvas\) canvas = await html2canvas\(el, \{ scale:2/.test(P3), 'r520: invoice PDF drawn by the browser, element put back after, old drawing as the fallback');
+ok(/browserDraw:true/.test(grab(Q, 'sendInvoiceConfirmed')), 'r520: the invoice email asks for browser drawing');
+const c3 = {}; vm.createContext(c3); vm.runInContext(grab(Q, '_pdfCanvasHasInk'), c3);
+const fakeCanvas = (px) => ({ width: 4, height: 4, getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray(16).fill(px) }) }) });
+c3.__a = fakeCanvas(255); c3.__b = fakeCanvas(30);
+ok(vm.runInContext('_pdfCanvasHasInk(__a)', c3) === false && vm.runInContext('_pdfCanvasHasInk(__b)', c3) === true, 'r520: a blank white capture is detected (→ fallback); a drawn one is kept');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
