@@ -4261,7 +4261,7 @@ function _crMarkOffDialog(name, date){
     ov.innerHTML='<div class="modal-box" style="background:#fff;border-radius:12px;max-width:460px;width:100%;padding:18px 18px 14px;box-shadow:0 8px 30px rgba(0,0,0,.3)">'+
       '<div style="font-size:18px;font-weight:700;margin-bottom:6px">Mark '+escHtml(name)+' as off</div>'+
       '<div style="font-size:14px;color:#37474f;margin-bottom:10px">No time on <b>'+escHtml(_crFmtDate(date))+'</b>. Why?</div>'+
-      CR_OFF_REASONS.map(function(o,i){ return '<label style="display:flex;gap:8px;align-items:center;font-size:15px;padding:5px 0"><input type="radio" name="cro-why" value="'+o.key+'"'+(i===0?' checked':'')+'> '+escHtml(o.label)+'</label>'; }).join('')+
+      CR_OFF_REASONS.map(function(o,i){ return '<label style="display:flex;gap:10px;align-items:center;justify-content:flex-start;text-align:left;font-size:15px;padding:5px 0;width:100%;cursor:pointer"><input type="radio" name="cro-why" value="'+o.key+'"'+(i===0?' checked':'')+' style="width:18px;height:18px;min-width:18px;flex:0 0 18px;margin:0"><span style="flex:1">'+escHtml(o.label)+'</span></label>'; }).join('')+
       '<div id="cro-paid" style="display:flex;gap:8px;align-items:center;margin:8px 0 2px;flex-wrap:wrap"><label style="font-size:13px;color:#546e7a">Hours</label><input type="number" id="cro-hours" min="0.25" step="0.25" value="'+(cfg.dayHours||8)+'" style="'+inp+';width:90px"><span style="font-size:12px;color:#78909c">for the whole stretch — blank = a full day each</span></div>'+
       '<div style="display:flex;gap:8px;align-items:center;margin:8px 0 2px;flex-wrap:wrap"><label style="font-size:13px;color:#546e7a">Through</label><input type="date" id="cro-end" value="'+escHtml(date)+'" min="'+escHtml(date)+'" style="'+inp+'"><span style="font-size:12px;color:#78909c">change it if they were out more than one day</span></div>'+
       '<input id="cro-note" placeholder="Note (optional)" style="'+inp+';width:100%;box-sizing:border-box;margin-top:8px">'+
@@ -4310,7 +4310,7 @@ async function crMarkOff(name, date){
       d.totalPaidMins=0; d.approved=false; d.corrected=true; if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d); } });
     saveDB();
   }
-  if (!res || cur.status!=='approved'){ undo('Mark as off cancelled'); renderClockExceptions(true); showToast('Not saved — '+name+' is still listed','info',6000); return; }
+  if (!res || cur.status!=='approved'){ undo('Mark as off cancelled'); renderClockExceptions(true); if (!(res&&res.blocked)) showToast('Not saved — '+name+' is still listed','info',6000); return; }
   var rr=res.push ? await res.push : null;
   if (rr && rr.error){ undo('Mark as off refused by the server: '+(rr.error.message||'')); renderClockExceptions(true);
     showToast('Not saved — '+(rr.error.message||'the server refused it'),'error',9000); return; }

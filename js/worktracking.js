@@ -6688,6 +6688,12 @@ function renderTimeOffTab() {
       .slice().sort(function(a,b){ return String(a.startDate).localeCompare(String(b.startDate)); });
     if (upcoming.length) adminEl.innerHTML += '<div style="font-size:12px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.4px;margin:14px 0 6px">Upcoming approved</div>'+
       upcoming.map(function(r){ return renderTimeOffRow(r, true); }).join('');
+    // r507: the last 30 days too — "Mark as off" records a day that already passed, and Cancel time off is its undo
+    var _since = (function(){ var d=new Date(); d.setDate(d.getDate()-30); return (typeof _crISO==='function')?_crISO(d):d.toISOString().slice(0,10); })();
+    var recent = requests.filter(function(r){ var e=(r.endDate||r.startDate||''); return r.status==='approved' && !r.deleted && e < _today && e >= _since; })
+      .slice().sort(function(a,b){ return String(b.startDate).localeCompare(String(a.startDate)); });
+    if (recent.length) adminEl.innerHTML += '<div style="font-size:12px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.4px;margin:14px 0 6px">Approved — last 30 days</div>'+
+      recent.map(function(r){ return renderTimeOffRow(r, true); }).join('');
   }
 }
 
@@ -6769,6 +6775,13 @@ async function resolveTimeOff(id, status) {
   }
   if (status==='cancelled') {                  // r332: an approved request is called off — its paid days come back off payroll
     if (r.status!=='approved') return;
+    // r507: its paid days can't be taken back out of a processed pay period without "Unlock Processed Payroll"
+    var _sealedDays = (typeof _dayLockState!=='function') ? [] : (DB.workDays||[]).filter(function(d){
+      return d && (d.timeOffRequestId===r.id || String(d.id).indexOf('wd-toff-'+r.id+'-')===0) && (d.totalPaidMins||0)>0 && _dayLockState(r.techName, d.date).sealed; });
+    if (_sealedDays.length && !(typeof hasPermission==='function' && hasPermission('payroll.unlock'))) {
+      showToast(r.techName+' — '+_sealedDays.map(function(d){ return d.date; }).join(', ')+' is in a processed pay period. Someone with "Unlock Processed Payroll" must reopen it before this time off can be cancelled.','error',10000);
+      return;
+    }
     var _cr = await _pyAskText('Cancel approved time off', r.techName+' · '+r.startDate+(r.endDate&&r.endDate!==r.startDate?' — '+r.endDate:'')+'\nThe paid days are taken back off payroll (kept in the audit trail). Why is it cancelled?','Reason (required)');
     if (_cr===null) return;
     _cr = String(_cr||'').trim(); if (!_cr) { showToast('A reason is required to cancel approved time off','error'); return; }
@@ -6818,6 +6831,21 @@ async function resolveTimeOff(id, status) {
         r = _torRefresh(r, id);
         if (!_ok) { r.status='pending'; r.resolvedAt=null; r.resolvedBy=null; return; }
       }
+    }
+    // r507: a paid day record can't be written into a processed (sealed) pay period or a locked day without the right switch —
+    // the database refuses it silently, which left an approved request with no pay behind it (found live 12/17). Stop first.
+    var _blocked = (_plan.days||[]).filter(function(x){
+      if (typeof _dayLockState!=='function') return false;
+      var st=_dayLockState(r.techName, x.date);
+      if (st.sealed && !(typeof hasPermission==='function' && hasPermission('payroll.unlock'))) return true;
+      if ((st.recs||[]).some(function(d){ return d.dayLocked; }) && !(typeof hasPermission==='function' && hasPermission('time.correct'))) return true;
+      return false;
+    });
+    if (_blocked.length) {
+      r = _torRefresh(r, id); r.status='pending'; r.resolvedAt=null; r.resolvedBy=null;
+      var _bm = r.techName+' — '+_blocked.map(function(x){ return x.date; }).join(', ')+' is in a processed pay period (or a locked day). Someone with "Unlock Processed Payroll" must reopen it first — nothing was approved.';
+      if (typeof showConfirm==='function') await showConfirm(_bm,{title:'Pay period already processed',okLabel:'OK',cancelLabel:'Close'}); else showToast(_bm,'error',10000);
+      return { status:'pending', push:null, blocked:true };
     }
     var _keep={};
     _plan.days.forEach(function(x){
