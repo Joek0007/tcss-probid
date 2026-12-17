@@ -44,7 +44,7 @@ ok('resolver: same WO WITHOUT the quote link → TCSS (the bug r410 removes)', r
 const inv = wo.slice(wo.indexOf('async function createWOInvoice'), wo.indexOf('DB.invoices.push(inv);', wo.indexOf('async function createWOInvoice')));
 ok('Create Invoice (from a WO) carries quoteId + resolved brand', /quoteId:wo\.quoteId\|\|null,/.test(inv) && /brand:\(typeof _resolveInvoiceBrand==='function'\) \? _resolveInvoiceBrand\(\{ quoteId:wo\.quoteId\|\|'', woId:woId \}\)/.test(inv));
 const conv = crm.slice(crm.indexOf('async function confirmConvertJob'), crm.indexOf('DB.workOrders.unshift(wo);', crm.indexOf('async function confirmConvertJob')));
-ok('Convert Quote to Job copies the quote letterhead to the WO', /brand:\s+\(q\.brand==='DCC'\|\|q\.brand==='TCSS'\) \? q\.brand : null,/.test(conv));
+ok('Convert Quote to Job copies the quote letterhead to the WO (r522: via woCo = the quote\'s company unless a manager/owner confirms another)', /brand:\s+woCo,/.test(conv) && /function _ctjQuoteCo\(q\)\{ return \(q && \(q\.brand==='DCC'\|\|q\.brand==='TCSS'\)\) \? q\.brand : 'TCSS'; \}/.test(crm));
 ok('opening a brandless WO shows its linked quote letterhead before the person default', /var _lq = wo\.quoteId \? \(DB\.quotes\|\|\[\]\)\.find\(function\(x\)\{ return x\.id===wo\.quoteId; \}\) : null;/.test(wo));
 const oq = crm.slice(crm.indexOf('function openQuoteForCustomer'), crm.indexOf('// Patch newContact'));
 ok('new quote from a customer profile starts on the customer company letterhead, before the customer is filled in', oq.indexOf('_applyBrandPickerGate(cust.ownerCo)') > 0 && oq.indexOf('_applyBrandPickerGate(cust.ownerCo)') < oq.indexOf('selectCustomer(cust.id)'));

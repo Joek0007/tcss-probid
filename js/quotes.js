@@ -41,13 +41,36 @@ function _brandPickerGateFor(prefix, brandVal){
 }
 window._brandPickerGateFor=_brandPickerGateFor;
 
+// r522 (Joe 12/17): the company a work order or invoice is issued under is decided by where it came from and never
+// changes afterward — quote/customer → work order → invoice ("womb to tomb"). This shows it as a read-only label with
+// the reason, for everyone; the hidden select still holds the value the save reads. brandVal null = not decided yet.
+function _brandLockFor(prefix, brandVal, why){
+  var row=document.getElementById(prefix+'-brand-row');
+  var sel=document.getElementById(prefix+'-brand');
+  var locked=document.getElementById(prefix+'-brand-locked');
+  var note=document.getElementById(prefix+'-brand-note');
+  if(sel){ sel.value=(brandVal==='DCC')?'DCC':'TCSS'; sel.style.display='none'; }
+  var dccOn=!!(DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname);
+  if(!dccOn){ if(row) row.style.display='none'; return; }
+  if(row) row.style.display='';
+  if(locked){
+    var dccName=(DB.settings.dccBrand && DB.settings.dccBrand.cname) || 'DCC';
+    locked.textContent = brandVal ? ('Issued under: ' + (brandVal==='DCC' ? dccName : 'TCSS')) : 'Issued under: set by the customer';
+    locked.style.display='';
+  }
+  if(note){ note.textContent = why || ''; note.style.display = why ? '' : 'none'; }
+}
+window._brandLockFor=_brandLockFor;
+
 // (r214) Resolve the brand an invoice should INHERIT when opened, in priority order:
 // saved invoice's own brand → source WORK ORDER brand → source QUOTE brand → TCSS (r411: WO before quote).
 // TCSS is the final fallback (not the user default) so legacy brandless invoices never silently flip.
 function _resolveInvoiceBrand(ctx){
   ctx=ctx||{};
   var inv=ctx.invId?(DB.invoices||[]).find(function(i){return i.id===ctx.invId;}):null;
-  if(inv && inv.brand) return inv.brand==='DCC'?'DCC':'TCSS';
+  // r522: an invoice that already exists keeps the company it was made under — never re-derived from its work order
+  // (INV-13006 went out as TCSS; its work order WO-1018 is marked DCC). Older invoices with no company = TCSS.
+  if(inv) return inv.brand==='DCC'?'DCC':'TCSS';
   // r411: the WORK ORDER's own letterhead comes before the quote's — it is the closer source (Joe: a DCC work order's
   // invoice starts on DCC). A WO made from a quote already carries the quote's letterhead (r410); a brandless (older) WO
   // falls through to its quote.
@@ -55,6 +78,8 @@ function _resolveInvoiceBrand(ctx){
   if(wo && wo.brand) return wo.brand==='DCC'?'DCC':'TCSS';
   var q=ctx.quoteId?(DB.quotes||[]).find(function(x){return x.id===ctx.quoteId;}):null;
   if(q && q.brand) return q.brand==='DCC'?'DCC':'TCSS';
+  var cu=ctx.customerId?(DB.customers||[]).find(function(c){return String(c.id)===String(ctx.customerId);}):null;   // r522
+  if(cu && (cu.ownerCo==='DCC'||cu.ownerCo==='TCSS')) return cu.ownerCo;
   return 'TCSS';
 }
 window._resolveInvoiceBrand=_resolveInvoiceBrand;
@@ -141,7 +166,7 @@ function _invEmailBuild() {
   var _pays = (DB.invoicePayments||[]).filter(function(p){ return p && p.invoiceId === inv.id; });
   var _paid = _pays.reduce(function(a,p){ return a + (parseFloat(p.amount)||0); }, 0);
   var invoiceHTML = '<div style="background:#ffffff;padding:32px 36px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays }) + '</div>';   // white margin in the email + PDF
-  var pdfHTML = '<div style="background:#ffffff;padding:32px 36px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays, pdf: true }) + '</div>';
+  var pdfHTML = '<div style="background:#ffffff;padding:20px 45px 32px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays, pdf: true }) + '</div>';   // r521: template margins on Letter
   var _coInvS0 = (typeof coLabel==='function' ? coLabel() : '');
   var _brandShort = co._isDCC ? (co.cabbr || co.cname || 'DCC') : (_coInvS0 || 'Invoice');
   return { invoiceHTML: invoiceHTML, pdfHTML: pdfHTML, co: co, invNum: inv.num, billName: inv.billName, billEmail: _billEmailShown,
@@ -253,7 +278,7 @@ async function sendInvoiceConfirmed() {
 
     // r450: same paging as proposals — no line row / totals / payment note cut by a page line; margins; footer
     var pdf;
-    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
+    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, format:'letter', mt:9, footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
     finally { if (div.parentNode) div.parentNode.removeChild(div); }
 
     var pdfBlob = pdf.output('blob');
@@ -1875,12 +1900,29 @@ function _pdfCanvasHasInk(c){
     return false;
   } catch(e){ return true; }   // can't read it (tainted) — trust it
 }
+// r521 (measured 12/17): html2canvas's browser drawing places the page scale×scale pixels right and down
+// (it puts the foreignObject at x=scale,y=scale on a canvas already scaled) — 4 px at scale 2, so the PDF sat
+// ~2 pt right of center. Copy it back by exactly that amount; the old drawing has no such offset.
+function _pdfFoShift(canvas, scale){
+  try {
+    var d = scale * scale, c = document.createElement('canvas');
+    c.width = canvas.width; c.height = canvas.height;
+    var x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(canvas, -d, -d);
+    return c;
+  } catch(_s){ return canvas; }
+}
 async function _pdfFromDiv(el, opts){
   opts = opts || {};
   var jspdf = window.jspdf || window.jsPDF;
-  var pdf = new (jspdf.jsPDF||jspdf)({ orientation:'p', unit:'px', format:'a4' });
+  var pdf = new (jspdf.jsPDF||jspdf)({ orientation:'p', unit:'px', format: opts.format || 'a4' });   // r521: invoices pass 'letter'
   var pageW = pdf.internal.pageSize.getWidth(), pageH = pdf.internal.pageSize.getHeight();
   var mt = opts.mt != null ? opts.mt : 22, mb = opts.mb != null ? opts.mb : 30;
+  // r521 (measured on Joe's laptop): ProBid's Text Size is body{zoom} (110% → the 661 px PDF copy measured 727 px and the
+  // drawing came out off-center). Cancel it on the PDF copy while measuring; the drawn copy has no body zoom (onclone).
+  var _bz = parseFloat((document.body && document.body.style.zoom) || '') || 1, _prevZoom = el.style.zoom;
+  if (_bz !== 1) el.style.zoom = String(1 / _bz);
+  try {
   var rw = el.getBoundingClientRect().width || 609;
   var pageDom = (pageH - mt - mb) * rw / pageW;
   try { _pdfPaginate(el, pageDom, opts); } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
@@ -1888,6 +1930,8 @@ async function _pdfFromDiv(el, opts){
   // r518: html2canvas copies the WHOLE page before drawing (live 12/17: ~16,000 app elements, 8.2 s vs 0.5 s) - skip the
   // app's own top-level blocks; only the PDF element (and the page's styles) are needed.
   var _skipApp = function(n){ return !!(n && n.parentElement === document.body && n !== el && !n.contains(el) && !/^(STYLE|LINK|SCRIPT)$/.test(n.tagName)); };
+  var _cw = Math.round(rw), _ch = Math.round(rh);
+  var _unzoom = function(doc, cl){ try { if (doc && doc.body) doc.body.style.zoom = ''; if (cl) cl.style.zoom = '1'; } catch(_z){} };
   var canvas = null;
   // r520 (measured on Joe's laptop, Windows at 150%): html2canvas re-draws text word piece by word piece with its own
   // letter widths → gaps like "Inc ." / "@tcss .com" and light seams between navy header cells. Letting the BROWSER draw
@@ -1898,12 +1942,13 @@ async function _pdfFromDiv(el, opts){
     var _prev = el.style.cssText;
     try {
       el.style.left = '0px'; el.style.top = '0px'; el.style.zIndex = '-1';
-      canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', foreignObjectRendering:true, x:0, y:0, scrollX:0, scrollY:0, ignoreElements:_skipApp });
+      canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', foreignObjectRendering:true, x:0, y:0, scrollX:0, scrollY:0, width:_cw, height:_ch, onclone:_unzoom, ignoreElements:_skipApp });
       if (!_pdfCanvasHasInk(canvas)) canvas = null;
+      else canvas = _pdfFoShift(canvas, 2);
     } catch(_fo){ console.warn('[pdf] browser drawing failed — old drawing used', _fo && _fo.message); canvas = null; }
-    finally { el.style.cssText = _prev; }
+    finally { el.style.cssText = _prev; if (_bz !== 1) el.style.zoom = String(1 / _bz); }
   }
-  if (!canvas) canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', ignoreElements:_skipApp });
+  if (!canvas) canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', width:_cw, height:_ch, onclone:_unzoom, ignoreElements:_skipApp });
   var slice = Math.floor(pageDom * (rh > 0 ? canvas.height / rh : canvas.width / rw));
   var pages = Math.max(1, Math.ceil((canvas.height - 2) / slice)), foot = String(opts.footer || '');
   for (var pi = 0; pi < pages; pi++) {
@@ -1922,6 +1967,7 @@ async function _pdfFromDiv(el, opts){
       pdf.text((foot ? foot + ' · ' : '') + 'Page ' + (pi + 1) + ' of ' + pages, pageW / 2, pageH - 12, { align:'center' });
     }
   }
+  } finally { el.style.zoom = _prevZoom || ''; }
   return pdf;
 }
 var _PB_INV_BLOCKS = 'tbody tr,[data-pb-keep]';   // r450: invoice rows + the blocks the invoice marks
@@ -4473,7 +4519,8 @@ function reprintInvoice(invId) {
   sv('inv-quote-id',   inv.quoteId||'');
   sv('inv-existing-id',inv.id);
   // r214: brand override picker — pre-set to the saved invoice's brand (or quote→WO→TCSS), gated by permission.
-  if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('inv', _resolveInvoiceBrand({ invId:inv.id, quoteId:inv.quoteId, woId:inv.woId }));
+  // r522: a saved invoice's company is fixed — read-only label for everyone.
+  if(typeof _brandLockFor==='function') _brandLockFor('inv', _resolveInvoiceBrand({ invId:inv.id, quoteId:inv.quoteId, woId:inv.woId }), 'Fixed when this invoice was made.');
   // r223/r224: fire the customer's Invoice Alert when opening an existing invoice. Resolve the customer by
   // bill name, then FALL BACK to the linked job's customer / customerName — imported invoices often have an
   // empty billName with the customer on inv.job.customer, which a bill-name-only lookup missed (caught live).
@@ -4799,7 +4846,52 @@ function renderInvItemsEditor() {
       '<button onclick="removeInvItem('+i+')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:18px;padding:0 4px;line-height:1">×</button>'+
     '</div>';
   }).join('');
-  rows.innerHTML = _invPartsMarkupControl() + _itemRows;
+  rows.innerHTML = _invMaterialsControl() + _invPartsMarkupControl() + _itemRows;   // r521: materials one line / itemized
+}
+
+// r521 (Dawn 12/17 + Joe: "sometimes we just lump it together and we don't itemize"): materials as ONE line or itemized.
+// One line = a single "Materials" line (qty 1, price = the lines' total) that keeps the original lines inside it, so
+// switching back restores them exactly. Only category "Material" lines take part.
+function _invCombineMaterials(items){
+  items = (items || []).slice();
+  var mats = items.filter(function(li){ return li && li.cat === 'Material' && !li._matsCombined && !li.isComment; });
+  if (mats.length < 2) return items;
+  var r2 = function(n){ return Math.round((Number(n) || 0) * 100) / 100; };
+  var total = r2(mats.reduce(function(a, li){ return a + (parseFloat(li.unitPrice || li.mc || 0)) * (parseFloat(li.qty || 1)); }, 0));
+  var cost  = r2(mats.reduce(function(a, li){ return a + (parseFloat(li.cost || 0)) * (parseFloat(li.qty || 1)); }, 0));
+  var first = items.indexOf(mats[0]);
+  var line = { desc: 'Materials', cat: 'Material', qty: 1, unit: 'ls', unitPrice: total, mc: total, cost: cost,
+               _matsCombined: true, _matsDetail: mats.map(function(li){ var c = Object.assign({}, li); delete c._eid; return c; }) };
+  var out = items.filter(function(li){ return mats.indexOf(li) < 0; });
+  out.splice(Math.min(first, out.length), 0, line);
+  return out;
+}
+function _invSplitMaterials(items){
+  var out = [];
+  (items || []).forEach(function(li){
+    if (li && li._matsCombined && Array.isArray(li._matsDetail) && li._matsDetail.length) li._matsDetail.forEach(function(d){ out.push(Object.assign({}, d)); });
+    else out.push(li);
+  });
+  return out;
+}
+function _invMaterialsControl(){
+  var items = _invItems || [];
+  var combined = items.some(function(li){ return li && li._matsCombined; });
+  var nMats = items.filter(function(li){ return li && li.cat === 'Material' && !li._matsCombined && !li.isComment; }).length;
+  if (!combined && nMats < 2) return '';
+  var on  = 'background:#1565c0;color:#fff;border:1px solid #1565c0', off = 'background:#fff;color:#1565c0;border:1px solid #90caf9';
+  return '<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e3f2fd;border-top:1px solid #f0f4f8;font-size:12px;flex-wrap:wrap">'+
+    '<span style="font-weight:700;color:#0d47a1">Materials on the invoice</span>'+
+    '<button type="button" id="inv-mats-itemized" onclick="invMaterialsMode(\'itemized\')" style="'+(combined?off:on)+';border-radius:4px;padding:4px 10px;font-size:12px;cursor:pointer">Itemized</button>'+
+    '<button type="button" id="inv-mats-oneline" onclick="invMaterialsMode(\'one\')" style="'+(combined?on:off)+';border-radius:4px;padding:4px 10px;font-size:12px;cursor:pointer">One line</button>'+
+    '<span style="color:#546e7a">'+(combined ? 'shown as one "Materials" line — the items are kept and come back if you choose Itemized' : nMats+' material lines listed one by one')+'</span>'+
+  '</div>';
+}
+function invMaterialsMode(mode){
+  _invItems = (mode === 'one') ? _invCombineMaterials(_invItems) : _invSplitMaterials(_invItems);
+  _invItems.forEach(function(li, i){ li._eid = i; });
+  renderInvItemsEditor();
+  if (typeof refreshInvTotals === 'function') refreshInvTotals();
 }
 
 // Wave 1c: a gated "Parts markup %" control shown above the line items whenever the invoice has
@@ -4930,7 +5022,15 @@ function openInvoiceModal(job) {
   sv('inv-quote-id', quoteId||'');
   sv('inv-existing-id','');
   // r214: brand override picker — pre-set to the inherited brand (quote → WO → TCSS), gated by permission.
-  if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('inv', _resolveInvoiceBrand({ quoteId:quoteId||'', woId:(wo&&wo.id)||'' }));
+  // r522: an invoice from a work order (or a quote) takes that company and can't be switched. Only an invoice with
+  // neither keeps the choice (people with quote.switch_brand), starting from the customer's company.
+  (function(){
+    var _b = _resolveInvoiceBrand({ quoteId:quoteId||'', woId:(wo&&wo.id)||'', customerId:(cust&&cust.id)||'' });
+    var _qq = quoteId ? (DB.quotes||[]).find(function(x){ return x.id===quoteId; }) : null;
+    if (wo && typeof _brandLockFor==='function') _brandLockFor('inv', _b, 'Follows work order '+(wo.woNumber||'')+'.');
+    else if (quoteId && typeof _brandLockFor==='function') _brandLockFor('inv', _b, 'Follows quote '+((_qq&&_qq.num)||'')+'.');
+    else if (typeof _brandPickerGateFor==='function') _brandPickerGateFor('inv', _b);
+  })();
 
   // Bill to — customer billing address
   // r430: the account's Bill To when set, else the customer address (as before)
@@ -5100,7 +5200,8 @@ function invDocHTML(inv, co, opts){
   var cust = function(t){ return typeof _invCustDesc==='function' ? _invCustDesc(t) : t; };
   var notes = typeof _invCustNotes==='function' ? _invCustNotes(inv.notes) : String(inv.notes||'');
   var hasNotes = !!String(notes).replace(/<[^>]*>|&nbsp;|\s/g,'');
-  var notesHTML = hasNotes ? (typeof rtfDisplayHTML==='function' ? rtfDisplayHTML(notes) : e(notes).replace(/\n/g,'<br>')) : '';
+  // r521 (Joe 12/17): one even style — the note's own colors/sizes (rich text) no longer leak onto the invoice
+  var notesHTML = hasNotes ? e(typeof htmlToPlain==='function' ? htmlToPlain(notes) : String(notes).replace(/<[^>]*>/g,'')).replace(/\n/g,'<br>') : '';
   var lbl = 'font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:'+MUTED;
   var cell = 'padding:5px 9px;font-size:12px;border-bottom:1px solid '+LINE;
 
@@ -5132,7 +5233,7 @@ function invDocHTML(inv, co, opts){
       + '<td width="50%" style="vertical-align:top;padding:0 10px 0 0;border:0">'+box('Bill to', billBody)+'</td>'
       + '<td width="50%" style="vertical-align:top;padding:0 0 0 10px;border:0">'+box('Job site', siteBody)+'</td></tr></table>'
     : '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px"><tr>'
-      + '<td width="50%" style="vertical-align:top;padding:0 10px 0 0;border:0">'+box('Bill to', billBody)+'</td><td width="50%" style="padding:0;border:0"></td></tr></table>';
+      + '<td style="vertical-align:top;padding:0;border:0">'+box('Bill to', billBody)+'</td></tr></table>';   // r521: full width when there's no job site (was half width + a blank space)
 
   var th = 'border:1px solid '+INK+';padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#ffffff;background:'+INK;
   var shown = items.filter(function(li){ return li && !(li.isComment && !li.desc); });
@@ -5156,7 +5257,7 @@ function invDocHTML(inv, co, opts){
     + '<td style="padding:8px 10px;border:0;font-size:13px;font-weight:700;color:#ffffff">Balance due</td>'
     + '<td style="padding:8px 10px;border:0;font-size:16px;font-weight:800;text-align:right;color:#ffffff;white-space:nowrap">'+m(balance)+'</td></tr></table></td></tr>';
 
-  var remitLine = [e(String(co.cname||'').replace(/\.+$/, '')), e(co.caddr||'')].filter(Boolean).join(', ');   // r518: no 'LLC., 432'
+  var remitLine = [e(co.cname||''), e(co.caddr||'')].filter(Boolean).join(' &nbsp;&middot;&nbsp; ');   // r521: name exactly as entered ('Inc.' keeps its period; no 'LLC., 432')
   return '<div style="max-width:720px;margin:0 auto;background:#ffffff;font-family:'+FONT+';color:'+TXT+'">'
     + '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
       + '<td style="vertical-align:top;padding:0 20px 0 0;border:0">'+head+'<div style="font-size:12px;line-height:1.5;color:'+MUTED+'">'+contact+'</div></td>'
@@ -5988,7 +6089,15 @@ function editCustomer(id) {
     var cb=document.getElementById('m-calert-'+k); if(cb) cb.checked=!!scopes[k];
   });
   _renderContactSection('edit', c.id, c.name);
-  if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', c.ownerCo || coMine().home);   // r373
+  // r522 (Joe 12/17): only an owner moves a customer to the other company (cust.move_company, central matrix; the database
+  // enforces the same). Moving it changes only what is made from now on — existing work orders and invoices stay as made.
+  if (typeof hasPermission === 'function' && hasPermission('cust.move_company')) {
+    if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', c.ownerCo || coMine().home);   // r373
+  } else {
+    var _ccw = document.getElementById('m-cco-wrap');
+    if (_ccw) _ccw.innerHTML = (c.ownerCo && typeof coMine === 'function' && coMine().multi)
+      ? '<span style="font-size:12px;font-weight:700;color:#455a64">Company: '+escHtml(typeof coShortName === 'function' ? coShortName(c.ownerCo) : c.ownerCo)+'</span>' : '';
+  }
   custMountAssign(c);   // r376
   openModal('modal-customer');
 }

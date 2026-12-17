@@ -989,6 +989,7 @@ function prepareConvertModal(qid) {
   var q=(DB.quotes||[]).find(function(x){return x.id==qid;});
   if(!q) return;
   var el=document.getElementById('ctj-qid'); if(el) el.value=qid;
+  _ctjCompanyShow(q);   // r522
   var nm=document.getElementById('ctj-name'); if(nm) nm.value=q.jn||'';
   var cu=document.getElementById('ctj-customer'); if(cu) cu.value=q.cn||'';
   // r339: street only (city/state/zip carry separately) — from the stored parts, which survive a sync.
@@ -1008,6 +1009,32 @@ function prepareConvertModal(qid) {
   }
 }
 
+// r522 (Joe 12/17): a quote converts to a work order under the QUOTE's company. A manager or owner (wo.company_on_convert,
+// central matrix) may pick the other company here — never by default, and only after a confirm. Fixed after that.
+function _ctjQuoteCo(q){ return (q && (q.brand==='DCC'||q.brand==='TCSS')) ? q.brand : 'TCSS'; }
+function _ctjCoName(b){ var d = DB.settings && DB.settings.dccBrand; return b==='DCC' ? ((d && d.cname) || 'DCC') : 'TCSS'; }
+function _ctjCompanyShow(q){
+  var row=document.getElementById('ctj-co-row'), sel=document.getElementById('ctj-co'), lk=document.getElementById('ctj-co-locked');
+  if (!row) return;
+  var dccOn = !!(DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname);
+  var qb = _ctjQuoteCo(q);
+  if (!dccOn) { row.style.display='none'; if (sel) sel.innerHTML=''; return; }
+  row.style.display='';
+  var can = typeof hasPermission==='function' && hasPermission('wo.company_on_convert');
+  if (sel) {
+    sel.innerHTML = ['TCSS','DCC'].map(function(b){ return '<option value="'+b+'"'+(b===qb?' selected':'')+'>'+escHtml(_ctjCoName(b))+(b===qb?' (the quote\'s company)':'')+'</option>'; }).join('');
+    sel.value = qb; sel.style.display = can ? '' : 'none';
+  }
+  if (lk) { lk.textContent = _ctjCoName(qb); lk.style.display = can ? 'none' : ''; }
+}
+function _ctjCompanyPicked(q){
+  var sel=document.getElementById('ctj-co');
+  var can = typeof hasPermission==='function' && hasPermission('wo.company_on_convert');
+  var v = sel && sel.style.display!=='none' ? sel.value : '';
+  return (can && (v==='DCC'||v==='TCSS')) ? v : _ctjQuoteCo(q);
+}
+window._ctjCompanyShow=_ctjCompanyShow; window._ctjCompanyPicked=_ctjCompanyPicked;
+
 // Override confirmConvertJob to use new fields
 async function confirmConvertJob() {
   const qid  = document.getElementById('ctj-qid').value;
@@ -1016,6 +1043,14 @@ async function confirmConvertJob() {
   const q = DB.quotes.find(function(x){ return x.id == qid; });
   if (!q) return;
   if (typeof qaGateOut === 'function' && !(await qaGateOut(q, 'status'))) return;   // r469: same approval gate as every way out
+  // r522: the company — the quote's, unless a manager/owner picked the other one and confirms it.
+  const woCo = _ctjCompanyPicked(q);
+  if (woCo !== _ctjQuoteCo(q)) {
+    const okCo = await showConfirm('This was a ' + _ctjCoName(_ctjQuoteCo(q)) + ' quote. You are making it a ' + _ctjCoName(woCo) +
+      ' work order.\n\nThe work order and every invoice from it will be ' + _ctjCoName(woCo) + ', and that can\'t be changed later.',
+      { title:'Different company than the quote', okLabel:'Yes, make it ' + _ctjCoName(woCo), cancelLabel:'Go back' });
+    if (!okCo) return;
+  }
 
   const contactId  = (document.getElementById('ctj-contact')||{}).value||'';
   const contactName= contactId ? ((DB.contacts||[]).find(function(c){ return c.id===contactId; })||{}).name||'' : '';
@@ -1067,7 +1102,7 @@ async function confirmConvertJob() {
     notes:         woNotes,
     quoteId:       qid,
     quoteNumber:   q.num||'',
-    brand:         (q.brand==='DCC'||q.brand==='TCSS') ? q.brand : null,   // r410 (rule 67): the WO keeps the quote's letterhead
+    brand:         woCo,   // r522: the quote's company, or the one a manager/owner chose and confirmed (was r410: the quote's letterhead)
     invoiceId:     null,
     createdBy:     (_currentUser&&_currentUser.id)||null,
     createdByName: (_currentUser&&_currentUser.full_name)||'System',

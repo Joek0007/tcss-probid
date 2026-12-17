@@ -321,6 +321,26 @@ function onWOBrandChange(){
   }
 }
 window.onWOBrandChange=onWOBrandChange;
+// r522 (Joe 12/17): where a work order's company ("Issue under") comes from — decided when it is made, fixed after.
+//   change order → its parent's company · from a quote → the quote's company · otherwise → the customer's company.
+// Returns null when nothing decides it yet (no customer picked). Moving a customer later changes only NEW work.
+function _woCompanyFor(ctx){
+  ctx = ctx || {};
+  function ok(b){ return (b==='DCC'||b==='TCSS') ? b : null; }
+  var par = ctx.parentWoId ? (DB.workOrders||[]).find(function(w){ return w.id===ctx.parentWoId; }) : null;
+  if (par && ok(par.brand)) return par.brand;
+  var q = ctx.quoteId ? (DB.quotes||[]).find(function(x){ return x.id===ctx.quoteId; }) : null;
+  if (q) return ok(q.brand) || 'TCSS';   // a quote with no company was a TCSS quote
+  var cu = ctx.customerId ? (DB.customers||[]).find(function(c){ return String(c.id)===String(ctx.customerId); }) : null;
+  return cu ? (ok(cu.ownerCo) || 'TCSS') : null;
+}
+window._woCompanyFor=_woCompanyFor;
+// Show the work order's company as a fixed label with the reason; re-price a standard labor rate when it changes.
+function _woShowCompany(brand, why, reprice){
+  var before = _woBrand();
+  if (typeof _brandLockFor==='function') _brandLockFor('wo', brand, why);
+  if (reprice && brand && brand!==before) onWOBrandChange();
+}
 function _woStatusIsHandoff(statusId){ var d = _getWOStatusDef(statusId); return !!(d && d.techDone); }
 function _woHiddenFromFieldByHandoff(statusId){ return _woHideTechDoneOn() && _woStatusIsHandoff(statusId); }
 // Is THIS user a field-scoped viewer who should lose handed-off WOs? Helper + lead techs (Joe's call,
@@ -1335,8 +1355,12 @@ function openNewWorkOrder() {
   var lrEl=document.getElementById('wo-labor-rate'); if(lrEl) lrEl.value=(typeof companyLaborRate==='function')?companyLaborRate(_woDefBrand,'Standard'):(settings.defaultLaborRate||125);
   var txEl=document.getElementById('wo-tax-rate');   if(txEl) txEl.value=(DB.settings&&DB.settings.taxRate!=null)?DB.settings.taxRate:(settings.defaultTaxRate||0);
 
-  // r214: brand picker — default a NEW WO to the creator's default brand, gated by permission.
-  if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('wo', (typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS');
+  // r522: a NEW WO has no company choice — a change order takes its parent's, otherwise the customer decides (set when
+  // the customer is picked). Shown as a fixed label for everyone.
+  (function(){
+    var _pb = window._newWOParentId ? _woCompanyFor({ parentWoId: window._newWOParentId }) : null;
+    _woShowCompany(_pb, _pb ? 'Same as the work order this changes.' : 'Follows the customer. Fixed once saved.', false);
+  })();
   // r373 (rule 67): a new WO belongs to the installing company by default; people in more than one company can change it.
   if(typeof coMountPicker==='function') coMountPicker('wo-co-wrap','wo-co', coInstaller());
 
@@ -1574,12 +1598,13 @@ function openWorkOrder(id) {
   if (typeof woNotesLoad==='function') woNotesLoad(wo);
   // r214: brand picker — show the WO's saved brand (or the user's default if never set), gated by permission.
   // r410: a WO with no saved brand shows its linked QUOTE's letterhead before the person's default (rule 67).
-  if(typeof _brandPickerGateFor==='function') _brandPickerGateFor('wo', (function(){
-    if (wo.brand==='DCC'||wo.brand==='TCSS') return wo.brand;
+  // r522: fixed — the saved company, else (older WOs) where it came from. Read-only for everyone.
+  (function(){
+    var _b = (wo.brand==='DCC'||wo.brand==='TCSS') ? wo.brand : (_woCompanyFor({ parentWoId:wo.parentWoId, quoteId:wo.quoteId, customerId:wo.customerId }) || 'TCSS');
     var _lq = wo.quoteId ? (DB.quotes||[]).find(function(x){ return x.id===wo.quoteId; }) : null;
-    if (_lq && (_lq.brand==='DCC'||_lq.brand==='TCSS')) return _lq.brand;
-    return (typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS';
-  })());
+    var _why = wo.parentWoId ? 'Same as the work order this changes.' : (_lq ? ('From quote '+(_lq.num||'')+'.') : 'Set from the customer when made.');
+    _woShowCompany(_b, _why + ' Can\'t be changed.', false);
+  })();
   if(typeof coMountPicker==='function') coMountPicker('wo-co-wrap','wo-co', wo.ownerCo || coInstaller());   // r373
   woRenderQuoteLink(wo);   // r467
 
@@ -1791,12 +1816,14 @@ async function saveWorkOrder() {
   // r214: brand (DCC/TCSS) for this WO — its invoice inherits it. Gated by quote.switch_brand so a
   // user without that permission can't set an arbitrary brand: a NEW WO takes their default brand,
   // an edited WO keeps whatever brand it already had.
+  // r522 (Joe 12/17): nobody picks it. New → parent / quote / customer. Existing → kept as made; only a customer change on a
+  // work order that came from neither a quote nor another work order re-sets it from the new customer. The database
+  // enforces the same rule (fn_wo_company_lock).
   (function(){
-    var _canSwitch=(typeof hasPermission!=='function')||hasPermission('quote.switch_brand');
-    var _picked=(document.getElementById('wo-brand')||{}).value;
-    if(_canSwitch && (_picked==='DCC'||_picked==='TCSS')) data.brand=_picked;
-    else if(isNew) data.brand=(typeof _defaultBrandForUser==='function')?_defaultBrandForUser():'TCSS';
-    else data.brand=(_existingWO.brand)||null;
+    var _ex = (!isNew && _existingWO && (_existingWO.brand==='DCC'||_existingWO.brand==='TCSS')) ? _existingWO.brand : null;
+    var _custChanged = !isNew && _existingWO && String(_existingWO.customerId||'') !== String(data.customerId||'');
+    if (_ex && !(_custChanged && !data.quoteId && !data.parentWoId)) { data.brand = _ex; return; }
+    data.brand = _woCompanyFor({ parentWoId:data.parentWoId, quoteId:data.quoteId, customerId:data.customerId }) || _ex || 'TCSS';
   })();
   // r373: owning (installing) company — the Company choice (multi-company people), else the saved one. A new WO with
   // neither is stamped with the installer by coStamp when it is sent.
@@ -1990,6 +2017,15 @@ function selectWOCustomer(id, name) {
 
   // Fill contacts
   _populateWOContacts(id, null);
+
+  // r522: a new work order (or one that came from neither a quote nor another work order) takes this customer's company.
+  (function(){
+    var _w = _woCurrentId ? (DB.workOrders||[]).find(function(x){ return x.id===_woCurrentId; }) : null;
+    if (_w && (_w.quoteId || _w.parentWoId)) return;
+    if (!_w && window._newWOParentId) return;
+    var _b = _woCompanyFor({ customerId:id });
+    _woShowCompany(_b, _w ? 'Follows the customer (changed with the customer).' : 'Follows the customer. Fixed once saved.', true);
+  })();
 
   // Fill site address from customer
   var cust=(DB.customers||[]).find(function(c){ return c.id===id; });
@@ -3891,8 +3927,9 @@ async function createWOInvoice() {
     taxRate:taxRate,
     // r314: notes print on the invoice → show BILLED hours only (actual time is kept in laborActualHrs).
     // r515 (Dawn 12/17): no "Labor: … @ $…/hr" line on the customer's invoice — hours + rate are in the line items.
+    // r521 (Dawn 12/17): no "Parts: …" list in the notes — it printed every part under Work Performed even when the
+    // invoice bills materials as one line. The parts stay on the work order and as invoice lines.
     notes:(expAmt>0?'Expenses: $'+expAmt.toFixed(2)+'\n':'')+
-          (parts.length?'Parts: '+parts.map(function(p){return p.name;}).join(', ')+'\n':'')+
           ((typeof htmlToPlain==='function') ? htmlToPlain(wo.workPerformed||'') : (wo.workPerformed||'')),   // r344: no '&nbsp;' in notes
     items:[]
   };
@@ -3907,6 +3944,13 @@ async function createWOInvoice() {
     inv.items.push({ _id:'woi-p-'+p.id, desc:(p.name||'Part')+(p.partNum?' ('+p.partNum+')':''), cat:'Material',
       qty:parseFloat(p.qty||1), unit:p.unit||'ea', unitPrice:sell, mc:sell, cost:parseFloat(p.unitCost||0), _part:true });
   });
+  // r521 (Joe 12/17: "ask as part of when you create it"): 2+ material lines → one "Materials" line or itemized?
+  // Closing the question (Esc / ×) keeps them itemized — the switch in the invoice can change it later either way.
+  if (billableParts.length >= 2 && typeof _invCombineMaterials === 'function' && typeof showConfirm === 'function') {
+    var _oneLine = await showConfirm('This work order has '+billableParts.length+' parts.\n\nShow the materials on the invoice as one "Materials" line ($'+partsAmt.toFixed(2)+'), or list each part?\n\nYou can switch this later in the invoice.',
+      { title:'Materials on the invoice', okLabel:'One "Materials" line', cancelLabel:'List each part' });
+    if (_oneLine) inv.items = _invCombineMaterials(inv.items);
+  }
   if (typeof invDueFromTerms==='function') inv.due = invDueFromTerms(inv.date, inv.terms);   // r344
   DB.invoices.push(inv);
   // Mark the WO Invoiced + link the invoice. Persist with an AWAITED targeted cloud write so a
@@ -4255,6 +4299,7 @@ function openNewWOForCustomer(customerId, customerName, opts) {   // r384: opts 
     if (nameEl) nameEl.value = customerName;
     if (idEl)   idEl.value   = customerId;
     _populateWOContacts(customerId, null);
+    _woShowCompany(_woCompanyFor({ customerId:customerId }), 'Follows the customer. Fixed once saved.', false);   // r522 (rate set just below)
     var cust = (DB.customers||[]).find(function(c){ return c.id===customerId; });
     if (cust) {
       var settings = DB.woSettings||{};

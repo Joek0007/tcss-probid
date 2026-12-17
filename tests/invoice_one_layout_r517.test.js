@@ -53,7 +53,7 @@ ok(/Phase 2</.test(h), 'comment rows shown');
 // 5) brand — nothing hardwired
 const DCC = { cname: 'Coastal Cabling LLC', caddr: '9 Dock St, Port, NC 28400', cphone: '555-0200', cemail: 'office@coastal.test', _isDCC: true };
 const hd = run(base, DCC, { remitEmail: 'office@coastal.test' });
-ok(/Remit to:<\/span> Coastal Cabling LLC, 9 Dock St/.test(hd) && !/Total Communications|Asheboro|629-7474|tcss/i.test(hd), 'DCC invoice: DCC remit-to, no TCSS text');
+ok(/Remit to:<\/span> Coastal Cabling LLC &nbsp;&middot;&nbsp; 9 Dock St/.test(hd) && !/Total Communications|Asheboro|629-7474|tcss/i.test(hd), 'DCC invoice: DCC remit-to, no TCSS text');
 ok(!/Total Communications|Asheboro|629-7474/i.test(grab(Q, 'invDocHTML')) && !/Asheboro|629-7474/.test(grab(Q, 'buildInvoiceHTML')), 'no hardwired company values in the builders');
 ok((grab(Q, 'invDocHTML').match(/data-pb-keep="1"/g) || []).length >= 3, 'PDF keep-together blocks marked');
 

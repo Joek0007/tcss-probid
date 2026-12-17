@@ -1397,6 +1397,7 @@ var PERM_DEFS = [
   {key:'cust.delete',     label:'Delete Customers',           group:'CRM',            fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   // r376 (rule 70): hand a customer over to another person. Database-enforced by trg_b_guard_assigned_to (same default roles).
   {key:'cust.reassign',   label:'Reassign Customers to Another Person', group:'CRM', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'cust.move_company', label:'Move a Customer to the Other Company (new work only)', group:'CRM', fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},   // r522
   // r376 (rule 70): a narrowing switch (restriction) — set per person under ⚙ Access. Takes effect when company filtering is
   // switched on (step 5); owners are never restricted.
   {key:'scope.own_only',  label:'Sees Only Customers, Contacts, Quotes & Leads Assigned to Them', group:'Data Scope', fixed:false, defaults:{owner:0,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
@@ -1418,6 +1419,7 @@ var PERM_DEFS = [
   // ── Work Order permissions ────────────────────────────────────────────────
   {key:'wo.create',        label:'Create New Work Orders',     group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wo.edit',          label:'Edit WO Details',            group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
+  {key:'wo.company_on_convert', label:'Change the Company When Converting a Quote to a Work Order', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},   // r522
   {key:'wo.delete',        label:'Delete Work Orders',         group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'wo.view_financial',label:'View Rates & Financials',    group:'Work Orders',    fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'wo.parts_manage',  label:'Manage WO Parts (add, price, PO, status, delete)', group:'Work Orders', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},

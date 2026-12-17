@@ -26,7 +26,7 @@ ok(cells.length > 10 && leaky.length === 0, 'every table cell sets its own borde
 // 2) Balance due is one navy cell (no seam)
 ok(/<td colspan="2" style="padding:0;border:0;background:#1b3a63"><table[^>]*><tr><td[^>]*>Balance due<\/td>/.test(h) && !/<td[^>]*background:#1b3a63[^>]*>Balance due/.test(h), 'Balance due bar is one navy cell — no seam between label and amount');
 // 3) footer: short remit line, no "LLC., ", thank-you centered; PDF version leaves the thank-you to the page footer
-ok(/Remit to:<\/span> Coastal Cabling LLC, 9 Dock St/.test(h) && !/LLC\., /.test(h), 'remit line: "LLC, 9 Dock St" (no "LLC., ")');
+ok(/Remit to:<\/span> Coastal Cabling LLC\. &nbsp;&middot;&nbsp; 9 Dock St/.test(h) && !/LLC\., /.test(h), 'remit line: name exactly as entered, then · address (no "LLC., "; r521)');
 ok(/font-size:10\.5px[^"]*">[\s\S]*Remit to:/.test(h), 'remit line is small (10.5px)');
 ok(/text-align:center[^"]*">Thank you for your business\.<\/div>/.test(h), 'on screen / in the email: "Thank you for your business." centered at the end');
 const hp = run(inv, co, { pdf: true });
