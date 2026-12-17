@@ -4080,6 +4080,7 @@ function showConfirm(message, opts) {
     var title      = opts.title      || 'Please confirm';
     var okLabel    = opts.okLabel    || 'OK';
     var cancelLabel= opts.cancelLabel|| 'Cancel';
+    var noCancel   = opts.noCancel===true;   // r508: an information message with one OK button
     var okClass    = opts.danger ? 'btn-danger' : 'btn-primary';
     var safeMsg = String(message == null ? '' : message)
       .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
@@ -4091,7 +4092,7 @@ function showConfirm(message, opts) {
           '<div class="modal-body">'+
             '<div style="font-size:14px;color:#334155;line-height:1.5">'+safeMsg+'</div>'+
             '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px">'+
-              '<button class="btn btn-outline" data-ac="cancel">'+escHtml(cancelLabel)+'</button>'+
+              (noCancel ? '' : '<button class="btn btn-outline" data-ac="cancel">'+escHtml(cancelLabel)+'</button>')+
               '<button class="btn '+okClass+'" data-ac="ok">'+escHtml(okLabel)+'</button>'+
             '</div>'+
           '</div>'+

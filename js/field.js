@@ -4171,7 +4171,7 @@ function clockExceptionsList(){
     people.forEach(function(n){
       var nl=_crNameL(n);
       var has=(DB.timeEntries||[]).some(function(e){ return e && !e.deleted && e.date===d && _crNameL(e.techName)===nl; }) ||
-              (DB.workDays||[]).some(function(w){ return w && w.date===d && _crNameL(w.techName)===nl; });
+              (DB.workDays||[]).some(function(w){ return w && w.date===d && _crNameL(w.techName)===nl && !w.timeOffRequestId; });   // r508: a time-off day record isn't worked time (approved time off is checked by _crOffThatDay; a cancelled one must bring the row back)
       if (has || _crOffThatDay(n, d)) return;
       if (_crList().some(function(r){ return r.date===d && _crNameL(r.techName)===nl && r.status==='pending'; })) return;   // already listed as a request
       out.push({ kind:'missing', name:n, date:d });

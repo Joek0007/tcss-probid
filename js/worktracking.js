@@ -233,7 +233,8 @@ function _notifModuleMap(){
     absence:  { page:'dash',           opener:null },     // r426: "can't make it in" → Dashboard (who's out today card)
     clock:    { page:'field',          opener:F('clockReqOpenFromNotif'), openEmpty:true },   // r453: reminder → Time Clock; a decided request → its card
     clockoffice: { page:'timesheet',   opener:F('clockExcOpenFromNotif'), openEmpty:true },   // r453: exceptions / new request → Timesheets → Exceptions
-    timeoff:  { page:'timesheet',      opener:F('torOpenFromNotif'), openEmpty:true },   // r499: new time-off request → Timesheets → Time Off
+    timeoff:  { page:'timesheet',      opener:F('torOpenFromNotif'), openEmpty:true,
+                fallback:{ page:'field', opener:F('torOpenMineFromNotif'), openEmpty:true } },   // r499: request → Timesheets → Time Off; r508: someone who can't open Timesheets (a tech hearing about their own time off) → Time Clock, My Time Off list
     clocklate: { page:'dash',          opener:null },     // r499: someone not clocked in → Dashboard (Needs your attention)
     clockout: { page:'field',          opener:null, openEmpty:true },   // r502: still clocked in → Time Clock
     qapproval: { page:'quotes',        opener:F('qaOpenFromNotif') }    // r464: quote approval → the quote in the editor, approval bar on top. r473: land on the Quotes LIST first (editQuote opens the editor) — landing on the editor showed whatever quote it last held while the real one loaded
@@ -284,7 +285,7 @@ function wtOpenNotifTarget(mod, id){
     var m = _notifModuleMap()[mod];
     if (!m) return;                                   // unknown module → no-op (future module = one map entry)
     if (!canPage(m.page) && m.fallback && canPage(m.fallback.page)) m = m.fallback;   // r398
-    if (!canPage(m.page)) return;
+    if (!canPage(m.page)) { if (typeof showToast==='function') showToast('That opens a page you don\'t have access to — ask the office.','info',5000); return; }   // r508: never a silent dead end
     goPage(m.page);
     if ((id || m.openEmpty) && typeof m.opener==='function') setTimeout(function(){ try{ m.opener(id||''); }catch(e){} }, 300);
   } catch(e){ /* never let a tap throw */ }
@@ -6652,6 +6653,9 @@ function _torRenderBadge(){
   b.innerHTML = n ? ' <span style="background:#c62828;color:#fff;border-radius:9px;padding:0 6px;font-size:11px">'+n+'</span>' : '';
 }
 function torOpenFromNotif(id){ try{ switchTsTab('time-off'); }catch(e){} }
+// r508: the person's own time off on the Time Clock page (the list renderFieldTimeOffList draws) — scrolled into view
+function torOpenMineFromNotif(id){ setTimeout(function(){ try{ if (typeof renderFieldTimeOffList==='function') renderFieldTimeOffList(); var el=document.getElementById('field-timeoff-status'); if (el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){} }, 250); }
+window.torOpenMineFromNotif=torOpenMineFromNotif;
 window.torOpenFromNotif=torOpenFromNotif; window._torOverlaps=_torOverlaps; window._torRenderBadge=_torRenderBadge;
 
 function renderTimeOffTab() {
@@ -6779,7 +6783,7 @@ async function resolveTimeOff(id, status) {
     var _sealedDays = (typeof _dayLockState!=='function') ? [] : (DB.workDays||[]).filter(function(d){
       return d && (d.timeOffRequestId===r.id || String(d.id).indexOf('wd-toff-'+r.id+'-')===0) && (d.totalPaidMins||0)>0 && _dayLockState(r.techName, d.date).sealed; });
     if (_sealedDays.length && !(typeof hasPermission==='function' && hasPermission('payroll.unlock'))) {
-      showToast(r.techName+' — '+_sealedDays.map(function(d){ return d.date; }).join(', ')+' is in a processed pay period. Someone with "Unlock Processed Payroll" must reopen it before this time off can be cancelled.','error',10000);
+      showToast(r.techName+' — '+_sealedDays.map(function(d){ return (typeof _crFmtDate==='function') ? _crFmtDate(d.date) : d.date; }).join(', ')+' is in a processed pay period. Someone with "Unlock Processed Payroll" must reopen it before this time off can be cancelled.','error',10000);
       return;
     }
     var _cr = await _pyAskText('Cancel approved time off', r.techName+' · '+r.startDate+(r.endDate&&r.endDate!==r.startDate?' — '+r.endDate:'')+'\nThe paid days are taken back off payroll (kept in the audit trail). Why is it cancelled?','Reason (required)');
@@ -6843,8 +6847,9 @@ async function resolveTimeOff(id, status) {
     });
     if (_blocked.length) {
       r = _torRefresh(r, id); r.status='pending'; r.resolvedAt=null; r.resolvedBy=null;
-      var _bm = r.techName+' — '+_blocked.map(function(x){ return x.date; }).join(', ')+' is in a processed pay period (or a locked day). Someone with "Unlock Processed Payroll" must reopen it first — nothing was approved.';
-      if (typeof showConfirm==='function') await showConfirm(_bm,{title:'Pay period already processed',okLabel:'OK',cancelLabel:'Close'}); else showToast(_bm,'error',10000);
+      var _fd = function(d){ return (typeof _crFmtDate==='function') ? _crFmtDate(d) : d; };
+      var _bm = r.techName+' — '+_blocked.map(function(x){ return _fd(x.date); }).join(', ')+(_blocked.length>1?' are':' is')+' in a processed pay period (or a locked day). Someone with "Unlock Processed Payroll" must reopen it first — nothing was approved.';
+      if (typeof showConfirm==='function') await showConfirm(_bm,{title:'Pay period already processed',okLabel:'OK',noCancel:true}); else showToast(_bm,'error',10000);
       return { status:'pending', push:null, blocked:true };
     }
     var _keep={};
