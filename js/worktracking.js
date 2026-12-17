@@ -6400,12 +6400,12 @@ async function flushOfflineQueue() {
 // would capture this wrapper itself -> infinite recursion on every online event.
 // The assignment form captures field.js's version first, then replaces the global.
 var _origLogTimeEvent = logTimeEvent;
-logTimeEvent = async function(type,lat,lng,acc,note){
+logTimeEvent = async function(type,lat,lng,acc,note,atIso){   // r503: pass the moment through (a forgotten clock-out's given time — r502 live check found it dropped here)
   if (!_isOnline) {
-    queueOfflineEvent({type:type,lat:lat,lng:lng,accuracy:acc,note:note,jobId:_clockState.jobId,jobName:_clockState.jobName,timestamp:new Date().toISOString()});
+    queueOfflineEvent({type:type,lat:lat,lng:lng,accuracy:acc,note:note,jobId:_clockState.jobId,jobName:_clockState.jobName,timestamp:atIso||new Date().toISOString()});
     return;
   }
-  return _origLogTimeEvent(type,lat,lng,acc,note);
+  return _origLogTimeEvent(type,lat,lng,acc,note,atIso);
 };
 
 // ============================================================

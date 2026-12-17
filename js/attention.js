@@ -99,6 +99,15 @@
 
   function attnRender(noFetch){
     try{ if (typeof _torRenderBadge === 'function') _torRenderBadge(); }catch(e){}
+    // r502 (Joe 12/16: a request denied in the database still showed Pending — the badge said 2, the open list 3): an open
+    // Time Off or Exceptions tab redraws with each download, unless a window is open on top of it.
+    try{
+      var _busy = !!document.querySelector('.modal-overlay.open, #forgot-out-modal');
+      var _to = document.getElementById('ts-time-off');
+      if (!_busy && _to && _to.classList.contains('active') && typeof renderTimeOffTab === 'function') renderTimeOffTab();
+      var _ex = document.getElementById('ts-flags');
+      if (!_busy && _ex && _ex.classList.contains('active') && typeof renderClockExceptions === 'function') renderClockExceptions(true);
+    }catch(e){}
     var el = document.getElementById('dash-waiting-on-me'); if (!el) return;
     var groups = attnItems(), total = groups.reduce(function(n,g){ return n + g.items.length; }, 0);
     if (!total) { el.style.display = 'none'; el.innerHTML = ''; return; }
