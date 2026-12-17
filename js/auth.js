@@ -3978,7 +3978,17 @@ async function pushAllToCloud() {
   // status still read "Saved". Collect every write failure here and reflect it honestly
   // in the final status instead of always claiming success.
   var _pushErrors = [];
-  function _pushErr(label, res, table, rec, rowH) {
+  // r518: a failed cloud save in plain words — the record's name plus the reason (database wording → what to do).
+function _pushErrPlain(t){
+  t = String(t == null ? '' : t);
+  var i = t.indexOf(': '), who = i > 0 ? t.slice(0, i) : t, why = i > 0 ? t.slice(i + 2) : '';
+  if (/customers_account_number_uidx/.test(why)) why = 'its account # is already used by another customer';
+  else if (/customer_id_fkey/.test(why)) why = 'its customer is not saved yet';
+  else if (/duplicate key/i.test(why)) why = 'a record with the same number already exists';
+  else if (/row-level security|permission denied|42501/i.test(why)) why = 'not allowed for your login';
+  return who + (why ? ' (' + why + ')' : '');
+}
+function _pushErr(label, res, table, rec, rowH) {
     if (table && rec) _noteRefusal(table, rec, res && res.error, rowH);   // r433: remember a refused row (cleared when a save succeeds)
     if (res && res.error) _pushErrors.push(label + ': ' + (res.error.message || res.error)); return res;
   }
@@ -4899,8 +4909,8 @@ async function pushAllToCloud() {
   var _now = new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
   if (_pushErrors.length) {
     console.warn('[Push] '+_pushErrors.length+' write(s) failed this sync:', _pushErrors);
-    if (syncEl) { syncEl.textContent = '⚠ '+_pushErrors.length+' item(s) not synced — kept locally, will retry'; syncEl.title = _pushErrors.slice(0,10).join('\n'); }
-    if (typeof showToast === 'function') showToast(_pushErrors.length+' change(s) could not be saved to the cloud — kept locally and will retry', 'warning', 5000);
+    if (syncEl) { syncEl.textContent = '⚠ '+_pushErrors.length+' item(s) not synced — kept locally, will retry'; syncEl.title = _pushErrors.slice(0,10).map(_pushErrPlain).join('\n'); }
+    if (typeof showToast === 'function') showToast(_pushErrors.length+' change(s) could not be saved to the cloud — kept locally and will retry: ' + _pushErrors.slice(0,3).map(_pushErrPlain).join('; ') + (_pushErrors.length > 3 ? '; …' : ''), 'warning', 9000);   // r518: say WHICH and WHY (Lisa 12/17 saw only a count for a day)
   } else {
     if (syncEl) { syncEl.textContent = 'Saved ' + _now; syncEl.title = ''; }
   }

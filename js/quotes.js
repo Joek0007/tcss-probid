@@ -141,9 +141,10 @@ function _invEmailBuild() {
   var _pays = (DB.invoicePayments||[]).filter(function(p){ return p && p.invoiceId === inv.id; });
   var _paid = _pays.reduce(function(a,p){ return a + (parseFloat(p.amount)||0); }, 0);
   var invoiceHTML = '<div style="background:#ffffff;padding:32px 36px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays }) + '</div>';   // white margin in the email + PDF
+  var pdfHTML = '<div style="background:#ffffff;padding:32px 36px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays, pdf: true }) + '</div>';
   var _coInvS0 = (typeof coLabel==='function' ? coLabel() : '');
   var _brandShort = co._isDCC ? (co.cabbr || co.cname || 'DCC') : (_coInvS0 || 'Invoice');
-  return { invoiceHTML: invoiceHTML, co: co, invNum: inv.num, billName: inv.billName, billEmail: _billEmailShown,
+  return { invoiceHTML: invoiceHTML, pdfHTML: pdfHTML, co: co, invNum: inv.num, billName: inv.billName, billEmail: _billEmailShown,
            remitEmail: _remitEmail, grandTotal: Math.round((inv.total - _paid)*100)/100, pdfName: (_brandShort||'Invoice')+'-'+inv.num+'.pdf' };
 }
 
@@ -247,12 +248,12 @@ async function sendInvoiceConfirmed() {
     // the full page, so a narrower render = the invoice prints ~15% BIGGER on the page (Joe's request).
     var div = document.createElement('div');
     div.style.cssText = 'position:fixed;left:-9999px;top:0;width:661px;background:#fff';
-    div.innerHTML = invoiceHTML;
+    div.innerHTML = parts.pdfHTML || invoiceHTML;   // r518: the PDF draws the thank-you line in its own footer
     document.body.appendChild(div);
 
     // r450: same paging as proposals — no line row / totals / payment note cut by a page line; margins; footer
     var pdf;
-    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
+    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
     finally { if (div.parentNode) div.parentNode.removeChild(div); }
 
     var pdfBlob = pdf.output('blob');
@@ -1875,7 +1876,10 @@ async function _pdfFromDiv(el, opts){
   var pageDom = (pageH - mt - mb) * rw / pageW;
   try { _pdfPaginate(el, pageDom, opts); } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
   var rh = el.getBoundingClientRect().height;
-  var canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff' });
+  // r518: html2canvas copies the WHOLE page before drawing (live 12/17: ~16,000 app elements, 8.2 s vs 0.5 s) - skip the
+  // app's own top-level blocks; only the PDF element (and the page's styles) are needed.
+  var canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff',
+    ignoreElements: function(n){ return !!(n && n.parentElement === document.body && n !== el && !n.contains(el) && !/^(STYLE|LINK|SCRIPT)$/.test(n.tagName)); } });
   var slice = Math.floor(pageDom * (rh > 0 ? canvas.height / rh : canvas.width / rw));
   var pages = Math.max(1, Math.ceil((canvas.height - 2) / slice)), foot = String(opts.footer || '');
   for (var pi = 0; pi < pages; pi++) {
@@ -1886,7 +1890,13 @@ async function _pdfFromDiv(el, opts){
     ctx.drawImage(canvas, 0, pi * slice, canvas.width, h, 0, 0, canvas.width, h);
     pdf.addImage(pc.toDataURL('image/jpeg', 0.95), 'JPEG', 0, mt, pageW, h * pageW / canvas.width);
     pdf.setFontSize(8); pdf.setTextColor(120, 144, 156);
-    pdf.text((foot ? foot + ' · ' : '') + 'Page ' + (pi + 1) + ' of ' + pages, pageW / 2, pageH - 12, { align:'center' });
+    if (opts.invoiceFooter) {   // r518 (Joe): "Thank you for your business." centered at the very bottom, page # bottom right
+      if (foot) pdf.text(foot, 18, pageH - 12, { align:'left' });
+      pdf.text('Page ' + (pi + 1) + ' of ' + pages, pageW - 18, pageH - 12, { align:'right' });
+      if (pi === pages - 1) { pdf.setFontSize(9); pdf.setTextColor(74, 83, 99); pdf.text('Thank you for your business.', pageW / 2, pageH - 12, { align:'center' }); }
+    } else {
+      pdf.text((foot ? foot + ' · ' : '') + 'Page ' + (pi + 1) + ' of ' + pages, pageW / 2, pageH - 12, { align:'center' });
+    }
   }
   return pdf;
 }
@@ -5078,14 +5088,14 @@ function invDocHTML(inv, co, opts){
   var meta = [['Invoice #', e(inv.num||''), true], ['Date', e(_invDateUS(inv.date)), false], ['Terms', e(inv.terms||''), false],
               ['Due date', e(_invDueDisplay(inv)), true], ['Customer PO', e(inv.po||''), false], ['Work order', e(woNum), false]]
     .filter(function(r){ return r[1]; });
-  var metaRows = meta.map(function(r, i){ var last = i === meta.length-1; var b = last ? '' : 'border-bottom:1px solid '+LINE+';';
+  var metaRows = meta.map(function(r, i){ var last = i === meta.length-1; var b = 'border-top:0;border-left:0;border-right:0;' + (last ? 'border-bottom:0;' : 'border-bottom:1px solid '+LINE+';');
     return '<tr><td style="padding:5px 9px;font-size:12px;background:'+SOFT+';color:'+MUTED+';'+b+'white-space:nowrap">'+r[0]+'</td>'
          + '<td style="padding:5px 9px;font-size:12px;text-align:right;color:'+TXT+';'+b+(r[2]?'font-weight:700;':'')+'white-space:nowrap">'+r[1]+'</td></tr>'; }).join('');
 
   function box(title, body){
     return '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'
-      + '<tr><td style="background:'+SOFT+';padding:5px 10px;border-bottom:1px solid '+LINE+';'+lbl+'">'+title+'</td></tr>'
-      + '<tr><td style="padding:8px 10px;font-size:12.5px;line-height:1.5;color:#3a4352">'+body+'</td></tr></table>';
+      + '<tr><td style="background:'+SOFT+';padding:5px 10px;border:0;border-bottom:1px solid '+LINE+';'+lbl+'">'+title+'</td></tr>'
+      + '<tr><td style="padding:8px 10px;border:0;font-size:12.5px;line-height:1.5;color:#3a4352">'+body+'</td></tr></table>';
   }
   var billBody = '<span style="font-weight:700;color:'+TXT+'">'+e(billName)+'</span>'
     + (acct ? '<br><span style="font-size:11.5px;color:'+MUTED+'">Account #'+e(acct)+'</span>' : '')
@@ -5095,15 +5105,15 @@ function invDocHTML(inv, co, opts){
   var siteBody = [e(job.address||''), job.num ? 'Job #'+e(job.num) : ''].filter(Boolean).join('<br>');
   var boxes = siteBody
     ? '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px"><tr>'
-      + '<td width="50%" style="vertical-align:top;padding-right:10px">'+box('Bill to', billBody)+'</td>'
-      + '<td width="50%" style="vertical-align:top;padding-left:10px">'+box('Job site', siteBody)+'</td></tr></table>'
+      + '<td width="50%" style="vertical-align:top;padding:0 10px 0 0;border:0">'+box('Bill to', billBody)+'</td>'
+      + '<td width="50%" style="vertical-align:top;padding:0 0 0 10px;border:0">'+box('Job site', siteBody)+'</td></tr></table>'
     : '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:20px"><tr>'
-      + '<td width="50%" style="vertical-align:top;padding-right:10px">'+box('Bill to', billBody)+'</td><td width="50%"></td></tr></table>';
+      + '<td width="50%" style="vertical-align:top;padding:0 10px 0 0;border:0">'+box('Bill to', billBody)+'</td><td width="50%" style="padding:0;border:0"></td></tr></table>';
 
-  var th = 'padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#ffffff;background:'+INK;
+  var th = 'border:0;padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#ffffff;background:'+INK;
   var shown = items.filter(function(li){ return li && !(li.isComment && !li.desc); });
   var rows = shown.map(function(li, i){
-    var bg = i % 2 ? 'background:#fafbfc;' : '', bb = i === shown.length-1 ? '' : 'border-bottom:1px solid #e3e7ee;';
+    var bg = i % 2 ? 'background:#fafbfc;' : '', bb = 'border-top:0;border-left:0;border-right:0;' + (i === shown.length-1 ? 'border-bottom:0;' : 'border-bottom:1px solid #e3e7ee;');
     if (li.isComment) return '<tr><td colspan="4" style="padding:8px 10px;font-size:12.5px;font-weight:700;color:'+TXT+';'+bg+bb+'">'+e(li.desc)+'</td></tr>';
     var qty = parseFloat(li.qty||1), price = parseFloat(li.unitPrice||li.mc||0);
     var td = 'padding:8px 10px;font-size:12.5px;color:'+TXT+';'+bg+bb;
@@ -5114,18 +5124,19 @@ function invDocHTML(inv, co, opts){
   }).join('');
   if (!rows) rows = '<tr><td colspan="4" style="padding:10px;font-size:12.5px;color:'+MUTED+'">Services rendered</td></tr>';
 
-  var tr = function(l, v, top){ var b = top ? 'border-top:1px solid #e3e7ee;' : ''; return '<tr><td style="padding:6px 10px;font-size:12.5px;color:'+MUTED+';'+b+'">'+l+'</td><td style="padding:6px 10px;font-size:12.5px;text-align:right;color:'+TXT+';white-space:nowrap;'+b+'">'+v+'</td></tr>'; };
+  var tr = function(l, v, top){ var b = 'border:0;' + (top ? 'border-top:1px solid #e3e7ee;' : ''); return '<tr><td style="padding:6px 10px;font-size:12.5px;color:'+MUTED+';'+b+'">'+l+'</td><td style="padding:6px 10px;font-size:12.5px;text-align:right;color:'+TXT+';white-space:nowrap;'+b+'">'+v+'</td></tr>'; };
   var tot = tr('Subtotal', m(subtotal))
     + (taxAmt ? tr('Tax'+(taxRate ? ' ('+(typeof pctTax==='function' ? pctTax(taxRate) : taxRate+'%')+')' : ''), m(taxAmt)) : '')
     + (pays.length ? tr('Invoice total', m(total), true) + pays.map(function(p){ var d = _invDateUS(p.paymentDate||p.date||''); return tr('Payment received'+(d ? ' '+e(d.slice(0,5)) : ''), m(-(parseFloat(p.amount)||0))); }).join('') : '')
-    + '<tr><td style="padding:8px 10px;font-size:13px;font-weight:700;color:#ffffff;background:'+INK+'">Balance due</td>'
-    + '<td style="padding:8px 10px;font-size:16px;font-weight:800;text-align:right;color:#ffffff;background:'+INK+';white-space:nowrap">'+m(balance)+'</td></tr>';
+    + '<tr><td colspan="2" style="padding:0;border:0;background:'+INK+'"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
+    + '<td style="padding:8px 10px;border:0;font-size:13px;font-weight:700;color:#ffffff">Balance due</td>'
+    + '<td style="padding:8px 10px;border:0;font-size:16px;font-weight:800;text-align:right;color:#ffffff;white-space:nowrap">'+m(balance)+'</td></tr></table></td></tr>';
 
-  var remitLine = [e(co.cname||''), e(co.caddr||'')].filter(Boolean).join(', ');
+  var remitLine = [e(String(co.cname||'').replace(/\.+$/, '')), e(co.caddr||'')].filter(Boolean).join(', ');   // r518: no 'LLC., 432'
   return '<div style="max-width:720px;margin:0 auto;background:#ffffff;font-family:'+FONT+';color:'+TXT+'">'
     + '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
-      + '<td style="vertical-align:top;padding-right:20px">'+head+'<div style="font-size:12px;line-height:1.5;color:'+MUTED+'">'+contact+'</div></td>'
-      + '<td style="vertical-align:top;width:250px"><div style="font-size:22px;font-weight:800;letter-spacing:3px;text-align:right;color:'+INK+';margin:0 0 8px">INVOICE</div>'
+      + '<td style="vertical-align:top;padding:0 20px 0 0;border:0">'+head+'<div style="font-size:12px;line-height:1.5;color:'+MUTED+'">'+contact+'</div></td>'
+      + '<td style="vertical-align:top;width:250px;padding:0;border:0"><div style="font-size:22px;font-weight:800;letter-spacing:3px;text-align:right;color:'+INK+';margin:0 0 8px">INVOICE</div>'
         + '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'+metaRows+'</table></td>'
     + '</tr></table>'
     + boxes
@@ -5133,13 +5144,16 @@ function invDocHTML(inv, co, opts){
       + '<thead><tr><th style="'+th+';text-align:left">Description</th><th style="'+th+';text-align:right;width:56px">Qty</th><th style="'+th+';text-align:right;width:90px">Rate</th><th style="'+th+';text-align:right;width:100px">Amount</th></tr></thead>'
       + '<tbody>'+rows+'</tbody></table>'
     + '<table data-pb-keep="1" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:16px"><tr>'
-      + '<td style="vertical-align:top;padding-right:24px;font-size:12px;line-height:1.5;color:#3a4352">'
+      + '<td style="vertical-align:top;padding:0 24px 0 0;border:0;font-size:12px;line-height:1.5;color:#3a4352">'
         + (hasNotes ? '<div style="'+lbl+';margin-bottom:4px">Notes</div>'+notesHTML : '') + '</td>'
-      + '<td style="vertical-align:top;width:280px"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'+tot+'</table></td>'
+      + '<td style="vertical-align:top;width:280px;padding:0;border:0"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid '+LINE+'">'+tot+'</table></td>'
     + '</tr></table>'
-    + '<div data-pb-keep="1" style="margin-top:28px;padding-top:12px;border-top:1px solid '+LINE+';font-size:11.5px;line-height:1.5;color:'+MUTED+'">'
-      + (remitLine ? '<span style="font-weight:700;color:'+TXT+'">Remit to:</span> '+remitLine+'. ' : '')
-      + 'Please include '+e(inv.num||'the invoice number')+' with your payment.<br>Thank you for your business.</div>'
+    // r518 (Joe 12/17): a short footer - one small remit line; "Thank you for your business." centered at the very
+    // bottom (the PDF draws it in its own page footer, with the page number at the bottom right - opts.pdf leaves it out here)
+    + '<div data-pb-keep="1" style="margin-top:22px;padding-top:8px;border-top:1px solid '+LINE+';font-size:10.5px;line-height:1.4;color:'+MUTED+'">'
+      + (remitLine ? '<span style="font-weight:700;color:'+TXT+'">Remit to:</span> '+remitLine+' &nbsp;&middot;&nbsp; ' : '')
+      + 'Please include '+e(inv.num||'the invoice number')+' with your payment.</div>'
+    + (opts.pdf ? '' : '<div style="margin-top:18px;text-align:center;font-size:11.5px;color:'+MUTED+'">Thank you for your business.</div>')
   + '</div>';
 }
 
