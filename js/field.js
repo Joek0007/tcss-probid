@@ -122,16 +122,49 @@ function _clockQueueGet(){ try { return JSON.parse(localStorage.getItem(_CLOCK_Q
 function _clockQueueSet(a){ try { localStorage.setItem(_CLOCK_QUEUE_KEY, JSON.stringify(a)); } catch(e){} }
 function _clockPending(){ return _clockQueueGet().length; }
 function _clockOnline(){ return !!_sb && (typeof navigator==='undefined' || navigator.onLine !== false); }
+// r513: the phone can say "online" with no real signal — a send that fails or times out marks the connection down
+// (the pill then says Offline); the next send that works clears it.
+function _netIsDown(){ return window._netDown === true; }
+// r513: when the signal is too weak to send, SAY so in plain words and tell the person what to do (Joe 12/17: Dawn
+// spent three mornings retrying, closing the app and trying airplane mode). Shown while punches are waiting and sends
+// are failing, or while the app started from what's saved on the phone; hidden by itself once things go through.
+function _weakSignalUpdate(){
+  try {
+    if (typeof document === 'undefined' || !document.body) return;
+    var pending = _clockPending();
+    var show = (_netIsDown() && pending > 0) || window.__pbSessionFromDevice === true;
+    var el = document.getElementById('weak-signal-bar');
+    if (!show){ if (el) el.remove(); return; }
+    var msg = pending > 0
+      ? '📶 <b>Weak signal.</b> Your ' + (pending === 1 ? 'clock punch is' : pending + ' clock punches are') + ' saved on this phone and will send by itself when the signal comes back. No need to tap again, close the app or use airplane mode.'
+      : '📶 <b>Weak signal.</b> ProBid is working from what\u2019s saved on this phone. You can still clock in and out — it sends by itself when the signal comes back.';
+    if (!el){
+      el = document.createElement('div'); el.id = 'weak-signal-bar';
+      el.style.cssText = 'position:fixed;right:8px;top:62px;width:min(520px, calc(100% - 16px));box-sizing:border-box;z-index:100040;background:#fff8e1;color:#5d4037;border:1px solid #ffb300;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.15)';
+      document.body.appendChild(el);
+    }
+    if (el.innerHTML !== msg) el.innerHTML = msg;
+  } catch(e){}
+}
 async function _clockApplyOp(op){
   try {
-    var res;
-    if (op.kind==='session_upsert')      res = await _sb.from('clock_sessions').upsert(op.row);
-    else if (op.kind==='session_update') res = await _sb.from('clock_sessions').update(op.patch).eq('id', op.id);
-    else if (op.kind==='time_event')     res = await _sb.from('time_events').upsert(op.row);
+    var q;
+    if (op.kind==='session_upsert')      q = _sb.from('clock_sessions').upsert(op.row);
+    else if (op.kind==='session_update') q = _sb.from('clock_sessions').update(op.patch).eq('id', op.id);
+    else if (op.kind==='time_event')     q = _sb.from('time_events').upsert(op.row);
     else return true; // unknown op — drop it
-    if (res && res.error){ console.warn('[Clock] sync op failed:', op.kind, res.error.message); return false; }
+    var res = (typeof _pbTimed === 'function')
+      ? await _pbTimed(q, 12000, function(){ return { error: { message: 'timed out (weak signal)' }, _timeout: true }; })
+      : await q;
+    // r513: a write held back by the version gate is NOT sent — keep it (before, {error:null} read as success and the punch was lost)
+    if (res && /suppressed/.test(String(res.statusText || ''))){ console.warn('[Clock] held back by the version gate — kept:', op.kind); return false; }
+    if (res && res.error){
+      if (res._timeout || /fetch|network|timed out|Load failed/i.test(String(res.error.message || ''))) window._netDown = true;
+      console.warn('[Clock] sync op failed:', op.kind, res.error.message); return false;
+    }
+    window._netDown = false;
     return true;
-  } catch(e){ console.warn('[Clock] sync op threw:', op.kind, e && e.message); return false; }
+  } catch(e){ window._netDown = true; console.warn('[Clock] sync op threw:', op.kind, e && e.message); return false; }
 }
 var _clockFlushing = false;
 async function _clockFlush(){
@@ -154,7 +187,7 @@ function _clockSubmit(op){ var q=_clockQueueGet(); q.push(op); _clockQueueSet(q)
 function _updateConnPill(){
   var el = (typeof document!=='undefined') && document.getElementById('conn-pill');
   if (!el) return;
-  var online = (typeof navigator==='undefined') || navigator.onLine !== false;
+  var online = ((typeof navigator==='undefined') || navigator.onLine !== false) && !_netIsDown();
   var pending = (typeof _clockPending==='function') ? _clockPending() : 0;
   if (!online){
     el.textContent = '● Offline' + (pending>0 ? ' · '+pending+' to sync' : '');
@@ -174,6 +207,7 @@ function _updateConnPill(){
     el.textContent = '● Online'; el.style.background='#e8f5e9'; el.style.color='#2e7d32';
   }
   el._wasPending = pending>0;
+  _weakSignalUpdate();
 }
 
 // r20: keep the Time Clock page honest across devices — re-pull and reconcile the clock from the
@@ -197,6 +231,8 @@ if (typeof window !== 'undefined'){
   setInterval(function(){ try { _updateConnPill(); } catch(e){} }, 3000); // keep the "N to sync" count honest as the queue drains
   setInterval(function(){ try { _refreshClockView(); } catch(e){} }, 20000); // light cross-device clock resync while the page is open
   setTimeout(function(){ try { _updateConnPill(); _clockFlush(); } catch(e){} }, 3500);
+  // r513: on a weak signal the phone never fires "online" — keep trying queued punches every 30 s
+  setInterval(function(){ try { if (_clockPending() > 0) _clockFlush(); } catch(e){} }, 30000);
 }
 
 // Record a clock event. Offline → it queues and syncs later (never silently dropped).

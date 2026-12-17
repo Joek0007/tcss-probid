@@ -220,3 +220,4 @@ echo "── r506 Mark as off: PTO / vacation / unpaid / not scheduled from Exce
 echo "── r507 time off never approved into a processed / locked day ──"; node tests/sealed_day_timeoff_r507.test.js
 echo "── r510 lead window redesign + lead sheet ──"; node tests/lead_window_r510.test.js
 echo "── r511 lead sheet: PDF libs load + save-first ──"; node tests/lead_sheet_r511.test.js
+echo "── r513 weak-signal clock-in ──"; node tests/weak_signal_clock_r513.test.js

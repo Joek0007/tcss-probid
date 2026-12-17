@@ -83,8 +83,11 @@ function init() {
       }).catch(function(){ showAuthModal(); });
     } else {
       _bootMark('session-check');
-      _sb.auth.getSession().then(function(result) {
-        _bootMark('session-' + (result.data && result.data.session ? 'yes' : 'none'));
+      // r513: never wait forever on the sign-in check (Dawn 12/17: weak LTE hung here — an expired token is refreshed
+      // over the network first). After 6 s go on with the session stored on this device; the real check keeps running.
+      _pbSessionTimed(6000).then(function(result) {
+        if (window.__pbStartupRan) return; window.__pbStartupRan = true;
+        _bootMark('session-' + (result.data && result.data.session ? (result.fromDevice ? 'device' : 'yes') : 'none'));
         if (result.data && result.data.session) {
           if (window.__pbAuthArrival && !window.__pbArrivalHandled) { window.__pbArrivalHandled = true; _handleAuthRedirect(); }
           else { loadCurrentUserProfile().then(function(){ if (typeof window._hideBootSplash==='function') window._hideBootSplash(); syncAllFromCloud(); restoreClockSession(); }); }
@@ -226,6 +229,35 @@ function _pbAuthLock(name, acquireTimeout, fn){
 // r487: startup timeline — where a stuck start stopped, kept for the audit log on the next good start.
 window.__bootLog = window.__bootLog || [];
 function _bootMark(step){ try { var L = window.__bootLog; if (L.length >= 60) L.splice(10, L.length - 59); L.push({ s: step, t: Math.round(performance.now()) }); } catch(e){} }   // r488: keep the first 10 + the latest steps (a held lock logs one line per sign-in call)
+// r513: a promise with a time limit — resolves to `fallback()` if it hasn't finished in ms (never rejects on timeout).
+function _pbTimed(promise, ms, fallback){
+  return new Promise(function(resolve){
+    var done = false;
+    var t = setTimeout(function(){ if (done) return; done = true; try { resolve(fallback()); } catch(e){ resolve(null); } }, ms);
+    Promise.resolve(promise).then(function(v){ if (done) return; done = true; clearTimeout(t); resolve(v); },
+                                  function(){ if (done) return; done = true; clearTimeout(t); try { resolve(fallback()); } catch(e){ resolve(null); } });
+  });
+}
+// The sign-in session supabase-js keeps on this device (works with no signal).
+function _pbStoredSession(){
+  try {
+    var ref = new URL(SUPABASE_URL).hostname.split('.')[0];
+    var raw = localStorage.getItem('sb-' + ref + '-auth-token'); if (!raw) return null;
+    var s = JSON.parse(raw); if (s && s.currentSession) s = s.currentSession;
+    return (s && s.user && s.user.id) ? s : null;
+  } catch(e){ return null; }
+}
+function _pbSessionTimed(ms){
+  var real = _sb.auth.getSession();
+  // when the real check finally answers, the app is no longer running only from the phone
+  real.then(function(r){ if (r && r.data && r.data.session) window.__pbSessionFromDevice = false; }, function(){});
+  return _pbTimed(real, ms, function(){
+    var s = _pbStoredSession();
+    try { _bootMark('session-timeout'); } catch(e){}
+    if (s) window.__pbSessionFromDevice = true;
+    return { data: { session: s }, fromDevice: !!s };
+  });
+}
 function _bootWatchdog(){
   setTimeout(function(){
     try {
@@ -1472,13 +1504,14 @@ async function loadCurrentUserProfile() {
     setTimeout(function(){ try { _flushUnsentWorkDays(); } catch(e){} }, 20000);
   }
   if (!_sb) { console.warn('[Profile] No Supabase client'); return; }
-  var session = await _sb.auth.getSession();
-  if (!session.data.session) { console.warn('[Profile] No session'); return; }
+  var session = await _pbSessionTimed(6000);   // r513: never hangs on a weak signal
+  if (!session || !session.data || !session.data.session) { console.warn('[Profile] No session'); return; }
   var uid = session.data.session.user.id;
   var email = session.data.session.user.email;
   console.log('[Profile] Loading for uid:', uid, 'email:', email);
   _bootMark('profile-ask');
-  var res = await _sb.from('profiles').select('*').eq('id', uid).single();
+  // r513: 8 s limit — on a weak signal fall to the profile saved on this device (below), never a blank "?"
+  var res = await _pbTimed(_sb.from('profiles').select('*').eq('id', uid).single(), 8000, function(){ return { data: null, error: { message: 'timed out (weak signal)' } }; });
   _bootMark('profile-' + (res.data ? 'got' : 'none'));
   console.log('[Profile] Result:', res);
   if (res.data && res.data.is_active === false) {
@@ -3048,12 +3081,16 @@ function _makeBlockedBuilder(){
 // Wrap a freshly-created Supabase client so writes route through the version gate. Called once from
 // initSupabase(). Only .from()'s write methods and write RPCs are intercepted; reads pass through
 // unchanged, and when writes are NOT blocked every call behaves exactly as the raw client.
+var _GATE_EXEMPT = { time_events: 1, clock_sessions: 1 };
 function _installWriteGate(sb){
   try {
     if (!sb || sb.__writeGated) return sb;
     var rawFrom = sb.from.bind(sb);
     sb.from = function(table){
       var qb = rawFrom(table);
+      // r513: clock punches always go through — they are append-only (time_events) or the person's own session row
+      // (clock_sessions), so an older build can't overwrite newer data with them; blocking them LOST punches (Dawn 12/17).
+      if (_GATE_EXEMPT[table]) return qb;
       ['insert','update','upsert','delete'].forEach(function(m){
         if (typeof qb[m] !== 'function') return;
         var orig = qb[m].bind(qb);
