@@ -54,5 +54,8 @@ const eb = grab(Q, '_invEmailBuild');
 ok(/var invoiceHTML = _invEmailNoteHTML\(inv, co, _remitEmail, _pays\);/.test(eb), 'r544: the email message is the short note, not a second drawing of the invoice');
 { const c = { _invDateUS: x => x, _invDueDisplay: () => 'Due on receipt' }; vm.createContext(c); vm.runInContext(grab(Q, '_invEmailNoteHTML'), c);
   const h = vm.runInContext("_invEmailNoteHTML({num:'INV-9', billName:'Acme', total:300, date:'2026-12-17'}, {cname:'Co A', caddr:'1 Main St', cphone:'555'}, 'ap@co.com', [{amount:100}])", c);
-  ok(/INV-9/.test(h) && /\$200\.00/.test(h) && /is attached as a PDF/.test(h) && /Remit to:<\/b> Co A &middot; 1 Main St/.test(h) && !/Work Performed|DESCRIPTION/i.test(h), 'r544: note shows number, amount due after payments, remit; no line items'); }
+  ok(/INV-9/.test(h) && /\$200\.00/.test(h) && /is attached as a PDF/.test(h) && /Remit payment to<\/div>Co A<br>1 Main St/.test(h) && /Amount due/.test(h) && !/Work Performed|DESCRIPTION/i.test(h), 'r544: note shows number, amount due after payments, remit; no line items'); }
+
+// r545: the logo was still loading when the PDF was drawn (measured live: complete:false, width 0 → no logo in the email PDF)
+ok(/im\.decode\(\)\.catch/.test(r) && /setTimeout\(r, 4000\)/.test(r) && r.indexOf('im.decode') < r.indexOf('_pdfFromDiv(div'), 'r545: waits for the logo (and every image) before drawing the PDF, at most 4 s');
 console.log(`  ${pass} passed, ${fail} failed`); if (fail) process.exit(1);

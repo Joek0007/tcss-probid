@@ -186,6 +186,17 @@ async function invRenderPdf(inv, opts){
   div.style.cssText = 'position:fixed;left:-9999px;top:0;width:816px;box-sizing:border-box;padding:0 48px 28px;background:#fff';   // r542: 28 px under the content — the last Work Performed line was clipped (INV-13023)
   div.innerHTML = invDocHTML(inv, cr.co, { remitEmail: cr.remitEmail, payments: opts.payments, pdf: true });
   document.body.appendChild(div);
+  // r545 (measured live 12/18 2:20 AM through Email Invoice on prod): the logo <img> was still loading when the invoice was
+  // drawn (complete:false, naturalWidth 0 → no logo in the emailed PDF; Joe's INV-13023 test). Wait for every image (max 4 s).
+  try {
+    await Promise.race([
+      Promise.all(Array.prototype.map.call(div.querySelectorAll('img'), function(im){
+        if (im.decode) return im.decode().catch(function(){});
+        return im.complete ? null : new Promise(function(r){ im.onload = im.onerror = r; });
+      })),
+      new Promise(function(r){ setTimeout(r, 4000); })
+    ]);
+  } catch(_img){}
   try {
     return await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, format:'letter',
       mt:34, mb:72, sideMargin:48, remit:_invRemitText(inv, cr.co),
@@ -206,31 +217,49 @@ async function invOpenPdf(inv, opts){
   }
 }
 function _invEmailNoteHTML(inv, co, remitEmail, pays){
+  // r545 (Joe 12/18 2:19 AM: the r544 box "doesn't look like the quality we're after"): a clean invoice email in the
+  // common pattern — logo + "Invoice" header, the amount due large, a short line that the PDF is attached, a tidy details
+  // block, then remit + contact in a quiet footer. Table-based + inline styles only (email clients). No hardwired company values.
   inv = inv || {}; co = co || {};
   function e(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function m(n){ n = Number(n)||0; return (n<0?'\u2212':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   var paid = (pays||[]).reduce(function(a,p){ return a + (parseFloat(p.amount)||0); }, 0);
   var due = Math.round(((Number(inv.total)||0) - paid) * 100) / 100;
-  var INK = '#1b3a63', MUTED = '#4a5363', LINE = '#c9d1dc', TXT = '#1a202c', FONT = 'Arial,Helvetica,sans-serif';
-  var head = co.logoDataUrl ? '<img src="'+co.logoDataUrl+'" alt="'+e(co.cname||'')+'" style="display:block;max-height:42px;max-width:220px;width:auto;height:auto;margin:0 0 18px">'
-                            : '<div style="font-size:18px;font-weight:800;color:'+TXT+';margin:0 0 18px">'+e(co.cname||'')+'</div>';
-  var row = function(l, v, b){ return '<tr><td style="padding:7px 12px;font-size:13px;color:'+MUTED+';border-bottom:1px solid #e3e7ee">'+l+'</td><td style="padding:7px 12px;font-size:13px;text-align:right;color:'+TXT+';border-bottom:1px solid #e3e7ee;'+(b?'font-weight:700;':'')+'">'+v+'</td></tr>'; };
+  var INK = '#1b3a63', MUTED = '#5b6575', SOFT = '#f4f6f9', LINE = '#e3e7ee', TXT = '#1a202c', FONT = 'Arial,Helvetica,sans-serif';
   var dueTxt = (typeof _invDueDisplay === 'function') ? _invDueDisplay(inv) : '';
-  var remit = [String(co.cname||'').trim(), String(co.caddr||'').trim()].filter(Boolean).map(e).join(' &middot; ');
-  var contact = [co.cphone ? e(co.cphone) : '', remitEmail ? e(remitEmail) : ''].filter(Boolean).join(' &middot; ');
-  return '<div style="background:#ffffff;padding:28px 32px;font-family:'+FONT+';color:'+TXT+';max-width:560px">' + head
-    + '<p style="font-size:14px;line-height:1.55;margin:0 0 14px">Hello,</p>'
-    + '<p style="font-size:14px;line-height:1.55;margin:0 0 18px">Thank you for your business. Invoice <b>'+e(inv.num||'')+'</b>'+(inv.billName?' for '+e(inv.billName):'')+' is attached as a PDF.</p>'
-    + '<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:420px;border:1px solid '+LINE+';margin:0 0 18px">'
-      + row('Invoice #', e(inv.num||''), true)
-      + (inv.date ? row('Invoice date', e(typeof _invDateUS==='function' ? _invDateUS(inv.date) : inv.date)) : '')
-      + (dueTxt ? row('Due', e(dueTxt)) : '')
-      + '<tr><td style="padding:9px 12px;font-size:14px;font-weight:700;color:#ffffff;background:'+INK+'">Amount due</td><td style="padding:9px 12px;font-size:16px;font-weight:800;text-align:right;color:#ffffff;background:'+INK+'">'+m(due)+'</td></tr>'
-    + '</table>'
-    + (remit ? '<p style="font-size:13px;line-height:1.5;color:'+MUTED+';margin:0 0 6px"><b style="color:'+TXT+'">Remit to:</b> '+remit+'</p>' : '')
-    + '<p style="font-size:13px;line-height:1.5;color:'+MUTED+';margin:0 0 18px">Please include '+e(inv.num||'the invoice number')+' with your payment.</p>'
-    + '<p style="font-size:13px;line-height:1.5;color:'+MUTED+';margin:0">Questions? Just reply to this email'+(contact?' or reach us at '+contact:'')+'.</p>'
-    + '</div>';
+  var dateTxt = inv.date ? (typeof _invDateUS==='function' ? _invDateUS(inv.date) : inv.date) : '';
+  var logo = co.logoDataUrl ? '<img src="'+co.logoDataUrl+'" alt="'+e(co.cname||'')+'" style="display:block;max-height:40px;max-width:210px;width:auto;height:auto;border:0">'
+                            : '<span style="font-size:18px;font-weight:800;color:'+TXT+'">'+e(co.cname||'')+'</span>';
+  var det = function(l, v){ return '<tr><td style="padding:9px 0;font-size:13px;color:'+MUTED+';border-top:1px solid '+LINE+'">'+l+'</td><td style="padding:9px 0;font-size:13px;color:'+TXT+';text-align:right;border-top:1px solid '+LINE+'">'+v+'</td></tr>'; };
+  var remit = [String(co.cname||'').trim(), String(co.caddr||'').trim()].filter(Boolean).map(e).join('<br>');
+  var contact = [co.cphone ? e(co.cphone) : '', remitEmail ? '<a href="mailto:'+e(remitEmail)+'" style="color:'+INK+';text-decoration:none">'+e(remitEmail)+'</a>' : ''].filter(Boolean).join(' &nbsp;&middot;&nbsp; ');
+  return '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:'+SOFT+';font-family:'+FONT+'"><tr><td align="center" style="padding:28px 12px">'
+    + '<table width="560" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:560px;background:#ffffff;border:1px solid '+LINE+';border-radius:8px">'
+      // header: logo | INVOICE + number
+      + '<tr><td style="padding:24px 28px 18px;border-bottom:3px solid '+INK+'"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
+        + '<td style="vertical-align:middle">'+logo+'</td>'
+        + '<td style="vertical-align:middle;text-align:right"><div style="font-size:12px;font-weight:700;letter-spacing:2px;color:'+INK+'">INVOICE</div><div style="font-size:14px;font-weight:700;color:'+TXT+';margin-top:2px">'+e(inv.num||'')+'</div></td>'
+      + '</tr></table></td></tr>'
+      // amount due, large
+      + '<tr><td style="padding:26px 28px 6px;text-align:center">'
+        + '<div style="font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:'+MUTED+'">Amount due</div>'
+        + '<div style="font-size:32px;font-weight:800;color:'+INK+';margin:6px 0 4px">'+m(due)+'</div>'
+        + (dueTxt ? '<div style="font-size:13px;color:'+MUTED+'">'+(/receipt/i.test(dueTxt) ? e(dueTxt) : 'Due '+e(dueTxt))+'</div>' : '')
+      + '</td></tr>'
+      // message
+      + '<tr><td style="padding:18px 28px 6px;font-size:14px;line-height:1.6;color:'+TXT+'">Hello,<br>Thank you for your business. Your invoice is attached as a PDF.</td></tr>'
+      // details
+      + '<tr><td style="padding:10px 28px 4px"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
+        + det('Invoice #', '<b>'+e(inv.num||'')+'</b>') + (dateTxt ? det('Invoice date', e(dateTxt)) : '') + (inv.billName ? det('Billed to', e(inv.billName)) : '')
+        + '<tr><td colspan="2" style="border-top:1px solid '+LINE+';font-size:0;line-height:0">&nbsp;</td></tr>'
+      + '</table></td></tr>'
+      // remit
+      + (remit ? '<tr><td style="padding:14px 28px 4px"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:'+SOFT+';border-radius:6px"><tr><td style="padding:12px 14px;font-size:13px;line-height:1.5;color:'+TXT+'">'
+          + '<div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:'+MUTED+';margin-bottom:4px">Remit payment to</div>'+remit
+          + '<div style="color:'+MUTED+';margin-top:6px">Please include '+e(inv.num||'the invoice number')+' with your payment.</div></td></tr></table></td></tr>' : '')
+      // footer
+      + '<tr><td style="padding:18px 28px 24px;font-size:12px;line-height:1.6;color:'+MUTED+';text-align:center">Questions? Just reply to this email'+(contact ? '<br>'+contact : '')+'</td></tr>'
+    + '</table></td></tr></table>';
 }
 function _invEmailBuild() {
   // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never the address typed
