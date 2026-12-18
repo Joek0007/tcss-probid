@@ -155,9 +155,55 @@ var _invEmailParts = null;
 // (internal) is left off. Stored invoices are not changed — this only cleans what is shown, printed and emailed.
 function _invCustDesc(d){ return String(d == null ? '' : d).replace(/\s*@\s*\$\s*[\d,]+(?:\.\d+)?\s*\/\s*hr\b/gi, ''); }
 function _invCustNotes(n){
-  return String(n == null ? '' : n).split(/\r?\n/).filter(function(line){
+  // r541: stored notes often break lines with <br> (INV-13023) — split on those too, or the labor line slips through
+  var _s = String(n == null ? '' : n).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p)>/gi, '\n').replace(/<(div|p)(\s[^>]*)?>/gi, '');
+  return _s.split(/\r?\n/).filter(function(line){
     return !/^\s*Labor:\s*[\d.]+\s*hrs?\s*(@|×|x)\s*\$\s*[\d,.]+\s*\/\s*hr\b/i.test(line.replace(/<[^>]*>/g, ''));
   }).join('\n').replace(/^\s+/, '');
+}
+// r541 (Joe 12/18: "the same whether print preview, email, or PDF"): ONE invoice file. Preview, Print, the list's print
+// icon, the email review and the emailed attachment all show THIS PDF, drawn at true size (816 px Letter page, 48 px side
+// margins = the design-C template). The PDF draws Page x of y on every page and the Remit line + "Thank you for your
+// business." at the bottom of the last page. Plan: claude/MAP-r541-one-invoice-file-everywhere-2026-12-18.md
+function _invCoRemit(inv){
+  var co = _brandFor({ brand: (inv && inv.brand) || (typeof _currentInvBrand==='function' ? _currentInvBrand() : '') });
+  var remit = co._isDCC ? (co.cemail || mailCfg().billing) : ((DB.settings&&DB.settings.billingEmail) || co.cemail || mailCfg().billing);   // r360
+  return { co: co, remitEmail: remit };
+}
+function _invRemitText(inv, co){
+  var parts = [String(co.cname||'').trim(), String(co.caddr||'').trim()].filter(Boolean);
+  return (parts.length ? 'Remit to: ' + parts.join(' \u00b7 ') + ' \u00b7 ' : '') + 'Please include ' + (inv.num || 'the invoice number') + ' with your payment.';
+}
+async function _invEnsurePdfLibs(){
+  if (typeof html2canvas === 'undefined') await new Promise(function(res,rej){ var s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'; s.onload=res; s.onerror=rej; document.head.appendChild(s); });
+  if (typeof window.jspdf === 'undefined') await new Promise(function(res,rej){ var s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; s.onload=res; s.onerror=rej; document.head.appendChild(s); });
+}
+async function invRenderPdf(inv, opts){
+  opts = opts || {};
+  var cr = opts.co ? { co: opts.co, remitEmail: opts.remitEmail } : _invCoRemit(inv);
+  await _invEnsurePdfLibs();
+  var div = document.createElement('div');
+  div.style.cssText = 'position:fixed;left:-9999px;top:0;width:816px;box-sizing:border-box;padding:0 48px;background:#fff';
+  div.innerHTML = invDocHTML(inv, cr.co, { remitEmail: cr.remitEmail, payments: opts.payments, pdf: true });
+  document.body.appendChild(div);
+  try {
+    return await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, format:'letter',
+      mt:34, mb:92, sideMargin:48, remit:_invRemitText(inv, cr.co),
+      footer: String((inv.num||'') + ((inv.billName || (inv.job && inv.job.customer)) ? ' \u00b7 ' + (inv.billName || inv.job.customer) : '')) });
+  } finally { if (div.parentNode) div.parentNode.removeChild(div); }
+}
+// Opens the invoice PDF in a new tab (opened right away so the browser doesn't block it; the file fills in a moment later).
+async function invOpenPdf(inv, opts){
+  var win = window.open('', '_blank');
+  try { if (win) win.document.write('<p style="font-family:Arial,sans-serif;color:#555;padding:24px">Preparing invoice ' + escHtml(inv.num||'') + '\u2026</p>'); } catch(_w){}
+  try {
+    var pdf = await invRenderPdf(inv, opts);
+    var url = URL.createObjectURL(pdf.output('blob'));
+    if (win) win.location.href = url; else window.open(url, '_blank');
+  } catch(e) {
+    try { if (win) win.close(); } catch(_c){}
+    showToast('Could not build the invoice PDF: ' + (e && e.message || e), 'error', 6000);
+  }
 }
 function _invEmailBuild() {
   // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never the address typed
@@ -178,7 +224,7 @@ function _invEmailBuild() {
   var pdfHTML = '<div style="background:#ffffff;padding:20px 45px 32px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays, pdf: true }) + '</div>';   // r521: template margins on Letter
   var _coInvS0 = (typeof coLabel==='function' ? coLabel() : '');
   var _brandShort = co._isDCC ? (co.cabbr || co.cname || 'DCC') : (_coInvS0 || 'Invoice');
-  return { invoiceHTML: invoiceHTML, pdfHTML: pdfHTML, co: co, invNum: inv.num, billName: inv.billName, billEmail: _billEmailShown,
+  return { invoiceHTML: invoiceHTML, pdfHTML: pdfHTML, co: co, invNum: inv.num, billName: inv.billName, billEmail: _billEmailShown, inv: inv, pays: _pays,
            remitEmail: _remitEmail, grandTotal: Math.round((inv.total - _paid)*100)/100, pdfName: (_brandShort||'Invoice')+'-'+inv.num+'.pdf' };
 }
 
@@ -229,8 +275,23 @@ function emailInvoiceDirect() {
   sv('ei-subject', 'Invoice '+parts.invNum+' from '+(co.cname||(typeof coFullName==='function'?coFullName():'')||'us'));
   var an=document.getElementById('ei-attach-name'); if(an) an.textContent = parts.pdfName;
   var frame=document.getElementById('ei-preview');
-  if (frame) { try { frame.srcdoc = '<html><body style="margin:0;padding:14px;background:#eef1f5">'+parts.invoiceHTML+'</body></html>'; } catch(e){} }
-  var btn=document.getElementById('ei-send-btn'); if(btn){ btn.disabled=false; btn.textContent='Send Invoice'; }
+  // r541: the review shows the ATTACHED invoice file itself (the same PDF as Preview / Print) — Send attaches this exact file
+  var btn=document.getElementById('ei-send-btn'); if(btn){ btn.disabled=true; btn.textContent='Preparing the PDF…'; }
+  if (frame) { try { frame.removeAttribute('src'); frame.srcdoc = '<p style="font-family:Arial,sans-serif;color:#555;padding:20px">Preparing the invoice PDF…</p>'; } catch(e){} }
+  parts.pdfBlob = null;
+  if (typeof invRenderPdf !== 'function' || !parts.inv) {   // no PDF builder here → show the invoice as before
+    if (frame) { try { frame.srcdoc = '<html><body style="margin:0;padding:14px;background:#eef1f5">'+parts.invoiceHTML+'</body></html>'; } catch(e){} }
+    if (btn) { btn.disabled = false; btn.textContent = 'Send Invoice'; }
+  } else invRenderPdf(parts.inv, { co: parts.co, remitEmail: parts.remitEmail, payments: parts.pays }).then(function(pdf){
+    if (_invEmailParts !== parts) return;
+    parts.pdfBlob = pdf.output('blob');
+    if (frame) { try { frame.removeAttribute('srcdoc'); frame.src = URL.createObjectURL(parts.pdfBlob); } catch(e){} }
+    if (btn) { btn.disabled = false; btn.textContent = 'Send Invoice'; }
+  }).catch(function(e){
+    if (btn) { btn.disabled = false; btn.textContent = 'Send Invoice'; }
+    if (frame) { try { frame.srcdoc = '<html><body style="margin:0;padding:14px;background:#eef1f5">'+parts.invoiceHTML+'</body></html>'; } catch(_f){} }
+    showToast('Could not build the PDF preview: ' + (e && e.message || e), 'error', 6000);
+  });
   modal.style.display = 'flex';
   setTimeout(function(){ var t=document.getElementById('ei-to'); if(t && !t.value) t.focus(); }, 50);
 }
@@ -262,35 +323,9 @@ async function sendInvoiceConfirmed() {
   showToast('Generating PDF and sending...','info',4000);
 
   try {
-    // Load html2canvas + jsPDF if needed
-    if (typeof html2canvas === 'undefined') {
-      await new Promise(function(res,rej){
-        var s=document.createElement('script');
-        s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-        s.onload=res; s.onerror=rej; document.head.appendChild(s);
-      });
-    }
-    if (typeof window.jspdf === 'undefined') {
-      await new Promise(function(res,rej){
-        var s=document.createElement('script');
-        s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-        s.onload=res; s.onerror=rej; document.head.appendChild(s);
-      });
-    }
+    // r541: attach the exact file the review showed (built again only if it wasn't ready)
+    var pdfBlob = parts.pdfBlob || (await invRenderPdf(parts.inv, { co: parts.co, remitEmail: parts.remitEmail, payments: parts.pays })).output('blob');
 
-    // Render invoice to hidden div. (r192) Render at 661px (≈760/1.15): jsPDF fits the captured width to
-    // the full page, so a narrower render = the invoice prints ~15% BIGGER on the page (Joe's request).
-    var div = document.createElement('div');
-    div.style.cssText = 'position:fixed;left:-9999px;top:0;width:661px;background:#fff';
-    div.innerHTML = parts.pdfHTML || invoiceHTML;   // r518: the PDF draws the thank-you line in its own footer
-    document.body.appendChild(div);
-
-    // r450: same paging as proposals — no line row / totals / payment note cut by a page line; margins; footer
-    var pdf;
-    try { pdf = await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, format:'letter', mt:9, footer: String((invNum||'') + (parts.billName ? ' · ' + parts.billName : '')) }); }
-    finally { if (div.parentNode) div.parentNode.removeChild(div); }
-
-    var pdfBlob = pdf.output('blob');
     var pdfName = parts.pdfName;   // r318: the same name the review screen showed
 
     // Send via Mailgun with PDF attachment.
@@ -540,8 +575,13 @@ function calcTotals() {
   setEl('ps-pd', pdCost > 0 ? fmt(pdCost) : '$0.00');
   setEl('ps-lh', (totalLaborHours.toFixed(2)) + ' hrs');
   setEl('ps-ls', fmt(laborSell));
-  try { if (typeof qaRenderBar === 'function') { clearTimeout(window._qaBarT); window._qaBarT = setTimeout(qaRenderBar, 250); } } catch(_){}   // r464
-  try { if (typeof qrRenderChipSoon === 'function') qrRenderChipSoon(); } catch(_){}   // r466
+  // r541 (measured live on r540): the approval bar READS the quote (getQData → calcTotals), and calcTotals scheduled the
+  // bar again 250 ms later → it looped every ~260 ms for as long as the quote was open, and the revision chip's 1.2 s
+  // wait was restarted forever (chip + job line never drew). A read (getQData) no longer schedules the bar or the chip.
+  if (!(typeof window !== 'undefined' && window._qqReadDepth > 0)) {
+    try { if (typeof qaRenderBar === 'function') { clearTimeout(window._qaBarT); window._qaBarT = setTimeout(qaRenderBar, 250); } } catch(_){}   // r464
+    try { if (typeof qrRenderChipSoon === 'function') qrRenderChipSoon(); } catch(_){}   // r466
+  }
   try { var _lrn = document.getElementById('ps-ls-rate'); if (_lrn) _lrn.textContent = laborRateNote(laborSell, totalLaborHours, getLaborRate()); } catch(_){}   // r463
   setEl('ps-tc', fmt(totalCost));
   setEl('ps-sbt', fmt(sellBeforeTax));
@@ -1968,10 +2008,23 @@ async function _pdfFromDiv(el, opts){
     ctx.drawImage(canvas, 0, pi * slice, canvas.width, h, 0, 0, canvas.width, h);
     pdf.addImage(pc.toDataURL('image/jpeg', 0.95), 'JPEG', 0, mt, pageW, h * pageW / canvas.width);
     pdf.setFontSize(8); pdf.setTextColor(120, 144, 156);
-    if (opts.invoiceFooter) {   // r518 (Joe): "Thank you for your business." centered at the very bottom, page # bottom right
-      if (foot) pdf.text(foot, 18, pageH - 12, { align:'left' });
-      pdf.text('Page ' + (pi + 1) + ' of ' + pages, pageW - 18, pageH - 12, { align:'right' });
-      if (pi === pages - 1) { pdf.setFontSize(9); pdf.setTextColor(74, 83, 99); pdf.text('Thank you for your business.', pageW / 2, pageH - 12, { align:'center' }); }
+    if (opts.invoiceFooter) {
+      // r541 (Joe 12/18, design-C template): bottom of EVERY page — Page x of y at the right. LAST page — the Remit line
+      // (wrapped, left) with "Thank you for your business." on its own line under it. Page 2+ — a small header up top.
+      // (r518 drew the left footer and the thank-you on the same line → they overlapped.)
+      var _fx = (opts.sideMargin != null ? opts.sideMargin : 48) * pageW / (rw || pageW), _fy = pageH - 34;
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(74, 83, 99);
+      pdf.text('Page ' + (pi + 1) + ' of ' + pages, pageW - _fx, _fy - 28, { align:'right' });
+      if (pi === pages - 1) {
+        var _rs = String(opts.remit || ''), _lab = /^Remit to:\s*/.test(_rs) ? 'Remit to: ' : '', _ry = _fy - 28;
+        pdf.setFont('helvetica', 'bold'); var _lw = _lab ? pdf.getTextWidth(_lab) : 0; pdf.setFont('helvetica', 'normal');
+        var _rl = pdf.splitTextToSize(_rs.slice(_lab.length), pageW - _fx * 2 - 90 - _lw);
+        pdf.setDrawColor(201, 209, 220); pdf.setLineWidth(0.8); pdf.line(_fx, _ry - 16, pageW - _fx, _ry - 16);
+        if (_lab) { pdf.setFont('helvetica', 'bold'); pdf.setTextColor(26, 32, 44); pdf.text('Remit to:', _fx, _ry); pdf.setFont('helvetica', 'normal'); pdf.setTextColor(74, 83, 99); }   // bold like the template
+        _rl.forEach(function(t, k){ pdf.text(t, _fx + _lw, _ry + k * 12); });
+        pdf.text('Thank you for your business.', _fx, _ry + _rl.length * 12 + 8);
+      }
+      if (pi > 0 && foot) { pdf.setFontSize(9); pdf.setTextColor(120, 130, 145); pdf.text(foot + ' — continued', _fx, 20); }
     } else {
       pdf.text((foot ? foot + ' · ' : '') + 'Page ' + (pi + 1) + ' of ' + pages, pageW / 2, pageH - 12, { align:'center' });
     }
@@ -4629,18 +4682,15 @@ function printInvoiceDirect(invId) {
     var invJob = inv.job || {};
     inv.items = [{ desc:invJob.name||'Services Rendered', cat:'Labor', qty:1, unitPrice:parseFloat(inv.total||0), mc:parseFloat(inv.total||0) }];
   }
-  var html = buildInvoiceHTML(inv);
-  var win = window.open('','_blank','width=900,height=700');
-  if (win) { win.document.write(html); win.document.close(); setTimeout(function(){ win.print(); },500); }
+  if (typeof invOpenPdf === 'function') invOpenPdf(inv);   // r541: the one invoice file (print from the PDF viewer)
 }
 
 function previewInvoice() {
   var jobId = (document.getElementById('inv-job-id')||{}).value||'';
   var job = (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id===jobId;}))||{};
   var invData = buildInvoiceData(job);
-  var html = buildInvoiceHTML(invData);
-  var win = window.open('','_blank','width=900,height=700');
-  if (win) { win.document.write(html); win.document.close(); }
+  if (!invData.woNum) { var _exP = (DB.invoices||[]).find(function(i){ return i.id === invData.id; }); if (_exP && _exP.woNum) invData.woNum = _exP.woNum; }
+  if (typeof invOpenPdf === 'function') invOpenPdf(invData);   // r541: Preview = the same PDF that is printed and emailed
 }
 
 // r406 (Joe 3:24 PM "what is best practice of the 5 best apps … follow it"): saving is its own action, separate from
@@ -4738,10 +4788,8 @@ async function saveAndPrintInvoice() {
   renderInvoicesPage();
   if (typeof renderJobs === 'function') renderJobs();
 
-  var html = buildInvoiceHTML(invData);
-  var win = window.open('','_blank','width=900,height=700');
-  if (win) { win.document.write(html); win.document.close(); setTimeout(function(){ win.print(); },600); }
-  showToast('Invoice '+invData.num+' saved ✓','success');
+  if (typeof invOpenPdf === 'function') invOpenPdf(invData);   // r541: the same PDF as Preview and the email — print or save it from the viewer
+  showToast('Invoice '+invData.num+' saved ✓ — print it from the PDF that opened','success');
 }
 
 function markInvoicePaid(invId) {
@@ -5341,9 +5389,9 @@ function invDocHTML(inv, co, opts){
     + '</tr></table>'
     // r518 (Joe 12/17): a short footer - one small remit line; "Thank you for your business." centered at the very
     // bottom (the PDF draws it in its own page footer, with the page number at the bottom right - opts.pdf leaves it out here)
-    + '<div data-pb-keep="1" style="margin-top:22px;padding-top:8px;border-top:1px solid '+LINE+';font-size:10.5px;line-height:1.4;color:'+MUTED+'">'
+    + (opts.pdf ? '' : '<div data-pb-keep="1" style="margin-top:22px;padding-top:8px;border-top:1px solid '+LINE+';font-size:10.5px;line-height:1.4;color:'+MUTED+'">'
       + (remitLine ? '<span style="font-weight:700;color:'+TXT+'">Remit to:</span> '+remitLine+' &nbsp;&middot;&nbsp; ' : '')
-      + 'Please include '+e(inv.num||'the invoice number')+' with your payment.</div>'
+      + 'Please include '+e(inv.num||'the invoice number')+' with your payment.</div>')   // r541: the PDF draws remit + thanks at the page bottom
     + (opts.pdf ? '' : '<div style="margin-top:18px;text-align:center;font-size:11.5px;color:'+MUTED+'">Thank you for your business.</div>')
   + '</div>';
 }

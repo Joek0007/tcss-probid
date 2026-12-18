@@ -239,3 +239,4 @@ echo "── r536 a decision made during a download stays; lunch −30 min reall
 echo "── r537 act on the current copy after a confirm ──"; node tests/act_on_current_copy_r537.test.js
 echo "── r538 dashboard lists forgotten clock-outs + lunch flags ──"; node tests/dash_forgot_lunch_r538.test.js
 echo "── r539 Story 6 fixes ──"; node tests/story6_fixes_r539.test.js
+echo "── r541 one invoice file everywhere ──"; node tests/invoice_one_file_r541.test.js

@@ -10,7 +10,7 @@ ok('builder measures in browser units and pages before the picture', /var rw = e
 ok('builder adds margins + "Page X of Y" footer', /'Page ' \+ \(pi \+ 1\) \+ ' of ' \+ pages/.test(q));
 ok('paging takes its own blocks (invoices have no proposal classes)', /var BLOCKS = opts\.blocks \|\| _PB_BLOCKS/.test(q));
 ok('proposal email uses the builder', /pdf = await _pdfFromDiv\(div, \{ footer: String\(\(q\.num/.test(q));
-ok('invoice email uses the builder with invoice blocks', /pdf = await _pdfFromDiv\(div, \{ blocks:_PB_INV_BLOCKS/.test(q));
+ok('invoice email uses the builder with invoice blocks', /await _pdfFromDiv\(div, \{ blocks:_PB_INV_BLOCKS/.test(q));
 ok('invoice marks Bill To, totals, payment note, footer strip as keep-together', (q.match(/data-pb-keep="1"/g) || []).length >= 4);
 ok('managed-services invoice email uses the builder', /pdf=await _pdfFromDiv\(div,\{ blocks:'tr,\[data-pb-keep\]'/.test(rc));
 ok('managed-services invoice marks its boxes', (rc.match(/data-pb-keep="1"/g) || []).length >= 2);

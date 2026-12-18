@@ -26,7 +26,7 @@ ok('one shared save step + the two buttons\' functions found', !!src);
     buildInvoiceData: () => ({ id: els['inv-existing-id'].value || ('inv-new-' + (++idSeq)), num: els['inv-num'].value || 'INV-0001', total: 10 }),
     _maxNum: () => 100, allocNumber: async () => 101,
     saveDB: () => log.push('saveDB'), closeModal: id => log.push('close:' + id), renderInvoicesPage: () => {}, renderJobs: () => {},
-    buildInvoiceHTML: () => '<p>inv</p>', window: { open: () => { log.push('print'); return null; } }, showToast: m => log.push('toast:' + m), setWOStatus: () => {}
+    buildInvoiceHTML: () => '<p>inv</p>', invOpenPdf: () => { log.push('print'); }, /* r541: Print opens the one invoice PDF */ window: { open: () => { log.push('print'); return null; } }, showToast: m => log.push('toast:' + m), setWOStatus: () => {}
   };
   const f = new Function(...Object.keys(env), src[0] + '; return { saveInvoiceOnly, saveAndPrintInvoice };');
   const M = f(...Object.values(env));

@@ -29,11 +29,11 @@ ok(!/<td width="50%" style="padding:0;border:0"><\/td>/.test(h) && /<td style="v
 ok(/Job site/.test(run(Object.assign({}, base, { job: { address: '1 Site Rd' } }), co, {})), 'with a job site: Bill To + Job site side by side');
 // 1-3) PDF builder
 const P = grab(Q, '_pdfFromDiv', 'async function ');
-ok(/format: opts\.format \|\| 'a4'/.test(P) && /format:'letter'/.test(grab(Q, 'sendInvoiceConfirmed', 'async function ')), 'invoice PDF is US Letter (others unchanged)');
+ok(/format: opts\.format \|\| 'a4'/.test(P) && /format:'letter'/.test(grab(Q, 'invRenderPdf', 'async function ')), 'invoice PDF is US Letter (others unchanged)');
 ok(/var _bz = parseFloat\(\(document\.body && document\.body\.style\.zoom\)/.test(P) && /el\.style\.zoom = String\(1 \/ _bz\)/.test(P) && /onclone:_unzoom/.test(P) && /width:_cw, height:_ch/.test(P) && /finally \{ el\.style\.zoom = _prevZoom/.test(P),
   'Text Size zoom cancelled on the PDF copy while measuring, drawn copy un-zoomed, zoom put back after (measured: margins 37/35 px)');
 ok(/else canvas = _pdfFoShift\(canvas, 2\)/.test(P) && /x\.drawImage\(canvas, -d, -d\)/.test(grab(Q, '_pdfFoShift')) && /var d = scale \* scale/.test(grab(Q, '_pdfFoShift')), 'browser drawing moved back by html2canvas\'s own scale×scale offset (measured 42/41 pt, same as the old drawing)');
-ok(/format:'letter', mt:9,/.test(Q), 'invoice PDF top margin matches the template (measured 35 pt; template 4.5% = 36 pt)');
+ok(/format:'letter',\s*mt:34,/.test(Q), 'invoice PDF top margin matches the template (r541: true-size page, 34 px = the old 9 + 20 px padding at 1.23x)');
 ok(/padding:20px 45px 32px/.test(grab(Q, '_invEmailBuild')), 'invoice PDF copy uses the template margins (smaller top)');
 
 // Materials: one line ⇄ itemized, nothing lost

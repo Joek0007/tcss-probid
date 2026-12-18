@@ -269,7 +269,9 @@ function onQuoteBrandChange(){
 window.onQuoteBrandChange=onQuoteBrandChange;
 
 function getQData(id) {
-  const totals = calcTotals();
+  // r541: a read — calcTotals must not re-schedule the approval bar / revision chip from here (that looped every ~260 ms)
+  var totals, _gw = (typeof window !== 'undefined') ? window : {}; _gw._qqReadDepth = (_gw._qqReadDepth || 0) + 1;
+  try { totals = calcTotals(); } finally { _gw._qqReadDepth--; }
   const env = (document.getElementById('qq-env')||{}).value || 'office';
   const envLabel = ENV_PRESETS[env] ? ENV_PRESETS[env].label : 'Office';
   var existing = null;
