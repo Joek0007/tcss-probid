@@ -121,8 +121,24 @@
   // r505: download + keep this device's never-sent new items. The download used to REPLACE the list, so an item made here and
   // not yet sent (offline, or a reload before the save went out) was dropped. Only items the cloud has never had at all are
   // kept (a retired item is known to the cloud and is not brought back).
+  // r536: an item this device CHANGED since the cloud last confirmed it (a decision, a resolve) keeps the device's copy —
+  // a download that left before the change used to put the old copy back on screen (12/17: a denied clock request showed
+  // "pending" with live Approve/Deny until the next download). The hash stays the old confirmed one, so the change is sent.
   async function loadKeepingNew(collection, localArr){
+    _restore();
+    var before = {}, hb = _hashOf(collection); Object.keys(hb).forEach(function(k){ before[k] = hb[k]; });
     var cloudItems = await load(collection);
+    var mine = {};
+    (localArr||[]).forEach(function(x){
+      if (!x || typeof x!=='object' || x.id==null) return;
+      var k = String(x.id);
+      if (before[k] && _fp(_stable(x)) !== before[k]) mine[k] = x;     // changed here, not yet confirmed by the cloud
+    });
+    if (Object.keys(mine).length){
+      var hn = _hashOf(collection);
+      cloudItems = cloudItems.map(function(d){ var k = String(d.id); if (mine[k]){ hn[k] = before[k]; return mine[k]; } return d; });
+      _persist();
+    }
     var have = {}; cloudItems.forEach(function(d){ have[String(d.id)] = 1; });
     var cand = (localArr||[]).filter(function(x){ return x && typeof x==='object' && x.id!=null && !have[String(x.id)]; });
     if (!cand.length) return cloudItems;

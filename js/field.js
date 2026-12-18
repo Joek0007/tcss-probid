@@ -2797,12 +2797,14 @@ async function _wdUpsertSafe(row){
 }
 async function _pushWorkDayToCloud(wd) {
   if (!_sb || !wd || !wd.id) return;
+  if (typeof _lwBegin==='function') _lwBegin('app_work_days', wd.id);   // r536: a download already on its way must not put the old copy back
   try {
     var row = (typeof _workDayToRow === 'function') ? _workDayToRow(wd) : null;
     if (!row) return;
     var r = await _wdUpsertSafe(row);
     if (r && r.error) console.warn('[WorkDay push]', r.error.message);
   } catch(e) { console.warn('[WorkDay push]', e.message||e); }
+  finally { if (typeof _lwEnd==='function') _lwEnd('app_work_days', wd.id); }
 }
 
 // r340: send this person's own day records (last 60 days) that exist on this device but not in the cloud.

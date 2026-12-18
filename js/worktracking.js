@@ -7191,11 +7191,36 @@ function resolveLunchFlag(flagId, action) {
   var flag=(DB.lunchFlags||[]).find(function(f){return f.id===flagId;});
   if(!flag) return;
   if (typeof _lfCanResolve==='function' && !_lfCanResolve(flag)) { showToast('Someone else resolves your own lunch flag','error'); return; }   // r425
+  // r536: "−30 min" only marked the flag — nothing ever took the time off, so payroll paid the full day (Story 5: 8.50 h stayed 8.50 h).
+  // Now it takes the missing lunch off that day's shift, through the same rules as a time correction (permission, locked/sealed day).
+  if (action==='deduct'){
+    if (typeof hasPermission==='function' && !hasPermission('time.correct')) { showToast('Taking time off needs “Edit Time Corrections” — Approve, or ask the office','error',7000); return; }
+    if (typeof _dayEditBlockMsg==='function') { var _blk=_dayEditBlockMsg(flag.techName, flag.date); if (_blk) { showToast(_blk,'error',7000); return; } }
+    var _nl=String(flag.techName||'').toLowerCase();
+    var _days=(DB.workDays||[]).filter(function(d){ return d && String(d.techName||'').toLowerCase()===_nl && d.date===flag.date && (d.totalPaidMins||0)>0 && !d.dayType && String(d.id||'').indexOf('wd-toff-')!==0; });
+    var wd=_days.sort(function(a,b){ return (b.totalPaidMins||0)-(a.totalPaidMins||0); })[0];
+    if (!wd) { showToast('No worked time on '+flag.date+' to take the lunch from','error',7000); return; }
+    var _need=Math.max(0, 30-(parseInt(flag.lunchMins,10)||0)), _m=Math.min(_need, wd.totalPaidMins||0);
+    if (_m>0){
+      if (!Array.isArray(wd.corrections)) wd.corrections=[];
+      wd.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:_currentUser?_currentUser.full_name:'Office', reason:'Lunch not taken — '+_m+' min taken off (lunch flag)', original:{totalPaidMins:wd.totalPaidMins,onsiteMins:wd.onsiteMins,travelMins:wd.travelMins,lunchMins:wd.lunchMins,officeMins:wd.officeMins} });
+      var _from=wd.totalPaidMins;
+      wd.totalPaidMins=(wd.totalPaidMins||0)-_m;
+      wd.lunchMins=(wd.lunchMins||0)+_m;
+      var _rest=_m, _off=Math.min(wd.officeMins||0, _rest); wd.officeMins=(wd.officeMins||0)-_off; _rest-=_off;
+      if (_rest>0){ var _on=Math.min(wd.onsiteMins||0, _rest); wd.onsiteMins=(wd.onsiteMins||0)-_on; _rest-=_on; }
+      if (_rest>0) wd.travelMins=Math.max(0,(wd.travelMins||0)-_rest);
+      wd.corrected=true;
+      if (typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(wd);
+      if (typeof auditLog==='function') auditLog('time_corrected','workday',wd.id,{tech:wd.techName,date:wd.date,reason:'lunch flag: '+_m+' min taken off',from:_from,to:wd.totalPaidMins});
+    }
+    flag.deductedMins=_m; flag.workDayId=wd.id;
+  }
   flag.status='resolved'; flag.resolution=action;
   flag.resolvedAt=getTodayISO();
   flag.resolvedBy=_currentUser?_currentUser.full_name:'Office';
   saveDB(); loadTimesheets();
-  showToast('Flag resolved','success');
+  showToast(action==='deduct' && flag.deductedMins ? 'Flag resolved — '+flag.deductedMins+' min taken off '+flag.date : 'Flag resolved','success');
 }
 
 // RESTORE SESSION ON LOGIN

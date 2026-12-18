@@ -12,7 +12,7 @@ const grab = (src, re) => { const m = src.match(re); return m ? m[0] : ''; };
 console.log('── r412 clock a teammate; a technician sees their own time ──');
 
 // ── 1. technician downloads own records ──
-ok('one shared work-day mapper (office + technician)', (auth.match(/function _mapWorkDayRow\(w\)\{/g)||[]).length === 1 && /var _mappedWd = wdRows\.map\(_mapWorkDayRow\);/.test(auth));
+ok('one shared work-day mapper (office + technician)', (auth.match(/function _mapWorkDayRow\(w\)\{/g)||[]).length === 1 && (/var _mappedWd = wdRows\.map\(_mapWorkDayRow\);/.test(auth) || /var _mappedWd = wdRows\.map\(function\(row\)\{[\s\S]{0,400}return _mapWorkDayRow\(row\);/.test(auth)));
 ok('technicians run the own-records download after the office-only part', /\} \/\/ r409: end full-office pull \(part 3\)\n\s*\/\/ r412[^\n]*\n\s*if \(!_fullPull\) \{ try \{ await _pullMyTimeRecords\(delTime\); \}/.test(auth));
 const pm = grab(auth, /async function _pullMyTimeRecords\(delTime\)\{[\s\S]*?\n\}/);
 ok('own download = my name, last 60 days, plus my still-open entries', /\.from\('app_work_days'\)\.select\('\*'\)\.eq\('tech_name', me\)\.gte\('work_date', since\)/.test(pm) && /\.eq\('tech_name', me\)\.is\('end_time', null\)/.test(pm));

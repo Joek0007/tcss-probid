@@ -2387,13 +2387,19 @@ async function _syncAllFromCloudImpl(silent) {
     // back the correction audit (corrections/corrected) + PTO flags so they survive the
     // round-trip. No tombstones (workDays has no delete path).
     try {
+      var _wdPullAt = Date.now();   // r536: when this download's requests leave (rule 96 — a lock/correction saved meanwhile is kept)
       var { data: wdRows, error: wdpe } = await _sbSelectAll(function(){ return _sb.from('app_work_days').select('*'); });
       if (wdpe) { errors.push('app_work_days: '+wdpe.message); }
       else if (wdRows) {
         var cloudWdIds = new Set(wdRows.map(function(w){ return String(w.id); }));
         var localOnlyWd = (DB.workDays||[]).filter(function(w){ return w.id && !cloudWdIds.has(String(w.id)) && _keepCloudMissing('app_work_days', w); });   // r355
-        var _mappedWd = wdRows.map(_mapWorkDayRow);   // r412: one shared mapper (office + a technician's own download)
-        _mappedWd.forEach(function(m){ if(m&&m.id) _officeMarkSynced('app_work_days', m); });  // r76: seed changed-only baseline
+        var _wdLocalById = {}; (DB.workDays||[]).forEach(function(w){ if (w && w.id) _wdLocalById[String(w.id)] = w; });
+        var _mappedWd = wdRows.map(function(row){   // r412: one shared mapper (office + a technician's own download)
+          var lw = _wdLocalById[String(row.id)];
+          if (lw && typeof _lwSince==='function' && _lwSince('app_work_days', row.id, _wdPullAt)) return lw;   // r536: written here after this download left
+          return _mapWorkDayRow(row);
+        });
+        _mappedWd.forEach(function(m){ if(m&&m.id && !(typeof _lwSince==='function' && _lwSince('app_work_days', m.id, _wdPullAt))) _officeMarkSynced('app_work_days', m); });  // r76: seed changed-only baseline
         DB.workDays = _mappedWd.concat(localOnlyWd);
       }
     } catch(e) { errors.push('app_work_days: '+e.message); }
