@@ -229,3 +229,5 @@ echo "── r522 company follows quote/customer → WO → invoice ──"; nod
 echo "── r526 quote approvers need the approve permission; sign-in remembers email ──"; node tests/quote_approvers_r526.test.js
 echo "── r527 no idle sign-out on staging; install banner remembers Not now ──"; node tests/staging_idle_pwa_r527.test.js
 echo "── r528 Story 2/3 fixes ──"; node tests/story3_fixes_r528.test.js
+echo "── r530 one WO saves in order ──"; node tests/wo_push_order_r530.test.js
+echo "── r530 bell poll + auto-download on every start; open WO checks for newer copy ──"; node tests/live_timers_r530.test.js

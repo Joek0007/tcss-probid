@@ -1574,6 +1574,7 @@ async function loadCurrentUserProfile() {
     // Live permission refresh: pick up role / access changes made by an admin in
     // another session WITHOUT requiring this user to reload (see startPermRefresh).
     if (typeof startPermRefresh === 'function') startPermRefresh();
+    _startLiveTimers();   // r530: bell poll + auto-download on EVERY start, not only after typing a password
     // App-lock / session security: evaluate the lock state and offer PIN setup
     // (no-op unless the per-site Security setting is ON). See js/applock.js.
     try { if (window.AppLock) setTimeout(function(){ window.AppLock.onAuthed(); }, 400); } catch (e) {}
@@ -1595,6 +1596,7 @@ async function loadCurrentUserProfile() {
       updateUserBadge(_currentUser);
       if (typeof _applyBootRoute === 'function') setTimeout(_applyBootRoute, 0);
       console.log('[Profile] Restored from offline cache:', _currentUser.full_name, _currentUser.role);
+      _startLiveTimers();   // r530
       setTimeout(function(){ applyRolePermissions(_currentUser.role); }, 300);
       try { if (window.AppLock) setTimeout(function(){ window.AppLock.onAuthed(); }, 400); } catch (e) {}
       return;
@@ -5561,7 +5563,7 @@ function _syncForNewAlert(tries){
   if (typing) wait = 20000;
   else if (typeof _syncInFlight !== 'undefined' && _syncInFlight) { _syncAgain = true; return; }
   else if (typeof _lastSyncDoneAt !== 'undefined' && now - _lastSyncDoneAt < 60000) wait = 60000 - (now - _lastSyncDoneAt) + 500;
-  if (wait) { if (tries < 6) _alertSyncTimer = setTimeout(function(){ _syncForNewAlert(tries + 1); }, wait); return; }
+  if (wait) { if (tries < 30) _alertSyncTimer = setTimeout(function(){ _syncForNewAlert(tries + 1); }, wait); return; }
   try { syncAllFromCloud(true); } catch(e){}
 }
 window._syncForNewAlert = _syncForNewAlert;
@@ -5570,6 +5572,15 @@ window._syncForNewAlert = _syncForNewAlert;
 // only loading it once at login. Light poll; the focus/visibility handler above makes it
 // feel instant when the user returns to the tab.
 var _notifPollTimer = null;
+// r530 (Story 3 re-run, measured on staging AND prod): the bell poll and the 15-minute auto-download were started only
+// inside signIn() — i.e. after typing a password. Opening the app with the sign-in saved on the device (every reload,
+// every app update, the installed app) never started them, so new alerts showed only when the person came back to the
+// tab, and an open work order never refreshed. Now they start whenever the signed-in profile loads. Idempotent.
+// (Idle sign-out is deliberately NOT added here — that is a separate decision for Joe.)
+function _startLiveTimers(){
+  try { if (!_notifPollTimer) startNotifPoll(); } catch(e){}
+  try { if (typeof _autoSyncTimer === 'undefined' || !_autoSyncTimer) startAutoSync(); } catch(e){}
+}
 function startNotifPoll() {
   clearInterval(_notifPollTimer);
   _notifPollTimer = setInterval(function(){

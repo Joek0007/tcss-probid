@@ -1532,6 +1532,28 @@ function woRefreshOpenAfterSync(){
   } catch(e){ console.warn('[WO] refresh after sync', e); }
 }
 window.woRefreshOpenAfterSync = woRefreshOpenAfterSync;
+// r530 (Story 3 re-run): opening a work order showed the copy this device downloaded earlier — office saw "Scheduled"
+// minutes after the tech changed it. Opening now fetches that ONE work order fresh; if the database has a newer copy
+// (and this device has no newer unsent edit) it is taken and the open window redraws (never over unsaved typing).
+var _woFreshAt = {};
+async function woFreshenOnOpen(id){
+  try {
+    if (!id || typeof _sb === 'undefined' || !_sb || typeof _mapWORow !== 'function') return;
+    var now = Date.now(); if (_woFreshAt[id] && now - _woFreshAt[id] < 5000) return; _woFreshAt[id] = now;
+    var r = await _sb.from('work_orders').select('*').eq('id', id).limit(1);
+    if (r.error || !r.data || !r.data.length) return;
+    var row = r.data[0], local = (DB.workOrders||[]).find(function(w){ return w.id === id; }); if (!local) return;
+    var tms = function(t){ var n = Date.parse(t||''); return isNaN(n) ? 0 : n; };
+    if (tms(row.updated_at) <= tms(local.updatedAt)) return;          // nothing newer (or this device has a newer unsent edit)
+    var fresh = _mapWORow(row); fresh._synced = true;
+    Object.keys(fresh).forEach(function(k){ local[k] = fresh[k]; });
+    try { if (typeof _officeMarkSynced === 'function') _officeMarkSynced('work_orders', local); } catch(e){}
+    try { if (typeof saveDB === 'function') saveDB(); } catch(e){}
+    if (_woCurrentId === id) woRefreshOpenAfterSync();
+    if (typeof renderWorkOrders === 'function') try { renderWorkOrders(); } catch(e){}
+  } catch(e){ console.warn('[WO] freshen on open', e); }
+}
+window.woFreshenOnOpen = woFreshenOnOpen;
 function openWorkOrder(id) {
   if (window._woRtfFullId) woRtfCollapse();   // r443
   window._convertingIssueId = null; // opening an existing WO is never a fresh issue-conversion
@@ -1654,6 +1676,7 @@ function openWorkOrder(id) {
   if (typeof _applyWOLockUI==='function') _applyWOLockUI(wo);
 
   window._woOpenedStamp = _woRecStamp(wo);   // r528/r529: what this window shows, to redraw it if a download changes the record
+  setTimeout(function(){ woFreshenOnOpen(id); }, 0);   // r530: and check the database for a newer copy
   switchWOTab(_woOpensOnFieldLog()?'fieldlog':'labor');   // r443: techs + lead techs land on the Field Log
   setTimeout(function(){var cp=document.getElementById('wo-change-orders-panel');if(cp){var woId=_woCurrentId;cp.innerHTML=renderWOChangeOrders(woId);var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;});if(wo&&wo.parentWoId&&wo.isChangeOrder){var par=(DB.workOrders||[]).find(function(w){return w.id===wo.parentWoId;});if(par)_renderParentWOBanner(par);}}},200);
   openModal('modal-work-order');
@@ -4058,7 +4081,29 @@ function saveWOSettings() {
 }
 
 // ---- SUPABASE PUSH ----
-async function _pushWOToCloud(wo) {
+// r530 (Story 3 re-run): quick status changes sent three saves at once and the database applied them in the reverse
+// order — the screen said Part(s) Needed, the database Waiting on Customer. Saves of the SAME work order now go one at a
+// time; any that pile up while one is in flight collapse into ONE more save of the latest copy, so the database always
+// ends on what the person last chose.
+var _woPushQ = {};
+function _pushWOToCloud(wo) {
+  if (!wo || wo.id == null) return Promise.resolve(null);
+  var k = String(wo.id), q = _woPushQ[k] || (_woPushQ[k] = { running: null, again: false, latest: null, waiters: [] });
+  q.latest = wo;
+  if (q.running) { q.again = true; return new Promise(function(res){ q.waiters.push(res); }); }
+  var run = function(){
+    var cur = q.latest; q.again = false;
+    q.running = _pushWOToCloudNow(cur).then(function(r){
+      if (q.again) return run();
+      q.running = null; var w = q.waiters.splice(0); w.forEach(function(f){ f(r); }); delete _woPushQ[k]; return r;
+    }, function(e){
+      q.running = null; var w = q.waiters.splice(0); w.forEach(function(f){ f(e); }); delete _woPushQ[k]; return e;
+    });
+    return q.running;
+  };
+  return run();
+}
+async function _pushWOToCloudNow(wo) {
   if(!_sb||!_currentUser) return null;
   try {
     if (typeof coStamp === 'function') coStamp('wo', wo);   // r373: a brand-new WO belongs to the installing company
@@ -4404,8 +4449,9 @@ function renderAssignedTechs(woId) {
     return;
   }
 
-  var labor    = (DB.woLabor||[]).filter(function(l){ return l.woId===woId; });
-  var teEntries= _woTimeEntries(woId).filter(function(e){ return e.entryType!=='lunch'; });   // r343: same rule as Labor tab + invoice
+  // r530: a new, unsaved work order has no time on it — before, woId null matched every entry with no job (showed 2.1 hrs)
+  var labor    = woId ? (DB.woLabor||[]).filter(function(l){ return l.woId===woId; }) : [];
+  var teEntries= woId ? _woTimeEntries(woId).filter(function(e){ return e.entryType!=='lunch'; }) : [];   // r343: same rule as Labor tab + invoice
 
   var grandHrs = 0;
   var rows = assigned.map(function(name, i) {
