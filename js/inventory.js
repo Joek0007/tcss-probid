@@ -511,6 +511,7 @@ function openReceiving(poId) {
       partNum:    li.partNum||'',
       qtyOrdered: parseFloat(li.qtyOrdered||1),
       qtyReceived:parseFloat(li.qtyReceived||0),
+      unitCost:   parseFloat(li.unitCost||0),   // r528: carried to the work order part (was missing → parts landed at $0)
       arriving:   0,
       toWO:       0,
       toStock:    0,
@@ -665,16 +666,20 @@ function _recvBtnFlash(btn){
 // (r177) Fill "Items To Receive" on every line with whatever balance is still owed (ordered − received).
 function receiveAllItems(btn){
   var n=0;
+  // r528 (Joe 12/17): a PO linked to a job → Receive All puts the parts ON THE JOB (they were ordered for it);
+  // a stock PO (no job) still fills stock. The office can still move any amount to stock by hand.
+  var _po=(DB.purchaseOrders||[]).find(function(p){ return p.id===_receivingPOId; });
+  var _toJob=!!(_po && (_po.woId || _po.jobId)) && !!document.getElementById('recv-wo-0');
   (_receivingLines||[]).forEach(function(rl,i){
     var remaining=Math.max(0,(parseFloat(rl.qtyOrdered)||0)-(parseFloat(rl.qtyReceived)||0));
     if(remaining>0) n++;
-    rl.arriving=remaining; rl.toWO=0; rl.toStock=remaining;
+    rl.arriving=remaining; rl.toWO=_toJob?remaining:0; rl.toStock=_toJob?0:remaining;
     var a=document.getElementById('recv-arr-'+i); if(a) a.value=remaining;
-    var s=document.getElementById('recv-stk-'+i); if(s) s.value=remaining;
-    var w=document.getElementById('recv-wo-'+i);  if(w) w.value=0;
+    var s=document.getElementById('recv-stk-'+i); if(s) s.value=rl.toStock;
+    var w=document.getElementById('recv-wo-'+i);  if(w) w.value=rl.toWO;
   });
   _recvBtnFlash(btn);
-  if(typeof showToast==='function') showToast(n?('Filled '+n+' line(s) with the remaining balance'):'Nothing left to receive — all lines are complete','info',2200);
+  if(typeof showToast==='function') showToast(n?('Filled '+n+' line(s) with the remaining balance'+(_toJob?' — on the job':'')):'Nothing left to receive — all lines are complete','info',2200);
 }
 
 // (r177) Reset the whole "Items To Receive" column (and the split) back to 0.

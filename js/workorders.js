@@ -1301,6 +1301,7 @@ function _woBillRead(){
 window.woBillToggle = woBillToggle; window._woBillLoad = _woBillLoad; window._woBillRead = _woBillRead; window._woBillRefresh = _woBillRefresh;
 
 function openNewWorkOrder() {
+  window._woPendingTeam = [];   // r528: techs picked before the first Save (kept until the WO is saved)
   if (window._woRtfFullId) woRtfCollapse();   // r443
   var _nl = document.getElementById('wo-notes-list'); if (_nl) _nl.innerHTML = '<div style="font-size:12px;color:#90a4ae">Notes can be added once the work order is saved (or type one now — it goes in with the first Save).</div>';   // r447
   _woCurrentId = null;
@@ -1381,6 +1382,7 @@ function openNewWorkOrder() {
 
   // Apply WO permission gating (shared with the existing-WO open path).
   _applyWOPermissions();
+  window._woOpenedStamp = _woRecStamp(wo);   // r528: what this window shows, to redraw it if a download changes the record
   switchWOTab(_woOpensOnFieldLog()?'fieldlog':'labor');   // r443: techs + lead techs land on the Field Log
   setTimeout(function(){var cp=document.getElementById('wo-change-orders-panel');if(cp){var woId=_woCurrentId;cp.innerHTML=renderWOChangeOrders(woId);var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;});if(wo&&wo.parentWoId&&wo.isChangeOrder){var par=(DB.workOrders||[]).find(function(w){return w.id===wo.parentWoId;});if(par)_renderParentWOBanner(par);}}},200);
   // New WO: Customer is the path; internal-fleet is collapsed behind its toggle.
@@ -1509,6 +1511,28 @@ function _applyWOPermissions(){
   }, 320);
 }
 
+// r528 (Story 3): a work order window opened from an alert showed the OLD date/status — the download landed a moment
+// later and the open window was never redrawn. After every download, an open window whose record changed is redrawn,
+// unless the person has typed something not saved yet (then they get a notice and keep their typing).
+function _woRecStamp(wo){ return wo ? [wo.updatedAt||'', wo.status||'', wo.scheduledDate||'', (wo.assignedTechs||[]).join('|')].join('~') : ''; }
+function woRefreshOpenAfterSync(){
+  try {
+    var id = _woCurrentId; if (!id) return;
+    var m = document.getElementById('modal-work-order');
+    if (!m || !(m.classList.contains('open') || m.style.display === 'flex' || m.style.display === 'block')) return;
+    var wo = (DB.workOrders||[]).find(function(w){ return w.id === id; }); if (!wo) return;
+    var st = _woRecStamp(wo); if (st === window._woOpenedStamp) return;
+    var noteTyped = (typeof _woNoteComposerText === 'function') && !!_woNoteComposerText();
+    if (_woDirty || noteTyped) {
+      window._woOpenedStamp = st;
+      if (typeof showToast === 'function') showToast('This work order was changed on another device — save or close to see the latest', 'warning', 6000);
+      return;
+    }
+    openWorkOrder(id);
+    if (typeof showToast === 'function') showToast('Updated — this work order changed on another device', 'info', 3500);
+  } catch(e){ console.warn('[WO] refresh after sync', e); }
+}
+window.woRefreshOpenAfterSync = woRefreshOpenAfterSync;
 function openWorkOrder(id) {
   if (window._woRtfFullId) woRtfCollapse();   // r443
   window._convertingIssueId = null; // opening an existing WO is never a fresh issue-conversion
@@ -1802,7 +1826,7 @@ async function saveWorkOrder() {
     updatedAt:    new Date().toISOString(),
     createdBy:    isNew ? ((_currentUser&&_currentUser.id)||null) : (_existingWO.createdBy||null),
     createdByName:isNew ? ((_currentUser&&_currentUser.full_name)||'Unknown') : (_existingWO.createdByName||'Unknown'),
-    assignedTechs:   isNew ? [] : (_existingWO.assignedTechs||[]),
+    assignedTechs:   isNew ? (window._woPendingTeam||[]).slice() : (_existingWO.assignedTechs||[]),   // r528: picks made before the first Save
     parentWoId:      isNew ? (window._newWOParentId||null) : (_existingWO.parentWoId||null),
     isChangeOrder:   isNew ? !!(window._newWOParentId) : (_existingWO.isChangeOrder||false),
     changeOrderReason: isNew ? (window._newWOCOReason||null) : (_existingWO.changeOrderReason||null),
@@ -4373,7 +4397,7 @@ function renderAssignedTechs(woId) {
   var el = document.getElementById('wo-assigned-techs');
   if (!el) return;
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
-  var assigned = (wo && wo.assignedTechs) ? wo.assignedTechs : [];
+  var assigned = (wo && wo.assignedTechs) ? wo.assignedTechs : (!woId ? (window._woPendingTeam||[]) : []);   // r528: a new WO shows its picks
 
   if (!assigned.length) {
     el.innerHTML = '<span style="font-size:12px;color:#90a4ae;font-style:italic">No techs assigned yet</span>';
@@ -4410,7 +4434,11 @@ function renderAssignedTechs(woId) {
 }
 
 function woRemoveTech(techName) {
-  if (_woChildWriteBlocked(_woCurrentId, 'the team')) return;   // r366
+  if (_woChildWriteBlocked(_woCurrentId, 'the team')) return;   // r366 (a new WO has no id → never blocked)
+  if (!_woCurrentId) {   // r528: a new, unsaved work order — take the name off the picks
+    window._woPendingTeam = (window._woPendingTeam||[]).filter(function(t){ return String(t).toLowerCase() !== String(techName).toLowerCase(); });
+    renderAssignedTechs(null); return;
+  }
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (!wo) return;
   wo.assignedTechs = (wo.assignedTechs||[]).filter(function(t){
@@ -4425,7 +4453,7 @@ function woRemoveTech(techName) {
 
 function openTeamModal() {
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
-  _assigned = (wo && wo.assignedTechs) ? wo.assignedTechs.slice() : [];
+  _assigned = (wo && wo.assignedTechs) ? wo.assignedTechs.slice() : (!_woCurrentId ? (window._woPendingTeam||[]).slice() : []);   // r528
   var listEl = document.getElementById('team-modal-list');
   if (!listEl) return;
   var searchEl = document.getElementById('team-modal-search');
@@ -4479,7 +4507,7 @@ function _teamModalCheck(cb) {
 
 function filterTeamModal(val) {
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
-  _assigned = (wo && wo.assignedTechs) ? wo.assignedTechs.slice() : [];
+  _assigned = (wo && wo.assignedTechs) ? wo.assignedTechs.slice() : (!_woCurrentId ? (window._woPendingTeam||[]).slice() : []);   // r528
   // Preserve current checkboxes before filtering
   document.querySelectorAll('#team-modal-list input[type="checkbox"]').forEach(function(cb){
     var n = cb.getAttribute('data-name');
@@ -4528,7 +4556,18 @@ function saveTeamModal() {
   });
 
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
-  if (!wo) { closeModal('modal-wo-team'); return; }
+  if (!wo) {
+    // r528: a new work order isn't saved yet — the picks used to be dropped silently. Keep them; the first Save
+    // stores them with the work order (the database then alerts each assigned tech, same as later assignments).
+    if (!_woCurrentId) {
+      window._woPendingTeam = _assigned.slice();
+      closeModal('modal-wo-team');
+      renderAssignedTechs(null);
+      showToast(_assigned.length ? 'Team set — it is saved with the work order' : 'Team cleared', 'success', 2500);
+      return;
+    }
+    closeModal('modal-wo-team'); return;
+  }
 
   var prev = (wo.assignedTechs||[]).slice();
   wo.assignedTechs = _assigned.slice();

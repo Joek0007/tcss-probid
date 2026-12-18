@@ -431,10 +431,18 @@ function _populatePOVendorSelect(selectedId) {
 function _populatePOJobSelect(selectedJobId) {
   var sel=document.getElementById('po-job');
   if(!sel) return;
+  // r528 (Joe 12/17 "it should only do new and open"): only NEW + open work orders (closed ones never listed), each
+  // shown with its WO number (the label read j.num, which work orders don't have, so every number was blank), newest first.
+  // A PO already linked to a job that has since closed keeps that job in the list so the link isn't lost.
+  var _jobs=(typeof _getActiveWOsAsJobs==="function"?_getActiveWOsAsJobs():(DB.jobs||[])).slice();
+  if(selectedJobId && !_jobs.some(function(j){return j.id===selectedJobId;})){
+    var _cur=(typeof _findJobOrWO==="function"?_findJobOrWO(selectedJobId):null); if(_cur) _jobs.unshift(_cur);
+  }
+  _jobs.sort(function(a,b){ return String(b.woNumber||b.num||'').localeCompare(String(a.woNumber||a.num||''), undefined, {numeric:true}); });
   sel.innerHTML='<option value="">— Not job specific —</option>'+
-    (typeof _getActiveWOsAsJobs==="function"?_getActiveWOsAsJobs():(DB.jobs||[])).map(function(j){
+    _jobs.map(function(j){
       return '<option value="'+escHtml(j.id)+'"'+(j.id===selectedJobId?' selected':'')+'>'+
-        escHtml(j.num||'')+' — '+escHtml(j.name||'')+' ('+escHtml(j.customer||'')+')</option>';
+        escHtml(j.woNumber||j.num||'')+' — '+escHtml(j.name||'')+' ('+escHtml(j.customer||j.customerName||'')+')</option>';
     }).join('');
 }
 
@@ -1591,6 +1599,13 @@ function _poEmailHTML(po, hidePricing){
 // (r146) The Email button no longer fires instantly. It opens a compose/confirm dialog where the
 // user reviews and edits the recipient(s), adds an optional CC, edits the subject, and can add a
 // message to the vendor. Nothing is sent until they click Send in that dialog.
+// r528: the PO window still open underneath shows the new status (it kept showing Draft after sending)
+function _poShowSentStatus(po){
+  try {
+    if (!po || typeof _poCurrentId === 'undefined' || String(_poCurrentId) !== String(po.id)) return;
+    var sel = document.getElementById('po-status'); if (sel && sel.value !== po.status) sel.value = po.status;
+  } catch(e){}
+}
 async function emailPO() {
   if(!_poCurrentId){showToast('Save the PO first','error');return;}
   var po=(DB.purchaseOrders||[]).find(function(p){return p.id===_poCurrentId;});
@@ -1706,7 +1721,7 @@ async function _sendPOEmailNow(modalId){
       var data=await res.json().catch(function(){return {};});
       if(res.ok){
         po.status='Sent'; po.emailedTo=toList.join(', '); po.emailedAt=new Date().toISOString();
-        if(typeof _pushPOToCloud==='function')_pushPOToCloud(po); saveDB(); renderPOList();
+        if(typeof _pushPOToCloud==='function')_pushPOToCloud(po); saveDB(); renderPOList(); _poShowSentStatus(po);
         var m=document.getElementById(modalId); if(m) m.remove();
         showToast('PO emailed to '+toList.join(', ')+' ✓','success',4000);
       } else {
@@ -1717,7 +1732,9 @@ async function _sendPOEmailNow(modalId){
   } else {
     var mailto='mailto:'+encodeURIComponent(toList.join(','))+'?'+(ccList.length?'cc='+encodeURIComponent(ccList.join(','))+'&':'')+'subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(textBody+'\n\n(Printed PO can be attached from the Print button.)');
     window.location.href=mailto;
-    po.status='Sent'; po.emailedTo=toList.join(', '); po.emailedAt=new Date().toISOString(); saveDB(); renderPOList();
+    po.status='Sent'; po.emailedTo=toList.join(', '); po.emailedAt=new Date().toISOString();
+    if(typeof _pushPOToCloud==='function')_pushPOToCloud(po);   // r528: POs aren't in the background push — without this "Sent" never reached the database
+    saveDB(); renderPOList(); _poShowSentStatus(po);
     var m2=document.getElementById(modalId); if(m2) m2.remove();
     showToast('Email client opened with the PO','info',4000);
   }

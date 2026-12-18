@@ -3814,6 +3814,11 @@ async function dupQuote(id, opts) {
     if (typeof _qqDirty !== 'undefined' && _qqDirty) { showToast('The quote could not be saved — nothing was copied', 'error', 5000); return null; }
     q = DB.quotes.find(function(x){ return x.id == id; }) || q;
   }
+  // r528: the copy takes a few seconds — show it's working and ignore extra clicks meanwhile
+  if (window._dupQuoteBusy) { showToast('Already copying — one moment…', 'info', 2500); return null; }
+  window._dupQuoteBusy = true;
+  showToast('Copying ' + (q.num || 'the quote') + '…', 'info', 4000);
+  try {
   var me = (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.id) || null;
   var nq = dupQuoteClone(q, (typeof makeUUID === 'function') ? makeUUID() : Date.now().toString(), await nextQNum(), getTodayISO(), me);
   DB.quotes.unshift(nq);
@@ -3822,9 +3827,11 @@ async function dupQuote(id, opts) {
   editQuote(nq.id);
   showToast('Copied ' + (q.num || '') + ' → ' + nq.num + ' (draft)', 'success', 4000);
   return nq;
+  } finally { window._dupQuoteBusy = false; }
 }
 // the editor's Duplicate button: it copies the quote on screen (saving it first when needed)
 async function qqDuplicate(){
+  if (window._dupQuoteBusy) { showToast('Already copying — one moment…', 'info', 2500); return; }   // r528
   var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
   var num = (typeof _qqCurrentNum === 'function') ? _qqCurrentNum() : '';
   var ok = (typeof showConfirm === 'function') ? await showConfirm('Make a copy of ' + ((num && num !== 'PREVIEW' && num !== 'DRAFT') ? num : 'this quote') + '?\n\nUnsaved changes are saved first. The copy gets a new number and starts as a draft. Revisions, approvals and the customer\'s signature stay with the original.', { title:'Duplicate quote', okLabel:'Duplicate' }) : true;

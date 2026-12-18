@@ -184,7 +184,13 @@
       btns = canDecide ? '<button class="btn btn-primary btn-sm" data-action="qaApprove">✅ Approve at the new price</button>' : '<button class="btn btn-primary btn-sm" data-action="qaRequest">📨 Request approval</button>';
     } else if (ia.state === 'pending') {
       bg = '#fffde7'; border = '#f9a825';
-      html = '⏳ <b>Waiting for approval</b> from ' + _esc(appr) + (ia.requestedName ? ' — asked by ' + _esc(ia.requestedName) : '') + (ia.requestedAt ? ' · ' + _esc(_when(ia.requestedAt)) : '') +
+      // r528: name the backup too — when the approver is out the backup is the one who acts (Story 2)
+      var _bk = (ia.state === 'pending' && ia.backup && ia.backup !== ia.approver) ? _pname(ia.backup) : '';
+      var _bkTxt = !_bk ? '' : (qaCoCfg(qaCo(q)).backupMode === 'both' || !ia.approver
+        ? (ia.approver ? ' or ' + _esc(_bk) + ' (backup)' : '')
+        : ' — or ' + _esc(_bk) + ' (backup) if ' + _esc(appr) + ' is out');
+      if (_bk && !ia.approver) appr = _bk;
+      html = '⏳ <b>Waiting for approval</b> from ' + _esc(appr) + _bkTxt + (ia.requestedName ? ' — asked by ' + _esc(ia.requestedName) : '') + (ia.requestedAt ? ' · ' + _esc(_when(ia.requestedAt)) : '') +
              (ia.note ? '<div style="margin-top:4px;color:#5d4037">“' + _esc(ia.note) + '”</div>' : '') +
              '<div style="font-size:12px;color:#795548;margin-top:2px">You can keep editing and previewing. It can\'t be sent or printed until it is approved.</div>';
       if (canDecide) btns = '<button class="btn btn-primary btn-sm" data-action="qaApprove">✅ Approve</button> <button class="btn btn-outline btn-sm" data-action="qaReturn">↩ Send back</button>';

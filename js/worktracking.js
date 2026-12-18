@@ -5155,9 +5155,9 @@ async function wtLoadNotifications() {
       try {
         var newestId = data[0] && data[0].id;
         if (typeof _lastNotifSeenId === 'undefined') { window._lastNotifSeenId = null; }
-        if (_lastNotifSeenId !== null && newestId && newestId !== _lastNotifSeenId &&
-            typeof _syncDataOnReturn === 'function') {
-          _syncDataOnReturn();
+        if (_lastNotifSeenId !== null && newestId && newestId !== _lastNotifSeenId) {
+          if (typeof _syncForNewAlert === 'function') _syncForNewAlert();          // r528: waits its turn instead of being dropped
+          else if (typeof _syncDataOnReturn === 'function') _syncDataOnReturn();
         }
         if (newestId) _lastNotifSeenId = newestId;
       } catch(e) { /* non-fatal */ }
@@ -9501,7 +9501,11 @@ document.addEventListener('click', function(e) {
     case 'qaApprove': if(typeof qaDecide==='function') qaDecide('approved'); break;
     case 'qaReturn':  if(typeof qaDecide==='function') qaDecide('returned'); break;
     case 'refreshQuotes': if(typeof loadEmailEvents==='function') loadEmailEvents(true); renderQuotes(); break;
-    case 'refreshDash': renderDash(); break;
+    case 'refreshDash': (async function(btn){   // r528: Refresh downloads the latest first (it only redrew the old copy)
+        if (btn) { btn.disabled = true; btn.dataset.lbl = btn.textContent; btn.textContent = 'Refreshing…'; }
+        try { if (typeof syncAllFromCloud === 'function') await syncAllFromCloud(true); if (typeof wtLoadNotifications === 'function') wtLoadNotifications(); } catch(e){}
+        finally { renderDash(); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.lbl || '↻ Refresh'; } }
+      })(el); break;
     case 'editFromView': closeModal('modal-view-quote'); if(_viewingQuoteId) editQuote(_viewingQuoteId); break;
     case 'dupFromView': closeModal('modal-view-quote'); if(_viewingQuoteId) dupQuote(_viewingQuoteId); break;
     case 'previewFromView': closeModal('modal-view-quote'); if(_viewingQuoteId) { const q=DB.quotes.find(function(x){return x.id==_viewingQuoteId}); if(q){ _previewQuoteData=q; _refreshPreview(q); _updateSummaryBadge(q); openModal('modal-preview'); } } break;

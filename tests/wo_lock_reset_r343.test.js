@@ -70,7 +70,8 @@ ok('New WO clears the lock before anything else', nw.indexOf('_woClearLockUI()')
 ok('New WO empties Work Requested / Work Performed even when they were locked', /\['wo-description','wo-work-performed'\]\.forEach\(function\(rid\)\{[\s\S]{0,200}contenteditable','true'\)[\s\S]{0,80}innerHTML=''/.test(nw));
 ok("New WO redraws the Team panel empty (no previous WO's techs/hours)", /renderAssignedTechs\(null\)/.test(nw));
 ok('Opening an existing WO clears any leftover lock first', ow.indexOf('_woClearLockUI()') > 0 && ow.indexOf('_woClearLockUI()') < ow.indexOf('_applyWOLockUI(wo)'));
-ok('new WO still saves with an empty team (leftover team was display-only)', /assignedTechs:\s+isNew \? \[\] :/.test(src));
+// r528: a new WO saves the techs picked ON it (before the first Save) — never the previous WO's team: the picks reset on open
+ok('new WO saves only its own picks (reset when a new WO opens)', /assignedTechs:\s+isNew \? \(window\._woPendingTeam\|\|\[\]\)\.slice\(\) :/.test(src) && /window\._woPendingTeam = \[\];/.test(nw) && nw.indexOf('window._woPendingTeam = []') < nw.indexOf('renderAssignedTechs(null)'));
 
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

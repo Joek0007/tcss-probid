@@ -1910,7 +1910,10 @@ function syncAllFromCloud(silent) {
   if (_syncInFlight) { _syncAgain = true; return _syncInFlight; }
   _syncInFlight = (async function(){
     var _numsBefore = (typeof _r502NumSnap==='function') ? _r502NumSnap() : null;   // r502
-    try { var _res = await _syncAllFromCloudImpl(silent); try { if (_numsBefore) _r502NumDiff(_numsBefore); } catch(_e){} return _res; }
+    try { var _res = await _syncAllFromCloudImpl(silent); try { if (_numsBefore) _r502NumDiff(_numsBefore); } catch(_e){}
+          try { if (typeof woRefreshOpenAfterSync === 'function') woRefreshOpenAfterSync(); } catch(_e){}   // r528: an open WO window shows the new copy
+          try { var _dp = document.getElementById('page-dash'); if (_dp && _dp.classList.contains('active') && typeof renderDash === 'function') renderDash(); } catch(_e){}   // r528
+          return _res; }
     finally {
       window._syncInProgress = false;
       _lastSyncDoneAt = Date.now();
@@ -5541,6 +5544,27 @@ function _syncDataOnReturn() {
   try { syncAllFromCloud(true); } catch(e){}
   try { if (typeof wtLoadNotifications==='function') wtLoadNotifications(); } catch(e){}
 }
+
+// r528 (Stories 2 + 3): a NEW alert means a record changed somewhere — download it. Before, the r57 download was dropped
+// (not retried) whenever a window was open, a field had focus, or the last download was under 60 s ago, so the screen
+// stayed old for up to 15 minutes. Now it waits its turn and runs; an open work order window redraws itself after
+// (woRefreshOpenAfterSync), and typing in progress is never touched — that case just retries a little later.
+var _alertSyncTimer = null;
+function _syncForNewAlert(tries){
+  tries = tries || 0;
+  if (!_sb || !_currentUser) return;
+  if (typeof _viewAsActive !== 'undefined' && _viewAsActive) return;
+  clearTimeout(_alertSyncTimer);
+  var ae = document.activeElement;
+  var typing = (ae && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable)) || (typeof _qqDirty !== 'undefined' && _qqDirty);
+  var wait = 0, now = Date.now();
+  if (typing) wait = 20000;
+  else if (typeof _syncInFlight !== 'undefined' && _syncInFlight) { _syncAgain = true; return; }
+  else if (typeof _lastSyncDoneAt !== 'undefined' && now - _lastSyncDoneAt < 60000) wait = 60000 - (now - _lastSyncDoneAt) + 500;
+  if (wait) { if (tries < 6) _alertSyncTimer = setTimeout(function(){ _syncForNewAlert(tries + 1); }, wait); return; }
+  try { syncAllFromCloud(true); } catch(e){}
+}
+window._syncForNewAlert = _syncForNewAlert;
 
 // Keep the notification bell live app-wide (hand-offs, WO assignments, etc.) instead of
 // only loading it once at login. Light poll; the focus/visibility handler above makes it
