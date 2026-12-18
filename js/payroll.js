@@ -764,6 +764,15 @@ function renderPayrollTab(){
       issues.push('<div class="py-issue '+(g.kind==='shift'?'py-block':'py-info')+'">'+(g.kind==='shift'?'⛔ The same shift was saved '+g.records.length+' times':'ℹ The same time off was recorded '+g.records.length+' times')+' on '+_pyFmtDate(g.date)+' — counted once ('+_pyHrs(g.kept.totalPaidMins)+' h). '+
         (canCorrect ? 'Keep: '+g.records.map(function(d){ return '<button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollKeepRecord(\''+q(r.name)+'\',\''+q(d.id)+'\',\''+q(g.key)+'\')">'+_pyHrs(d.totalPaidMins)+' h</button>'; }).join(' ')+' (the others are set to 0 h with an audit note)' : 'Someone allowed to correct time must pick which one to keep.')+'</div>');
     });
+    // r535: a forgotten or runaway clock is visible here too (Exceptions only looks back a week or two; Story 5)
+    (r.days||[]).forEach(function(d){
+      if (!d || !((d.totalPaidMins||0)>0)) return;
+      if (d.autoStopped) issues.push('<div class="py-issue py-info">⚠ '+_pyFmtDate(d.date)+' — the clock ran past '+(cfg.autoStopHours||24)+' h and was cut off ('+_pyHrs(d.totalPaidMins)+' h paid that day). Check the real hours in All Timesheets before approving.</div>');
+      else if (d.forgotOut && !d.approved){
+        var _fe=new Date(d.forgotOut.endAt||''), _ft=isNaN(_fe)?'':_fe.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+        issues.push('<div class="py-issue py-info">🕘 '+_pyFmtDate(d.date)+' — forgot to clock out; said they left at '+_pyEsc(_ft)+' ('+_pyHrs(d.totalPaidMins)+' h). Approving the day accepts that time.</div>');
+      }
+    });
     r.holidays.forEach(function(h){
       var e=h.elig, nm=_pyEsc(h.hol.name)+' ('+_pyFmtDate(h.hol.date)+')';
       if (e.status==='paid') issues.push('<div class="py-issue py-ok">🎉 '+nm+' — '+_pyHrs(e.mins)+' h holiday pay'+(cfg.holidayRequireAdjacent?' (present '+_pyFmtDate(e.before)+' and '+_pyFmtDate(e.after)+(cfg.holidayPtoCounts?' — worked or approved leave':'')+')':'')+'</div>');

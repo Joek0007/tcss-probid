@@ -879,6 +879,7 @@ async function _doArriveBackActual(opts){
     _clockState.travelOutMins=0;_clockState.onsiteMins=0;
     _clockState.travelBackMins=0;_clockState.breakMins=0;_clockState.lunchMins=0;_clockState.lunchCount=0;
     _clockState.returnTo='base';
+    if (opts && _localDateStr(now) !== getTodayISO()) _clockState.todayEvents=[];   // r535: an earlier day's punches aren't "today's activity"
     _eodReminderShown=false;hideEodReminder();updateClockUI();
     _writeClockSegmentEntries(_destSegs, _capTotal, opts ? now : null);   // r43/r49/#2: close the day line, split into per-destination itemized rows when the day bounced
    } finally { _arriveBackBusy=false; }
@@ -1064,7 +1065,7 @@ function showLunchFlagModal(totalPaidMins){
     var _lfMx=(typeof getPermMatrix==='function')?(getPermMatrix()['time.approveflag']||{}):{owner:true,manager:true};
     var _lfMe=(_currentUser&&_currentUser.full_name||'').toLowerCase();
     var adminOpts=(DB.team||[]).filter(function(m){var r=m.access||m.systemRole||m.role;return m&&m.name&&_lfMx[r]&&m.name.toLowerCase()!==_lfMe&&m.active!==false;}).map(function(m){return '<option value="'+escHtml(m.name)+'">'+escHtml(m.name)+'</option>';}).join('');
-    var reason=_clockState.lunchMins>0?'Your lunch was only '+_clockState.lunchMins+' min (30 min minimum required).':'You did not record a lunch break today.';
+    var reason=_clockState.lunchMins>0?'Your lunch was only '+_clockState.lunchMins+' min (30 min minimum required).':'You did not record a lunch break '+(function(){ try { var _d=_clockState.dayStart?new Date(_clockState.dayStart):null; if (_d && !isNaN(_d) && _localDateStr(_d)!==getTodayISO()) return 'on '+_d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+'.'; } catch(e){} return 'today.'; })();
     var div=document.createElement('div');
     div.className='modal-overlay';div.id='modal-lunch-flag';div.style.display='flex';
     div.innerHTML='<div class="modal-box"><div class="modal-head"><h3>⚠ Lunch Break Required</h3></div>'+
@@ -1104,7 +1105,7 @@ function submitLunchFlag(){
   var note=(document.getElementById('lf-note')||{}).value||'';
   if(choice==='yes'&&!approver){showToast('Please select who cleared it','error');return;}
   if(!DB.lunchFlags) DB.lunchFlags=[];
-  DB.lunchFlags.push({id:'lf-'+Date.now(),techName:_currentUser?_currentUser.full_name:'Unknown',date:getTodayISO(),lunchMins:_clockState.lunchMins,cleared:choice==='yes',approver:approver,note:note,status:'pending_review'});
+  DB.lunchFlags.push({id:'lf-'+Date.now(),techName:_currentUser?_currentUser.full_name:'Unknown',date:((typeof _clockDayDate==='function')?_clockDayDate():getTodayISO()),lunchMins:_clockState.lunchMins,cleared:choice==='yes',approver:approver,note:note,status:'pending_review'});
   saveDB();
   var m=document.getElementById('modal-lunch-flag');if(m)m.remove();
   if(window._lfResolve){window._lfResolve(true);window._lfResolve=null;}
@@ -1827,6 +1828,17 @@ function _leaveBalanceHTML(myName, isAdminView){
   }
 }
 
+// r535: Timesheets "↻ Refresh" only redrew this device's copy — another office person's approval stayed out of Payroll until the
+// 15-minute background download (Story 5: an approved clock request didn't show in Payroll). Refresh now downloads first.
+async function tsRefreshFromCloud(btn){
+  var _lbl = btn ? btn.textContent : '';
+  try {
+    if (btn){ btn.disabled = true; btn.textContent = '↻ Refreshing…'; }
+    if (typeof syncAllFromCloud === 'function') await syncAllFromCloud(true);
+  } catch(e){ console.warn('[ts refresh]', e && e.message); }
+  finally { if (btn){ btn.disabled = false; btn.textContent = _lbl || '↻ Refresh'; } }
+  loadTimesheets();
+}
 async function loadTimesheets() {
   var myName = _currentUser ? _currentUser.full_name : '';
   var myRole = _currentUser ? _currentUser.role : '';
@@ -3927,6 +3939,11 @@ function onClockStateChange(newStatus) {
       stopLocationMonitoring();
       break;
   }
+  // r535: the field dashboard's Clock Status card was drawn once and kept saying "Clocked in" after the day ended
+  try {
+    var _pd=document.getElementById('page-dash');
+    if (_pd && _pd.offsetParent!==null && typeof wtRenderTechDashboard==='function') setTimeout(function(){ try { wtRenderTechDashboard(); } catch(e){} }, 0);
+  } catch(e){}
 }
 
 // ── Settings toggle ───────────────────────────────────────────────────────────
@@ -4248,7 +4265,7 @@ function clockExceptionsList(){
   // r502: a forgotten clock-out the person ended later at a time they gave — the office checks it (until the day is approved)
   var _foSeen={};
   (DB.workDays||[]).slice().sort(function(a,b){ return String(a.date||'').localeCompare(String(b.date||'')); }).forEach(function(w){
-    if (!w || !w.forgotOut || w.approved || (w.date||'')<_crDaysAgo(14)) return;
+    if (!w || !w.forgotOut || w.approved || w.dayLocked) return;   // r535: until approved/locked — no 14-day cut-off (a 16-day-old forgotten day never showed)
     var k=_crNameL(w.techName)+'|'+(w.forgotOut.endAt||''); if (_foSeen[k]) return; _foSeen[k]=1;   // one row per forgotten day (an overnight one writes a record per calendar day)
     out.push({ kind:'forgot', name:w.techName, date:w.date, wd:w });
   });

@@ -66,6 +66,27 @@ function renderCalendar() {
     });
   }
 
+  // r535: approved time off (what this device may see — the server sends a tech only his own) and company holidays (Story 5)
+  var showTimeOff = (document.getElementById('cal-show-timeoff')||{}).checked !== false;
+  if (showTimeOff) {
+    var _mFrom = _calYear+'-'+String(_calMonth+1).padStart(2,'0')+'-01', _mTo = _calYear+'-'+String(_calMonth+1).padStart(2,'0')+'-'+String(daysInMonth).padStart(2,'0');
+    var _pc = (typeof payrollCfg==='function') ? payrollCfg() : { workdays:[1,2,3,4,5] };
+    var _hols = (typeof companyHolidaysInRange==='function') ? (companyHolidaysInRange(_mFrom, _mTo, _pc)||[]) : [];
+    var _holSet = {}; _hols.forEach(function(h){ _holSet[h.date]=1; addEvent(h.date, { type:'holiday', label:h.name||'Holiday' }); });
+    var _toLbl = { vacation:'Vacation', pto:'PTO', unpaid:'Unpaid', sick:'Sick' };
+    (DB.timeOffRequests||[]).forEach(function(t){
+      if (!t || t.status!=='approved' || !t.startDate) return;
+      var s = t.startDate, e = t.endDate || t.startDate;
+      if (e < _mFrom || s > _mTo) return;
+      for (var dd = new Date(s+'T12:00:00'); ; dd.setDate(dd.getDate()+1)){
+        var ds = dd.getFullYear()+'-'+String(dd.getMonth()+1).padStart(2,'0')+'-'+String(dd.getDate()).padStart(2,'0');
+        if (ds > e) break;
+        if (ds < _mFrom || ds > _mTo || _holSet[ds] || (_pc.workdays||[1,2,3,4,5]).indexOf(dd.getDay())<0) continue;   // only the scheduled workdays it covers
+        addEvent(ds, { type:'timeoff', label:(t.techName||'')+' · '+(_toLbl[t.type]||t.type||'Off'), note:t.note||'' });
+      }
+    });
+  }
+
   // Day headers
   var headerHtml = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(function(d){
     return '<div style="background:#1565c0;color:#fff;padding:8px;text-align:center;font-size:11px;font-weight:700;letter-spacing:.5px">'+d+'</div>';
@@ -91,6 +112,11 @@ function renderCalendar() {
           'title="'+escHtml(ev.customer)+'" ' +
           'style="background:#1565c0;color:#fff;border-radius:4px;padding:2px 5px;font-size:10px;font-weight:600;margin-bottom:2px;cursor:grab;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+
           '🔧 '+escHtml(ev.label.substring(0,22))+
+          '</div>';
+      } else if (ev.type === 'holiday' || ev.type === 'timeoff') {
+        return '<div class="cal-event cal-'+ev.type+'" title="'+escHtml(ev.label+(ev.note?' — '+ev.note:''))+'" ' +
+          'style="background:'+(ev.type==='holiday'?'#6a1b9a':'#2e7d32')+';color:#fff;border-radius:4px;padding:2px 5px;font-size:10px;font-weight:600;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+
+          (ev.type==='holiday'?'🎉 ':'🏖 ')+escHtml(ev.label.substring(0,24))+
           '</div>';
       } else {
         return '<div class="cal-event cal-followup" ' +

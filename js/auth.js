@@ -3948,8 +3948,32 @@ function _blobHasUnpushedChanges() {
 }
 
 // Flush the blob collections to the cloud (same mapping pushAllToCloud uses).
+// r535: a helper (field) tech never ran either push path, so what only HE adds — a "Forgot to clock?" request, the lunch flag
+// written when he ends a day without lunch, a "Report Absence" — stayed on his phone forever (staging 12/17: TCSS Tech #1's
+// request + lunch flag never reached the office; prod: 0 such rows from any helper-tech login, ever). The database already
+// decides (app_coll_ok: own rows only), so a helper tech syncs exactly these collections, through the same changed-only path.
+var _OWN_COLL_KEYS = ['clockRequests','lunchFlags','absences'];
+var _ownCollBusy = false;
+async function _pushOwnCollections(){
+  if (_ownCollBusy){ clearTimeout(window._ownCollTimer); window._ownCollTimer = setTimeout(_pushOwnCollections, 3000); return; }
+  if (_writesBlocked() || !_sb || !_currentUser || !window.CollectionsDB) return;
+  _ownCollBusy = true;
+  try {
+    if (!window.__collBaselines) window.__collBaselines = {};
+    for (var _oi=0; _oi<_OWN_COLL_KEYS.length; _oi++){
+      var _ok = _OWN_COLL_KEYS[_oi]; if (!_isCollKey(_ok)) continue;
+      try {
+        var _or = await CollectionsDB.syncArray(_ok, DB[_ok]||[], window.__collBaselines[_ok]||[]);
+        if (_or && _or.error){ console.warn('[coll sync own]', _ok, _or.error); try { localStorage.setItem(_envKey('probid_pendingPush'),'1'); } catch(_){} }
+        else window.__collBaselines[_ok] = (DB[_ok]||[]).map(function(x){ return String(x && x.id); });
+      } catch(e){ console.warn('[coll sync own]', _ok, e && e.message); }
+    }
+  } finally { _ownCollBusy = false; }
+}
+window._pushOwnCollections = _pushOwnCollections;
 async function _pushBlobsToCloud() { if (_writesBlocked()) return;
-  if (!_sb || !_currentUser || _currentUser.role === 'helper_tech') return;
+  if (!_sb || !_currentUser) return;
+  if (_currentUser.role === 'helper_tech') return _pushOwnCollections();   // r535
   for (var _bk of _BLOB_KEYS) {
     if (_bk==='tools' && typeof _toolsPerRow==='function' && _toolsPerRow()) continue; // (hc) tools are per-row now
     if (_bk==='toolCheckouts' && typeof _checkoutsPerRow==='function' && _checkoutsPerRow()) continue; // (ib) checkouts are per-row now
@@ -3964,7 +3988,7 @@ async function _pushBlobsToCloud() { if (_writesBlocked()) return;
 async function pushAllToCloud() {
   if (_writesBlocked()) return;   // r35: out-of-date build must not write shared data (version gate)
   if (!_sb || !_currentUser) return;
-  if (_currentUser.role === 'helper_tech') return;
+  if (_currentUser.role === 'helper_tech') return _pushOwnCollections();   // r535: only what a field tech adds himself
   _ensureSaveDBWrapped();
   try { pruneNotifyRecipients(); } catch(e) {}   // never push a removed employee
   // Concurrency lock — prevent overlapping pushes which cause duplicate line item inserts
@@ -5417,7 +5441,8 @@ var _firstPullPushDone = false;
 function _afterFirstPull(){
   if (_firstPullPushDone) return;
   _firstPullPushDone = true;
-  if (typeof _currentUser === 'undefined' || !_currentUser || _currentUser.role === 'field' || _currentUser.role === 'helper_tech') return;   // same roles saveDB never pushes for
+  if (typeof _currentUser === 'undefined' || !_currentUser || _currentUser.role === 'field') return;   // same roles saveDB never pushes for
+  if (_currentUser.role === 'helper_tech'){ setTimeout(function(){ try { _pushOwnCollections(); } catch(e){} }, 1500); return; }   // r535: anything kept on the phone goes now
   _unsentNotice();
   setTimeout(function(){ _flushLocalChanges('after-first-pull'); }, 1500);
 }

@@ -233,3 +233,5 @@ echo "── r530 one WO saves in order ──"; node tests/wo_push_order_r530.t
 echo "── r530 bell poll + auto-download on every start; open WO checks for newer copy ──"; node tests/live_timers_r530.test.js
 echo "── r532 Story 4 tools: dispute/force alerts, overdue, kit split, permissions ──"; node tests/tools_story4_r532.test.js
 echo "── r533 hand-off/return pieces, waiting-for-check-in; r534 invoice back to Arial ──"; node tests/tools_invoice_r533.test.js
+echo "── r535 helper tech requests/lunch flags/absences reach the office; Story 5 visibility ──"; node tests/helper_tech_own_collections_r535.test.js
+echo "── r535 calendar: approved time off + holidays ──"; node tests/calendar_timeoff_r535.test.js
