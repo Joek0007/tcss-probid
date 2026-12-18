@@ -14,6 +14,37 @@ function getToolCheckouts() { return DB.toolCheckouts || []; }
 // may act on behalf of others.
 function _toolActForOthers(){ return (typeof hasPermission==='function') ? hasPermission('tool.checkout_other') : false; }
 function _toolMyName(){ return (_currentUser&&_currentUser.full_name)||''; }
+// r532 (Story 4): readable day for a stored date or moment ("Thu, Dec 17").
+function _toolDay(v){
+  if (!v) return '';
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v)); var d;
+  if (m) d = new Date(+m[1], +m[2]-1, +m[3]); else { d = new Date(v); if (isNaN(d.getTime())) return String(v); }
+  try { return d.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' }); } catch(e){ return String(v); }
+}
+// r532: the people who may Return / Transfer a checked-out tool = the person holding it, or anyone allowed to act for others.
+function _toolCanActOn(co){ return !!co && (co.toName === _toolMyName() || _toolActForOthers() || _isOfficeRole()); }
+// r532: parts of a kit that are out on their own (a hand-off left them with someone) — still out, not yet returned.
+function _toolHeldParts(toolId){
+  var out = [];
+  (DB.toolCheckouts||[]).forEach(function(c){
+    if (!c.isGroupSplit || c.returnedAt || c.status === 'pending_verify' || c.status === 'verified') return;
+    if (c.splitFromToolId !== toolId && c.toolId !== toolId) return;
+    (c.groupsIncluded||[]).filter(function(g){ return g.included; }).forEach(function(g){ out.push({ groupId:g.groupId, label:g.label, holder:c.toName||'' }); });
+  });
+  return out;
+}
+// r532: a small line naming the pieces of a parts-only return (Pending Verify).
+function _toolPiecesLine(c){
+  if (!c || !c.isGroupSplit) return '';
+  var names = (c.groupsIncluded||[]).filter(function(g){ return g.included; }).map(function(g){ return g.label; });
+  return names.length ? '<div style="font-size:11px;color:#1565c0;margin-top:2px">📦 Parts only: '+escHtml(names.join(', '))+'</div>' : '';
+}
+// r532: overdue = still out and the expected return day is before today (company day).
+function _toolOverdue(co){
+  if (!co || !co.expectedReturn || co.returnedAt || co.status === 'pending_verify' || co.status === 'verified') return false;
+  var today = (typeof getTodayISO === 'function') ? getTodayISO() : new Date().toISOString().slice(0,10);
+  return String(co.expectedReturn).slice(0,10) < today;
+}
 // (feat hk-polish) clickable Work Order chip for the Checked-Out / History rows. Falls back to the
 // plain job/purpose text when a checkout isn't linked to a WO.
 function _woChipHtml(c){
@@ -238,6 +269,10 @@ function _renderToolsInner() {
         : isOut
           ? '<span class="ts-badge ts-break">🔄 Out — '+escHtml(co.toName||'')+'</span>'
           : '<span class="ts-badge ts-in">✓ Available</span>';
+    // r532: overdue mark, and a kit whose parts are still out with someone shows "Partly out" (was plain Available)
+    if (isOut && _toolOverdue(co)) statusBadge += ' <span class="ts-badge" style="background:#ffebee;color:#c62828">⏰ Overdue — due '+escHtml(_toolDay(co.expectedReturn))+'</span>';
+    var _held = _toolHeldParts(t.id);
+    if (_held.length) statusBadge += '<div style="font-size:11px;color:#e65100;margin-top:3px;font-weight:700">◐ Partly out: '+escHtml(_held.map(function(h){ return h.label+' with '+h.holder; }).join('; '))+'</div>';
 
     // Photo thumbnail
     var photoHtml = t.photoUrl
@@ -275,9 +310,11 @@ function _renderToolsInner() {
       var canCancel = _isOfficeRole() || _me===co.toName;             // sender (or office) cancels
       actions = (canAccept ? '<button class="btn btn-success btn-sm" onclick="openAcceptTransfer(\''+co.id+'\')" title="Receiver accepts and takes responsibility">✓ Accept Hand-Off</button> ' : '<span style="font-size:11px;color:#7e57c2">awaiting '+escHtml(_pt.to||'')+'</span> ')+
                 (canCancel ? '<button class="btn btn-outline btn-sm" onclick="cancelTransferRequest(\''+co.id+'\')">✕ Cancel</button> ' : '');
-    } else if (isOut) {
+    } else if (isOut && _toolCanActOn(co)) {
       actions = '<button class="btn btn-success btn-sm" data-action="checkinTool" data-id="'+co.id+'">✓ Return</button> '+
                 '<button class="btn btn-sm" style="background:#e65100;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:11px" onclick="openTransferModal(\''+t.id+'\')">⇄ Transfer</button> ';
+    } else if (isOut) {
+      actions = '<span style="font-size:11px;color:#78909c">With '+escHtml(co.toName||'')+'</span> ';   // r532: someone else's tool — no Return / Transfer
     } else {
       actions = '<button class="btn btn-outline btn-sm" data-action="checkoutTool" data-id="'+t.id+'">Check Out</button> ';
     }
@@ -291,7 +328,7 @@ function _renderToolsInner() {
 
     // r361: on a phone the Actions column is off-screen — tapping the tool's tag or name does the row's main action
     // (Check Out when available, Return when out). Same data-action the button uses, so the same handler + permissions.
-    var _tap = isPV || isPendingTr ? '' : (isOut ? ' class="tool-tap" data-action="checkinTool" data-id="'+co.id+'" title="Tap to return"'
+    var _tap = isPV || isPendingTr || (isOut && !_toolCanActOn(co)) ? '' : (isOut ? ' class="tool-tap" data-action="checkinTool" data-id="'+co.id+'" title="Tap to return"'
                                                  : ' class="tool-tap" data-action="checkoutTool" data-id="'+t.id+'" title="Tap to check out"');
     return '<tr>'+
       '<td'+_tap+'><span class="asset-tag-badge">'+escHtml(t.tag||'—')+'</span></td>'+
@@ -322,6 +359,13 @@ function switchToolTab(tab) {
   if (tab === 'borrows') renderToolLoansTab();
 }
 
+// r532: where the main tool of an accessories-only record is NOW (was the name saved at hand-off time, stale once it came back).
+function _toolMainWhere(c){
+  var pid = c.splitFromToolId || c.toolId;
+  var main = (DB.toolCheckouts||[]).find(function(x){ return x.toolId===pid && !x.isGroupSplit && !x.returnedAt && x.status!=='verified'; });
+  if (!main) return 'the tool is back at the shop';
+  return main.status === 'pending_verify' ? 'the tool is waiting for check-in' : 'tool with '+(main.toName||'another tech');
+}
 function renderToolCheckouts() {
   var tbl = document.getElementById('tool-co-tbl');
   if (!tbl) return;
@@ -346,7 +390,7 @@ function renderToolCheckouts() {
     // Tool name display
     var toolNameHtml = c.isGroupSplit
       ? '<span style="font-weight:700;font-size:13px">'+escHtml((displayTool&&displayTool.name)||c.splitFromTool||'Unknown')+'</span>'+
-        '<div style="font-size:10px;background:#e3f2fd;color:#1565c0;border-radius:4px;padding:1px 6px;display:inline-block;margin-top:2px">📦 Accessories only (tool with '+escHtml(c.transferredTo||'another tech')+')</div>'
+        '<div style="font-size:10px;background:#e3f2fd;color:#1565c0;border-radius:4px;padding:1px 6px;display:inline-block;margin-top:2px">📦 Accessories only ('+escHtml(_toolMainWhere(c))+')</div>'
       : '<span style="font-weight:700;font-size:13px">'+escHtml((displayTool&&displayTool.name)||'Unknown')+'</span>'+
         (c.transferredFrom?'<div style="font-size:10px;color:#90a4ae">Transferred from '+escHtml(c.transferredFrom)+'</div>':'');
 
@@ -388,13 +432,13 @@ function renderToolCheckouts() {
       '<td>'+toolPhotoHtml+toolNameHtml+groupsHtml+'</td>'+
       '<td>'+escHtml(c.toName||'')+'</td>'+
       '<td style="font-size:12px">'+_woChipHtml(c)+'</td>'+
-      '<td style="font-size:12px">'+escHtml(c.date||'')+'</td>'+
-      '<td style="font-size:12px;'+(overdue?'color:#c62828;font-weight:700':'')+'">'+escHtml(c.expectedReturn||'—')+(overdue?' ⚠️':'')+'</td>'+
+      '<td style="font-size:12px">'+escHtml(_toolDay(c.date||''))+'</td>'+
+      '<td style="font-size:12px;'+(overdue?'color:#c62828;font-weight:700':'')+'">'+escHtml(c.expectedReturn?_toolDay(c.expectedReturn):'—')+(overdue?' ⏰ Overdue':'')+'</td>'+
       '<td>'+(c.pendingTransfer
         ? ('<div style="font-size:11px;color:#5e35b1;font-weight:700;margin-bottom:3px">⏳ → '+escHtml(c.pendingTransfer.to||'')+'</div>'+
-           '<button class="btn btn-success btn-sm" onclick="openAcceptTransfer(\''+c.id+'\')">✓ Accept</button> '+
-           '<button class="btn btn-outline btn-sm" onclick="cancelTransferRequest(\''+c.id+'\')">✕ Cancel</button>')
-        : '<button class="btn btn-success btn-sm" data-action="checkinTool" data-id="'+c.id+'">✓ Return</button>')+'</td>'+
+           ((_isOfficeRole() || _toolMyName()===c.pendingTransfer.to) ? '<button class="btn btn-success btn-sm" onclick="openAcceptTransfer(\''+c.id+'\')">✓ Accept</button> ' : '')+
+           ((_isOfficeRole() || _toolMyName()===c.toName) ? '<button class="btn btn-outline btn-sm" onclick="cancelTransferRequest(\''+c.id+'\')">✕ Cancel</button>' : ''))
+        : (_toolCanActOn(c) ? '<button class="btn btn-success btn-sm" data-action="checkinTool" data-id="'+c.id+'">✓ Return</button>' : '<span style="font-size:11px;color:#78909c">—</span>'))+'</td>'+
     '</tr>';
   }).join('');
 }
@@ -682,6 +726,7 @@ function checkoutTool(toolId) {
 
   // Build linked groups section
   var groupsHtml = '';
+  var _heldBy = {}; _toolHeldParts(tool.id).forEach(function(h){ _heldBy[h.groupId] = h.holder; });   // r532: parts still out with someone
   if ((tool.linkedGroups||[]).length > 0) {
     var _reqN = (tool.linkedGroups||[]).filter(function(g){return g.mode==='required';}).length;
     var _optN = (tool.linkedGroups||[]).length - _reqN;
@@ -697,10 +742,11 @@ function checkoutTool(toolId) {
           ? photoThumb(g.photoUrl, g.label, 40)
           : '<div style="width:40px;height:40px;background:#e8eaf6;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">📦</div>';
         return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #e8e8e8'+(req?'':';opacity:.92')+'">'+
-          '<input type="checkbox" id="cog-'+escHtml(g.id)+'"'+(req?' checked disabled':'')+' style="width:16px;height:16px;flex-shrink:0;accent-color:'+(req?'#c62828':'#1565c0')+'">'+
+          '<input type="checkbox" id="cog-'+escHtml(g.id)+'"'+(req?' checked disabled':'')+(_heldBy[g.id]?' disabled':'')+' style="width:16px;height:16px;flex-shrink:0;accent-color:'+(req?'#c62828':'#1565c0')+'">'+
           photoHtml+
           '<div style="flex:1">'+
             '<div style="font-weight:700;font-size:13px">'+escHtml(g.label)+'</div>'+
+            (_heldBy[g.id]?'<div style="font-size:11px;color:#c62828;font-weight:700">Out with '+escHtml(_heldBy[g.id])+' — can\'t be checked out until it comes back</div>':'')+
             (g.description?'<div style="font-size:11px;color:#546e7a">'+escHtml(g.description)+'</div>':'')+
           '</div>'+
           badge+'</div>';
@@ -773,14 +819,15 @@ async function saveCheckoutModal(toolId, modalId) {
   }
   var toName = (member.name||'').trim();
   if (!toName) { showToast('That roster person has no name set — fix their Team roster entry first.','error'); return; }
+  var _heldNow = {}; _toolHeldParts(tool.id).forEach(function(h){ _heldNow[h.groupId] = h.holder; });   // r532: never hand out a part someone still holds
   var groupsIncluded = (tool.linkedGroups||[]).map(function(g){
     var cb = document.getElementById('cog-'+g.id);
-    return { groupId:g.id, label:g.label, included: g.mode==='required'||(cb&&cb.checked), mode:g.mode };
+    return { groupId:g.id, label:g.label, included: !_heldNow[g.id] && (g.mode==='required'||(cb&&cb.checked)), mode:g.mode };
   });
   // Packing reminder (Settings → Tool Custody → "Remind when optional items are skipped").
   // Soft nudge only when there ARE optional items and the tech ticked NONE of them.
   if (_toolCustodyCfg().remindSkippedOptional) {
-    var _optG = (tool.linkedGroups||[]).filter(function(g){ return g.mode!=='required'; });
+    var _optG = (tool.linkedGroups||[]).filter(function(g){ return g.mode!=='required' && !_heldNow[g.id]; });
     var _skip = _optG.filter(function(g){ var cb=document.getElementById('cog-'+g.id); return !(cb&&cb.checked); });
     if (_optG.length && _skip.length===_optG.length) {
       var _names = _skip.map(function(g){ return '\u2022 '+g.label; }).join('\n');
@@ -822,6 +869,7 @@ async function saveCheckoutModal(toolId, modalId) {
 
 function checkinTool(checkoutId) {
   var co=(DB.toolCheckouts||[]).find(function(c){return c.id==checkoutId}); if(!co) return;
+  if (!_toolCanActOn(co)) { showToast('Only '+(co.toName||'the person holding it')+' or the office can return this tool.','error',4500); return; }   // r532
   var tool=(DB.tools||[]).find(function(t){return t.id==co.toolId});
   var toolName = tool ? tool.name : 'tool';
   var toolTag  = tool ? (tool.tag||'Untagged') : '';
@@ -1035,6 +1083,7 @@ function openTransferModal(toolId) {
   var tool = (DB.tools||[]).find(function(t){ return t.id==toolId; }); if(!tool) return;
   var co   = (DB.toolCheckouts||[]).find(function(c){ return c.toolId===toolId && !c.returnedAt && c.status !== 'pending_verify' && !c.isGroupSplit; }); if(!co) return;
   if (co.pendingTransfer) { showToast('A hand-off to '+co.pendingTransfer.to+' is already pending','info'); return; }
+  if (!_toolCanActOn(co)) { showToast('Only '+(co.toName||'the person holding it')+' or the office can hand this tool off.','error',4500); return; }   // r532
   var cfg = _toolCustodyCfg();
   var teamOpts = (DB.team||[]).map(function(m){ return '<option value="'+escHtml(m.name)+'">'+escHtml(m.name)+'</option>'; }).join('');
   var groupsHtml = '';
@@ -1221,7 +1270,7 @@ function confirmAcceptTransfer(coId, modalId) {
   var now = getTodayISO();
   var stay = (pt.stay||0) && pt.stay.length;
   var n = _executeTransferMove(co, tool, pt.to, pt.travel||[], pt.stay||[], pt.note||'', {
-    mode:'peer', acceptedBy: pt.to, acceptedAt: now,
+    mode:'peer', acceptedBy: pt.to, acceptedAt: new Date().toISOString(),   // r532: the real moment, not midnight
     condition: ((document.getElementById('acc-note')||{}).value||'').trim()
   });
   var m = document.getElementById(modalId); if(m) m.remove();
@@ -1235,15 +1284,14 @@ function disputeTransfer(coId, modalId) {
   var co = (DB.toolCheckouts||[]).find(function(c){ return c.id===coId; }); if(!co||!co.pendingTransfer) return;
   var reason = ((document.getElementById('acc-note')||{}).value||'').trim();
   var pt = co.pendingTransfer;
-  co.transferDispute = { by: pt.to, from: pt.by, at: getTodayISO(), reason: reason||'Not accepted' };
+  co.transferDispute = { by: pt.to, from: pt.by, at: new Date().toISOString(), reason: reason||'Not accepted' };   // r532: real moment
   delete co.pendingTransfer;
   try{ saveDB(); }catch(e){} _coPersist(co);
   var _dtool = (DB.tools||[]).find(function(t){ return t.id===co.toolId; });
   var m = document.getElementById(modalId); if(m) m.remove();
   if(typeof renderTools==='function') renderTools();
-  _notifyToolHandoff(pt.by, (_dtool&&_dtool.tag||'Tool')+' hand-off declined',
-    pt.to+' declined the hand-off'+(reason?': '+reason:'')+'. The tool stays with you.', (_dtool&&_dtool.id)||null);
-  showToast('Hand-off disputed \u2014 tool stays with '+co.toName+', office flagged','warning',5000);
+  // r532: the sender AND the office are told by the database (trg_notif_tool_custody → one alert engine), not from this phone.
+  showToast('Hand-off disputed \u2014 tool stays with '+co.toName+'; '+co.toName+' and the office are notified','warning',5000);
 }
 
 // Office/manager/owner forces the reassignment (clearly recorded as brokered).
@@ -1261,13 +1309,12 @@ function brokerTransfer(modalId) {
   var grp = _readTransferGroups(co);
   var now = getTodayISO();
   var n = _executeTransferMove(co, tool, toName, grp.travel, grp.stay, (document.getElementById('tr-note')||{}).value||'', {
-    mode:'brokered', brokeredBy: (_currentUser&&_currentUser.full_name)||'Office', brokeredAt: now,
+    mode:'brokered', brokeredBy: (_currentUser&&_currentUser.full_name)||'Office', brokeredAt: new Date().toISOString(),   // r532: real moment
     approvedBy: cfg.requireApprovalBrokered ? ((_currentUser&&_currentUser.full_name)||'') : ''
   });
   var m = document.getElementById(modalId); if(m) m.remove();
   if(typeof renderTools==='function') renderTools();
-  _notifyToolHandoff(toName, 'A tool was assigned to you',
-    (tool&&((tool.tag?tool.tag+' \u00b7 ':'')+(tool.name||'Tool'))||'A tool')+' was handed to you by '+((_currentUser&&_currentUser.full_name)||'office')+' (office override). You are now responsible for it.', (tool&&tool.id)||null);
+  // r532: the receiver AND the person it was taken from are told by the database (trg_notif_tool_custody → one alert engine).
   showToast((tool&&tool.tag||'Tool')+' reassigned to '+toName+' by office (brokered)'+(n?'. '+n+' item(s) stayed behind':''),'info',4000);
 }
 
@@ -1455,9 +1502,9 @@ function renderPendingVerifyTab() {
     }
     return '<tr>'+
       '<td><span class="asset-tag-badge">'+escHtml((tool&&tool.tag)||'—')+'</span></td>'+
-      '<td>'+toolPhotoHtml+'<span style="font-weight:700">'+escHtml((tool&&tool.name)||'Unknown')+'</span>'+flagHtml+'</td>'+
+      '<td>'+toolPhotoHtml+'<span style="font-weight:700">'+escHtml((tool&&tool.name)||'Unknown')+'</span>'+flagHtml+_toolPiecesLine(c)+'</td>'+
       '<td>'+escHtml(c.returnSubmittedBy||c.toName||'')+'</td>'+
-      '<td style="font-size:12px">'+escHtml(c.returnSubmittedAt||c.returnedAt||'')+'</td>'+
+      '<td style="font-size:12px">'+escHtml(_toolDay(c.returnSubmittedAt||c.returnedAt||''))+'</td>'+
       '<td style="font-size:12px">'+escHtml(c.dropoffLocation||'—')+'</td>'+
       '<td>'+
         '<button class="btn btn-success btn-sm" onclick="verifyToolReturn(\''+c.id+'\')">🔍 Inspect & Verify</button>'+
@@ -1483,8 +1530,8 @@ function verifyToolReturn(coId) {
   // Each item (parent tool + each linked group) gets a card with large photo and 3-state status
   var allItems = [];
 
-  // Parent tool is first item to inspect
-  allItems.push({
+  // Parent tool is first item to inspect — r532: not for a parts-only (split) return; those pieces are all that came back
+  if (!co.isGroupSplit) allItems.push({
     id:          'parent',
     label:       (tool&&tool.name)||'Tool',
     description: (tool&&tool.tag)||'',
@@ -1763,8 +1810,8 @@ function renderLinkedGroupsEditor() {
   if (!groups.length) { container.innerHTML='<div style="color:#90a4ae;font-size:13px;padding:8px 0">No linked groups yet.</div>'; return; }
   container.innerHTML = groups.map(function(g,i){
     var groupThumbHtml = g.photoUrl
-      ? photoThumb(g.photoUrl, g.label, 32)
-      : '<div onclick="addGroupPhoto('+i+')" style="width:32px;height:32px;background:#e8eaf6;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer" title="Add photo">📷</div>';
+      ? '<div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex-shrink:0">'+photoThumb(g.photoUrl, g.label, 40)+'<a href="#" onclick="addGroupPhoto('+i+');return false" style="font-size:10px;color:#1565c0">Change</a></div>'   // r532
+      : '<button type="button" onclick="addGroupPhoto('+i+')" style="flex-shrink:0;border:1px dashed #1565c0;background:#e3f2fd;color:#1565c0;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer" title="Add a photo of this part">📷 Add photo</button>';   // r532: was an unlabelled 📷 square
     return '<div style="background:#f8f9fa;border-radius:8px;padding:10px;margin-bottom:6px;display:flex;align-items:center;gap:10px">'+
       groupThumbHtml+
       '<div style="flex:1">'+

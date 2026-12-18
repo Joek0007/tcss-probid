@@ -231,3 +231,4 @@ echo "── r527 no idle sign-out on staging; install banner remembers Not now 
 echo "── r528 Story 2/3 fixes ──"; node tests/story3_fixes_r528.test.js
 echo "── r530 one WO saves in order ──"; node tests/wo_push_order_r530.test.js
 echo "── r530 bell poll + auto-download on every start; open WO checks for newer copy ──"; node tests/live_timers_r530.test.js
+echo "── r532 Story 4 tools: dispute/force alerts, overdue, kit split, permissions ──"; node tests/tools_story4_r532.test.js

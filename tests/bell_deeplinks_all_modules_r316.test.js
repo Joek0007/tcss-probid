@@ -49,7 +49,7 @@ ok('#/open/po/slip%3A<id> (url-encoded) → Packing Slip Inbox', calls.join()===
 location.hash='#/workorders'; ok('a normal page hash is not treated as a deep link', _handleOpenDeepLink()===false);
 // wiring
 ok('boot route honors #/open/… after sign-in', /\/\^#\\\/\?open\\\/\/i\.test\(String\(location\.hash\|\|''\)\)\)/.test(core));
-ok('tool hand-off bells carry a target (accept:<checkout> / tool id)', /'accept:'\+co\.id\);/.test(tools) && (tools.match(/\.id\)\|\|null\);/g)||[]).length>=3);
+ok('tool hand-off bells carry a target (accept:<checkout> / tool id)', /'accept:'\+co\.id\);/.test(tools) && (tools.match(/\.id\)\|\|null\);/g)||[]).length>=1);   // r532: dispute + office-force bells now come from the database (one engine)
 ok('expense rows carry data-exp-id for focusing', /data-exp-id="'\+_attr\(e\.id\)\+'"/.test(exp));
 console.log((fail===0?'✅':'❌')+' r316 deep links: '+pass+' passed, '+fail+' failed');
 process.exit(fail===0?0:1);

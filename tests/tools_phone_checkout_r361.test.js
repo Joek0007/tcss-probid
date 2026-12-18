@@ -13,7 +13,7 @@ ok('Tools list table is a direct child of its card', /<div class="card" style="p
 ok('Inventory table is a direct child of its card', /id="inv-table-card"[^>]*>\s*<table>/.test(html));
 ok('tag + name cells carry the row action (_tap on both)', (tools.match(/'<td'\+_tap\+/g) || []).length === 2);
 ok('available → checkoutTool, out → checkinTool, pending verify / transfer → no tap action',
-   /isPV \|\| isPendingTr \? '' : \(isOut \? ' class="tool-tap" data-action="checkinTool" data-id="'\+co\.id\+'"/.test(tools) && /data-action="checkoutTool" data-id="'\+t\.id\+'" title="Tap to check out"/.test(tools));
+   /isPV \|\| isPendingTr( \|\| \(isOut && !_toolCanActOn\(co\)\))? \? '' : \(isOut \? ' class="tool-tap" data-action="checkinTool" data-id="'\+co\.id\+'"/.test(tools) && /data-action="checkoutTool" data-id="'\+t\.id\+'" title="Tap to check out"/.test(tools));
 ok('the shared [data-action] handler routes both actions', /case 'checkoutTool':\s*checkoutTool\(id\)/.test(wt) && /case 'checkinTool':\s*checkinTool\(id\)/.test(wt) && /closest\('\[data-action\]'\)/.test(wt));
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);
