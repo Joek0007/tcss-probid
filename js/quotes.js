@@ -284,7 +284,6 @@ async function sendInvoiceConfirmed() {
     div.style.cssText = 'position:fixed;left:-9999px;top:0;width:661px;background:#fff';
     div.innerHTML = parts.pdfHTML || invoiceHTML;   // r518: the PDF draws the thank-you line in its own footer
     document.body.appendChild(div);
-    await _invFontsReady();   // r533
 
     // r450: same paging as proposals — no line row / totals / payment note cut by a page line; margins; footer
     var pdf;
@@ -5224,28 +5223,12 @@ function _invDueDisplay(inv){
   if (!t || /receipt/i.test(t)) return 'Due on receipt';
   return '';   // other terms (e.g. "50% deposit") — the Terms row says it; no due date is invented
 }
-// r533: the Inter @font-face for a separate window (print / preview) — full addresses, since that window is not index.html.
-function _invFontFaceCSS(){
-  var base = ''; try { base = new URL('fonts/inter/', location.href).href; } catch(e){ base = 'fonts/inter/'; }
-  return [400,600,700,800].map(function(w){ return "@font-face{font-family:'Inter';font-style:normal;font-weight:"+w+";font-display:swap;src:url('"+base+"inter-latin-"+w+"-normal.woff2') format('woff2')}"; }).join('');
-}
-// r533: wait for Inter before drawing the PDF (the PDF is a picture of the page — drawn before the font loads it would be Arial).
-function _invFontsReady(){
-  try {
-    if (!document.fonts || !document.fonts.load) return Promise.resolve();
-    return Promise.race([
-      Promise.all([400,600,700,800].map(function(w){ return document.fonts.load(w+' 12px Inter'); })),
-      new Promise(function(r){ setTimeout(r, 3000); })   // never hold a send up for more than 3 s
-    ]).catch(function(){});
-  } catch(e){ return Promise.resolve(); }
-}
-
 function invDocHTML(inv, co, opts){
   inv = inv || {}; co = co || {}; opts = opts || {};
   function e(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function m(n){ n = Number(n)||0; return (n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   var r2 = function(n){ return Math.round((Number(n)||0)*100)/100; };
-  var INK = '#1b3a63', LINE = '#c9d1dc', SOFT = '#f1f4f8', MUTED = '#4a5363', TXT = '#1a202c', FONT = "Inter,Arial,Helvetica,sans-serif";   // r533: Inter like the sample (email clients without it show Arial)
+  var INK = '#1b3a63', LINE = '#c9d1dc', SOFT = '#f1f4f8', MUTED = '#4a5363', TXT = '#1a202c', FONT = 'Arial,Helvetica,sans-serif';   // r534: back to Arial (Joe 12/17) — the PDF drawing can't use a web font, so Inter would only show on screen
   var items = inv.items || [];
   var subtotal = (inv.subtotal != null && inv.subtotal !== '') ? r2(inv.subtotal) : r2(items.reduce(function(a,li){ return li && li.isComment ? a : a + (parseFloat(li.unitPrice||li.mc||0))*(parseFloat(li.qty||1)); },0));
   var taxRate = parseFloat(inv.taxRate||0) || 0;
@@ -5351,7 +5334,7 @@ function buildInvoiceHTML(inv) {
   var b = _brandFor(inv);
   var remit = b._isDCC ? (b.cemail || mailCfg().info) : ((DB.settings&&DB.settings.billingEmail) || b.cemail || mailCfg().info);   // r360
   return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Invoice '+escHtml(inv.num||'')+'</title>'
-    + '<style>'+_invFontFaceCSS()+'body{margin:0;background:#eef1f5;font-family:Inter,Arial,Helvetica,sans-serif}'
+    + '<style>body{margin:0;background:#eef1f5;font-family:Arial,Helvetica,sans-serif}'
     + '.no-print{padding:10px 16px;background:#f8f9fa;border-bottom:1px solid #e0e0e0;display:flex;gap:10px;align-items:center}'
     + '.no-print button{border-radius:6px;padding:7px 16px;font-size:13px;cursor:pointer}'
     + '.sheet{width:816px;max-width:100%;box-sizing:border-box;margin:16px auto;background:#fff;padding:44px 48px;box-shadow:0 1px 4px rgba(0,0,0,.12)}'
