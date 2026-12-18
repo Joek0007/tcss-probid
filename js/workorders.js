@@ -3927,7 +3927,7 @@ async function createWOInvoice() {
           (expAmt>0 ? 'Expenses: $'+expAmt.toFixed(2)+'\n' : '')+
           (partsAmt>0 ? 'Parts: $'+partsAmt.toFixed(2)+'\n' : '')+
           'Total: $'+_r2w(subtotal+_sumTax).toFixed(2)+(_sumTax>0?' (incl. $'+_sumTax.toFixed(2)+' tax)':'')+'\n\n'+
-          'This marks the work order as invoiced and locks it. If you still need to add time, parts or notes, Cancel now.',
+          'The work order stays open until the invoice is printed or emailed; then it reads "Invoice Sent" and locks. Time, parts or notes added after this draft are not on it, so add them first if you can.',   // r540
           { title:'Create invoice?', okLabel:'Create Draft Invoice', cancelLabel:'Cancel — back to the work order' })
       : true;
     if (!_okCreate) return;

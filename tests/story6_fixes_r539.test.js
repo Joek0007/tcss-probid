@@ -46,6 +46,11 @@ ok(/_invMarkWOSent\(inv2\)/.test(Q), 'emailing the invoice marks the job');
 // 4) the open work order window shows the status the save stored
 ok(/_stEl\.value !== status\) _stEl\.value = status/.test(W), 'after Save, the open window\'s status matches what was saved (no stale NEW)');
 
+// r540: the revision chip / job line retries when the quote's revisions weren't loaded yet (first open after start)
+const rc = grab(QR, 'qrRenderChip', 'async function ') || '';
+ok(/_chipRetry\.n\+\+ < 5/.test(rc) && /setTimeout\(function\(\)\{ var e = _editorQuote\(\); if \(e && e\.id === _chipRetry\.id\) qrRenderChip\(\)/.test(rc), 'chip + job line try again (same quote, up to 5 times) when the revisions were not loaded yet');
+ok(!/This marks the work order as invoiced and locks it/.test(W) && /stays open until the invoice is printed or emailed/.test(W), 'the create-invoice question says the job stays open until the invoice goes out');
+
 // 5) the seller sees the job's status on the quote
 const jl = grab(QR, 'qrRenderJobLine', 'async function ');
 ok(!!jl && /rpc\('quote_job_status'/.test(jl), 'quote screen asks the server for the job status');

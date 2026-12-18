@@ -102,7 +102,7 @@
       return f;
     } catch(e){ return null; }
   }
-  var _chipT = null;
+  var _chipT = null, _chipRetry = { id:null, n:0 };
   function qrRenderChipSoon(){ clearTimeout(_chipT); _chipT = setTimeout(qrRenderChip, 1200); }
   async function qrRenderChip(){
     var host = document.getElementById('qq-rev-chip'); if (!host) return;
@@ -110,7 +110,12 @@
     if (!q || !q.id) { host.innerHTML = ''; return; }
     await qrLoad(q);
     var c = qrCurrent(q), list = _cache[q.id] || [];
-    if (!c) { host.innerHTML = ''; return; }
+    // r539: right after the app starts, the first quote opened often isn't loaded yet when this runs — the chip
+    // (and the job line) stayed blank until the quote was opened a second time. Try again shortly, same quote only.
+    if (!c) { host.innerHTML = '';
+      if (_chipRetry.id !== q.id) _chipRetry = { id: q.id, n: 0 };
+      if (_chipRetry.n++ < 5) { clearTimeout(_chipT); _chipT = setTimeout(function(){ var e = _editorQuote(); if (e && e.id === _chipRetry.id) qrRenderChip(); }, 2000); }
+      return; }
     var txt, cls;
     if (!list.length) { txt = 'Rev 1 · not sent yet'; cls = '#90a4ae'; }
     else if (c.frozen && c.last && c.last.signed_at) { txt = 'Rev ' + c.rev + ' · signed ' + new Date(c.last.signed_at).toLocaleDateString('en-US', { month:'short', day:'numeric' }) + (c.last.signed_name ? ' by ' + c.last.signed_name : ''); cls = '#1b5e20'; }
