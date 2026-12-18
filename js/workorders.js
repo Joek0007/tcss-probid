@@ -862,7 +862,7 @@ function renderWorkOrders() {
   }
 
   // Column layout — r241: rebalanced for the new soft status badges + cleaner priority.
-  var cols = '88px 172px 1fr 104px 152px 74px 40px';
+  var cols = '88px 172px 1fr 104px 152px 104px 40px';   // r524 (Joe 12/17): Priority was 74px — its sort button got cut off
   // Row menu (Edit / Delete) is driven by the actual permissions so the toggles govern it
   // per company — not a hardcoded role list.
   var _canEditWO = (typeof hasPermission==='function') ? hasPermission('wo.edit')   : false;
