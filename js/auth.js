@@ -5576,10 +5576,13 @@ var _notifPollTimer = null;
 // inside signIn() — i.e. after typing a password. Opening the app with the sign-in saved on the device (every reload,
 // every app update, the installed app) never started them, so new alerts showed only when the person came back to the
 // tab, and an open work order never refreshed. Now they start whenever the signed-in profile loads. Idempotent.
-// (Idle sign-out is deliberately NOT added here — that is a separate decision for Joe.)
 function _startLiveTimers(){
   try { if (!_notifPollTimer) startNotifPoll(); } catch(e){}
   try { if (typeof _autoSyncTimer === 'undefined' || !_autoSyncTimer) startAutoSync(); } catch(e){}
+  // r531 (Joe 12/17 "make it work like it's supposed to"): the idle timer also starts on open — before, a window that
+  // was opened with a saved sign-in and never touched had no idle timer (it started on the first click/key/scroll).
+  // PIN lock vs sign-out is still decided inside startSessionTimeout (App Lock first). Staging: off (r527).
+  try { if (!_sessionTimer) startSessionTimeout(); } catch(e){}
 }
 function startNotifPoll() {
   clearInterval(_notifPollTimer);
