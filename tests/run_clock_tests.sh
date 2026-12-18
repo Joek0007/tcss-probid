@@ -236,3 +236,5 @@ echo "── r533 hand-off/return pieces, waiting-for-check-in; r534 invoice bac
 echo "── r535 helper tech requests/lunch flags/absences reach the office; Story 5 visibility ──"; node tests/helper_tech_own_collections_r535.test.js
 echo "── r535 calendar: approved time off + holidays ──"; node tests/calendar_timeoff_r535.test.js
 echo "── r536 a decision made during a download stays; lunch −30 min really deducts ──"; node tests/collections_keep_local_decision_r536.test.js; node tests/lunch_deduct_r536.test.js; node tests/workday_late_download_r536.test.js
+echo "── r537 act on the current copy after a confirm ──"; node tests/act_on_current_copy_r537.test.js
+echo "── r538 dashboard lists forgotten clock-outs + lunch flags ──"; node tests/dash_forgot_lunch_r538.test.js

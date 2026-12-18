@@ -766,7 +766,7 @@ function renderPayrollTab(){
     });
     // r535: a forgotten or runaway clock is visible here too (Exceptions only looks back a week or two; Story 5)
     (r.days||[]).forEach(function(d){
-      if (!d || !((d.totalPaidMins||0)>0)) return;
+      if (!d || !((d.totalPaidMins||0)>0) || d.dayLocked) return;   // r538: once the office has locked the day it has been checked
       if (d.autoStopped) issues.push('<div class="py-issue py-info">⚠ '+_pyFmtDate(d.date)+' — the clock ran past '+(cfg.autoStopHours||24)+' h and was cut off ('+_pyHrs(d.totalPaidMins)+' h paid that day). Check the real hours in All Timesheets before approving.</div>');
       else if (d.forgotOut && !d.approved){
         var _fe=new Date(d.forgotOut.endAt||''), _ft=isNaN(_fe)?'':_fe.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
@@ -842,6 +842,7 @@ async function payrollKeepRecord(techName, keepId, groupKey){
   var others=grp.filter(function(d){ return d.id!==keepId; });
   if (!(await _pyConfirm('Keep the '+_pyHrs(keep.totalPaidMins)+' h record and set '+others.length+' duplicate'+(others.length>1?'s':'')+' to 0 h? The original numbers stay in the audit trail.',{title:'Resolve duplicate shift',okLabel:'Keep this one'}))) return;
   var who=(typeof _currentUser!=='undefined'&&_currentUser)?_currentUser.full_name:'Admin';
+  others=others.map(function(o){ return (DB.workDays||[]).find(function(d){ return d.id===o.id; }) || o; });   // r537: the current copies, not those read before the question
   others.forEach(function(d){
     if (!Array.isArray(d.corrections)) d.corrections=[];
     d.corrections.push({ correctedAt:new Date().toISOString(), correctedBy:who, reason:'Duplicate of '+keepId+' — counted once (payroll)', original:{totalPaidMins:d.totalPaidMins,onsiteMins:d.onsiteMins,travelMins:d.travelMins,officeMins:d.officeMins,lunchMins:d.lunchMins} });
@@ -878,6 +879,9 @@ async function payrollLockAllFor(techName){
   var p=_pyPeriod(), r=buildPayroll(p).find(function(x){ return x.name===techName; }); if(!r) return;
   if (!(await _pyConfirm('Approve & lock '+r.unlocked.length+' day record(s) for '+techName+' ('+_pyFmtDate(p.startStr)+' – '+_pyFmtDate(p.endStr)+')? Locked days can no longer be edited until unlocked.',{title:'Approve & lock',okLabel:'Approve & lock'}))) return;
   var actor=(typeof _lockActor==='function')?_lockActor():{name:'',canCorrect:true};
+  // r537: a download can replace DB.workDays while the confirm is open — lock the records the page holds NOW, not the copies
+  // read before the question (Story 5: the lock was saved from old copies and the page kept showing the days unlocked)
+  var _now=buildPayroll(p).find(function(x){ return x.name===techName; }); if (_now) r=_now;
   var n=0;
   r.unlocked.forEach(function(d){ var res=(typeof _applyDayLock==='function')?_applyDayLock(d,'lock',actor,false):{ok:false}; if(res.ok){ n++; if(typeof _pushWorkDayToCloud==='function') _pushWorkDayToCloud(d); } });
   saveDB();

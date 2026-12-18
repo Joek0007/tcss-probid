@@ -4079,6 +4079,7 @@ async function clockReqCancel(id){
   var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
   if (!r || r.status!=='pending') return;
   if (!(await showConfirm('Cancel this request? The office won’t see it any more.', { title:'Cancel request', okLabel:'Cancel request', cancelLabel:'Keep it' }))) return;
+  r=(DB.clockRequests||[]).find(function(x){ return x.id===id; })||r;   // r537: the current copy after the question
   r.status='cancelled'; r.cancelledAt=new Date().toISOString();
   saveDB();
   showToast('Request cancelled','success');
@@ -4169,6 +4170,9 @@ async function _crAddEntryAndApprove(r, start, end){
 }
 // One place that decides a request and sends it now (not left for the background save).
 async function _crSetDecision(r, status, entryId){
+  // r537: a download can replace DB.clockRequests while a dialog is open — decide on the copy the page holds now
+  var _cur=(DB.clockRequests||[]).find(function(x){ return x && r && x.id===r.id; });
+  if (_cur && _cur!==r){ if (r.denyReason!==undefined) _cur.denyReason=r.denyReason; r=_cur; }
   r.status=status; r.decidedBy=_currentUser?_currentUser.full_name:''; r.decidedAt=new Date().toISOString(); if (entryId!=null) r.entryId=entryId;
   saveDB();
   var ok=true;

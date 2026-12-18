@@ -56,7 +56,7 @@
   attnRegister({ key:'clockexc', title:'Clock exceptions', visible:function(){ return typeof clockExceptionsList === 'function' && (_can('time.correct') || _can('time.viewall')); },
     items:function(){
       var list = []; try{ list = clockExceptionsList() || []; }catch(e){ return []; }
-      var out = [], n = { missing:0, running:0, autostop:0 }, names = { missing:{}, running:{}, autostop:{} };
+      var out = [], n = { missing:0, running:0, autostop:0, forgot:0 }, names = { missing:{}, running:{}, autostop:{}, forgot:{} };   // r538: forgotten clock-outs were dropped
       list.forEach(function(x){
         if (x.kind === 'request') {
           var r = x.req || {};
@@ -68,6 +68,13 @@
       grp('missing', n.missing===1 ? 'day with no clock-in (last 7 days)' : 'days with no clock-in (last 7 days)');
       grp('running', n.running===1 ? 'clock still running' : 'clocks still running');
       grp('autostop', n.autostop===1 ? 'clock auto-stopped' : 'clocks auto-stopped');
+      grp('forgot', n.forgot===1 ? 'forgotten clock-out to check' : 'forgotten clock-outs to check');
+      // r538: open lunch flags hold payroll — they belong on this list too (Story 5)
+      if (_can('time.approveflag')){
+        var lf = ((typeof DB!=='undefined' && DB.lunchFlags)||[]).filter(function(f){ return f && f.status==='pending_review'; });
+        if (lf.length){ var lw={}; lf.forEach(function(f){ lw[f.techName||'']=1; }); var lwn=Object.keys(lw).filter(Boolean);
+          out.push({ title:lf.length+' lunch flag'+(lf.length===1?'':'s')+' to resolve', btn:'Open', sub:lwn.slice(0,4).join(', ')+(lwn.length>4?' +'+(lwn.length-4)+' more':''), open:function(){ _goTs('flags'); } }); }
+      }
       return out;
     } });
 
