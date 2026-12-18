@@ -48,4 +48,11 @@ ok(/padding:0 48px 28px/.test(r) && /mb:72/.test(r), 'r542: room under the conte
 const f2 = grab(Q, '_pdfFromDiv', 'async function ');
 ok(/_body\.indexOf\('Please include'\)/.test(f2) && /k \? _fx : _fx \+ _lw/.test(f2), 'r542: wrapped remit lines flush left (no hanging indent)');
 ok(/'  \\u00b7  ' : ''\) \+ 'Thank you for your business\.'/.test(f2) && /pdf\.text\(_l2, _fx, _last\)/.test(f2) && /pageW - _fx, _last, \{ align:'right' \}/.test(f2) && /_last = pageH - 26/.test(f2), 'r543 (Joe): "Please include … · Thank you for your business." on one line, Page x of y at its right, footer low on the page');
+
+// r544 (Joe: "whatever you think"): the email MESSAGE is a short note; the attached PDF is the only copy of the invoice
+const eb = grab(Q, '_invEmailBuild');
+ok(/var invoiceHTML = _invEmailNoteHTML\(inv, co, _remitEmail, _pays\);/.test(eb), 'r544: the email message is the short note, not a second drawing of the invoice');
+{ const c = { _invDateUS: x => x, _invDueDisplay: () => 'Due on receipt' }; vm.createContext(c); vm.runInContext(grab(Q, '_invEmailNoteHTML'), c);
+  const h = vm.runInContext("_invEmailNoteHTML({num:'INV-9', billName:'Acme', total:300, date:'2026-12-17'}, {cname:'Co A', caddr:'1 Main St', cphone:'555'}, 'ap@co.com', [{amount:100}])", c);
+  ok(/INV-9/.test(h) && /\$200\.00/.test(h) && /is attached as a PDF/.test(h) && /Remit to:<\/b> Co A &middot; 1 Main St/.test(h) && !/Work Performed|DESCRIPTION/i.test(h), 'r544: note shows number, amount due after payments, remit; no line items'); }
 console.log(`  ${pass} passed, ${fail} failed`); if (fail) process.exit(1);

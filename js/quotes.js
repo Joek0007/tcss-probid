@@ -205,6 +205,33 @@ async function invOpenPdf(inv, opts){
     showToast('Could not build the invoice PDF: ' + (e && e.message || e), 'error', 6000);
   }
 }
+function _invEmailNoteHTML(inv, co, remitEmail, pays){
+  inv = inv || {}; co = co || {};
+  function e(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function m(n){ n = Number(n)||0; return (n<0?'\u2212':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  var paid = (pays||[]).reduce(function(a,p){ return a + (parseFloat(p.amount)||0); }, 0);
+  var due = Math.round(((Number(inv.total)||0) - paid) * 100) / 100;
+  var INK = '#1b3a63', MUTED = '#4a5363', LINE = '#c9d1dc', TXT = '#1a202c', FONT = 'Arial,Helvetica,sans-serif';
+  var head = co.logoDataUrl ? '<img src="'+co.logoDataUrl+'" alt="'+e(co.cname||'')+'" style="display:block;max-height:42px;max-width:220px;width:auto;height:auto;margin:0 0 18px">'
+                            : '<div style="font-size:18px;font-weight:800;color:'+TXT+';margin:0 0 18px">'+e(co.cname||'')+'</div>';
+  var row = function(l, v, b){ return '<tr><td style="padding:7px 12px;font-size:13px;color:'+MUTED+';border-bottom:1px solid #e3e7ee">'+l+'</td><td style="padding:7px 12px;font-size:13px;text-align:right;color:'+TXT+';border-bottom:1px solid #e3e7ee;'+(b?'font-weight:700;':'')+'">'+v+'</td></tr>'; };
+  var dueTxt = (typeof _invDueDisplay === 'function') ? _invDueDisplay(inv) : '';
+  var remit = [String(co.cname||'').trim(), String(co.caddr||'').trim()].filter(Boolean).map(e).join(' &middot; ');
+  var contact = [co.cphone ? e(co.cphone) : '', remitEmail ? e(remitEmail) : ''].filter(Boolean).join(' &middot; ');
+  return '<div style="background:#ffffff;padding:28px 32px;font-family:'+FONT+';color:'+TXT+';max-width:560px">' + head
+    + '<p style="font-size:14px;line-height:1.55;margin:0 0 14px">Hello,</p>'
+    + '<p style="font-size:14px;line-height:1.55;margin:0 0 18px">Thank you for your business. Invoice <b>'+e(inv.num||'')+'</b>'+(inv.billName?' for '+e(inv.billName):'')+' is attached as a PDF.</p>'
+    + '<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:420px;border:1px solid '+LINE+';margin:0 0 18px">'
+      + row('Invoice #', e(inv.num||''), true)
+      + (inv.date ? row('Invoice date', e(typeof _invDateUS==='function' ? _invDateUS(inv.date) : inv.date)) : '')
+      + (dueTxt ? row('Due', e(dueTxt)) : '')
+      + '<tr><td style="padding:9px 12px;font-size:14px;font-weight:700;color:#ffffff;background:'+INK+'">Amount due</td><td style="padding:9px 12px;font-size:16px;font-weight:800;text-align:right;color:#ffffff;background:'+INK+'">'+m(due)+'</td></tr>'
+    + '</table>'
+    + (remit ? '<p style="font-size:13px;line-height:1.5;color:'+MUTED+';margin:0 0 6px"><b style="color:'+TXT+'">Remit to:</b> '+remit+'</p>' : '')
+    + '<p style="font-size:13px;line-height:1.5;color:'+MUTED+';margin:0 0 18px">Please include '+e(inv.num||'the invoice number')+' with your payment.</p>'
+    + '<p style="font-size:13px;line-height:1.5;color:'+MUTED+';margin:0">Questions? Just reply to this email'+(contact?' or reach us at '+contact:'')+'.</p>'
+    + '</div>';
+}
 function _invEmailBuild() {
   // r314: the Bill To block shows the CUSTOMER's billing email (the invoice field) — never the address typed
   // into the review's To box, which is only where to SEND it (e.g. an office copy).
@@ -220,7 +247,10 @@ function _invEmailBuild() {
   if (!inv.woNum) { var _ex = (DB.invoices||[]).find(function(i){ return i.id === inv.id; }); if (_ex && _ex.woNum) inv.woNum = _ex.woNum; }
   var _pays = (DB.invoicePayments||[]).filter(function(p){ return p && p.invoiceId === inv.id; });
   var _paid = _pays.reduce(function(a,p){ return a + (parseFloat(p.amount)||0); }, 0);
-  var invoiceHTML = '<div style="background:#ffffff;padding:32px 36px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays }) + '</div>';   // white margin in the email + PDF
+  // r544 (Joe 12/18 2 AM, "whatever you think"): the email MESSAGE is a short note — the attached PDF is the one copy of
+  // the invoice. (The message used to redraw the whole invoice with no page bottom, so Remit sat right under the notes and
+  // it never matched the PDF.) Company details come only from the invoice's letterhead (no hardwired values).
+  var invoiceHTML = _invEmailNoteHTML(inv, co, _remitEmail, _pays);
   var pdfHTML = '<div style="background:#ffffff;padding:20px 45px 32px">' + invDocHTML(inv, co, { remitEmail: _remitEmail, payments: _pays, pdf: true }) + '</div>';   // r521: template margins on Letter
   var _coInvS0 = (typeof coLabel==='function' ? coLabel() : '');
   var _brandShort = co._isDCC ? (co.cabbr || co.cname || 'DCC') : (_coInvS0 || 'Invoice');
