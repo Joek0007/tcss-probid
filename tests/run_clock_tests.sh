@@ -226,3 +226,5 @@ echo "── r517 one invoice layout ──"; node tests/invoice_one_layout_r517
 echo "── r518 invoice polish + named sync warnings ──"; node tests/invoice_polish_sync_names_r518.test.js
 echo "── r521 invoice PDF fixes + materials one line ──"; node tests/invoice_r521_pdf_materials.test.js
 echo "── r522 company follows quote/customer → WO → invoice ──"; node tests/company_follows_r522.test.js
+echo "── r526 quote approvers need the approve permission; sign-in remembers email ──"; node tests/quote_approvers_r526.test.js
+echo "── r527 no idle sign-out on staging; install banner remembers Not now ──"; node tests/staging_idle_pwa_r527.test.js

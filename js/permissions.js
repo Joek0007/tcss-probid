@@ -316,7 +316,7 @@ window.addEventListener('beforeinstallprompt', function(e){
   _pwaInstallPrompt = e;
   // Show install banner after 30 seconds if not already installed
   setTimeout(function(){
-    if (_pwaInstallPrompt) showPWAInstallBanner();
+    if (_pwaInstallPrompt && !_pwaDismissedRecently()) showPWAInstallBanner();   // r527: "Not now" is remembered
   }, 30000);
 });
 
@@ -332,7 +332,7 @@ function showPWAInstallBanner() {
     '</div>'+
     '<div style="display:flex;gap:8px">'+
       '<button onclick="installPWA()" style="background:#fff;color:#1565c0;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer">Install</button>'+
-      '<button onclick="dismissPWABanner()" style="background:rgba(255,255,255,.2);color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer">Not now</button>'+
+      '<button onclick="dismissPWABanner(true)" style="background:rgba(255,255,255,.2);color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer">Not now</button>'+
     '</div>';
   document.body.appendChild(banner);
 }
@@ -343,8 +343,15 @@ function installPWA() {
   _pwaInstallPrompt.userChoice.then(function(){ _pwaInstallPrompt=null; dismissPWABanner(); });
 }
 
-function dismissPWABanner() {
+// r527 (Joe 12/17): Chrome offers the install in every browser profile where ProBid isn't installed, and "Not now" used to
+// last only until the next page load — so it asked again on every update. Now "Not now" holds for 30 days on this browser.
+var PWA_SNOOZE_DAYS = 30;
+function _pwaDismissedRecently(){
+  try { var t = parseInt(localStorage.getItem('probid_pwaDismissedAt') || '0', 10); return t > 0 && (Date.now() - t) < PWA_SNOOZE_DAYS * 86400000; } catch(e){ return false; }
+}
+function dismissPWABanner(remember) {
   var b=document.getElementById('pwa-install-banner'); if(b) b.remove();
+  if (remember) { try { localStorage.setItem('probid_pwaDismissedAt', String(Date.now())); } catch(e){} }
 }
 
 // iOS "Add to Home Screen" hint (no API, just guide)

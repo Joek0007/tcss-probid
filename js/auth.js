@@ -1381,6 +1381,7 @@ async function signIn(email, password) {
     password: password
   });
   if (!result.error) {
+    try { _authRememberEmail(email); } catch(_){}   // r526
     await loadCurrentUserProfile();
     hideAuthModal();
     showToast('Welcome back, ' + (_currentUser ? _currentUser.full_name.split(' ')[0] : '') + '!', 'success');
@@ -4951,11 +4952,26 @@ function showToast(msg, type, duration) {
 }
 
 // ---- AUTH MODAL ----
+// r526 (Joe 12/17): the sign-in screen opens with the last email used on this browser (per environment), and the hidden
+// "username" box next to the password carries that email — before, it was always empty, so Chrome saved the password
+// against a blank username and filled the password but never the email. Only the email is kept, never the password.
+function _authLastEmailKey(){ return (typeof _envKey === 'function') ? _envKey('probid_lastEmail') : 'probid_lastEmail'; }
+function _authSyncUsername(){
+  var e = document.getElementById('auth-email'), u = document.getElementById('auth-username-mirror');
+  if (e && u) u.value = e.value || '';
+}
+function _authPrefillEmail(){
+  var e = document.getElementById('auth-email'); if (!e) return;
+  if (!e.value) { try { var v = localStorage.getItem(_authLastEmailKey()); if (v) e.value = v; } catch(_){} }
+  _authSyncUsername();
+}
+function _authRememberEmail(email){ try { if (email) localStorage.setItem(_authLastEmailKey(), String(email).trim().toLowerCase()); } catch(_){} }
 function showAuthModal() {
   var modal = document.getElementById('modal-auth');
   if (modal) modal.style.display = 'flex';
   if (typeof window._hideBootSplash === 'function') window._hideBootSplash();   // r85: lift boot splash — login is ready
   showSignIn();
+  try { _authPrefillEmail(); } catch(_){}   // r526
   // Handle magic link / password reset redirect. Use the arrival flag captured at
   // boot (the URL hash may already be stripped by detectSessionInUrl by now).
   var hash = window.location.hash;
@@ -5270,6 +5286,7 @@ var SESSION_WARN     = (8 * 60 * 60 - 60) * 1000; // warn 1 minute before (at 7h
 function startSessionTimeout() {
   clearTimeout(_sessionTimer);
   _sessionWarned = false;
+  if (typeof PROBID_ENV !== 'undefined' && PROBID_ENV === 'staging') return;   // r527 (Joe 12/17): no idle sign-out on staging — test windows sit for hours
   _sessionTimer = setTimeout(function() {
     if (!_sessionWarned) {
       _sessionWarned = true;

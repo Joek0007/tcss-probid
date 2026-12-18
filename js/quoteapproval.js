@@ -58,6 +58,7 @@
   function qaCanDecideLocal(q){
     if (_isOwner()) return true;
     var me = _me().id; if (!me) return false;
+    if (typeof hasPermission === 'function' && !(hasPermission('quote.approve') && hasPermission('quote.view'))) return false;   // r526
     var p = qaPersonCfg(qaRep(q));
     if (p.approver && p.approver === me) return true;
     if (p.backup && p.backup === me && (qaCoCfg(qaCo(q)).backupMode === 'both' || !p.approver)) return true;
@@ -340,11 +341,22 @@
     _toast('Quote approval saved', 'success');
   }
   // ── ⚙ Access: the person's own approval rule ──
-  function qaAccessSectionHTML(uid, people){
+  // r526 (Joe 12/17): only people who may approve quotes (quote.approve + quote.view — the database's list_quote_approvers)
+  // can be picked. A saved approver / backup who no longer qualifies is shown flagged so the owner picks someone else.
+  function qaAccessSectionHTML(uid, people, approvers){
+    if (Array.isArray(approvers)) {
+      var _ok = {}; approvers.forEach(function(a){ if (a && a.id) _ok[a.id] = 1; });
+      people = (people || []).filter(function(x){ return _ok[x.id]; });
+      approvers.forEach(function(a){ if (a && a.id && !people.some(function(x){ return x.id === a.id; })) people.push(a); });
+    }
     var p = qaPersonCfg(uid), cos = qaCoList();
+    var _bad = function(id){ return id && Array.isArray(approvers) && !approvers.some(function(a){ return a && a.id === id; }); };
+    var _badNote = (_bad(p.approver) || _bad(p.backup))
+      ? '<div id="qa-bad-pick" style="font-size:12px;color:#c62828;font-weight:700;margin:6px 0">⚠ ' + _esc([_bad(p.approver) ? 'The approver' : '', _bad(p.backup) ? 'the backup' : ''].filter(Boolean).join(' and ').replace(/^t/, 'T')) + ' can\'t approve quotes (needs the Approve Others\' Quotes permission), so requests skip them. Pick someone else.</div>' : '';
     var onCos = cos.filter(function(co){ return qaCoCfg(co.code).enabled; }).map(function(co){ return co.name; });
     var on = onCos.length > 0;
-    var opts = function(sel){ return '<option value="">— none —</option>' + (people || []).filter(function(x){ return x.id !== uid; }).map(function(x){ return '<option value="' + _esc(x.id) + '"' + (x.id === sel ? ' selected' : '') + '>' + _esc(x.full_name || x.email || x.id) + '</option>'; }).join(''); };
+    var opts = function(sel){ return '<option value="">— none —</option>' + (people || []).filter(function(x){ return x.id !== uid; }).map(function(x){ return '<option value="' + _esc(x.id) + '"' + (x.id === sel ? ' selected' : '') + '>' + _esc(x.full_name || x.email || x.id) + '</option>'; }).join('') +
+      (_bad(sel) ? '<option value="' + _esc(sel) + '" selected>' + _esc(_pname(sel) || 'Someone') + ' — can\'t approve quotes</option>' : ''); };
     return '<div id="qa-access" style="margin:12px 0 4px;padding:10px 12px;border:1px solid #e0e7ef;border-radius:8px;background:#f8fbff">' +
       '<div style="font-size:11px;font-weight:800;color:#1565c0;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Quote approval</div>' +
       (on ? '<div style="font-size:12px;color:#2e7d32;margin-bottom:6px">Approval is on for: ' + _esc(onCos.join(', ')) + '. These choices apply to this person\'s quotes in those companies.</div>'
@@ -353,11 +365,12 @@
         '<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="qa-every"' + (p.every ? ' checked' : '') + ' style="width:auto"> Every quote needs approval</label>' +
         '<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="qa-floor"' + (p.belowFloor ? ' checked' : '') + ' style="width:auto"> Below margin floor needs approval</label>' +
       '</div>' +
+      _badNote +
       '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
         '<label style="font-size:12px;color:#546e7a;flex:1;min-width:180px">Approver<select id="qa-approver" style="display:block;width:100%;margin-top:2px;padding:4px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">' + opts(p.approver) + '</select></label>' +
         '<label style="font-size:12px;color:#546e7a;flex:1;min-width:180px">Backup approver<select id="qa-backup" style="display:block;width:100%;margin-top:2px;padding:4px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">' + opts(p.backup) + '</select></label>' +
       '</div>' +
-      '<div style="font-size:11px;color:#78909c;margin-top:6px">Owners can always approve. When the backup gets it (only when the approver is out, or at the same time) is set per company in Settings → Quoting.</div>' +
+      '<div style="font-size:11px;color:#78909c;margin-top:6px">Owners can always approve. Only people with Approve Others\' Quotes (owners and managers unless changed in Permissions) are listed. When the backup gets it (only when the approver is out, or at the same time) is set per company in Settings → Quoting.</div>' +
     '</div>';
   }
   // returns true when it changed something (and pushed it)
@@ -371,6 +384,8 @@
         (!appr || cur.approverName) && (!bk || cur.backupName)) return false;   // (an older save without names gets them now)
     if ((every || floor) && !appr && !bk) { _toast('Pick an approver (or a backup) for this person, or untick the approval boxes', 'error', 6000); return null; }
     if (appr && bk && appr === bk) { _toast('The approver and the backup must be different people', 'error', 5000); return null; }
+    var _isBad = function(id){ var el = document.getElementById(id); var o = el && el.options[el.selectedIndex]; return !!(o && o.value && /can't approve quotes$/.test(o.text)); };   // r526
+    if (_isBad('qa-approver') || _isBad('qa-backup')) { _toast('Pick an approver and backup who can approve quotes (owners and managers)', 'error', 6000); return null; }
     var cfg = Object.assign({}, s.quoteApproval || {});
     cfg.people = Object.assign({}, cfg.people || {});
     if (!every && !floor && !appr && !bk) delete cfg.people[uid];

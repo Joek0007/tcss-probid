@@ -7251,8 +7251,10 @@ function openUserPermsEditor(uid){
   // r464: the person's quote-approval rule (company settings), filled once the names are loaded
   if (typeof qaAccessSectionHTML === 'function') {
     var _slot = document.getElementById('qa-access-slot');
-    var _fill = function(people){ var sl = document.getElementById('qa-access-slot'); if (sl) sl.innerHTML = qaAccessSectionHTML(uid, (people||[]).length ? people : (_uapRows||[]).filter(function(r){ return r.is_active !== false; })); };
-    if (_slot) { if (typeof coLoadPeople === 'function') coLoadPeople(true).then(_fill, function(){ _fill([]); }); else _fill([]); }
+    var _appr = null;   // r526: who may approve quotes (database list) — null = unknown, then the picker is not narrowed
+    var _fill = function(people){ var sl = document.getElementById('qa-access-slot'); if (sl) sl.innerHTML = qaAccessSectionHTML(uid, (people||[]).length ? people : (_uapRows||[]).filter(function(r){ return r.is_active !== false; }), _appr); };
+    var _loadAppr = (typeof _sb !== 'undefined' && _sb) ? Promise.resolve(_sb.rpc('list_quote_approvers')).then(function(r){ if (r && !r.error && Array.isArray(r.data)) _appr = r.data; }, function(){}) : Promise.resolve();
+    if (_slot) { if (typeof coLoadPeople === 'function') Promise.all([coLoadPeople(true), _loadAppr]).then(function(a){ _fill(a[0]); }, function(){ _fill([]); }); else _loadAppr.then(function(){ _fill([]); }); }
   }
 }
 function closeUserPermsEditor(){ var o=document.getElementById('user-perms-overlay'); if(o&&o.parentNode) o.parentNode.removeChild(o); }
