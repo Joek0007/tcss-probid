@@ -183,12 +183,12 @@ async function invRenderPdf(inv, opts){
   var cr = opts.co ? { co: opts.co, remitEmail: opts.remitEmail } : _invCoRemit(inv);
   await _invEnsurePdfLibs();
   var div = document.createElement('div');
-  div.style.cssText = 'position:fixed;left:-9999px;top:0;width:816px;box-sizing:border-box;padding:0 48px;background:#fff';
+  div.style.cssText = 'position:fixed;left:-9999px;top:0;width:816px;box-sizing:border-box;padding:0 48px 28px;background:#fff';   // r542: 28 px under the content — the last Work Performed line was clipped (INV-13023)
   div.innerHTML = invDocHTML(inv, cr.co, { remitEmail: cr.remitEmail, payments: opts.payments, pdf: true });
   document.body.appendChild(div);
   try {
     return await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, format:'letter',
-      mt:34, mb:92, sideMargin:48, remit:_invRemitText(inv, cr.co),
+      mt:34, mb:104, sideMargin:48, remit:_invRemitText(inv, cr.co),
       footer: String((inv.num||'') + ((inv.billName || (inv.job && inv.job.customer)) ? ' \u00b7 ' + (inv.billName || inv.job.customer) : '')) });
   } finally { if (div.parentNode) div.parentNode.removeChild(div); }
 }
@@ -2014,15 +2014,21 @@ async function _pdfFromDiv(el, opts){
       // (r518 drew the left footer and the thank-you on the same line → they overlapped.)
       var _fx = (opts.sideMargin != null ? opts.sideMargin : 48) * pageW / (rw || pageW), _fy = pageH - 34;
       pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(74, 83, 99);
-      pdf.text('Page ' + (pi + 1) + ' of ' + pages, pageW - _fx, _fy - 28, { align:'right' });
+      if (pi < pages - 1) pdf.text('Page ' + (pi + 1) + ' of ' + pages, pageW - _fx, _fy - 28, { align:'right' });   // last page: drawn on the thank-you line below
       if (pi === pages - 1) {
-        var _rs = String(opts.remit || ''), _lab = /^Remit to:\s*/.test(_rs) ? 'Remit to: ' : '', _ry = _fy - 28;
+        // r542 (Joe 12/18 2 AM "the footer looks a little off"): no hanging indent — line 1 "Remit to: name · address",
+        // line 2 "Please include … with your payment." (both flush left), then "Thank you for your business." centered, smaller.
+        var _rs = String(opts.remit || ''), _lab = /^Remit to:\s*/.test(_rs) ? 'Remit to: ' : '', _ry = _fy - 40;
+        var _body = _rs.slice(_lab.length), _pi = _body.indexOf('Please include'), _l1 = _pi > 0 ? _body.slice(0, _pi).replace(/[\s\u00b7]+$/, '') : _body, _l2 = _pi > 0 ? _body.slice(_pi) : '';
         pdf.setFont('helvetica', 'bold'); var _lw = _lab ? pdf.getTextWidth(_lab) : 0; pdf.setFont('helvetica', 'normal');
-        var _rl = pdf.splitTextToSize(_rs.slice(_lab.length), pageW - _fx * 2 - 90 - _lw);
+        var _rl = pdf.splitTextToSize(_l1, pageW - _fx * 2 - _lw);
         pdf.setDrawColor(201, 209, 220); pdf.setLineWidth(0.8); pdf.line(_fx, _ry - 16, pageW - _fx, _ry - 16);
         if (_lab) { pdf.setFont('helvetica', 'bold'); pdf.setTextColor(26, 32, 44); pdf.text('Remit to:', _fx, _ry); pdf.setFont('helvetica', 'normal'); pdf.setTextColor(74, 83, 99); }   // bold like the template
-        _rl.forEach(function(t, k){ pdf.text(t, _fx + _lw, _ry + k * 12); });
-        pdf.text('Thank you for your business.', _fx, _ry + _rl.length * 12 + 8);
+        var _yy = _ry;
+        _rl.forEach(function(t, k){ pdf.text(t, k ? _fx : _fx + _lw, _yy); _yy += 12; });
+        if (_l2) { pdf.text(_l2, _fx, _yy); _yy += 12; }
+        pdf.setFontSize(9); pdf.text('Thank you for your business.', pageW / 2, _yy + 10, { align:'center' });
+        pdf.setFontSize(9.5); pdf.text('Page ' + (pi + 1) + ' of ' + pages, pageW - _fx, _yy + 10, { align:'right' });
       }
       if (pi > 0 && foot) { pdf.setFontSize(9); pdf.setTextColor(120, 130, 145); pdf.text(foot + ' — continued', _fx, 20); }
     } else {
