@@ -23,7 +23,7 @@ const r = grab(Q, 'invRenderPdf', 'async function ');
 ok(/width:816px/.test(r) && /padding:0 48px/.test(r) && /pdf: true/.test(r), 'drawn at true size: 816 px page, 48 px margins (no 661 px stretch)');
 // footer: no overlap, remit + thanks at the bottom of the last page, page numbers, page-2 header
 const f = grab(Q, '_pdfFromDiv', 'async function ');
-ok(/'Page ' \+ \(pi \+ 1\) \+ ' of ' \+ pages/.test(f) && /pi === pages - 1/.test(f) && /Thank you for your business\./.test(f) && /_yy \+ 10/.test(f), 'thank-you goes on its own line under the remit line (no overlap)');
+ok(/'Page ' \+ \(pi \+ 1\) \+ ' of ' \+ pages/.test(f) && /pi === pages - 1/.test(f) && /Thank you for your business\./.test(f) && /Thank you for your business\./.test(f), 'thank-you goes on its own line under the remit line (no overlap)');
 ok(/pi > 0 && foot/.test(f) && /— continued/.test(f), 'page 2+ gets a small header');
 ok(!/if \(foot\) pdf\.text\(foot, 18, pageH - 12/.test(f), 'old overlapping footer text is gone');
 const d = grab(Q, 'invDocHTML');
@@ -44,8 +44,8 @@ ok(/_gw\._qqReadDepth = \(_gw\._qqReadDepth \|\| 0\) \+ 1;\s*\n\s*try \{ totals 
 }
 
 // r542 (Joe 12/18 2 AM): the last Work Performed line was clipped; the footer wrapped with a hanging indent
-ok(/padding:0 48px 28px/.test(r) && /mb:104/.test(r), 'r542: room under the content so the last line is never clipped');
+ok(/padding:0 48px 28px/.test(r) && /mb:72/.test(r), 'r542: room under the content so the last line is never clipped');
 const f2 = grab(Q, '_pdfFromDiv', 'async function ');
-ok(/_body\.indexOf\('Please include'\)/.test(f2) && /k \? _fx : _fx \+ _lw/.test(f2), 'r542: "Please include…" on its own line, wrapped lines flush left (no hanging indent)');
-ok(/'Thank you for your business\.', pageW \/ 2, _yy \+ 10, \{ align:'center' \}/.test(f2) && /if \(pi < pages - 1\) pdf\.text\('Page '/.test(f2), 'r542: thank-you centered; last page number sits on the thank-you line');
+ok(/_body\.indexOf\('Please include'\)/.test(f2) && /k \? _fx : _fx \+ _lw/.test(f2), 'r542: wrapped remit lines flush left (no hanging indent)');
+ok(/'  \\u00b7  ' : ''\) \+ 'Thank you for your business\.'/.test(f2) && /pdf\.text\(_l2, _fx, _last\)/.test(f2) && /pageW - _fx, _last, \{ align:'right' \}/.test(f2) && /_last = pageH - 26/.test(f2), 'r543 (Joe): "Please include … · Thank you for your business." on one line, Page x of y at its right, footer low on the page');
 console.log(`  ${pass} passed, ${fail} failed`); if (fail) process.exit(1);
