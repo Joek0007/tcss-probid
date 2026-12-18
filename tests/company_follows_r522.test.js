@@ -51,6 +51,8 @@ ok(/_woShowCompany\(_b, _w \? 'Follows the customer \(changed with the customer\
 ok(/_brandLockFor\('inv', _resolveInvoiceBrand\(\{ invId:inv\.id/.test(Q) && /if \(wo && typeof _brandLockFor==='function'\) _brandLockFor\('inv', _b, 'Follows work order '/.test(Q),
   'invoice screen: fixed for a saved invoice and for one from a work order or quote');
 // conversion
+ok(/id="invp-co"/.test(H) && /if \(_co\) invs = invs\.filter\(function\(i\)\{ return \(\(i\.brand==='DCC'\) \? 'DCC' : 'TCSS'\) === _co; \}\);/.test(Q) && /_coSel\.value = \(_home === 'TCSS' \|\| _home === 'DCC'\) \? _home : '';/.test(Q),
+  'r523: invoices company filter — by the company that issued the bill, starting on your own company');
 ok(/laborRate: +\(woCo !== _ctjQuoteCo\(q\) && typeof companyLaborRate==='function'\) \? companyLaborRate\(woCo, q\.laborClass\)/.test(grab(C,'confirmConvertJob','async function ')),
   'r523: switched company at conversion → that company\'s standard labor rate');
 ok(/goPage\('workorders'\);[\s\S]*?openWorkOrder\(wo\.id\)/.test(grab(C,'confirmConvertJob','async function ')), 'r523: after converting, the new work order opens');

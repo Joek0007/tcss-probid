@@ -4351,7 +4351,16 @@ function renderInvoicesPage() {
   // invoice itself). Applied before the totals, so the cards above show that company's numbers.
   var _coSel = document.getElementById('invp-co');
   var _dccOn = !!(DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname);
-  if (_coSel) { _coSel.style.display = _dccOn ? '' : 'none'; if (!_dccOn) _coSel.value = ''; }
+  if (_coSel) {
+    _coSel.style.display = _dccOn ? '' : 'none';
+    if (!_dccOn) _coSel.value = '';
+    // r523 (Joe 12/17): starts on your own company (your login's home company); "All companies" shows both
+    else if (!_coSel.dataset.init) {
+      _coSel.dataset.init = '1';
+      var _home = (typeof coMine === 'function') ? coMine().home : null;
+      _coSel.value = (_home === 'TCSS' || _home === 'DCC') ? _home : '';
+    }
+  }
   var _co = _coSel ? _coSel.value : '';
   if (_co) invs = invs.filter(function(i){ return ((i.brand==='DCC') ? 'DCC' : 'TCSS') === _co; });
 
