@@ -1094,7 +1094,10 @@ async function confirmConvertJob() {
     siteCity:      q.adCity||'',
     siteState:     q.adState||'',
     siteZip:       q.adZip||'',
-    laborRate:     (typeof resolveLaborRate==='function') ? resolveLaborRate({explicit:q.laborRate}) : (q.laborRate||100),  // WS-4a: company default, not stray 125
+    // r523 (Joe 12/17): switched to the other company at conversion → that company's standard labor rate (WO-904541 kept
+    // the DCC quote's $105 as a TCSS work order). Same company → the quote's rate, as before.
+    laborRate:     (woCo !== _ctjQuoteCo(q) && typeof companyLaborRate==='function') ? companyLaborRate(woCo, q.laborClass)
+                   : ((typeof resolveLaborRate==='function') ? resolveLaborRate({explicit:q.laborRate}) : (q.laborRate||100)),  // WS-4a: company default, not stray 125
     taxRate:       q.taxRate||0,
     estLaborHours: q.totalLaborHours||0,          // r13: carry the quote's labor estimate (was held on the job)
     scheduledDate: startDate,
@@ -1140,6 +1143,15 @@ async function confirmConvertJob() {
   showToast('Work Order '+wo.woNumber+' created ✓','success',5000);
   renderDash();
   renderJobs();
+  // r523 (Joe 12/17): the list you converted from didn't update until you left and came back — redraw the Quotes and
+  // Work Orders lists too (each only draws if its page is there).
+  try { if (typeof renderQuotes === 'function') renderQuotes(); } catch(_){}
+  try { if (typeof renderWorkOrders === 'function') renderWorkOrders(); } catch(_){}
+  // r523 (Joe 12/17): take you straight to the new work order instead of hunting for it in the list.
+  try {
+    if (typeof goPage === 'function') goPage('workorders');
+    if (typeof openWorkOrder === 'function') setTimeout(function(){ openWorkOrder(wo.id); }, 0);
+  } catch(_){}
 }
 
 // Wire prepareConvertModal into the convertToJob action

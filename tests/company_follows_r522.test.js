@@ -12,7 +12,7 @@ function grab(src, name, pre){ const i = src.indexOf((pre || 'function ') + name
 console.log('── r522 company follows quote/customer → work order → invoice ──');
 
 // --- elements stub
-function mkDoc(){ const els = {}; return { els, getElementById(id){ return els[id] || (els[id] = { id, value:'', style:{}, textContent:'', innerHTML:'' }); } }; }
+function mkDoc(){ const els = {}; return { els, getElementById(id){ if (id === 'inv-co-chip') return null; return els[id] || (els[id] = { id, value:'', style:{}, textContent:'', innerHTML:'' }); } }; }
 const doc = mkDoc();
 const ctx = { DB:{}, document:doc, window:{}, Math, String, Number, Array, Object, parseFloat, isFinite };
 ctx.window = ctx; vm.createContext(ctx);
@@ -35,11 +35,12 @@ ok(run("_resolveInvoiceBrand({invId:'i-d', woId:'w-t'})") === 'DCC', 'a saved in
 ok(run("_resolveInvoiceBrand({woId:'w-d', quoteId:'q-old', customerId:'c-t'})") === 'DCC', 'a new invoice from a work order takes the work order\'s company');
 ok(run("_resolveInvoiceBrand({customerId:'c-d'})") === 'DCC', 'a new invoice with no work order or quote starts from the customer\'s company');
 run("_brandLockFor('wo','DCC','Follows the customer.')");
-ok(doc.els['wo-brand'].style.display === 'none' && doc.els['wo-brand'].value === 'DCC' && doc.els['wo-brand-locked'].textContent === 'Issued under: Davis Coastal Cabling LLC.' && doc.els['wo-brand-note'].textContent === 'Follows the customer.',
-  'the company shows as a fixed label with the reason (no picker), the hidden value holds it for the save');
+ok(doc.els['wo-brand'].style.display === 'none' && doc.els['wo-brand'].value === 'DCC' && doc.els['wo-co-chip'].textContent === 'Issued under Davis Coastal Cabling LLC.' && doc.els['wo-co-chip'].title === 'Follows the customer.' && doc.els['wo-brand-row'].style.display === 'none',
+  'r523: work order shows the company as a chip up by its number (reason on hover), no picker; the hidden value holds it for the save');
 run("_brandLockFor('wo',null,'x')");
-ok(doc.els['wo-brand-locked'].textContent === 'Issued under: set by the customer', 'before a customer is picked it says the customer decides');
-
+ok(doc.els['wo-co-chip'].textContent === 'Issued under: set by the customer', 'before a customer is picked it says the customer decides');
+run("_brandLockFor('inv','TCSS','Fixed.')");
+ok(doc.els['inv-brand-locked'].textContent === 'Issued under: TCSS' && doc.els['inv-brand-note'].textContent === 'Fixed.', 'invoice keeps its labelled block (no chip there)');
 // --- wiring (no picker, no person choice)
 const save = grab(W, 'saveWorkOrder', 'async function ').length ? grab(W, 'saveWorkOrder', 'async function ') : '';
 ok(!/hasPermission\('quote\.switch_brand'\)/.test(save) && /_woCompanyFor\(\{ parentWoId:data\.parentWoId, quoteId:data\.quoteId, customerId:data\.customerId \}\)/.test(save) && /if \(_ex && !\(_custChanged && !data\.quoteId && !data\.parentWoId\)\) \{ data\.brand = _ex; return; \}/.test(save),
@@ -50,6 +51,11 @@ ok(/_woShowCompany\(_b, _w \? 'Follows the customer \(changed with the customer\
 ok(/_brandLockFor\('inv', _resolveInvoiceBrand\(\{ invId:inv\.id/.test(Q) && /if \(wo && typeof _brandLockFor==='function'\) _brandLockFor\('inv', _b, 'Follows work order '/.test(Q),
   'invoice screen: fixed for a saved invoice and for one from a work order or quote');
 // conversion
+ok(/laborRate: +\(woCo !== _ctjQuoteCo\(q\) && typeof companyLaborRate==='function'\) \? companyLaborRate\(woCo, q\.laborClass\)/.test(grab(C,'confirmConvertJob','async function ')),
+  'r523: switched company at conversion → that company\'s standard labor rate');
+ok(/goPage\('workorders'\);[\s\S]*?openWorkOrder\(wo\.id\)/.test(grab(C,'confirmConvertJob','async function ')), 'r523: after converting, the new work order opens');
+ok(/try \{ if \(typeof renderQuotes === 'function'\) renderQuotes\(\); \} catch\(_\)\{\}/.test(grab(C,'confirmConvertJob','async function ')) && /renderWorkOrders\(\)/.test(grab(C,'confirmConvertJob','async function ')),
+  'r523: after converting, the Quotes and Work Orders lists redraw (Joe: it didn\'t refresh)');
 const conv = grab(C, 'confirmConvertJob', 'async function ');
 ok(/brand: +woCo,/.test(conv) && /const woCo = _ctjCompanyPicked\(q\);/.test(conv) && /if \(woCo !== _ctjQuoteCo\(q\)\) \{[\s\S]*?showConfirm\('This was a ' \+ _ctjCoName\(_ctjQuoteCo\(q\)\) \+ ' quote\. You are making it a '[\s\S]*?if \(!okCo\) return;/.test(conv),
   'quote → work order: the quote\'s company; a different one only after the "This was a DCC quote…" confirm');

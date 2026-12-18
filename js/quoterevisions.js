@@ -17,13 +17,16 @@
     return s ? s.id : null;
   }
   // stable fingerprint of what the customer receives (the rev label and the draft stamp left out)
+  var _qrHashing = 0;   // r523: belt and braces — a fingerprint never starts another fingerprint
   function qrHash(q){
+    if (_qrHashing) return '';
+    _qrHashing++;
     try {
       var html = buildPrintHTML(Object.assign({}, q, { _noRev: true }), 'client');
       html = html.replace(/<div class="qa-wm"[^>]*>[^<]*<\/div>/g, '');
       var h = 5381; for (var i = 0; i < html.length; i++) { h = ((h << 5) + h + html.charCodeAt(i)) | 0; }
       return 'h' + (h >>> 0).toString(36) + '-' + html.length;
-    } catch(e){ return ''; }
+    } catch(e){ return ''; } finally { _qrHashing--; }
   }
   async function qrLoad(q, force){
     var id = _qid(q); if (!id || typeof _sb === 'undefined' || !_sb) return [];

@@ -769,9 +769,15 @@ function renderWorkOrders() {
     var b=document.getElementById('wo-filters-badge'); if(b){ if(n>0){ b.textContent=n; b.style.display=''; } else { b.style.display='none'; } } })();
 
   // Sort by selected column
+  // r523: Techs sorts by the names on it; Priority by urgency (Urgent → High → Normal → Low), not alphabetically
+  function _woSortVal(w){
+    if (_woSortField === 'techs') return (w.assignedTechs||[]).map(function(t){ return (t && (t.name||t)) || ''; }).join(', ') || '~';
+    if (_woSortField === 'priority') return String({ Urgent:0, High:1, Normal:2, Low:3 }[w.priority] != null ? { Urgent:0, High:1, Normal:2, Low:3 }[w.priority] : 2);
+    return (w[_woSortField]||'').toString();
+  }
   list.sort(function(a,b){
-    var av = (a[_woSortField]||'').toString();
-    var bv = (b[_woSortField]||'').toString();
+    var av = _woSortVal(a);
+    var bv = _woSortVal(b);
     var r = av.localeCompare(bv, undefined, {numeric:true, sensitivity:'base'});
     return _woSortAsc ? r : -r;
   });
@@ -867,9 +873,9 @@ function renderWorkOrders() {
     + _woHdrCell('woNumber','WO #')
     + _woHdrCell('customerName','Customer')
     + _woHdrCell('scheduledDate','Description · Scheduled')
-    + '<span>Techs</span>'
+    + _woHdrCell('techs','Techs')        // r523 (Joe 12/17): every column sorts
     + _woHdrCell('status','Status')
-    + '<span>Priority</span>'
+    + _woHdrCell('priority','Priority')
     + '<span></span>'
     + '</div>';
 
@@ -976,7 +982,7 @@ function _woHdrCell(field,label){
 
 // ── WO List event handlers ─────────────────────────────────────────────────
 var _woSortField = 'woNumber';
-var _woSortAsc = true;
+var _woSortAsc = false;   // r523 (Joe 12/17): newest work order first by default (was oldest first)
 var _woUnscheduledFilter = false;
 var _woShowLegacy = false;   // r243: active list hides imported/old-CRM WOs (legacyStatus) by default
 function woToggleLegacy(on){ _woShowLegacy = !!on; _woPage = 1; renderWorkOrders(); }

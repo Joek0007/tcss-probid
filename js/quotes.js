@@ -51,7 +51,16 @@ function _brandLockFor(prefix, brandVal, why){
   var note=document.getElementById(prefix+'-brand-note');
   if(sel){ sel.value=(brandVal==='DCC')?'DCC':'TCSS'; sel.style.display='none'; }
   var dccOn=!!(DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname);
-  if(!dccOn){ if(row) row.style.display='none'; return; }
+  var chip=document.getElementById(prefix+'-co-chip');   // r523 (Joe 12/17): work order shows it up by its number
+  if(!dccOn){ if(row) row.style.display='none'; if(chip) chip.style.display='none'; return; }
+  if(chip){
+    if(row) row.style.display='none';
+    var _dn=(DB.settings.dccBrand && DB.settings.dccBrand.cname) || 'DCC';
+    chip.textContent = brandVal ? ('Issued under ' + (brandVal==='DCC' ? _dn : 'TCSS')) : 'Issued under: set by the customer';
+    chip.title = why || '';
+    chip.style.display = '';
+    return;
+  }
   if(row) row.style.display='';
   if(locked){
     var dccName=(DB.settings.dccBrand && DB.settings.dccBrand.cname) || 'DCC';
@@ -2755,7 +2764,10 @@ table{font-size:12.5px}
 
   bodyContent = _pbKeepSmallSections(bodyContent);   // r448
   // r464: a quote waiting for internal approval is stamped on every page (preview, and a browser Ctrl+P copy)
-  try { if (typeof qaBlocks === 'function' && qaBlocks(q)) bodyContent = '<div class="qa-wm" style="position:fixed;top:38%;left:-10%;right:-10%;text-align:center;transform:rotate(-28deg);font:900 64px/1.1 Arial,sans-serif;color:rgba(198,40,40,.16);letter-spacing:4px;pointer-events:none;z-index:9999;white-space:nowrap">DRAFT — NOT APPROVED</div>' + bodyContent; } catch(_){}
+  // r523 (measured 12/17): q._noRev = the fingerprint copy (qrHash). The watermark is stripped from it anyway, and asking
+  // qaBlocks here made qaBlocks → qrCurrent → qrHash → buildPrintHTML → qaBlocks … loop ~870 deep until the browser's
+  // stack ran out (about 4 s each time; the Job button paid it 3 times, ~12 s). The fingerprint never asks.
+  try { if (!q._noRev && typeof qaBlocks === 'function' && qaBlocks(q)) bodyContent = '<div class="qa-wm" style="position:fixed;top:38%;left:-10%;right:-10%;text-align:center;transform:rotate(-28deg);font:900 64px/1.1 Arial,sans-serif;color:rgba(198,40,40,.16);letter-spacing:4px;pointer-events:none;z-index:9999;white-space:nowrap">DRAFT — NOT APPROVED</div>' + bodyContent; } catch(_){}
   // Return full document for print, or body content for modal preview
   if (mode === '_bodyonly') return bodyContent;
   return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Proposal ' + escHtml(q.num||'') + ' - ' + escHtml(q.jn||'') + '</title></head><body>' + bodyContent + '</body></html>';
@@ -4326,7 +4338,7 @@ function renderInvoicesPage() {
   var search = ((document.getElementById('invp-search')||{}).value||'').toLowerCase();
   var filter = (document.getElementById('invp-filter')||{}).value||'';
   var today  = getTodayISO();
-  var _key = search+'|'+filter;
+  var _key = search+'|'+filter+'|'+(((document.getElementById('invp-co')||{}).value)||'');
   if (_key !== _invKey) { _invPage = 1; _invKey = _key; }
   // Base = bounded working set; when searching, merge in cloud matches (dedupe by id)
   var base = (DB.invoices||[]).slice();
@@ -4335,6 +4347,13 @@ function renderInvoicesPage() {
     _invCloudRows.forEach(function(i){ if(i&&i.id&&!have[i.id]) base.push(i); });
   }
   var invs = base.filter(function(i){ return i.type!=='recurring' && !(i.num||'').match(/^INV-(RC|MSC)/); }).slice();
+  // r523 (Joe 12/17): company filter — the company the invoice was issued under (no company saved = TCSS, as on the
+  // invoice itself). Applied before the totals, so the cards above show that company's numbers.
+  var _coSel = document.getElementById('invp-co');
+  var _dccOn = !!(DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname);
+  if (_coSel) { _coSel.style.display = _dccOn ? '' : 'none'; if (!_dccOn) _coSel.value = ''; }
+  var _co = _coSel ? _coSel.value : '';
+  if (_co) invs = invs.filter(function(i){ return ((i.brand==='DCC') ? 'DCC' : 'TCSS') === _co; });
 
   // Enrich with overdue status
   invs = invs.map(function(inv){
@@ -4405,7 +4424,8 @@ function renderInvoicesPage() {
 
     return '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr 300px;gap:12px;padding:12px 14px;border-bottom:1px solid #f0f0f0;align-items:center;cursor:pointer" onclick="reprintInvoice(\''+inv.id+'\')" onmouseover="this.style.background=\'#f0f4ff\'" onmouseout="this.style.background=\'\'">'+
       '<div>'+
-        '<div style="font-weight:700;font-size:13px;color:#1565c0">'+escHtml(inv.num||'')+'</div>'+
+        '<div style="font-weight:700;font-size:13px;color:#1565c0">'+escHtml(inv.num||'')+
+          (inv.brand==='DCC' && _dccOn ? ' <span style="background:#f3e5f5;color:#6a1b9a;border-radius:4px;padding:0 5px;font-size:10px;font-weight:700">DCC</span>' : '')+'</div>'+   // r523
         (inv.po?'<div style="font-size:11px;color:#90a4ae">PO: '+escHtml(inv.po)+'</div>':'')+
       '</div>'+
       '<div>'+
@@ -4418,12 +4438,15 @@ function renderInvoicesPage() {
         '<div style="font-weight:700;font-size:14px;color:#0d1b2a">'+fmt(inv.total||0)+'</div>'+
         '<span style="background:'+statusBg+';color:'+statusCol+';border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700">'+statusLbl+'</span>'+
       '</div>'+
+      // r523 (Joe 12/17): every button keeps its own spot. Edit · Print · Record payment · Paid · Void — a button that
+      // doesn't apply leaves an empty space instead of letting the ones to its right slide over, and Unvoid takes
+      // Void's spot. Fixed widths add up to the 300px Actions column (66+38+38+62+80 + 4 gaps of 4px).
       '<div style="display:flex;gap:4px" onclick="event.stopPropagation()">'+
-        (_canEd?'<button class="btn btn-outline btn-sm" onclick="reprintInvoice(\''+inv.id+'\')" title="Edit">✏ Edit</button>':'<button class="btn btn-outline btn-sm" onclick="reprintInvoice(\''+inv.id+'\')" title="View">👁 View</button>')+
-        '<button class="btn btn-outline btn-sm" onclick="printInvoiceDirect(\''+inv.id+'\')" title="Print">🖨</button>'+
-        (_canEd&&!isVoid&&!isPaid?'<button class="btn btn-outline btn-sm" onclick="openRecordPayment(\''+inv.id+'\')" title="Record Payment">💵</button>':'')+
-        (_canEd&&!isVoid&&!isPaid?'<button class="btn btn-primary btn-sm" onclick="markInvoicePaid(\''+inv.id+'\')" title="Mark Fully Paid">✓ Paid</button>':'')+
-        (!_canVoid?'':(isVoid?'<button class="btn btn-outline btn-sm" onclick="unvoidInvoice(\''+inv.id+'\')" title="Restore (un-void)">↩ Unvoid</button>':'<button class="btn btn-danger btn-sm" onclick="voidInvoice(\''+inv.id+'\')" title="Void this invoice">⊘ Void</button>'))+
+        _invSlot(66, _canEd?'<button class="btn btn-outline btn-sm" onclick="reprintInvoice(\''+inv.id+'\')" title="Edit">✏ Edit</button>':'<button class="btn btn-outline btn-sm" onclick="reprintInvoice(\''+inv.id+'\')" title="View">👁 View</button>')+
+        _invSlot(38, '<button class="btn btn-outline btn-sm" onclick="printInvoiceDirect(\''+inv.id+'\')" title="Print">🖨</button>')+
+        _invSlot(38, _canEd&&!isVoid&&!isPaid?'<button class="btn btn-outline btn-sm" onclick="openRecordPayment(\''+inv.id+'\')" title="Record Payment">💵</button>':'')+
+        _invSlot(62, _canEd&&!isVoid&&!isPaid?'<button class="btn btn-primary btn-sm" onclick="markInvoicePaid(\''+inv.id+'\')" title="Mark Fully Paid">✓ Paid</button>':'')+
+        _invSlot(80, !_canVoid?'':(isVoid?'<button class="btn btn-outline btn-sm" onclick="unvoidInvoice(\''+inv.id+'\')" title="Restore (un-void)">↩ Unvoid</button>':'<button class="btn btn-danger btn-sm" onclick="voidInvoice(\''+inv.id+'\')" title="Void this invoice">⊘ Void</button>'))+
       '</div>'+
     '</div>';
   }).join('');
@@ -4722,6 +4745,11 @@ async function voidInvoice(invId) {
   showToast('Invoice '+(inv.num||'')+' voided','info');
 }
 
+// r523: one fixed-width spot in the invoice list's Actions column; empty when its button doesn't apply.
+function _invSlot(w, btn){
+  btn = btn ? btn.replace('class="btn ', 'style="width:100%;padding-left:2px;padding-right:2px;justify-content:center;white-space:nowrap" class="btn ') : '';
+  return '<div style="flex:0 0 '+w+'px;width:'+w+'px;display:flex">'+btn+'</div>';
+}
 function unvoidInvoice(invId) {
   if (typeof _invCan==='function' && !_invCan('invoice.void')) { showToast('You do not have permission to restore voided invoices','error',4000); return; }
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
@@ -4928,6 +4956,9 @@ function updateInvItem(idx, field, val) {
   if (!_invItems[idx]) return;
   _invItems[idx][field] = field==='qty'||field==='unitPrice'||field==='mc' ? parseFloat(val)||0 : val;
   if (field==='unitPrice') _invItems[idx].mc = parseFloat(val)||0;
+  // r522b: a category change can make the "Materials: Itemized | One line" switch (r521) appear or go away — redraw the
+  // rows (a dropdown change, so no typing focus to lose). Measured on staging: the switch stayed hidden until a redraw.
+  if (field==='cat' && typeof renderInvItemsEditor==='function') { renderInvItemsEditor(); refreshInvTotals(); return; }
   // Update just this row's line total display without re-rendering (preserves focus)
   var lineTotals = document.querySelectorAll('#inv-items-rows .inv-line-total');
   if (lineTotals[idx]) {

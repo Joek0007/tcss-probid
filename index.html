@@ -1628,6 +1628,11 @@ textarea.form-control{resize:vertical;min-height:60px}
 .page-settings-btn:hover{background:#1565c0;color:#fff}
 body.role-helper-tech .page-settings-btn{display:none!important}
 body.role-lead-tech .page-settings-btn{display:none!important}
+/* r523 (Joe 12/17): quotes list headings look clickable */
+th.q-sortable{cursor:pointer;user-select:none;white-space:nowrap}
+th.q-sortable:hover{color:#1565c0;background:#eef4fb}
+th.q-sortable .q-ind{display:inline-block;font-size:13px;font-weight:700;color:#1565c0;margin-left:4px;line-height:1}
+th.q-sortable.active{color:#1565c0;background:#eef4fb}
 </style>
 </head>
 <body>
@@ -2819,21 +2824,32 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <option value="margin-desc">Highest Margin</option>
         <option value="followup">Follow-Up Due</option>
         <option value="age-desc">Aging (Oldest First)</option>
+        <!-- r523: sorts reached by clicking a column heading (kept out of the dropdown) -->
+        <option value="customer-desc" hidden>Customer Z–A</option>
+        <option value="job-asc" hidden>Job Name A–Z</option>
+        <option value="job-desc" hidden>Job Name Z–A</option>
+        <option value="env-asc" hidden>Environment A–Z</option>
+        <option value="env-desc" hidden>Environment Z–A</option>
+        <option value="margin-asc" hidden>Lowest Margin</option>
+        <option value="status-asc" hidden>Status A–Z</option>
+        <option value="status-desc" hidden>Status Z–A</option>
+        <option value="age-asc" hidden>Aging (Newest First)</option>
       </select>
       <button class="btn btn-ghost btn-sm" onclick="saveQuoteSortDefault()" title="Save this sort as your default view">⭐ Save Default</button>
       <button class="btn btn-ghost btn-sm" data-action="refreshQuotes">↻ Refresh</button>
       <button class="btn btn-ghost btn-sm" onclick="cleanupEmptyDraftQuotes()" title="Remove empty $0 draft quotes that have no line items (one-time cleanup of legacy auto-save stubs)">🧹 Clean Up Empty Drafts</button>
     </div>
     <table><thead><tr>
-      <th onclick="setSortQuotes(document.getElementById('q-sort').value==='num-desc'?'num-asc':'num-desc')" style="cursor:pointer" title="Sort by quote number"># <span id="qsort-num-desc"></span><span id="qsort-num-asc"></span></th>
-      <th onclick="setSortQuotes('customer')" style="cursor:pointer" title="Sort by customer">Customer <span id="qsort-customer"></span></th>
-      <th>Job Name</th>
-      <th>Environment</th>
-      <th onclick="setSortQuotes('total-desc')" style="cursor:pointer" title="Sort by value">Total <span id="qsort-total-desc"></span></th>
-      <th onclick="setSortQuotes('margin-desc')" style="cursor:pointer" title="Sort by margin">Margin <span id="qsort-margin-desc"></span></th>
-      <th>Status</th>
-      <th onclick="setSortQuotes(document.getElementById('q-sort').value==='age-desc'?'age-asc':'age-desc')" style="cursor:pointer" title="Sort by age (oldest first)">Age <span id="qsort-age-desc"></span></th>
-      <th onclick="setSortQuotes('date-desc')" style="cursor:pointer" title="Sort by date">Date <span id="qsort-date-desc"></span></th>
+      <!-- r523 (Joe 12/17): every column sorts, and every heading shows ⇅ so you can tell it's clickable -->
+      <th class="q-sortable" onclick="qColSort('num')" title="Sort by quote number — click again to flip"># <span class="q-ind" id="qind-num">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('customer')" title="Sort by customer — click again to flip">Customer <span class="q-ind" id="qind-customer">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('job')" title="Sort by job name — click again to flip">Job Name <span class="q-ind" id="qind-job">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('env')" title="Sort by environment — click again to flip">Environment <span class="q-ind" id="qind-env">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('total')" title="Sort by value — click again to flip">Total <span class="q-ind" id="qind-total">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('margin')" title="Sort by margin — click again to flip">Margin <span class="q-ind" id="qind-margin">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('status')" title="Sort by status — click again to flip">Status <span class="q-ind" id="qind-status">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('age')" title="Sort by age — click again to flip">Age <span class="q-ind" id="qind-age">⇅</span></th>
+      <th class="q-sortable" onclick="qColSort('date')" title="Sort by date — click again to flip">Date <span class="q-ind" id="qind-date">⇅</span></th>
       <th>Actions</th>
     </tr></thead>
     <tbody id="quotes-tbl"></tbody></table>
@@ -2903,6 +2919,12 @@ body.role-lead-tech .page-settings-btn{display:none!important}
         <option value="paid">Paid</option>
         <option value="overdue">Overdue</option>
       </select>
+      <!-- r523 (Joe 12/17): filter by the company the invoice was issued under; shown only when a second company is set up -->
+      <select id="invp-co" style="width:auto;display:none;border:1px solid #e1bee7;background:#f7f0fa;color:#6a1b9a;font-weight:700" onchange="renderInvoicesPage()">
+        <option value="">All companies</option>
+        <option value="TCSS">TCSS</option>
+        <option value="DCC">DCC</option>
+      </select>
     </div>
     <div id="invp-list"></div>
   </div>
@@ -2924,7 +2946,7 @@ body.role-lead-tech .page-settings-btn{display:none!important}
        the active sort column is a filled blue chip with its direction arrow. Non-sortable headers stay plain. */
     #wo-list-body .wo-sort-hdr{display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:4px 9px;border-radius:7px;background:#fff;color:#51607a;border:1px solid #d3deea;box-shadow:0 1px 1px rgba(16,32,55,.05);transition:background .12s,border-color .12s,color .12s;user-select:none;letter-spacing:.3px}
     #wo-list-body .wo-sort-hdr:hover{background:#eef5ff;border-color:#9ec0ea;color:#1565c0}
-    #wo-list-body .wo-sort-hdr .sort-ind{font-size:10px;color:#9aa7b8;font-weight:700;line-height:1}
+    #wo-list-body .wo-sort-hdr .sort-ind{font-size:13px;color:#1565c0;font-weight:700;line-height:1}   /* r523 (Joe 12/17): was 10px light grey — too faint to notice */
     #wo-list-body .wo-sort-hdr:hover .sort-ind{color:#1565c0}
     #wo-list-body .wo-sort-hdr.active{background:#1565c0;border-color:#1565c0;color:#fff;box-shadow:0 1px 3px rgba(21,101,192,.32)}
     #wo-list-body .wo-sort-hdr.active .sort-ind{color:#fff}
@@ -7203,6 +7225,8 @@ body.role-lead-tech .page-settings-btn{display:none!important}
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <h3 id="wo-modal-title">Work Order</h3>
         <span id="wo-modal-num" style="font-size:13px;color:#90a4ae;font-weight:700"></span>
+        <!-- r523 (Joe 12/17): the company this work order is issued under sits up by the number; the reason shows on hover -->
+        <span id="wo-co-chip" style="display:none;margin-left:8px;background:#f3e5f5;color:#6a1b9a;border:1px solid #e1bee7;border-radius:12px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap"></span>
         <span id="wo-urgent-badge" style="display:none;background:#c62828;color:#fff;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:800">🚨 URGENT</span>
       </div>
       <div style="display:flex;gap:8px">
@@ -8280,11 +8304,11 @@ body.role-lead-tech .page-settings-btn{display:none!important}
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r515"></script>
-<script src="js/quotes.js?v=r522"></script>
+<script src="js/quotes.js?v=r523"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r499"></script>
 <script src="js/attention.js?v=r503"></script>
-<script src="js/quoterevisions.js?v=r479"></script>
+<script src="js/quoterevisions.js?v=r523"></script>
 <script src="js/sites.js?v=r443"></script>
 <script src="js/leads.js?v=r515"></script>
 <script src="js/techleads.js?v=r399"></script>
@@ -8298,21 +8322,21 @@ body.role-lead-tech .page-settings-btn{display:none!important}
 <script src="js/tools.js?v=r493"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
 <script src="js/field.js?v=r516"></script>
-<script src="js/crm.js?v=r522"></script>
+<script src="js/crm.js?v=r523"></script>
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r522"></script>
 <script src="js/permissions.js?v=20260919ix"></script>
-<script src="js/worktracking.js?v=r514"></script>
+<script src="js/worktracking.js?v=r523"></script>
 <script src="js/payroll.js?v=r506"></script>
 <script src="js/calendar.js?v=r501"></script>
-<script src="js/workorders.js?v=r522"></script>
+<script src="js/workorders.js?v=r523"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r515"></script>
 <script src="js/rfq.js?v=r497"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r492"></script>
-<script src="js/reports.js?v=r489"></script>
+<script src="js/reports.js?v=r523"></script>
 <script src="js/expenses.js?v=r492"></script>
 <script src="js/perdiem.js?v=r501"></script>
 <script src="js/notifrules.js?v=r506"></script>
@@ -9394,7 +9418,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r522';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r523';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

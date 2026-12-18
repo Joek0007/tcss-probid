@@ -652,6 +652,16 @@ function saveQuoteSortDefault() {
   showToast('Default sort saved: '+( sortLabels[sortVal]||sortVal),'success');
 }
 
+// r523 (Joe 12/17): each column heading sorts; clicking the active one flips it. [first click, second click]
+var Q_COL_SORTS = { num:['num-desc','num-asc'], customer:['customer','customer-desc'], job:['job-asc','job-desc'],
+  env:['env-asc','env-desc'], total:['total-desc','total-asc'], margin:['margin-desc','margin-asc'],
+  status:['status-asc','status-desc'], age:['age-desc','age-asc'], date:['date-desc','date-asc'] };
+function qColSort(col) {
+  var pair = Q_COL_SORTS[col]; if (!pair) return;
+  var cur = (document.getElementById('q-sort')||{}).value;
+  setSortQuotes(cur === pair[0] ? pair[1] : pair[0]);
+}
+window.qColSort = qColSort;
 function setSortQuotes(sortVal) {
   var sel = document.getElementById('q-sort');
   if (sel) sel.value = sortVal;
@@ -694,6 +704,17 @@ function renderQuotes() {
       list.sort(function(a,b){ return (a.total||0)-(b.total||0); }); break;
     case 'customer':
       list.sort(function(a,b){ return (a.cn||'').localeCompare(b.cn||''); }); break;
+    case 'customer-desc':
+      list.sort(function(a,b){ return (b.cn||'').localeCompare(a.cn||''); }); break;
+    case 'job-asc': case 'job-desc':
+      list.sort(function(a,b){ var r=(a.jn||'').localeCompare(b.jn||'',undefined,{numeric:true,sensitivity:'base'}); return sort==='job-asc'?r:-r; }); break;
+    case 'env-asc': case 'env-desc':
+      list.sort(function(a,b){ function L(q){ return q.envLabel || (ENV_PRESETS[q.env] ? ENV_PRESETS[q.env].label : q.env || ''); }
+        var r=L(a).localeCompare(L(b),undefined,{sensitivity:'base'}); return sort==='env-asc'?r:-r; }); break;
+    case 'status-asc': case 'status-desc':
+      list.sort(function(a,b){ var r=(a.status||'draft').localeCompare(b.status||'draft',undefined,{sensitivity:'base'}); return sort==='status-asc'?r:-r; }); break;
+    case 'margin-asc':
+      list.sort(function(a,b){ return (a.achievedMargin||0)-(b.achievedMargin||0); }); break;
     case 'margin-desc':
       list.sort(function(a,b){ return (b.achievedMargin||0)-(a.achievedMargin||0); }); break;
     case 'followup':
@@ -707,9 +728,13 @@ function renderQuotes() {
   }
 
   // Update column header sort indicators
-  ['num-desc','num-asc','customer','total-desc','margin-desc','date-desc','age-desc'].forEach(function(k){
-    var el=document.getElementById('qsort-'+k);
-    if(el) el.textContent=sort===k?'▲':sort==='num-asc'&&k==='num-asc'?'▲':'';
+  // r523: every heading shows ⇅; the active one shows ▲ (A→Z / low→high / oldest first) or ▼ (the reverse) and turns blue
+  Object.keys(Q_COL_SORTS).forEach(function(col){
+    var el=document.getElementById('qind-'+col); if(!el) return;
+    var pair=Q_COL_SORTS[col], hit = (sort===pair[0] || sort===pair[1]);
+    var on = hit ? ((/-asc$/.test(sort) || sort==='customer') ? '▲' : '▼') : '';
+    el.textContent = on || '⇅';
+    if (el.parentNode && el.parentNode.classList) el.parentNode.classList.toggle('active', !!on);
   });
 
   const tbody = document.getElementById('quotes-tbl');

@@ -53,6 +53,7 @@ ctx.__o2 = JSON.parse(JSON.stringify(one));
 ok(vm.runInContext('_invSplitMaterials(__o2)', ctx).length === 4, 'still works after a save/reopen (the items are stored inside the line)');
 ctx.__one1 = [items[0], items[1]];
 ok(vm.runInContext('_invCombineMaterials(__one1)', ctx).length === 2, 'a single material line is left alone');
+ok(/if \(field==='cat' && typeof renderInvItemsEditor==='function'\) \{ renderInvItemsEditor\(\); refreshInvTotals\(\); return; \}/.test(grab(Q,'updateInvItem')), 'r523: changing a line to Material redraws the rows, so the switch shows at once (measured on staging: it stayed hidden)');
 ok(/_invMaterialsControl\(\) \+ _invPartsMarkupControl\(\) \+ _itemRows/.test(Q) && /onclick="invMaterialsMode\(\\'itemized\\'\)"/.test(Q) && /onclick="invMaterialsMode\(\\'one\\'\)"/.test(Q), 'invoice editor shows the Itemized / One line switch');
 
 // Work order → invoice: asked at creation, and no "Parts:" list in the notes
@@ -60,4 +61,29 @@ const cw = grab(W, 'createWOInvoice', 'async function ');
 ok(/billableParts\.length >= 2/.test(cw) && /okLabel:'One "Materials" line', cancelLabel:'List each part'/.test(cw) && /if \(_oneLine\) inv\.items = _invCombineMaterials\(inv\.items\)/.test(cw), 'Create Invoice asks: one "Materials" line or list each part (2+ parts); closing it keeps them itemized');
 ok(!/'Parts: '\+parts\.map/.test(cw), 'the invoice notes no longer list "Parts: …"');
 
+// r523 (Joe 12/17): invoice list buttons keep their spots — Edit · Print · Record payment · Paid · Void/Unvoid
+const L = grab(Q, 'renderInvoicesPage');
+const slots = (L.match(/_invSlot\((\d+),/g) || []).map(x => +x.match(/\d+/)[0]);
+ok(slots.join(',') === '66,38,38,62,80' && slots.reduce((a,b)=>a+b,0) + 4*4 === 300 && /300px;gap:12px;padding:12px 14px/.test(L),
+  'invoice list: 5 fixed spots that fill the 300px Actions column');
+ok(/_invSlot\(80, !_canVoid\?'':\(isVoid\?'<button class="btn btn-outline btn-sm" onclick="unvoidInvoice/.test(L) && /return '<div style="flex:0 0 '\+w\+'px;width:'\+w\+'px;display:flex">'\+btn\+'<\/div>';/.test(grab(Q,'_invSlot')),
+  'a missing button leaves its spot empty (Void never slides left); Unvoid sits in Void\'s spot');
+// r523: the Job button took ~12 s (measured on live) — the fingerprint looped through the approval check
+const QR = fs.readFileSync(path.join(__dirname, '..', 'js', 'quoterevisions.js'), 'utf8');
+const WT = fs.readFileSync(path.join(__dirname, '..', 'js', 'worktracking.js'), 'utf8');
+ok(/if \(!q\._noRev && typeof qaBlocks === 'function' && qaBlocks\(q\)\)/.test(Q) && /if \(_qrHashing\) return '';[\s\S]*?finally \{ _qrHashing--; \}/.test(QR),
+  'the proposal fingerprint never asks the approval check (no loop); a fingerprint never starts another');
+ok(/if \(_ctjOpening\) return;/.test(WT) && /showToast\('Checking the quote…', 'info'\)/.test(WT) && /finally \{ _ctjOpening = false; \}/.test(WT),
+  'Job button: shows "Checking the quote…" at once and ignores extra clicks while it checks');
+// r523 (Joe 12/17): every quotes column sorts, and every heading shows it can be clicked
+const RP = fs.readFileSync(path.join(__dirname, '..', 'js', 'reports.js'), 'utf8');
+const HT = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const cols = ['num','customer','job','env','total','margin','status','age','date'];
+ok(cols.every(c => new RegExp(`onclick="qColSort\\('${c}'\\)"[^>]*>[^<]*<span class="q-ind" id="qind-${c}">⇅</span>`).test(HT)), 'quotes list: all 9 columns (not Actions) are clickable and show ⇅');
+const sortKeys = (RP.match(/Q_COL_SORTS = \{[\s\S]*?\};/)[0].match(/'[a-z-]+'/g) || []).map(x => x.slice(1,-1));
+ok(sortKeys.every(k => new RegExp(`<option value="${k}"`).test(HT)) && sortKeys.every(k => k==='num-desc' || new RegExp(`case '${k}'`).test(RP)),
+  'every column sort has a sort rule and a dropdown value (so the heading click sticks)');
+const WOJ = fs.readFileSync(path.join(__dirname, '..', 'js', 'workorders.js'), 'utf8');
+ok(/_woHdrCell\('techs','Techs'\)/.test(WOJ) && /_woHdrCell\('priority','Priority'\)/.test(WOJ) && /\{ Urgent:0, High:1, Normal:2, Low:3 \}/.test(WOJ),
+  'work orders list: Techs and Priority sort too (priority by urgency)');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

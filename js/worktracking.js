@@ -9750,13 +9750,21 @@ function isFollowupOverdue(q) {
 // =============================================
 // V6 PHASE 2: CONVERT QUOTE TO JOB (upgraded in CRM module)
 // =============================================
+var _ctjOpening = false;
 async function openConvertToJob(qid) {
   if (typeof hasPermission==='function' && !hasPermission('quote.convert')) { showToast('You do not have permission to convert quotes to jobs','error'); return; }
-  // r469: turning a quote into a job marks it Won — a way out of ProBid like sending it, so it passes the same approval gate
-  var _cq = (DB.quotes||[]).find(function(x){ return x.id == qid; });
-  if (_cq && typeof qaGateOut === 'function' && !(await qaGateOut(_cq, 'status'))) return;
-  prepareConvertModal(qid);
-  openModal('modal-convert-job');
+  // r523 (Joe 12/17): people click Job again and again when nothing seems to happen — extra clicks are ignored while the
+  // first one is still checking, and a "Checking…" note shows at once.
+  if (_ctjOpening) return;
+  _ctjOpening = true;
+  try {
+    if (typeof showToast === 'function') showToast('Checking the quote…', 'info');
+    // r469: turning a quote into a job marks it Won — a way out of ProBid like sending it, so it passes the same approval gate
+    var _cq = (DB.quotes||[]).find(function(x){ return x.id == qid; });
+    if (_cq && typeof qaGateOut === 'function' && !(await qaGateOut(_cq, 'status'))) return;
+    prepareConvertModal(qid);
+    openModal('modal-convert-job');
+  } finally { _ctjOpening = false; }
 }
 
 // confirmConvertJob is defined in CRM MODULE above
