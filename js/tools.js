@@ -230,7 +230,7 @@ function _renderToolsInner() {
 
   // Sortable column headers (lsHdr/lsApply). Status & Assigned are derived from the
   // active checkout, so decorate each tool with a sortable key before applying the sort.
-  var _coByTool = {}; checkouts.forEach(function(c){ if(!c.returnedAt && !c.isGroupSplit && c.status!=='verified') _coByTool[c.toolId]=c; });
+  var _coByTool = {}; checkouts.forEach(function(c){ if((!c.returnedAt || c.status==='pending_verify') && !c.isGroupSplit && c.status!=='verified') _coByTool[c.toolId]=c; });   // r533
   tools.forEach(function(t){
     var co=_coByTool[t.id];
     t._ssort = co ? (co.status==='pending_verify'?'2 pending':(co.pendingTransfer?'3 transfer':'1 out')) : '0 available';
@@ -256,14 +256,14 @@ function _renderToolsInner() {
   if (!tools.length) { tbl.innerHTML='<tr><td colspan="8" class="empty-state"><p>No tools yet. Click + Add Tool to get started.</p></td></tr>'; return; }
 
   tbl.innerHTML = tools.map(function(t){
-    var co = checkouts.find(function(c){ return c.toolId===t.id && !c.returnedAt && !c.isGroupSplit; });
+    var co = checkouts.find(function(c){ return c.toolId===t.id && (!c.returnedAt || c.status==='pending_verify') && !c.isGroupSplit && c.status!=='verified'; });   // r533: waiting for check-in is not Available
     var isPV = co && co.status === 'pending_verify';
     var isOut = co && !isPV;
 
     // Status badge
     var isPendingTr = isOut && co.pendingTransfer;
     var statusBadge = isPV
-      ? '<span class="ts-badge" style="background:#f9a825;color:#333">⏳ Pending Verify</span>'
+      ? '<span class="ts-badge" style="background:#f9a825;color:#333">⏳ Waiting for check-in</span>'
       : isPendingTr
         ? '<span class="ts-badge" style="background:#ede7f6;color:#5e35b1">⏳ Transfer pending → '+escHtml(co.pendingTransfer.to||'')+'</span>'
         : isOut
@@ -362,7 +362,7 @@ function switchToolTab(tab) {
 // r532: where the main tool of an accessories-only record is NOW (was the name saved at hand-off time, stale once it came back).
 function _toolMainWhere(c){
   var pid = c.splitFromToolId || c.toolId;
-  var main = (DB.toolCheckouts||[]).find(function(x){ return x.toolId===pid && !x.isGroupSplit && !x.returnedAt && x.status!=='verified'; });
+  var main = (DB.toolCheckouts||[]).find(function(x){ return x.toolId===pid && !x.isGroupSplit && (!x.returnedAt || x.status==='pending_verify') && x.status!=='verified'; });   // r533
   if (!main) return 'the tool is back at the shop';
   return main.status === 'pending_verify' ? 'the tool is waiting for check-in' : 'tool with '+(main.toName||'another tech');
 }
@@ -867,6 +867,28 @@ async function saveCheckoutModal(toolId, modalId) {
   showToast((tool.tag||tool.name)+' checked out to '+toName.trim(),'success');
 }
 
+// r533: one thumbnail for tool/part rows in the hand-off and return windows (same look as the accept window).
+function _toolPieceThumb(photoUrl, label, isTool) {
+  var n = isTool ? 34 : 30;
+  if (photoUrl && typeof photoThumb==='function') return photoThumb(photoUrl, label, n, 'border-radius:7px;flex-shrink:0');
+  return '<span style="width:'+n+'px;height:'+n+'px;background:'+(isTool?'#e3eaf6':'#eef0f5')+';border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-size:'+(isTool?18:15)+'px;flex-shrink:0">'+(isTool?'🔧':'📦')+'</span>';
+}
+// r533: what this return brings back — the tool + its included parts, or only the parts for a parts-only record.
+function _toolReturnPiecesHtml(tool, co) {
+  var groups = (tool&&tool.linkedGroups)||[];
+  var parts = (co.groupsIncluded||[]).filter(function(g){ return g.included; });
+  var rows = [];
+  if (!co.isGroupSplit) rows.push('<div style="display:flex;align-items:center;gap:10px;padding:7px 12px">'+_toolPieceThumb(tool&&tool.photoUrl,(tool&&tool.name)||'',true)+'<span style="flex:1;font-size:13px;font-weight:700">'+escHtml((tool&&tool.name)||'Tool')+'</span></div>');
+  parts.forEach(function(g){
+    var tg = groups.find(function(x){ return x.id===g.groupId; })||{};
+    rows.push('<div style="display:flex;align-items:center;gap:10px;padding:7px 12px;border-top:1px solid #f2f4f8">'+_toolPieceThumb(tg.photoUrl,g.label,false)+'<span style="flex:1;font-size:13px">'+escHtml(g.label)+'</span>'+
+      (g.mode==='required'?'<span style="background:#c62828;color:#fff;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:700">REQUIRED</span>':'<span style="background:#e8820c;color:#fff;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:700">OPTIONAL</span>')+'</div>');
+  });
+  if (rows.length < 2 && !co.isGroupSplit) return '';   // a plain tool with no parts — the header already says it
+  return '<div style="font-size:11px;color:#607d8b;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin:2px 0 6px">Bring back all '+rows.length+' item'+(rows.length===1?'':'s')+'</div>'+
+    '<div style="border:1px solid #e6e9ef;border-radius:10px;overflow:hidden;margin-bottom:14px;max-height:200px;overflow-y:auto">'+rows.join('')+'</div>';
+}
+
 function checkinTool(checkoutId) {
   var co=(DB.toolCheckouts||[]).find(function(c){return c.id==checkoutId}); if(!co) return;
   if (!_toolCanActOn(co)) { showToast('Only '+(co.toName||'the person holding it')+' or the office can return this tool.','error',4500); return; }   // r532
@@ -894,6 +916,7 @@ function checkinTool(checkoutId) {
           '<span class="asset-tag-badge">'+escHtml(toolTag)+'</span>'+
           ' <span style="font-size:12px;color:#546e7a">Currently assigned to '+escHtml(co.toName||'')+'.</span>'+
         '</div>'+
+        _toolReturnPiecesHtml(tool, co)+   // r533: show every piece being returned, with its photo
         '<div style="display:grid;grid-template-columns:'+((_canVerify&&_showLater)?'1fr 1fr':'1fr')+';gap:10px;margin-bottom:14px">'+
           (_canVerify ?
           '<div id="ret-opt-now" onclick="selectReturnOpt(\'now\')" style="border:2px solid #1565c0;background:#e3f2fd;border-radius:10px;padding:14px;cursor:pointer">'+
@@ -1094,6 +1117,7 @@ function openTransferModal(toolId) {
         var req = g.mode === 'required';
         return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0">'+
           '<input type="checkbox" id="trg-'+escHtml(g.groupId)+'"'+(req?' checked disabled':' checked')+' style="width:15px;height:15px">'+
+          _toolPieceThumb(((tool.linkedGroups||[]).find(function(x){return x.id===g.groupId;})||{}).photoUrl, g.label, false)+   // r533: photo
           '<span style="font-weight:600;font-size:13px;flex:1">'+escHtml(g.label)+'</span>'+
           (req?'<span style="background:#c62828;color:#fff;border-radius:6px;padding:1px 6px;font-size:10px">REQUIRED</span>':
                '<span style="background:#e65100;color:#fff;border-radius:6px;padding:1px 6px;font-size:10px">OPTIONAL</span>')+
@@ -1118,11 +1142,11 @@ function openTransferModal(toolId) {
       '<div class="modal-head"><h3>Hand Off Tool</h3>'+
         '<button class="close-btn" onclick="document.getElementById(\''+modalId+'\').remove()">×</button></div>'+
       '<div class="modal-body">'+
-        '<div style="background:#f8f9fa;border-radius:8px;padding:12px;margin-bottom:14px">'+
+        '<div style="background:#f8f9fa;border-radius:8px;padding:12px;margin-bottom:14px;display:flex;gap:10px;align-items:center">'+_toolPieceThumb(tool.photoUrl,tool.name,true)+'<div>'+   // r533: photo
           '<div style="font-weight:800">'+escHtml(tool.name)+'</div>'+
           '<span class="asset-tag-badge">'+escHtml(tool.tag||'Untagged')+'</span>'+
           ' <span style="font-size:12px;color:#546e7a">Currently with: '+escHtml(co.toName||'')+'</span>'+
-        '</div>'+
+        '</div></div>'+
         (cfg.transferRequireAccept?'<div style="font-size:12px;color:#607d8b;margin-bottom:8px">The receiver gets a notification and must <strong>accept</strong> it on their own device before responsibility moves. Until then, <strong>'+escHtml(co.toName||'')+'</strong> stays responsible.</div>':'')+
         '<label>Hand Off To *</label>'+
         '<input id="tr-to" list="tr-team" placeholder="Receiving technician">'+
