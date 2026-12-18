@@ -1301,7 +1301,7 @@ function _woBillRead(){
 window.woBillToggle = woBillToggle; window._woBillLoad = _woBillLoad; window._woBillRead = _woBillRead; window._woBillRefresh = _woBillRefresh;
 
 function openNewWorkOrder() {
-  window._woPendingTeam = [];   // r528: techs picked before the first Save (kept until the WO is saved)
+  window._woPendingTeam = []; window._woOpenedStamp = '';   // r529: a new WO has no saved record to compare   // r528: techs picked before the first Save (kept until the WO is saved)
   if (window._woRtfFullId) woRtfCollapse();   // r443
   var _nl = document.getElementById('wo-notes-list'); if (_nl) _nl.innerHTML = '<div style="font-size:12px;color:#90a4ae">Notes can be added once the work order is saved (or type one now — it goes in with the first Save).</div>';   // r447
   _woCurrentId = null;
@@ -1382,7 +1382,6 @@ function openNewWorkOrder() {
 
   // Apply WO permission gating (shared with the existing-WO open path).
   _applyWOPermissions();
-  window._woOpenedStamp = _woRecStamp(wo);   // r528: what this window shows, to redraw it if a download changes the record
   switchWOTab(_woOpensOnFieldLog()?'fieldlog':'labor');   // r443: techs + lead techs land on the Field Log
   setTimeout(function(){var cp=document.getElementById('wo-change-orders-panel');if(cp){var woId=_woCurrentId;cp.innerHTML=renderWOChangeOrders(woId);var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;});if(wo&&wo.parentWoId&&wo.isChangeOrder){var par=(DB.workOrders||[]).find(function(w){return w.id===wo.parentWoId;});if(par)_renderParentWOBanner(par);}}},200);
   // New WO: Customer is the path; internal-fleet is collapsed behind its toggle.
@@ -1654,6 +1653,7 @@ function openWorkOrder(id) {
   // r54: a closed WO opens view-only (with a Re-open for wo.reopen holders).
   if (typeof _applyWOLockUI==='function') _applyWOLockUI(wo);
 
+  window._woOpenedStamp = _woRecStamp(wo);   // r528/r529: what this window shows, to redraw it if a download changes the record
   switchWOTab(_woOpensOnFieldLog()?'fieldlog':'labor');   // r443: techs + lead techs land on the Field Log
   setTimeout(function(){var cp=document.getElementById('wo-change-orders-panel');if(cp){var woId=_woCurrentId;cp.innerHTML=renderWOChangeOrders(woId);var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;});if(wo&&wo.parentWoId&&wo.isChangeOrder){var par=(DB.workOrders||[]).find(function(w){return w.id===wo.parentWoId;});if(par)_renderParentWOBanner(par);}}},200);
   openModal('modal-work-order');

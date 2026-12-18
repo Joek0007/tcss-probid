@@ -30,6 +30,10 @@ ok(/window\._dupQuoteBusy = true;/.test(Q) && /showToast\('Copying ' \+/.test(Q)
 ok(/escHtml\(j\.woNumber\|\|j\.num\|\|''\)/.test(PO) && /_getActiveWOsAsJobs\(\)/.test(PO), 'PO job list shows WO numbers, open/new work orders only');
 // B. Receive All on a job PO → to the job
 ok(/rl\.toWO=_toJob\?remaining:0; rl\.toStock=_toJob\?0:remaining;/.test(INV), 'Receive All on a job-linked PO puts the parts on the job');
+// r529: the stamp line belongs in openWorkOrder — r528 put it in openNewWorkOrder (no \`wo\` there → New Work Order threw)
+const _fnBody = (name) => { const a = WO.indexOf('function ' + name + '('); const b = WO.indexOf('\nfunction ', a + 10); return WO.slice(a, b); };
+ok(!/_woRecStamp\(wo\)/.test(_fnBody('openNewWorkOrder')), 'New Work Order does not touch an undefined wo (r528 crash)');
+ok(/window\._woOpenedStamp = _woRecStamp\(wo\);/.test(_fnBody('openWorkOrder')), 'opening an existing WO records what it shows');
 const sql = path.join(__dirname, '..', 'migrations', 'r528-parts-needed-alert-to-office.sql');
 if (fs.existsSync(sql)) { const S = fs.readFileSync(sql, 'utf8');
   ok(/'Open -- Part\(s\) Needed'/.test(S) && /"bell":1,"email":1/.test(S) && !/sms/.test(S), 'sql: Parts Needed → office, bell + email, no text'); }
