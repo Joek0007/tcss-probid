@@ -341,7 +341,7 @@ async function sendInvoiceConfirmed() {
       var _allTo = toList.concat(ccList).join(', ');
       showToast('✅ Invoice emailed to '+_allTo+' with PDF attachment','success',5000);
       var inv2 = (DB.invoices||[]).find(function(i){ return i.num===invNum; });
-      if (inv2) { inv2.emailedTo=_allTo; inv2.emailedAt=new Date().toISOString(); saveDB(); }
+      if (inv2) { inv2.emailedTo=_allTo; inv2.emailedAt=new Date().toISOString(); if (typeof _invMarkWOSent==='function') _invMarkWOSent(inv2); saveDB(); }   // r539
       closeEmailInvoiceModal();
       setTimeout(function(){ if(typeof loadEmailEvents==='function') loadEmailEvents(true); }, 4000);
     } else {
@@ -4280,14 +4280,18 @@ async function copyPortalLink(id) {
 
   var baseUrl = window.location.origin + window.location.pathname.replace('index.html','').replace(/\/$/, '');
   var portalUrl = baseUrl + '/portal.html?token=' + q.approvalToken;
+  // r539 (Story 6): a link made on staging opens staging (the portal defaults to production).
+  if (typeof PROBID_ENV !== 'undefined' && PROBID_ENV === 'staging') portalUrl += '&env=staging';
 
   // Send the approval link by opening the user's email client pre-composed; clipboard is the last
   // resort when there's no email on file. (Direct Mailgun send is the main proposal Email flow;
   // this quick action just composes the link.)
   var toEmail = _quoteRecipientEmail(q);
   var toName  = q.contactName || q.cn || '';
-  var cname   = (DB.settings && DB.settings.cname) || 'TCSS';
-  var cabbr   = ((DB.settings && DB.settings.cabbr) || '').trim();
+  // r539 (Story 6): the email names the QUOTE's letterhead company (a DCC quote said "from ( TCSS ) -- Total Communications…").
+  var _lh     = (typeof _brandFor === 'function') ? _brandFor(q) : (DB.settings || {});
+  var cname   = (_lh && _lh.cname) || (DB.settings && DB.settings.cname) || '';
+  var cabbr   = ((_lh && _lh.cabbr) || '').trim();
   var sender  = (typeof _currentUser!=='undefined' && _currentUser && _currentUser.full_name) || cabbr || cname;   // r411: the person sending it
   // Subject: "Review & approve your proposal Q-#### from ( TCSS ) -- Full Company Name"
   // (the ( abbr ) -- prefix is only added when a short name / abbreviation is set)
@@ -4647,6 +4651,22 @@ function previewInvoice() {
 // sentAt, emailedAt, rcId, historical …) and always set status 'sent' — a plain Save turned a draft into 'sent', and
 // printing a paid or void invoice flipped it back to 'sent'. Now: the saved copy keeps every field it had, the form's
 // fields win; Save never changes the status (a new invoice starts as 'draft'); Print moves only a draft (or new) to 'sent'.
+// r539 (Story 6): a work order is marked "Invoice Sent" when its invoice actually goes out (printed or emailed),
+// never when a draft is made or saved — a draft made early hid a not-yet-worked job from its techs (closed status).
+// Only moves an OPEN work order (a job already billed/closed keeps its status).
+function _invMarkWOSent(inv, job) {
+  try {
+    if (!inv || typeof setWOStatus !== 'function') return;
+    var woId = inv.woId || (job && job._isWO && job.id) || inv.jobId;
+    var wo = woId && (DB.workOrders||[]).find(function(w){ return w.id === woId; });
+    if (!wo) return;
+    var def = (typeof _getWOStatusDef === 'function') ? _getWOStatusDef(wo.status||'') : null;
+    if (def && def.open === false) return;
+    setWOStatus(wo, 'Invoiced');
+    wo.invoiceId = wo.invoiceId || inv.id; wo.invoiceNum = wo.invoiceNum || inv.num;
+    if (job && job._isWO) job.status = wo.status;
+  } catch(e){}
+}
 function _invStatusAfter(prevStatus, mode) {
   var p = prevStatus || 'draft';
   return (p === 'draft' && mode === 'print') ? 'sent' : p;
@@ -4685,13 +4705,12 @@ async function _invSaveFromEditor(mode) {
     invData.status = _invStatusAfter('draft', mode);   // r407: Save → draft, Print → sent (as before)
     DB.invoices.push(invData);
     if (job.id) {
-      if (job._isWO && typeof setWOStatus==='function') {
-        var _invWO=(DB.workOrders||[]).find(function(w){return w.id===job.id;});
-        if (_invWO) { setWOStatus(_invWO,'Invoiced'); job.status=_invWO.status; } else { job.status='Invoiced'; }
-      } else { job.status='Invoiced'; }
+      // r539 (Story 6): a SAVED draft no longer marks the job "Invoice Sent" — only Print/Email does (_invMarkWOSent).
+      if (!job._isWO) job.status='Invoiced';
       job.invoiced=true; job.invoiceNum=invData.num;
     }
   }
+  if (mode === 'print' && typeof _invMarkWOSent === 'function') _invMarkWOSent(invData, job);   // r539: the bill went out → the job reads "Invoice Sent"
 
   // r411 (rule 89): the bill belongs to whoever sends it = the company of its letterhead (new AND edited invoices —
   // switching the letterhead moves the invoice to that company). Unknown letterhead → keep what it had.

@@ -223,11 +223,12 @@
     { name:'Quote — changes requested → office', module:'quote', event:'status', status:'Changes Requested',
       subject:'✏️ Changes requested — {number}',
       body:'{customer} requested changes on {number}. {comment}',
-      recipients:[ _RE('owner','Owner'), _RE('manager','Manager'), _RE('back_office','Back Office') ] },
+      // r539 (Story 6): the person who made the quote hears about the customer's answer too
+      recipients:[ _RE('owner','Owner'), _RE('manager','Manager'), _RE('back_office','Back Office'), { cat:'ctx', id:'owner_rec', label:'The quote\'s creator', ch:{bell:1, email:1} } ] },
     { name:'Quote — approved → office', module:'quote', event:'status', status:'Approved',
       subject:'✅ Proposal {number} approved',
       body:'{author} approved {number}.',
-      recipients:[ _RE('owner','Owner'), _RE('manager','Manager'), _RE('back_office','Back Office') ] },
+      recipients:[ _RE('owner','Owner'), _RE('manager','Manager'), _RE('back_office','Back Office'), { cat:'ctx', id:'owner_rec', label:'The quote\'s creator', ch:{bell:1, email:1} } ] },   // r539
     // r281 — "created" events (fn_notif_<m>_created triggers). These fire on EVERY new record
     // (quotes especially are frequent), so defaults are BELL-ONLY (_R) to avoid inbox spam on a
     // fresh tenant; an admin adds email/SMS per rule. event='created' matches regardless of status.

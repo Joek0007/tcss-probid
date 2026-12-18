@@ -238,3 +238,4 @@ echo "── r535 calendar: approved time off + holidays ──"; node tests/cal
 echo "── r536 a decision made during a download stays; lunch −30 min really deducts ──"; node tests/collections_keep_local_decision_r536.test.js; node tests/lunch_deduct_r536.test.js; node tests/workday_late_download_r536.test.js
 echo "── r537 act on the current copy after a confirm ──"; node tests/act_on_current_copy_r537.test.js
 echo "── r538 dashboard lists forgotten clock-outs + lunch flags ──"; node tests/dash_forgot_lunch_r538.test.js
+echo "── r539 Story 6 fixes ──"; node tests/story6_fixes_r539.test.js

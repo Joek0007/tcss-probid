@@ -118,7 +118,24 @@
     else if (list[0] && list[0].signed_at) { txt = 'Rev ' + c.rev + ' · draft — customer signed Rev ' + list[0].rev; cls = '#c62828'; }
     else { txt = 'Rev ' + c.rev + ' · draft (changed since Rev ' + (c.rev - 1) + ')'; cls = '#e65100'; }
     host.innerHTML = '<span style="font-size:12px;font-weight:800;color:' + cls + ';border:1px solid ' + cls + ';border-radius:12px;padding:2px 9px;background:#fff">' + txt + '</span>' +
-      (list.length ? ' <button type="button" class="btn btn-ghost btn-sm" data-action="qrOpenList" style="padding:2px 8px;font-size:12px">🕘 Revisions (' + list.length + ')</button>' : '');
+      (list.length ? ' <button type="button" class="btn btn-ghost btn-sm" data-action="qrOpenList" style="padding:2px 8px;font-size:12px">🕘 Revisions (' + list.length + ')</button>' : '') +
+      '<div id="qq-job-line" style="margin-top:4px;font-size:12px;font-weight:700;color:#37474f"></div>';
+    qrRenderJobLine(q.id);
+  }
+  // r539 (Story 6): the person who sold the quote sees the job it became — number, status, date —
+  // without being given the work order itself. Server: quote_job_status() returns rows only for
+  // quotes this person can already read (RLS). Offline or no job → the line stays empty.
+  async function qrRenderJobLine(qid){
+    try {
+      if (typeof _sb === 'undefined' || !_sb || !/^[0-9a-f-]{36}$/i.test(String(qid||''))) return;
+      var r = await _sb.rpc('quote_job_status', { p_quote_ids: [qid] });
+      var el = document.getElementById('qq-job-line'); if (!el || r.error || !r.data || !r.data.length) return;
+      el.innerHTML = r.data.map(function(j){
+        var d = j.date_closed || j.scheduled_date || '';
+        var ds = d ? new Date(String(d).slice(0,10) + 'T12:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric' }) : '';
+        return '🛠 Job ' + _esc(j.wo_number || '') + ' · ' + _esc(j.status || '') + (ds ? ' · ' + (j.date_closed ? 'closed ' : 'scheduled ') + ds : '');
+      }).join('<br>');
+    } catch(e){}
   }
   function _esc(s){ return (typeof escHtml === 'function') ? escHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
   function _fmt(n){ return (typeof fmt === 'function') ? fmt(Number(n)||0) : '$' + (Number(n)||0).toFixed(2); }

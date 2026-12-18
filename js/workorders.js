@@ -1793,6 +1793,9 @@ async function saveWorkOrder() {
       .find(function(s){ return s.id==='Scheduled'; });
     if (_hasSchedStatus) status = 'Scheduled';
   }
+  // r539 (Story 6): the open window shows the status the save will store — it kept saying NEW after the save moved the
+  // job to Scheduled, and a second Save from that window could put NEW back.
+  try { var _stEl = document.getElementById('wo-status'); if (_stEl && _stEl.value !== status) _stEl.value = status; } catch(_e){}
   var priority = gv('wo-priority') || 'Normal';
 
   // Auto-generate WO number for new — server-authoritative atomic allocation
@@ -4008,7 +4011,8 @@ async function createWOInvoice() {
   DB.invoices.push(inv);
   // Mark the WO Invoiced + link the invoice. Persist with an AWAITED targeted cloud write so a
   // concurrent pull can't clobber the status back to NEW (the old un-awaited push lost it).
-  setWOStatus(wo, 'Invoiced', {noSave:true, noPush:true});   // → configured 'Invoice Sent (By E-MAIL)'
+  // r539 (Story 6): making the DRAFT no longer marks the job "Invoice Sent (By E-MAIL)" — nothing went out yet, and the
+  // closed status hid a not-yet-worked job from its techs. The status moves when the invoice is printed or emailed.
   wo.invoiceId=inv.id;
   wo.invoiceNum=inv.num;
   if (typeof _pushInvoiceToCloud === 'function') { try { await _pushInvoiceToCloud(inv); } catch(e){} }
