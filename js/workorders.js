@@ -2040,6 +2040,9 @@ function onWOStatusChange(status) {
     var wo = (DB.workOrders||[]).find(function(w){ return w.id===id; });
     if (!wo || !status || status === wo.status) return;
     if (typeof _isWOLocked==='function' && _isWOLocked(wo)) return;   // closed WO is view-only (banner offers Re-open)
+    // r562: an out-of-date build would change the status on this device only (the server write is held back) and say
+    // "Status → …" — found live on r561. Put the box back and say nothing was saved.
+    if (typeof _staleSaveStop==='function' && _staleSaveStop()) { var _sb0=document.getElementById('wo-status'); if(_sb0) _sb0.value=wo.status; return; }
     // Defense-in-depth: only a status THIS user may set. A field tech picking one they can't set reverts.
     if (typeof _statusesSettableByUser==='function') {
       var settable = _statusesSettableByUser().map(function(s){ return s.id; });

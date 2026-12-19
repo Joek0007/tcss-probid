@@ -3194,7 +3194,14 @@ function _installWriteGate(sb){
         var orig = qb[m].bind(qb);
         qb[m] = function(){
           if (_writesBlocked() && !(typeof _gateOwnCollRows === 'function' && _gateOwnCollRows(table, m, arguments))) {
-            try { console.warn('[version-gate] '+m+'() on "'+table+'" suppressed — app out of date; edit saved locally, will sync after refresh'); } catch(e){}
+            try { console.warn('[version-gate] '+m+'() on "'+table+'" suppressed — app out of date'); } catch(e){}
+            // r562: a backstop for any instant-save control the editor stops don't cover (status boxes, stage bars):
+            // the change is NOT on the server and is gone after the refresh — say so (at most every 15 s; bell reads
+            // and the audit log are bookkeeping, not the person's change).
+            try { if (table !== 'wt_notifications' && table !== 'probid_audit' && (!window.__staleWarnAt || Date.now() - window.__staleWarnAt > 15000)) {
+              window.__staleWarnAt = Date.now();
+              setTimeout(function(){ try { showToast('ProBid was updated — tap the blue bar to refresh, then do that again. It was not saved.', 'error', 7000); } catch(_t){} }, 400);
+            } } catch(_w){}
             return _makeBlockedBuilder();
           }
           return orig.apply(qb, arguments);

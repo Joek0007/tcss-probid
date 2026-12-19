@@ -9,4 +9,7 @@ eval(A.slice(A.indexOf('function _staleSaveStop('), A.indexOf('function _writesB
 t('current build: no stop, no message', ()=>{ assert.strictEqual(_staleSaveStop(), false); assert.strictEqual(toasts.length,0); });
 window._appWritesBlocked=true;
 t('old build: stops with "Nothing was saved"', ()=>{ assert.strictEqual(_staleSaveStop(), true); assert.ok(/Nothing was saved/.test(toasts[0][0]) && toasts[0][1]==='error'); });
+const W=fs.readFileSync(__dirname+'/../js/workorders.js','utf8');
+t('r562: status dropdown stops and puts the box back', ()=>assert.ok(/if \(typeof _staleSaveStop==='function' && _staleSaveStop\(\)\) \{ var _sb0=document\.getElementById\('wo-status'\); if\(_sb0\) _sb0\.value=wo\.status; return; \}/.test(W)));
+t('r562: any held-back change warns (throttled, not for bells/audit)', ()=>assert.ok(/table !== 'wt_notifications' && table !== 'probid_audit' && \(!window\.__staleWarnAt \|\| Date\.now\(\) - window\.__staleWarnAt > 15000\)/.test(A) && /It was not saved\./.test(A)));
 console.log(n+' passed');
