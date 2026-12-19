@@ -341,6 +341,8 @@ function geoLocBlockHTML(px, v){
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">'+
       '<button type="button" class="btn btn-outline btn-sm" id="'+px+'-geo-locate" onclick="geoLocateFromAddress(\''+px+'\')">📍 Locate from address</button>'+
       '<button type="button" class="btn btn-outline btn-sm" onclick="geoPickOnMap(\''+px+'\')">🗺 Pick on map</button>'+
+      // r566 (Joe 12/19): the free photos in Pick on map are blurry — open sharp Google Maps, copy the spot, paste it into Latitude
+      '<button type="button" class="btn btn-outline btn-sm" id="'+px+'-geo-gmaps" onclick="geoOpenGoogleMaps(\''+px+'\')">🌎 Find in Google Maps</button>'+
     '</div>'+
     // r563 (Joe 12/19): the office sets the spot ahead of time (address or map); standing at the site is only a fallback
     '<div style="font-size:11px;margin:-2px 0 6px"><a href="#" onclick="geoUseMyLocation(\''+px+'\');return false" style="color:#78909c">Standing at the site right now? Use this phone\'s location</a></div>'+
@@ -539,6 +541,19 @@ function geoPasteCoords(ev, px){
     return false;
   } catch(e){ return true; }
 }
+// r566: opens Google Maps (sharp satellite photos) at this job's point or address in a new tab — no key needed, it is a plain link.
+// The person right-clicks the building there, clicks the numbers to copy them, and pastes into Latitude (geoPasteCoords fills both).
+function geoOpenGoogleMaps(px){
+  var la=document.getElementById(px+'-lat'), ln=document.getElementById(px+'-lng');
+  var lat=la&&la.value!==''?Number(la.value):NaN, lng=ln&&ln.value!==''?Number(ln.value):NaN, q;
+  if (isFinite(lat) && isFinite(lng)) q = lat+','+lng;
+  else { var a=_geoAddrFromForm(px); q=[a.street, a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '); }
+  if (!q) { showToast('Type the job address first, then Find in Google Maps', 'warning'); return; }
+  window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q), '_blank', 'noopener');
+  var msg=document.getElementById(px+'-geo-msg');
+  if (msg) msg.textContent='In Google Maps: tap Layers → Satellite, right-click the building, click the numbers at the top to copy them, then come back and paste into Latitude here (both boxes fill), then Save.';
+}
+try { window.geoOpenGoogleMaps = geoOpenGoogleMaps; } catch(_w){}
 var _geoLeafletP = null;
 function _geoLoadLeaflet(){
   if (window.L && window.L.map) return Promise.resolve();
