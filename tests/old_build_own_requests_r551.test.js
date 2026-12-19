@@ -37,6 +37,18 @@ const sb = G._installWriteGate(fakeSb);
   ok(sent.length === before + 1, 'old build: an office decision on someone else\'s request (update) stays blocked');
   const F = fs.readFileSync(path.join(__dirname, '..', 'js/field.js'), 'utf8');
   ok(['clockReqApprove','clockReqDeny','_crSetDecision'].every(n => { const b = F.slice(F.indexOf('async function '+n+'('), F.indexOf('async function '+n+'(') + 300); return /\n  if \(typeof _crStaleBuildStop==='function' && _crStaleBuildStop\(\)\) return false;/.test(b); }), 'old build: office approve / deny asks for a refresh first instead of saying "approved" with nothing saved');
+
+  // the push itself runs on an old build, for any role, with only my own items and nothing retired
+  const calls = [];
+  const env2 = { window:{ _appWritesBlocked:true }, console:{ warn(){}, error(){} }, localStorage:{ setItem(){} }, _envKey:k=>k, _sb:{},
+    _currentUser:{ full_name:'Test Office', role:'back_office' }, _OWN_COLL_KEYS:['clockRequests','lunchFlags','absences'], _isCollKey:()=>true,
+    DB:{ clockRequests:[{ id:'a', techName:'Test Office' }, { id:'b', techName:'TCSS Tech #1' }], lunchFlags:[], absences:[] }, setTimeout, clearTimeout };
+  env2.window.CollectionsDB = { syncArray: async (c, items, base) => { calls.push(c+':'+items.map(i=>i.id).join('|')+':'+base.length); return { ok:true }; } };
+  env2.window.__collBaselines = { clockRequests:['a','b','old'] }; env2.CollectionsDB = env2.window.CollectionsDB;
+  const P = new Function(...Object.keys(env2), 'var _ownCollBusy=false;' + grab(A, '_writesBlocked') + grab(A, '_pushOwnCollections', 'async function ') + grab(A, 'pushAllToCloud', 'async function ').split('\n').slice(0,4).join('\n') + '\n}\nreturn { pushAllToCloud };')(...Object.values(env2));
+  await P.pushAllToCloud();
+  ok(calls[0] === 'clockRequests:a:0', 'old build, office person: the push sends only my own request ("a"), retires nothing ('+calls[0]+')');
+  ok(env2.window.__collBaselines.clockRequests.length === 3, 'old build: the baseline is kept for the full sync after the refresh');
   env.window._appWritesBlocked = false;
   await sb.from('customers').upsert({ id:'c1' });
   ok(sent.length === before + 2, 'current build: everything goes through as before');

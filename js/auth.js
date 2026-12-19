@@ -4039,22 +4039,27 @@ var _OWN_COLL_KEYS = ['clockRequests','lunchFlags','absences'];
 var _ownCollBusy = false;
 async function _pushOwnCollections(){
   if (_ownCollBusy){ clearTimeout(window._ownCollTimer); window._ownCollTimer = setTimeout(_pushOwnCollections, 3000); return; }
-  if (_writesBlocked() || !_sb || !_currentUser || !window.CollectionsDB) return;
+  if (!_sb || !_currentUser || !window.CollectionsDB) return;
+  // r551: on an out-of-date build only the person's OWN items are sent (any role), nothing is retired, and the baseline is
+  // kept — the full sync after the refresh does the rest. The client gate (_gateOwnCollRows) allows exactly these rows.
+  var _stale = _writesBlocked();
+  var _meL = String(_currentUser.full_name||'').trim().toLowerCase();
   _ownCollBusy = true;
   try {
     if (!window.__collBaselines) window.__collBaselines = {};
     for (var _oi=0; _oi<_OWN_COLL_KEYS.length; _oi++){
       var _ok = _OWN_COLL_KEYS[_oi]; if (!_isCollKey(_ok)) continue;
       try {
-        var _or = await CollectionsDB.syncArray(_ok, DB[_ok]||[], window.__collBaselines[_ok]||[]);
+        var _items = _stale ? (DB[_ok]||[]).filter(function(x){ return x && String(x.techName||'').trim().toLowerCase() === _meL; }) : (DB[_ok]||[]);
+        var _or = await CollectionsDB.syncArray(_ok, _items, _stale ? [] : (window.__collBaselines[_ok]||[]));
         if (_or && _or.error){ console.warn('[coll sync own]', _ok, _or.error); try { localStorage.setItem(_envKey('probid_pendingPush'),'1'); } catch(_){} }
-        else window.__collBaselines[_ok] = (DB[_ok]||[]).map(function(x){ return String(x && x.id); });
+        else if (!_stale) window.__collBaselines[_ok] = (DB[_ok]||[]).map(function(x){ return String(x && x.id); });
       } catch(e){ console.warn('[coll sync own]', _ok, e && e.message); }
     }
   } finally { _ownCollBusy = false; }
 }
 window._pushOwnCollections = _pushOwnCollections;
-async function _pushBlobsToCloud() { if (_writesBlocked()) return;
+async function _pushBlobsToCloud() { if (_writesBlocked()) return (typeof _pushOwnCollections==='function') ? _pushOwnCollections() : undefined;   // r551: own clock requests still go
   if (!_sb || !_currentUser) return;
   if (_currentUser.role === 'helper_tech') return _pushOwnCollections();   // r535
   for (var _bk of _BLOB_KEYS) {
@@ -4069,7 +4074,7 @@ async function _pushBlobsToCloud() { if (_writesBlocked()) return;
 }
 
 async function pushAllToCloud() {
-  if (_writesBlocked()) return;   // r35: out-of-date build must not write shared data (version gate)
+  if (_writesBlocked()) return (typeof _pushOwnCollections==='function') ? _pushOwnCollections() : undefined;   // r35 version gate; r551: own clock requests still go
   if (!_sb || !_currentUser) return;
   if (_currentUser.role === 'helper_tech') return _pushOwnCollections();   // r535: only what a field tech adds himself
   _ensureSaveDBWrapped();
