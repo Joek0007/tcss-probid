@@ -76,7 +76,7 @@ function settingsDirtyGroups(tabSectionId){
 }
 
 // The page's ONE save. Returns { ok, saved:[labels], failed:[{label,msg}] }.
-async function saveAllSettings(){
+async function saveAllSettings(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (_sgSaving) return { ok:false, saved:[], failed:[] };
   _sgSaving = true;
   var held = { showToast: window.showToast, loadSettings: window.loadSettings, push: window._pushSettingsToSupabase, flash: window.flashSavedBtn };

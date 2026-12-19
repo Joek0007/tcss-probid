@@ -864,7 +864,7 @@ function populateContactCustomerDropdown(selectedId) {
 
 // Patch saveContact to save customerId
 var _origSaveContact = saveContact;
-function saveContact() {
+function saveContact() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('contact.edit')) { showToast('You do not have permission to add or edit contacts','error'); return; }
   var id   = document.getElementById('m-ctid').value;
   var name = (document.getElementById('m-ctname')||{}).value||'';
@@ -931,7 +931,7 @@ function saveContact() {
   showToast('"'+name+'" saved','success');
 }
 
-function saveContactAndAnother() {
+function saveContactAndAnother() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('contact.edit')) { showToast('You do not have permission to add or edit contacts','error'); return; }
   var name = (document.getElementById('m-ctname')||{}).value||'';
   if (!name.trim()) { showToast('Name required','error'); return; }

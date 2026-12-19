@@ -1139,7 +1139,7 @@ function onScheduleJobSelect(jobId){
   if(durEl&&job.estLaborHours) durEl.value=job.estLaborHours;
 }
 
-function saveScheduledJob(){
+function saveScheduledJob(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var jobId=(document.getElementById('sj-job-select')||{}).value||'';
   var date=(document.getElementById('sj-date')||{}).value||'';
   var time=(document.getElementById('sj-start-time')||{}).value||'08:00';

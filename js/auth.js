@@ -3109,6 +3109,15 @@ var _pushInProgress = false;
 // window._appWritesBlocked=true when a strictly-newer build is deployed; every push path checks this
 // first and bails. Edits are still saved LOCALLY (saveDB), so nothing is lost — they sync up once the
 // stale tab reloads onto the current build.
+// r561 (audit 12/19, staging): on an out-of-date build a work-order Save said "Work Order WO-996849 saved ✓" while the version
+// gate held the write back; after the refresh the change was GONE (not in the cloud, not on the device). Every editor's
+// Save now stops first and says so — nothing is changed. Clock punches and a person's own clock requests / lunch answers /
+// absences still save (rules 186 + r513). Same message as the clock-request decisions (_crStaleBuildStop).
+function _staleSaveStop(){
+  if (!_writesBlocked()) return false;
+  try { showToast('ProBid was updated — tap the blue bar to refresh, then save again. Nothing was saved.', 'error', 7000); } catch(e){}
+  return true;
+}
 function _writesBlocked(){
   try { return (typeof window !== 'undefined' && window._appWritesBlocked === true); } catch(e){ return false; }
 }

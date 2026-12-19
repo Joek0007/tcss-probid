@@ -2041,7 +2041,7 @@ function renderInventoryLocationBreakdown(item) {
 
 // ---- SAVE INVENTORY ITEM V2 (with barcode, returnable, location qty) ----
 
-function saveInventoryItemV2() {
+function saveInventoryItemV2() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var id   = (document.getElementById('inv-id')||{}).value||'';
   var name = ((document.getElementById('inv-name')||{}).value||'').trim();
   if (!name) { showToast('Item name is required','error'); return; }
@@ -2360,7 +2360,7 @@ function openAdjustQty(itemId) {
   openModal('modal-inv-adjust');
 }
 
-async function saveAdjustQty() {
+async function saveAdjustQty() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var id = (document.getElementById('inv-adjust-id') || {}).value || '';
   var m  = (DB.catalog || []).find(function(c){ return String(c.id) === String(id); });
   if (!m) { showToast('Item not found', 'error'); return; }

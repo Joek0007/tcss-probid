@@ -86,7 +86,7 @@ function editVendor(id) {
   openModal('modal-vendor');
 }
 
-async function saveVendor() {
+async function saveVendor() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (!_poCan('vendor.edit')) { showToast('You do not have permission to edit vendors','error'); return; }   // r419
   var name=(document.getElementById('v-name')||{}).value||'';
   if(!name.trim()){showToast('Vendor name required','error');return;}
@@ -843,7 +843,7 @@ function _renderPOApprovalBar(po){
 
 // ---- SAVE PO ----
 
-async function savePO() {
+async function savePO() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   // r419: a new PO needs "Create Purchase Orders", changing one needs "Edit" (the database checks the same keys)
   if(!_poCurrentId ? !_poCan('po.create') : (typeof _canEditPO==='function' && !_canEditPO())){ showToast(!_poCurrentId?'You do not have permission to create purchase orders':'You have view-only access to purchase orders','info'); return; }
   var vendorId=(document.getElementById('po-vendor')||{}).value||'';

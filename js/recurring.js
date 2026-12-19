@@ -1056,7 +1056,7 @@ function _rcUpdateTermBadge(){
   }
 }
 
-async function saveRC() {
+async function saveRC() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (!_msCan('ms.edit')) { showToast('You can view managed services but not change them (no "Create / Edit Managed Services" permission)','error',4000); return; }   // r421
   var client = document.getElementById('rc-client').value.trim();
   var type   = document.getElementById('rc-type').value;

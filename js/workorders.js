@@ -1759,7 +1759,7 @@ function dismissHotNotes() {
 }
 
 // ---- SAVE ----
-async function saveWorkOrder() {
+async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var custName = (document.getElementById('wo-customer-name')||{}).value||'';
   var vehId    = (document.getElementById('wo-vehicle-id')||{}).value||'';
   var descEl   = document.getElementById('wo-description');
@@ -4641,7 +4641,7 @@ function _woTechIds(names){
   }).filter(Boolean);
 }
 
-function saveTeamModal() {
+function saveTeamModal() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   // Capture final state of checkboxes
   document.querySelectorAll('#team-modal-list input[type="checkbox"]').forEach(function(cb){
     var n = cb.getAttribute('data-name');
@@ -5597,7 +5597,7 @@ function openFieldLogEntry(woId) {
 }
 
 // ── Save the log entry ────────────────────────────────────────────────────────
-async function saveFieldLogEntry(woId) {
+async function saveFieldLogEntry(woId) {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (_woChildWriteBlocked(woId || _woCurrentId, 'the field log')) return;   // r366
   var work = ((document.getElementById('fl-work')||{}).value||'').trim();
   var tech = ((document.getElementById('fl-tech')||{}).value||'').trim();

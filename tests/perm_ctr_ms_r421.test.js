@@ -4,7 +4,7 @@
 // (SQL checks run only when the hand-run file is in the repo — the deploy zip and CI don't carry *.sql.)
 const fs = require('fs');
 const m = require('./perm_audit_map.js');
-const R = p => fs.readFileSync(__dirname + '/../' + p, 'utf8');
+const R = p => fs.readFileSync(__dirname + '/../' + p, 'utf8').split("if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never \"saved\" on an out-of-date build */ ").join('');   // r561 old-build save stop is checked in its own test
 let pass = 0, fail = 0;
 function ok(n, c, x){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n + (x ? ' — ' + x : '')); } }
 console.log('── r421 contracts + managed services enforced ──');

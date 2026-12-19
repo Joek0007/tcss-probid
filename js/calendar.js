@@ -191,7 +191,7 @@ function openCommsModal(customerId, jobId) {
   openModal('modal-comms-log');
 }
 
-function saveCommsEntry() {
+function saveCommsEntry() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var notes = (document.getElementById('cl-notes')||{}).value || '';
   if (!notes.trim()) { showToast('Notes are required','error'); return; }
   if (!DB.commsLog) DB.commsLog = [];

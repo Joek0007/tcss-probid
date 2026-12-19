@@ -156,7 +156,7 @@ function _eqMapRow(r){
     condition:r.condition||'', note:r.note||'', entryDate:r.entry_date||'', actorName:r.actor_name||'', createdAt:r.created_at };
 }
 
-async function saveEqEntry(){
+async function saveEqEntry(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var item = (document.getElementById('eq-item')||{}).value || '';
   if(!item.trim()){ if(typeof showToast==='function') showToast('Item description is required','warning',2500); return; }
   var payload = {

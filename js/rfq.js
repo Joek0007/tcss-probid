@@ -212,7 +212,7 @@ function _rfqToggleVendor(vid,on){
 }
 
 // ---- SAVE ----
-async function saveRFQ(){
+async function saveRFQ(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if(!_rfqCanManage()){ showToast('You do not have permission','error'); return; }
   function gv(id){ var el=document.getElementById(id); return el?el.value.trim():''; }
   var title=gv('rfq-title');
@@ -570,7 +570,7 @@ function _rfqAwardAllLowest(){
   (r.items||[]).forEach(function(it){ var lo=_rfqLowestVendor(r,it.id,window._rfqCmp.vids); if(lo) window._rfqCmp.award[it.id]=lo; });
   openRFQCompare(_rfqCurrentId);
 }
-async function saveRFQAward(){
+async function saveRFQAward(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if(typeof hasPermission==='function' && !hasPermission('rfq.award')){ showToast('You do not have permission to award RFQs','error'); return; }
   var r=_rfqById(_rfqCurrentId); if(!r||!window._rfqCmp) return;
   r.lineAward=Object.assign({}, window._rfqCmp.award||{});

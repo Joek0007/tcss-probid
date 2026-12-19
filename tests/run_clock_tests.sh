@@ -256,3 +256,4 @@ echo "── r556: dashboard Clocked In counts the same people on both sides; Ur
 echo "── r557: PDF tables repeat their column titles on each new page ──"; node tests/pdf_repeat_heads_r557.test.js
 echo "── r558: a download during a WO push cannot bring back the older copy ──"; node tests/wo_push_race_r558.test.js
 echo "── r560: end-of-day reminder skips late/short shifts; pick-a-job bar; Clocked In = techs + office line ──"; node tests/clock_reminders_tile_r560.test.js
+echo "── r561: no fake \"saved\" on an out-of-date build ──"; node tests/stale_build_no_fake_save_r561.test.js

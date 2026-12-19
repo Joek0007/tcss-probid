@@ -283,7 +283,7 @@ function contractTypeChanged() {
 }
 
 // ── Save contract ──────────────────────────────────────────────────────────────
-async function saveContract() {
+async function saveContract() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (!_ctrCan('contract.edit')) { showToast('You can view contracts but not change them (no "Create / Edit Legal Contracts" permission)','error',4000); return; }   // r421
   var type   = document.getElementById('contract-type').value;
   var client = document.getElementById('contract-client').value.trim();

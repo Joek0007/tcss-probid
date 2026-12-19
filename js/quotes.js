@@ -1172,7 +1172,7 @@ function wrapQQStage3Mutations(){
 // saveQQ — Save the current Quick Quote form to DB.quotes
 // This was missing and is why Save Quote was silently broken.
 // ============================================================
-async function saveQQ() {
+async function saveQQ() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('quote.create')) { showToast('You do not have permission to create or edit quotes','error'); return; }
   var cn = (document.getElementById('qq-cn')||{}).value || '';
   var jn = (document.getElementById('qq-jn')||{}).value || '';
@@ -4884,7 +4884,7 @@ async function _invSaveFromEditor(mode) {
 }
 
 // 💾 Save — keeps the editor open (Ctrl+S presses this; r404 rule 83)
-async function saveInvoiceOnly() {
+async function saveInvoiceOnly() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You can view invoices but not change them (no "Edit Invoices" permission)','error',4000); return; }
   var invData = await _invSaveFromEditor('save');
   renderInvoicesPage();
@@ -4893,7 +4893,7 @@ async function saveInvoiceOnly() {
 }
 
 // 🖨 Print / Generate & Print — unchanged behaviour: save, close, print
-async function saveAndPrintInvoice() {
+async function saveAndPrintInvoice() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You can view invoices but not change them (no "Edit Invoices" permission)','error',4000); return; }
   var invData = await _invSaveFromEditor('print');
   closeModal('modal-invoice');
@@ -6434,7 +6434,7 @@ function _savePrimaryContact(customerId, customerName) {
   }
 }
 
-async function saveCustomer() {
+async function saveCustomer() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('cust.edit')) { showToast('You do not have permission to add or edit customers','error'); return; }
   const id = document.getElementById('m-cid').value;
   const name = (document.getElementById('m-cname')||{}).value||'';
@@ -6478,7 +6478,7 @@ async function saveCustomer() {
   }
   window._editCustReturnToWO = null;
 }
-async function saveCustomerAndAnother() {
+async function saveCustomerAndAnother() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('cust.edit')) { showToast('You do not have permission to add or edit customers','error'); return; }
   const id = document.getElementById('m-cid').value;
   const name = (document.getElementById('m-cname')||{}).value||'';
@@ -6833,7 +6833,7 @@ function editJob(id){
   sv('m-jstart',j.startDate||'');sv('m-jassign',j.assignedTo||'');sv('m-jactual',j.actualLaborHours||0);
   openModal('modal-job');
 }
-function saveJob(){
+function saveJob(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('job.create')) { showToast('You do not have permission to add or edit jobs','error'); return; }
   const id=document.getElementById('m-jid').value;
   const name=document.getElementById('m-jname').value;
@@ -7627,7 +7627,7 @@ function _buildTeamMemberData() {
   };
 }
 
-function saveTeamMemberV2() {
+function saveTeamMemberV2() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('settings.team')) { showToast('You do not have permission to add or edit team members','error'); return; }
   if (typeof probidCheckContactFields==='function' && !probidCheckContactFields('modal-team')) return;
   var data = _buildTeamMemberData(); if(!data) return;
@@ -8168,7 +8168,7 @@ function editCatalogItem(id){if(typeof hasPermission==='function'&&!hasPermissio
 // r226: PRESERVE existing fields on save (Object.assign from the existing record) so editing a loaded
 // Verkada/Rhombus item through this quick form no longer wipes vendor/part/msrp/stock fields — same bug
 // class as the customer-save wipe (r221). Also wires the new Vendor / Part / MSRP / MSRP-priced fields.
-function saveCatalogItem(){
+function saveCatalogItem(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if(typeof hasPermission==='function'&&!hasPermission('settings.catalog')){showToast('You do not have permission to edit the price catalog','error');return;}
   const id=document.getElementById('m-caid').value;
   const name=document.getElementById('m-caname').value;
@@ -8861,7 +8861,7 @@ function renderTplItems(items) {
 }
 function addTplRow(){tplItems.push({_idx:tplItems.length,desc:'',cat:'',qty:1,unit:'ea',mc:0,lh:0});renderTplItems(tplItems);}
 function delTplRow(idx){tplItems.splice(parseInt(idx),1);renderTplItems(tplItems);}
-function saveTemplate(){
+function saveTemplate(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   const id=document.getElementById('m-tplid').value;
   const name=document.getElementById('m-tplname').value;
   if(!name.trim()){showToast('Template name required.','error'); return;}
@@ -9747,7 +9747,7 @@ function populateInvDataLists() {
   const ldl  = document.getElementById('inv-loc-datalist'); if(ldl) ldl.innerHTML=locs.map(function(l){return '<option value="'+escHtml(l)+'">';}).join('');
 }
 
-function saveInventoryItem() {
+function saveInventoryItem() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   // Legacy alias — the inventory modal now saves through the unified item master.
   if (typeof saveInventoryItemV2 === 'function') return saveInventoryItemV2();
 }

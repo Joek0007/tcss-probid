@@ -612,7 +612,7 @@ function scanFillToolTag() {
   }});
 }
 
-function saveToolItem() {
+function saveToolItem() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('tool.edit')) { showToast('You do not have permission to add or edit tools','error'); return; }
   var id   = document.getElementById('tool-id').value;
   var name = document.getElementById('tool-name').value.trim();
@@ -802,7 +802,7 @@ function checkoutTool(toolId) {
   document.body.appendChild(div);
 }
 
-async function saveCheckoutModal(toolId, modalId) {
+async function saveCheckoutModal(toolId, modalId) {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var tool = (DB.tools||[]).find(function(t){ return t.id==toolId; }); if(!tool) return;
   // (fix hj, 2026-11-14) HARD RULE — a tool can NEVER be checked out to no one. It must be assigned
   // to a real person on the ACTIVE Team roster. Office picks from the roster (select value = roster

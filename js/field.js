@@ -2766,7 +2766,7 @@ function updateTeDuration() {
 
 // ---- SAVE MANUAL ENTRY ----
 
-function saveManualTimeEntry() {
+function saveManualTimeEntry() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   // r366: no labor changes on a CLOSED work order (new target or the entry's current WO)
   if (typeof _woChildWriteBlocked==='function') {
     var _r366wo = (document.getElementById('te-wo')||{}).value||'';

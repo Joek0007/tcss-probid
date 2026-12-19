@@ -206,7 +206,7 @@ function _buildVehicleData(id){
     notes:g('m-vnotes'), isActive:true
   };
 }
-function saveVehicle(){
+function saveVehicle(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var id = (document.getElementById('m-vid')||{}).value || ('veh-'+Date.now());
   var data = _buildVehicleData(id);
   if (!data.number && !data.name){ if(typeof showToast==='function') showToast('Give the vehicle a number or name','error'); return; }

@@ -990,7 +990,7 @@ function tjSetCategory(cat) {
   if (catDiv) catDiv.innerHTML = tjCategoryButtons(_tjState.type, cat);
 }
 
-async function saveJournalEntry() {
+async function saveJournalEntry() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   var techName = (document.getElementById('tj-tech')||{}).value || _tjState.techName;
   var desc     = ((document.getElementById('tj-desc')||{}).value||'').trim();
   var woEl     = document.getElementById('tj-wo');
