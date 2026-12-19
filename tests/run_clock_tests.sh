@@ -262,3 +262,4 @@ echo "── r564: a Save keeps a hand-set job point ──"; node tests/wo_save
 node tests/geo_google_maps_link_r566.test.js
 node tests/geo_known_spot_r569.test.js
 node tests/geo_pinned_badge_r570.test.js
+node tests/site_pin_range_r571.test.js

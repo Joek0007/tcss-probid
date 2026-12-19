@@ -1839,7 +1839,7 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
     siteCity:     gv('wo-site-city'),
     siteState:    gv('wo-site-state'),
     siteZip:      gv('wo-site-zip'),
-    siteId:       gv('wo-site-id'),   // r341
+    siteId:       gv('wo-site-id') || (function(){ try { var _st=(typeof siteForWO==='function') ? siteForWO({ customerId:gv('wo-customer-id'), siteAddr:gv('wo-site-addr'), siteCity:gv('wo-site-city'), siteState:gv('wo-site-state'), siteZip:gv('wo-site-zip') }) : null; return _st ? _st.id : ''; } catch(e){ return ''; } })(),   // r341; r571: no site picked → the customer's saved site at this address
     billTo:       _woBillRead(),      // r436: null = the customer's Bill To
     dateRequested:  gv('wo-date-requested'),
     dateFollowup:   gv('wo-date-followup'),
@@ -1985,7 +1985,7 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   renderWorkOrders();
   showToast('Work Order '+woNum+' saved ✓','success');
   // r567: the location box shows what is now saved (it kept saying "pasted — save to keep it" after the save)
-  try { var _gm=document.getElementById('wo-geo-geo-msg'); if (_gm && typeof geoLocStatusText==='function') _gm.innerHTML = geoLocStatusText({ lat:data.siteLat, lng:data.siteLng, geoSource:data.siteGeoSource, geoAt:data.siteGeoAt }); if (typeof geoBoxPaint==='function') geoBoxPaint('wo-geo'); } catch(_g){}
+  try { var _gm=document.getElementById('wo-geo-geo-msg'); if (_gm && typeof geoLocStatusText==='function') _gm.innerHTML = geoLocStatusText({ lat:data.siteLat, lng:data.siteLng, geoSource:data.siteGeoSource, geoAt:data.siteGeoAt }); if (typeof geoBoxPaint==='function') geoBoxPaint('wo-geo'); if (typeof woPinnedSite==='function' && woPinnedSite(data) && typeof woGeoRender==='function') woGeoRender(data); } catch(_g){}
   // r447: a note typed in the composer but not added yet goes in with the save (a new WO waits for its row to reach the cloud)
   try { if (typeof _woNoteComposerText==='function' && _woNoteComposerText()) setTimeout(function(){ woNoteAdd(id, { quiet: true }); }, isNew ? 2500 : 0); } catch(e){}
   document.getElementById('wo-modal-num').textContent=woNum;
@@ -5950,6 +5950,9 @@ function woGeoRender(wo){
   var v = { lat:wo.siteLat, lng:wo.siteLng, radiusFt:wo.siteRadiusFt, geofence:wo.siteGeofence, geoSource:wo.siteGeoSource, geoAt:wo.siteGeoAt };
   if (v.lat==null && wo.siteId && typeof siteById==='function'){ var st=siteById(wo.siteId); if (st && st.lat!=null) v={ lat:st.lat, lng:st.lng, radiusFt:st.radiusFt, geofence:st.geofence, geoSource:st.geoSource, geoAt:st.geoAt }; }
   var canEdit = (typeof hasPermission!=='function') || hasPermission('wo.edit');
+  // r571: linked to a saved site with a pin → that site's pin + range are the ones used; shown here, changed on the site
+  var _ps = (typeof woPinnedSite==='function') ? woPinnedSite(wo) : null;
+  if (_ps && typeof geoSiteLinkedHTML==='function') { slot.innerHTML = geoSiteLinkedHTML(_ps, canEdit); return; }
   slot.innerHTML = canEdit ? geoLocBlockHTML('wo-geo', v)
     : '<div style="font-size:11px;color:#78909c;margin-top:6px">'+geoLocStatusText(v)+'</div>';
 }

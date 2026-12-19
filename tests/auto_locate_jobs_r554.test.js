@@ -16,7 +16,7 @@ console.log('── r554 jobs located from their address on their own ──');
   const env = { _sb:{ from: mkq }, _currentUser:{ role:'owner' }, DB:{ workOrders:[], customerSites:[] }, document:{ getElementById:()=>null },
     hasPermission:(k)=> env.perms.indexOf(k)>=0, perms:['wo.edit','cust.edit'], saveDB(){}, showToast(){}, setTimeout,
     geocodeAddress: async (a) => { env.asked.push(a); if (!found) throw new Error('That address was not found — check it'); return { lat:36.0726312, lng:-79.791975 }; }, asked:[] };
-  const code = 'var _geoAutoBusy={};' + grab(S,'_geoAddrOf') + grab(S,'geoNeedsPoint') + grab(S,'_geoAutoAllowed') + grab(S,'_geoStreetKey') + grab(S,'geoKnownSpot') + grab(S,'geoAutoLocate','async function ') + grab(S,'geoAutoLocateWO') +
+  const code = 'var _geoAutoBusy={};' + grab(S,'_geoAddrOf') + grab(S,'woPinnedSite') + grab(S,'geoNeedsPoint') + grab(S,'_geoAutoAllowed') + grab(S,'_geoStreetKey') + grab(S,'geoKnownSpot') + grab(S,'geoAutoLocate','async function ') + grab(S,'geoAutoLocateWO') +
     '\nreturn { geoNeedsPoint, geoAutoLocate, geoAutoLocateWO };';
   const M = new Function(...Object.keys(env), code)(...Object.values(env));
   const wo = { id:'w1', siteAddr:'3203 US Hwy 220 Bus S', siteCity:'Asheboro', siteState:'NC', siteZip:'27205' };

@@ -72,6 +72,7 @@ async function sitesSave(site){
   if (ix>=0) DB.customerSites[ix]=saved; else DB.customerSites.push(saved);
   if (typeof auditLog==='function') { try { auditLog('customer_site_saved','customer',site.customerId,{site:saved.name}); } catch(e){} }
   try { if (typeof geoAutoLocateSite==='function') geoAutoLocateSite(saved); } catch(e){}   // r554: an address with no point is located on its own
+  try { saved._linkedWOs = await siteLinkMatchingWOs(saved); } catch(e){}   // r571
   return saved;
 }
 
@@ -229,7 +230,7 @@ function openSiteEditor(siteId, customerId, prefill, onSaved){
     if (site._geoErr){ showToast(site._geoErr,'error'); return; } delete site._geoErr;
     this.disabled = true;
     try { var saved = await sitesSave(site); document.getElementById('modal-site-editor').remove();
-          showToast('Job site saved','success'); _cpSitesRefresh(); if (typeof onSaved==='function') onSaved(saved); }
+          showToast('Job site saved'+(saved._linkedWOs ? ' — '+saved._linkedWOs+' open work order'+(saved._linkedWOs>1?'s':'')+' at this address now use it' : ''),'success'); _cpSitesRefresh(); if (typeof onSaved==='function') onSaved(saved); }
     catch(err){ this.disabled=false; showToast('Could not save: '+err.message,'error'); }
   };
   setTimeout(function(){ var n=document.getElementById('se-name'); if(n) n.focus(); }, 50);
@@ -308,9 +309,13 @@ function woSaveSiteFromWO(){
   var cid = (document.getElementById('wo-customer-id')||{}).value||'';
   var g = function(id){ return (document.getElementById(id)||{}).value||''; };
   if (!g('wo-site-addr').trim()){ showToast('Type the job site address first','warning'); return; }
-  openSiteEditor(null, cid, { street:g('wo-site-addr'), city:g('wo-site-city'), state:g('wo-site-state'), zip:g('wo-site-zip') }, function(saved){
+  // r571: the pin / range / check already in the work order's box go with it to the new site
+  var gl = (typeof geoLocRead==='function') ? geoLocRead('wo-geo') : {}; delete gl._geoErr;
+  openSiteEditor(null, cid, Object.assign({ street:g('wo-site-addr'), city:g('wo-site-city'), state:g('wo-site-state'), zip:g('wo-site-zip') }, gl), function(saved){
     var hid=document.getElementById('wo-site-id'); if (hid) hid.value = saved.id;
     woSitesRefresh();
+    try { var cur=(typeof _woCurrentId!=='undefined' && _woCurrentId) ? (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; }) : null;
+          if (typeof woGeoRender==='function') woGeoRender(Object.assign({}, cur||{}, { siteId: saved.id })); } catch(e){}
   });
 }
 // A typed change to the address after a site was picked unlinks it (the address no longer matches the site).
@@ -349,8 +354,9 @@ function geoLocBlockHTML(px, v){
     '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">'+
       '<div><label style="font-size:11px;color:#78909c">Latitude</label><input id="'+px+'-lat" type="number" step="any" style="'+inp+'" value="'+e(v.lat==null?'':v.lat)+'" oninput="geoLocTouched(\''+px+'\')" onpaste="return geoPasteCoords(event,\''+px+'\')"></div>'+
       '<div><label style="font-size:11px;color:#78909c">Longitude</label><input id="'+px+'-lng" type="number" step="any" style="'+inp+'" value="'+e(v.lng==null?'':v.lng)+'" oninput="geoLocTouched(\''+px+'\')"></div>'+
-      '<div><label style="font-size:11px;color:#78909c">Distance (ft)</label><input id="'+px+'-rad" type="number" min="50" max="5000" step="50" style="'+inp+'" placeholder="'+def+' (default)" value="'+e(v.radiusFt==null?'':v.radiusFt)+'"></div>'+
+      '<div><label style="font-size:11px;color:#78909c" title="How far from the pin still counts as on site">On-site range (ft)</label><input id="'+px+'-rad" type="number" min="50" max="5000" step="50" style="'+inp+'" placeholder="'+def+' (default)" value="'+e(v.radiusFt==null?'':v.radiusFt)+'"></div>'+
     '</div>'+
+    '<div style="font-size:11px;color:#90a4ae;margin-top:3px">Big property? Raise the range (e.g. 1500) so the whole property counts as on site.</div>'+
     '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><label style="font-size:11px;color:#78909c">Location check here</label>'+
       '<select id="'+px+'-gf" style="padding:5px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">'+
         ['required','optional','off'].map(function(k){ return '<option value="'+k+'"'+(k===gf?' selected':'')+'>'+({required:'Required',optional:'Optional (flag only)',off:'Off'})[k]+'</option>'; }).join('')+
@@ -358,6 +364,25 @@ function geoLocBlockHTML(px, v){
     '<input type="hidden" id="'+px+'-src" value="'+e(v.geoSource||'')+'"><input type="hidden" id="'+px+'-at" value="'+e(v.geoAt||'')+'">'+
     '<div id="'+px+'-geo-msg" style="font-size:12px;color:#546e7a;margin-top:8px">'+geoLocStatusText(v)+'</div>'+
   '</div>';
+}
+// r571: the work order's box when it is linked to a saved site that has a pin — read-only, the change is made once on the site
+function geoSiteLinkedHTML(st, canEdit){
+  var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x==null?'':x); };
+  var def = (typeof geoCfg==='function') ? geoCfg().radiusFt : 500;
+  var rng = (st.radiusFt!=null && st.radiusFt!=='') ? Number(st.radiusFt).toLocaleString()+' ft' : def.toLocaleString()+' ft (company default)';
+  var chk = ({optional:'Optional (flag only)', off:'Off'})[st.geofence] || 'Required';
+  return '<div id="wo-geo-geo-box" style="margin-top:10px;padding:10px;border-radius:8px;'+geoBoxStyle(true)+'">'+
+    '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">📍 Job site location (for clock-in checks)</div>'+
+    '<div style="font-size:13px;color:#263238;margin-bottom:4px">Uses the saved job site <b>'+e(st.name||'')+'</b> — on-site range <b>'+e(rng)+'</b> · location check: '+e(chk)+'</div>'+
+    '<div style="font-size:12px;color:#546e7a">'+geoLocStatusText({ lat:st.lat, lng:st.lng, geoSource:st.geoSource, geoAt:st.geoAt })+'</div>'+
+    (canEdit ? '<div style="margin-top:8px"><button type="button" class="btn btn-outline btn-sm" onclick="woEditLinkedSite()">✏ Change pin or range on the site</button>'+
+      ' <span style="font-size:11px;color:#90a4ae">— changes every work order at this site</span></div>' : '')+
+  '</div>';
+}
+function woEditLinkedSite(){
+  var cur=(typeof _woCurrentId!=='undefined' && _woCurrentId) ? (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; }) : null;
+  var id=(document.getElementById('wo-site-id')||{}).value || (cur&&cur.siteId); if (!id) return;
+  openSiteEditor(id, null, null, function(){ try { if (typeof woGeoRender==='function') woGeoRender(Object.assign({}, cur||{}, { siteId:id })); } catch(e){} });
 }
 function geoLocStatusText(v){
   // r570 (Joe 12/19: "it ought to stand out a little bit more"): a clear green "pinned" badge (or amber "not pinned yet"), then the detail
@@ -374,9 +399,15 @@ function geoBoxPaint(px){
   try {
     var box=document.getElementById(px+'-geo-box'); if (!box) return;
     var la=document.getElementById(px+'-lat'), ln=document.getElementById(px+'-lng');
+    if (!la || !ln) return;   // r571: the linked-site view has no boxes — it is always green
     var pinned = !!(la && ln && String(la.value).trim()!=='' && String(ln.value).trim()!=='');
     box.style.border = pinned ? '2px solid #43a047' : '2px solid #ffb300';
     box.style.background = pinned ? '#f1f8e9' : '#fffdf5';
+    // r571: the tag follows the boxes too (live check: outline went amber while the tag still said "pinned")
+    var m=document.getElementById(px+'-geo-msg');
+    if (m){ var says = /Job site pinned/.test(m.innerHTML);
+      if (!pinned && says) m.innerHTML = geoLocStatusText({});
+      else if (pinned && !says) m.innerHTML = geoLocStatusText({ lat:la.value, lng:ln.value, geoSource:'manual' }).replace(/ · <a [\s\S]*$/, '')+' — press Save to keep it'; }
   } catch(e){}
 }
 function geoLocTouched(px){ var src=document.getElementById(px+'-src'); if (src) src.value='manual'; var at=document.getElementById(px+'-at'); if (at) at.value=new Date().toISOString(); geoBoxPaint(px); }
@@ -430,6 +461,7 @@ function _geoAddrOf(o, kind){
 }
 function geoNeedsPoint(o, kind){
   if (!o || o.deleted) return false;
+  if (kind==='wo' && typeof woPinnedSite==='function' && woPinnedSite(o)) return false;   // r571: the linked site's pin is the one used
   var lat = kind==='wo' ? o.siteLat : o.lat, gf = kind==='wo' ? o.siteGeofence : o.geofence;
   if (lat!=null && lat!=='') return false;
   if (gf==='off') return false;
@@ -476,6 +508,50 @@ function geoKnownSpot(o, kind){
     });
     return best;
   } catch(e){ return null; }
+}
+// r571: same place? street (evened out) + zip, or city when either has no zip
+function geoSameAddr(a, b){
+  if (!a || !b) return false;
+  var st=_geoStreetKey(a.street); if (!st || st!==_geoStreetKey(b.street)) return false;
+  var az=String(a.zip||'').trim().slice(0,5), bz=String(b.zip||'').trim().slice(0,5);
+  if (az && bz) return az===bz;
+  var ac=String(a.city||'').trim().toLowerCase(); return !!ac && ac===String(b.city||'').trim().toLowerCase();
+}
+// r571 (Joe 12/19): the pin and the on-site range live on the customer's saved site. The saved site at this work order's address
+// (same customer), or null.
+function siteForWO(wo){
+  if (!wo || !wo.customerId) return null;
+  var a = _geoAddrOf(wo,'wo');
+  return (DB.customerSites||[]).find(function(x){ return x && x.customerId===wo.customerId && x.active!==false && !x.dismissed && geoSameAddr(a, _geoAddrOf(x,'site')); }) || null;
+}
+// the site a work order is linked to, when that site has a pin (then the site's pin + range are the ones used)
+function woPinnedSite(wo){
+  var st = (wo && wo.siteId && typeof siteById==='function') ? siteById(wo.siteId) : null;
+  return (st && st.lat!=null && st.lat!=='' && st.lng!=null && st.lng!=='') ? st : null;
+}
+// after a site is saved: link this customer's open, unlinked work orders at the same address (site_id only, only where empty)
+async function siteLinkMatchingWOs(site){
+  try {
+    if (!site || !site.id || site.active===false || site.dismissed) return 0;
+    if (typeof hasPermission==='function' && !hasPermission('wo.edit')) return 0;
+    if (typeof _writesBlocked==='function' && _writesBlocked()) return 0;
+    var sa = _geoAddrOf(site,'site');
+    var list = (DB.workOrders||[]).filter(function(w){
+      if (!w || w.deleted || w.siteId || w.customerId!==site.customerId) return false;
+      var open = (typeof _getWOStatusDef==='function') ? !!_getWOStatusDef(w.status).open : true;
+      return open && geoSameAddr(_geoAddrOf(w,'wo'), sa);
+    });
+    if (!list.length) return 0;
+    var r = await _sb.from('work_orders').update({ site_id: site.id }).in('id', list.map(function(w){ return w.id; })).is('site_id', null).select('id,updated_at');
+    if (r.error) { console.warn('[sites] link WOs', r.error.message); return 0; }
+    (r.data||[]).forEach(function(row){
+      var w = (DB.workOrders||[]).find(function(x){ return x.id===row.id; }); if (!w) return;
+      w.siteId = site.id; if (row.updated_at) w.updatedAt = row.updated_at;
+      if (typeof _officeMarkSynced==='function'){ try { _officeMarkSynced('work_orders', w); } catch(e){} }
+    });
+    if (typeof saveDB==='function'){ try { saveDB(); } catch(e){} }
+    return (r.data||[]).length;
+  } catch(e){ console.warn('[sites] link WOs', e); return 0; }
 }
 // → {ok:true,lat,lng} | {ok:false, why:'skip'|'notfound'|'error'|'changed', msg}
 async function geoAutoLocate(o, kind){

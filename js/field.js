@@ -81,10 +81,13 @@ function jobSiteAnchor(j){
     var r = parseInt(rad,10); if (!(r>=50 && r<=5000)) r = cfg.radiusFt;
     return { lat:lat, lng:lng, radiusFt:r, required:(gf==='off'||gf==='optional')?gf:'required', source:src };
   }
-  var la = _geoNum(j.siteLat), ln = _geoNum(j.siteLng);
-  if (la!=null && ln!=null) return pack(la, ln, j.siteRadiusFt, j.siteGeofence, 'wo');
+  // r571 (Joe 12/19): a work order linked to a saved site with a pin uses the SITE's pin + range (set once on the account);
+  // the work order's own point is only used when there is no such site (same order as the server's fn_time_event_geo)
   var site = (j.siteId && typeof siteById==='function') ? siteById(j.siteId) : null;
+  var la, ln;
   if (site){ la=_geoNum(site.lat); ln=_geoNum(site.lng); if (la!=null && ln!=null) return pack(la, ln, site.radiusFt, site.geofence, 'site'); }
+  la = _geoNum(j.siteLat); ln = _geoNum(j.siteLng);
+  if (la!=null && ln!=null) return pack(la, ln, j.siteRadiusFt, j.siteGeofence, 'wo');
   // last fallback: an old anchor made on THIS device from a first arrival (pre GPS step 1) — flagged as legacy
   if (j.gpsAnchor && _geoNum(j.gpsAnchor.lat)!=null && _geoNum(j.gpsAnchor.lng)!=null) return pack(Number(j.gpsAnchor.lat), Number(j.gpsAnchor.lng), null, 'optional', 'legacy');
   return null;
