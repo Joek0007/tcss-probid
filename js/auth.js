@@ -1907,12 +1907,138 @@ function _r502NumDiff(before){
     showToast('Renumbered: '+msgs.slice(0,3).join(', ')+(msgs.length>3?' (+'+(msgs.length-3)+' more)':'')+' — another record already had that number (made while offline).','warning',12000);
   return msgs;
 }
+
+// ---- r549: the timesheet downloads, moved out of _syncAllFromCloudImpl unchanged so the
+// Timesheets "↻ Refresh" can run only these (was the whole app: 80 requests one after another, ~20 s).
+async function _pullOfficeTimeEntries(errors, delTime){
+  // 10. Time Entries — bounded WORKING SET (load-on-demand). Pulling every time entry
+  // once the ~56k legacy timelog history is loaded would overflow the browser cache and
+  // slow startup. Payroll periods are computed from Work Days (#10b), not raw time entries,
+  // so bounding this feed is safe: we keep every RECENT entry (last ~180 days by
+  // entry_date) + every UNSETTLED entry (open shift / unpaid / unapproved, any age) +
+  // non-deleted, and fetch older/settled ones on demand via fetchTimeEntriesCloud()/
+  // fetchTimeEntryById(). Imported historical rows are approved+paid+dated in the past, so
+  // they stay out of the set.
+  try {
+    var tre=null, timeRows=[];
+    var _teCut = new Date(Date.now() - 180*86400000).toISOString().slice(0,10);
+    var _recentTE = await _sb.from('time_entries').select('*').gte('entry_date', _teCut).order('entry_date',{ascending:false}).limit(8000);
+    var _openTE   = await _sb.from('time_entries').select('*').or('end_time.is.null,is_paid.eq.false,is_approved.eq.false').limit(8000);
+    if (_recentTE.error) tre=_recentTE.error; else if (_openTE.error) tre=_openTE.error;
+    else { var _seenTE={}; (_recentTE.data||[]).concat(_openTE.data||[]).forEach(function(r){ if(!_seenTE[r.id]){ _seenTE[r.id]=1; timeRows.push(r); } }); }
+    if (tre) { errors.push('time_entries: '+(tre.message||tre)); }
+    else {
+      var cloudTimeIds = new Set(timeRows.map(function(t){ return String(t.id); }));
+      // keep only genuinely local-only (never pushed) entries; a synced entry outside the
+      // working set lives in the cloud and is dropped from memory (fetched on demand).
+      var localOnlyTime = (DB.timeEntries||[]).filter(function(t){ return t.id && !cloudTimeIds.has(String(t.id)) && t._synced !== true; });
+      var _mappedTime = timeRows.map(function(t){ var m=_mapTimeRow(t); m._synced=true; if (delTime.indexOf(String(t.id))>=0) m.deleted=true; return m; });
+      _mappedTime.forEach(function(m){ if(m&&m.id) _officeMarkSynced('time_entries', m); });  // r76: seed changed-only baseline
+      DB.timeEntries = _mappedTime.concat(localOnlyTime);
+    }
+  } catch(e) { errors.push('time_entries: '+e.message); }
+
+}
+async function _pullOfficeWorkDays(errors){
+  // 10b. Work Days (payroll) — migration _15. Mirror the time_entries merge: preserve
+  // local-only (not-yet-pushed) rows so payroll period totals stay COMPLETE, and map
+  // back the correction audit (corrections/corrected) + PTO flags so they survive the
+  // round-trip. No tombstones (workDays has no delete path).
+  try {
+    var _wdPullAt = Date.now();   // r536: when this download's requests leave (rule 96 — a lock/correction saved meanwhile is kept)
+    var { data: wdRows, error: wdpe } = await _sbSelectAll(function(){ return _sb.from('app_work_days').select('*'); });
+    if (wdpe) { errors.push('app_work_days: '+wdpe.message); }
+    else if (wdRows) {
+      var cloudWdIds = new Set(wdRows.map(function(w){ return String(w.id); }));
+      var localOnlyWd = (DB.workDays||[]).filter(function(w){ return w.id && !cloudWdIds.has(String(w.id)) && _keepCloudMissing('app_work_days', w); });   // r355
+      var _wdLocalById = {}; (DB.workDays||[]).forEach(function(w){ if (w && w.id) _wdLocalById[String(w.id)] = w; });
+      var _mappedWd = wdRows.map(function(row){   // r412: one shared mapper (office + a technician's own download)
+        var lw = _wdLocalById[String(row.id)];
+        if (lw && typeof _lwSince==='function' && _lwSince('app_work_days', row.id, _wdPullAt)) return lw;   // r536: written here after this download left
+        return _mapWorkDayRow(row);
+      });
+      _mappedWd.forEach(function(m){ if(m&&m.id && !(typeof _lwSince==='function' && _lwSince('app_work_days', m.id, _wdPullAt))) _officeMarkSynced('app_work_days', m); });  // r76: seed changed-only baseline
+      DB.workDays = _mappedWd.concat(localOnlyWd);
+    }
+  } catch(e) { errors.push('app_work_days: '+e.message); }
+
+}
+async function _pullCollectionKeys(errors, keys){
+if (typeof _collectionsPerRow==='function' && _collectionsPerRow() && window.CollectionsDB) {
+  for (var _ck=0; _ck<keys.length; _ck++){
+    var _cname = keys[_ck];
+    try {
+      var _collCloud = (typeof CollectionsDB.loadKeepingNew==='function') ? await CollectionsDB.loadKeepingNew(_cname, DB[_cname]||[]) : await CollectionsDB.load(_cname);   // r505: keep never-sent new items
+      DB[_cname] = _collCloud;
+      // baseline = what the cloud confirmed (a kept new item is not in it, so it is never "retired" before it is sent)
+      window.__collBaselines[_cname] = Object.keys(CollectionsDB._hashes[_cname]||{});
+    }
+    catch(e){ errors.push('collectionsdb load '+_cname+': '+(e&&e.message)); }
+  }
+}
+}
+async function _pullTimeOffRequests(errors){
+  // time_off_requests — per-row pull (upgraded from the app_state blob so two people
+  // editing different requests no longer overwrite each other). Preserves local-only
+  // rows not yet pushed, and honors the client tombstone list.
+  try {
+    var { data: torRows } = await _sbSelectAll(function(){ return _sb.from('time_off_requests').select('*').eq('deleted', false); });
+    if (torRows) {
+      var _torDel2 = (DB.deletedIds && DB.deletedIds.timeOffRequests) || [];
+      var cloudTor = torRows.filter(function(t){ return _torDel2.indexOf(String(t.id)) < 0; }).map(_timeOffRowToObj);
+      cloudTor.forEach(function(t){ if (t) t._synced = true; });   // r355: confirmed by the cloud
+      var _cloudTorIds = {}; cloudTor.forEach(function(t){ _cloudTorIds[t.id] = 1; });
+      var _localOnlyTor = (DB.timeOffRequests || []).filter(function(t){ return t && t.id && !_cloudTorIds[t.id] && _keepCloudMissing('time_off_requests', t); });   // r355
+      // r333: a request changed HERE and not yet confirmed in the cloud wins over the cloud copy (it is about to be
+      // pushed); everything else takes the cloud version and becomes the changed-only baseline.
+      var _localTorById = {}; (DB.timeOffRequests || []).forEach(function(t){ if (t && t.id) _localTorById[t.id] = t; });
+      cloudTor = cloudTor.map(function(t){
+        var loc = _localTorById[t.id];
+        if (loc && _officeSnap.time_off_requests[String(t.id)] !== undefined && _officeDirty('time_off_requests', loc)) return loc;
+        _officeMarkSynced('time_off_requests', t); return t;
+      });
+      DB.timeOffRequests = cloudTor.concat(_localOnlyTor);
+    }
+  } catch(e) { errors.push('time_off_requests: '+e.message); }
+}
+
+// r549: Timesheets "↻ Refresh" — downloads only what Timesheets / Payroll / Exceptions / Leave show, all at once
+// (time entries, work days, time-off requests, the clock collections). Measured before: the whole app, 80 requests
+// one after another, 19.7 s on staging. Runs inside syncAllFromCloud's lock, so it never overlaps a full download.
+var _TS_COLLECTION_KEYS = ['absences','lunchFlags','timeCorrections','payrollLog','leaveForfeiture','clockRequests','geoReviews'];
+async function _syncTimesheetsImpl(){
+  if (!_sb || !_currentUser) return;
+  var _full = (_currentUser.role !== 'helper_tech' && _currentUser.role !== 'lead_tech');
+  if (!_full) return _syncAllFromCloudImpl(true);   // a technician's own download is already small and filtered
+  _ensureSaveDBWrapped();
+  window._syncInProgress = true;
+  var errors = [];
+  var delTime = (DB.deletedIds && DB.deletedIds.timeEntries) || [];
+  var _keys = (typeof _COLLECTION_KEYS !== 'undefined') ? _TS_COLLECTION_KEYS.filter(function(k){ return _COLLECTION_KEYS.indexOf(k) >= 0; }) : [];
+  var _collOk = (typeof _collectionsPerRow==='function' && _collectionsPerRow() && window.CollectionsDB);
+  await Promise.all([
+    _pullOfficeTimeEntries(errors, delTime),
+    _pullOfficeWorkDays(errors),
+    _collOk ? _pullCollectionKeys(errors, _keys) : Promise.resolve(),
+    _pullTimeOffRequests(errors)
+  ]);
+  try { if (typeof _scheduleLocalPersist==='function') _scheduleLocalPersist(); } catch(e) {}
+  // same rule as the full download: a Save made while this ran is sent now, not dropped
+  if (window.__blobDirtyAt > window.__blobPushedAt) {
+    clearTimeout(window._syncTimer);
+    try { if (typeof _pushBlobsToCloud === 'function') _pushBlobsToCloud(); } catch(e){}
+    window._syncTimer = setTimeout(pushAllToCloud, 1500);
+  }
+  if (errors.length) console.warn('[Timesheets refresh] Partial errors:', errors);
+  return { scope:'timesheets', errors:errors };
+}
 var _syncInFlight = null, _syncAgain = false, _lastSyncDoneAt = 0;
-function syncAllFromCloud(silent) {
-  if (_syncInFlight) { _syncAgain = true; return _syncInFlight; }
+function syncAllFromCloud(silent, scope) {
+  // r549: scope 'timesheets' = only the timesheet tables (Timesheets ↻ Refresh). A full download already running covers it.
+  if (_syncInFlight) { if (scope !== 'timesheets') _syncAgain = true; return _syncInFlight; }
   _syncInFlight = (async function(){
     var _numsBefore = (typeof _r502NumSnap==='function') ? _r502NumSnap() : null;   // r502
-    try { var _res = await _syncAllFromCloudImpl(silent); try { if (_numsBefore) _r502NumDiff(_numsBefore); } catch(_e){}
+    try { var _res = await (scope === 'timesheets' ? _syncTimesheetsImpl() : _syncAllFromCloudImpl(silent)); try { if (_numsBefore) _r502NumDiff(_numsBefore); } catch(_e){}
           try { if (typeof woRefreshOpenAfterSync === 'function') woRefreshOpenAfterSync(); } catch(_e){}   // r528: an open WO window shows the new copy
           try { var _dp = document.getElementById('page-dash'); if (_dp && _dp.classList.contains('active') && typeof renderDash === 'function') renderDash(); } catch(_e){}   // r528
           return _res; }
@@ -2355,54 +2481,9 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('team: '+e.message); }
 
-    // 10. Time Entries — bounded WORKING SET (load-on-demand). Pulling every time entry
-    // once the ~56k legacy timelog history is loaded would overflow the browser cache and
-    // slow startup. Payroll periods are computed from Work Days (#10b), not raw time entries,
-    // so bounding this feed is safe: we keep every RECENT entry (last ~180 days by
-    // entry_date) + every UNSETTLED entry (open shift / unpaid / unapproved, any age) +
-    // non-deleted, and fetch older/settled ones on demand via fetchTimeEntriesCloud()/
-    // fetchTimeEntryById(). Imported historical rows are approved+paid+dated in the past, so
-    // they stay out of the set.
-    try {
-      var tre=null, timeRows=[];
-      var _teCut = new Date(Date.now() - 180*86400000).toISOString().slice(0,10);
-      var _recentTE = await _sb.from('time_entries').select('*').gte('entry_date', _teCut).order('entry_date',{ascending:false}).limit(8000);
-      var _openTE   = await _sb.from('time_entries').select('*').or('end_time.is.null,is_paid.eq.false,is_approved.eq.false').limit(8000);
-      if (_recentTE.error) tre=_recentTE.error; else if (_openTE.error) tre=_openTE.error;
-      else { var _seenTE={}; (_recentTE.data||[]).concat(_openTE.data||[]).forEach(function(r){ if(!_seenTE[r.id]){ _seenTE[r.id]=1; timeRows.push(r); } }); }
-      if (tre) { errors.push('time_entries: '+(tre.message||tre)); }
-      else {
-        var cloudTimeIds = new Set(timeRows.map(function(t){ return String(t.id); }));
-        // keep only genuinely local-only (never pushed) entries; a synced entry outside the
-        // working set lives in the cloud and is dropped from memory (fetched on demand).
-        var localOnlyTime = (DB.timeEntries||[]).filter(function(t){ return t.id && !cloudTimeIds.has(String(t.id)) && t._synced !== true; });
-        var _mappedTime = timeRows.map(function(t){ var m=_mapTimeRow(t); m._synced=true; if (delTime.indexOf(String(t.id))>=0) m.deleted=true; return m; });
-        _mappedTime.forEach(function(m){ if(m&&m.id) _officeMarkSynced('time_entries', m); });  // r76: seed changed-only baseline
-        DB.timeEntries = _mappedTime.concat(localOnlyTime);
-      }
-    } catch(e) { errors.push('time_entries: '+e.message); }
+    await _pullOfficeTimeEntries(errors, delTime);   // r549: moved into a function (Timesheets Refresh uses it too)
 
-    // 10b. Work Days (payroll) — migration _15. Mirror the time_entries merge: preserve
-    // local-only (not-yet-pushed) rows so payroll period totals stay COMPLETE, and map
-    // back the correction audit (corrections/corrected) + PTO flags so they survive the
-    // round-trip. No tombstones (workDays has no delete path).
-    try {
-      var _wdPullAt = Date.now();   // r536: when this download's requests leave (rule 96 — a lock/correction saved meanwhile is kept)
-      var { data: wdRows, error: wdpe } = await _sbSelectAll(function(){ return _sb.from('app_work_days').select('*'); });
-      if (wdpe) { errors.push('app_work_days: '+wdpe.message); }
-      else if (wdRows) {
-        var cloudWdIds = new Set(wdRows.map(function(w){ return String(w.id); }));
-        var localOnlyWd = (DB.workDays||[]).filter(function(w){ return w.id && !cloudWdIds.has(String(w.id)) && _keepCloudMissing('app_work_days', w); });   // r355
-        var _wdLocalById = {}; (DB.workDays||[]).forEach(function(w){ if (w && w.id) _wdLocalById[String(w.id)] = w; });
-        var _mappedWd = wdRows.map(function(row){   // r412: one shared mapper (office + a technician's own download)
-          var lw = _wdLocalById[String(row.id)];
-          if (lw && typeof _lwSince==='function' && _lwSince('app_work_days', row.id, _wdPullAt)) return lw;   // r536: written here after this download left
-          return _mapWorkDayRow(row);
-        });
-        _mappedWd.forEach(function(m){ if(m&&m.id && !(typeof _lwSince==='function' && _lwSince('app_work_days', m.id, _wdPullAt))) _officeMarkSynced('app_work_days', m); });  // r76: seed changed-only baseline
-        DB.workDays = _mappedWd.concat(localOnlyWd);
-      }
-    } catch(e) { errors.push('app_work_days: '+e.message); }
+    await _pullOfficeWorkDays(errors);   // r549: moved into a function (Timesheets Refresh uses it too)
 
     // 10c. Invoices — migration _16 (RED #4). All invoice shapes (WO, recurring/MSC,
     // manual) live in one heterogeneous DB.invoices array; each row stores its FULL
@@ -2904,42 +2985,10 @@ async function _syncAllFromCloudImpl(silent) {
     if (typeof _toolsPerRow==='function' && _toolsPerRow() && window.ToolsDB) { try { DB.tools = await ToolsDB.load(); } catch(e){ errors.push('toolsdb load: '+(e&&e.message)); } }
     if (typeof _checkoutsPerRow==='function' && _checkoutsPerRow() && window.CheckoutsDB) { try { DB.toolCheckouts = await CheckoutsDB.load(); } catch(e){ errors.push('checkoutsdb load: '+(e&&e.message)); } }
     if (typeof _invLocPerRow==='function' && _invLocPerRow() && window.InvLocationsDB) { try { var _il = await InvLocationsDB.load(); if (_il && _il.length) DB.invLocations = _il; } catch(e){ errors.push('invlocdb load: '+(e&&e.message)); } }
-    if (typeof _collectionsPerRow==='function' && _collectionsPerRow() && window.CollectionsDB) {
-      for (var _ck=0; _ck<_COLLECTION_KEYS.length; _ck++){
-        var _cname = _COLLECTION_KEYS[_ck];
-        try {
-          var _collCloud = (typeof CollectionsDB.loadKeepingNew==='function') ? await CollectionsDB.loadKeepingNew(_cname, DB[_cname]||[]) : await CollectionsDB.load(_cname);   // r505: keep never-sent new items
-          DB[_cname] = _collCloud;
-          // baseline = what the cloud confirmed (a kept new item is not in it, so it is never "retired" before it is sent)
-          window.__collBaselines[_cname] = Object.keys(CollectionsDB._hashes[_cname]||{});
-        }
-        catch(e){ errors.push('collectionsdb load '+_cname+': '+(e&&e.message)); }
-      }
-    }
+    await _pullCollectionKeys(errors, _COLLECTION_KEYS);   // r549: moved into a function (Timesheets Refresh uses it too)
   } catch(e) { errors.push('app_state: '+e.message); }
 
-  // time_off_requests — per-row pull (upgraded from the app_state blob so two people
-  // editing different requests no longer overwrite each other). Preserves local-only
-  // rows not yet pushed, and honors the client tombstone list.
-  try {
-    var { data: torRows } = await _sbSelectAll(function(){ return _sb.from('time_off_requests').select('*').eq('deleted', false); });
-    if (torRows) {
-      var _torDel2 = (DB.deletedIds && DB.deletedIds.timeOffRequests) || [];
-      var cloudTor = torRows.filter(function(t){ return _torDel2.indexOf(String(t.id)) < 0; }).map(_timeOffRowToObj);
-      cloudTor.forEach(function(t){ if (t) t._synced = true; });   // r355: confirmed by the cloud
-      var _cloudTorIds = {}; cloudTor.forEach(function(t){ _cloudTorIds[t.id] = 1; });
-      var _localOnlyTor = (DB.timeOffRequests || []).filter(function(t){ return t && t.id && !_cloudTorIds[t.id] && _keepCloudMissing('time_off_requests', t); });   // r355
-      // r333: a request changed HERE and not yet confirmed in the cloud wins over the cloud copy (it is about to be
-      // pushed); everything else takes the cloud version and becomes the changed-only baseline.
-      var _localTorById = {}; (DB.timeOffRequests || []).forEach(function(t){ if (t && t.id) _localTorById[t.id] = t; });
-      cloudTor = cloudTor.map(function(t){
-        var loc = _localTorById[t.id];
-        if (loc && _officeSnap.time_off_requests[String(t.id)] !== undefined && _officeDirty('time_off_requests', loc)) return loc;
-        _officeMarkSynced('time_off_requests', t); return t;
-      });
-      DB.timeOffRequests = cloudTor.concat(_localOnlyTor);
-    }
-  } catch(e) { errors.push('time_off_requests: '+e.message); }
+  await _pullTimeOffRequests(errors);   // r549: moved into a function (Timesheets Refresh uses it too)
 
   // item_serials — per-row pull (Wave 3c). Serialized-unit registry with warranty + WO/customer link.
   // Same merge/tombstone shape as time_off_requests so two people editing different units don't clobber.

@@ -2092,7 +2092,7 @@ async function tsRefreshFromCloud(btn){
   var _lbl = btn ? btn.textContent : '';
   try {
     if (btn){ btn.disabled = true; btn.textContent = '↻ Refreshing…'; }
-    if (typeof syncAllFromCloud === 'function') await syncAllFromCloud(true);
+    if (typeof syncAllFromCloud === 'function') await syncAllFromCloud(true, 'timesheets');   // r549: only the timesheet tables (was the whole app, ~20 s)
   } catch(e){ console.warn('[ts refresh]', e && e.message); }
   finally { if (btn){ btn.disabled = false; btn.textContent = _lbl || '↻ Refresh'; } }
   loadTimesheets();

@@ -53,7 +53,7 @@ async function runAs(role){
   ok(/You did not record a lunch break '\+\(function\(\)/.test(F) && !/You did not record a lunch break today\.'/.test(F), 'lunch question names a past day');
 
   ok(/date:\(\(typeof _clockDayDate==='function'\)\?_clockDayDate\(\):getTodayISO\(\)\)/.test(F), 'a lunch flag is dated by the shift, not the day it was answered');
-  ok(/async function tsRefreshFromCloud\(btn\)\{[\s\S]{0,300}await syncAllFromCloud\(true\)/.test(F) && /onclick="tsRefreshFromCloud\(this\)">↻ Refresh/.test(require('fs').readFileSync(require('path').join(__dirname,'..','index.html'),'utf8')), 'Timesheets Refresh downloads before redrawing');
+  ok(/async function tsRefreshFromCloud\(btn\)\{[\s\S]{0,300}await syncAllFromCloud\(true(, 'timesheets')?\)/.test(F) && /onclick="tsRefreshFromCloud\(this\)">↻ Refresh/.test(require('fs').readFileSync(require('path').join(__dirname,'..','index.html'),'utf8')), 'Timesheets Refresh downloads before redrawing');
   console.log((fail ? '✗' : '✓') + ' helper_tech_own_collections_r535: ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })();

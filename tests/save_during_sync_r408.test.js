@@ -10,7 +10,7 @@ function ok(n, c, x){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++
 console.log('── r408 a save during a sync still reaches the cloud ──');
 
 const saveSrc = core.match(/function saveDB\(\) \{[\s\S]*?\n\}/);
-const syncSrc = auth.match(/var _syncInFlight = null, _syncAgain = false, _lastSyncDoneAt = 0;\nfunction syncAllFromCloud\(silent\) \{[\s\S]*?\n\}/);
+const syncSrc = auth.match(/var _syncInFlight = null, _syncAgain = false, _lastSyncDoneAt = 0;\nfunction syncAllFromCloud\(silent, scope\) \{[\s\S]*?\n\}/);
 ok('real saveDB and syncAllFromCloud found', !!saveSrc && !!syncSrc);
 
 (async function(){
