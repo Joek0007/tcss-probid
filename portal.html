@@ -511,6 +511,8 @@ async function loadPortal() {
       // Show full line item breakdown
       itemsHtml = '<table><thead><tr><th>Description</th><th>Category</th><th>Qty</th><th style="text-align:right">Unit</th></tr></thead><tbody>';
       items.forEach(function(li) {
+        // r553: a comment line is a heading, not an item (no quantity)
+        if (li.is_comment) { itemsHtml += '<tr><td colspan="4" style="font-weight:700;color:#1a2332;background:#f5f7fa">' + escHtml(li.description||'') + '</td></tr>'; return; }
         itemsHtml += '<tr>' +
           '<td style="font-weight:600">' + escHtml(li.description||'') + '</td>' +
           '<td style="color:#90a4ae;font-size:12px">' + escHtml(li.category||'') + '</td>' +
@@ -525,7 +527,8 @@ async function loadPortal() {
         escHtml(data.lump_sum_label || 'Complete Installation Package') +
         '</div>';
     } else {
-      itemsHtml = '<div style="color:#90a4ae;font-size:14px;padding:8px 0">See scope of work above for full project details.</div>';
+      // r553: only point "above" when a scope is actually shown above
+      itemsHtml = '<div style="color:#90a4ae;font-size:14px;padding:8px 0">' + ((typeof scopeHtml!=='undefined' && scopeHtml) ? 'See scope of work above for full project details.' : 'The full details are in the proposal document you received.') + '</div>';
     }
 
     // r339: when the quote carries a copy of the proposal (made from the same client proposal as the PDF, and only
