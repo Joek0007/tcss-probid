@@ -340,7 +340,6 @@ function geoLocBlockHTML(px, v){
     '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">📍 Job site location (for clock-in checks)</div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">'+
       '<button type="button" class="btn btn-outline btn-sm" id="'+px+'-geo-locate" onclick="geoLocateFromAddress(\''+px+'\')">📍 Locate from address</button>'+
-      '<button type="button" class="btn btn-outline btn-sm" onclick="geoPickOnMap(\''+px+'\')">🗺 Pick on map</button>'+
       // r566 (Joe 12/19): the free photos in Pick on map are blurry — open sharp Google Maps, copy the spot, paste it into Latitude
       '<button type="button" class="btn btn-outline btn-sm" id="'+px+'-geo-gmaps" onclick="geoOpenGoogleMaps(\''+px+'\')">🌎 Find in Google Maps</button>'+
     '</div>'+
@@ -400,7 +399,7 @@ async function geocodeAddress(a, opts){
   var r = await _sb.functions.invoke('geocode', { body: { street:a.street, city:a.city||'', state:a.state||'', zip:a.zip||'', auto: !!(opts && opts.auto) } });
   if (r.error) throw new Error('Address lookup failed — '+(r.error.message||'try again'));
   var d = r.data || {};
-  if (!d.ok) throw new Error(d.message || 'That address was not found — check it, or use 🗺 Pick on map');
+  if (!d.ok) throw new Error(d.message || 'That address was not found — check it, or use 🌎 Find in Google Maps');
   return d;
 }
 // ============================================================
@@ -472,7 +471,7 @@ function geoAutoLocateWO(wo){
     // r555: the person who just saved this job hears when its address can't be put on the map (else clock-ins there are never checked)
     try {
       if (res && (res.why==='notfound' || res.why==='error') && typeof _woCurrentId!=='undefined' && String(_woCurrentId)===String(wo.id))
-        showToast((wo.woNumber||'This job')+': the address couldn\'t be found on the map — check the street, city, state and zip, or open the job and use "🗺 Pick on map". Until then clock-ins there aren\'t checked.', 'warning', 9000);
+        showToast((wo.woNumber||'This job')+': the address couldn\'t be found on the map — check the street, city, state and zip, or open the job and use "🌎 Find in Google Maps". Until then clock-ins there aren\'t checked.', 'warning', 9000);
     } catch(e){}
     return res;
   }).catch(function(){ return { ok:false, why:'error' }; });
@@ -499,7 +498,7 @@ async function geoLocateAllOpen(btn){
       if (res.ok) found++; else if (res.why!=='changed' && res.why!=='skip') missed.push(jobs[i].label+(res.why==='notfound'?' (address not found)':' (lookup failed'+(res.msg?': '+String(res.msg).replace(/^Address lookup failed — /,'').slice(0,60):'')+')'));
       await new Promise(function(z){ setTimeout(z, 250); });
     }
-    var msg = 'Located '+found+' of '+jobs.length+'.'+(missed.length ? ' Not located: '+missed.join('; ')+' — open each one and fix the address, or use "🗺 Pick on map".' : '')+(noAddr?' '+noAddr+' open job(s) have no full address'+(noAddrList.length?' (street but no state or zip: '+noAddrList.slice(0,12).join(', ')+(noAddrList.length>12?'…':'')+')':'')+'.':'');
+    var msg = 'Located '+found+' of '+jobs.length+'.'+(missed.length ? ' Not located: '+missed.join('; ')+' — open each one and fix the address, or use "🌎 Find in Google Maps".' : '')+(noAddr?' '+noAddr+' open job(s) have no full address'+(noAddrList.length?' (street but no state or zip: '+noAddrList.slice(0,12).join(', ')+(noAddrList.length>12?'…':'')+')':'')+'.':'');
     if (note) note.textContent = msg;
     showToast('Located '+found+' of '+jobs.length+' jobs', missed.length?'warning':'success', 6000);
   } finally { if (btn) btn.disabled = false; }
@@ -549,88 +548,68 @@ function geoOpenGoogleMaps(px){
   if (isFinite(lat) && isFinite(lng)) q = lat+','+lng;
   else { var a=_geoAddrFromForm(px); q=[a.street, a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '); }
   if (!q) { showToast('Type the job address first, then Find in Google Maps', 'warning'); return; }
-  window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q), '_blank', 'noopener');
-  var msg=document.getElementById(px+'-geo-msg');
-  if (msg) msg.textContent='In Google Maps: tap Layers → Satellite, right-click the building, click the numbers at the top to copy them, then come back and paste into Latitude here (both boxes fill), then Save.';
-}
-try { window.geoOpenGoogleMaps = geoOpenGoogleMaps; } catch(_w){}
-var _geoLeafletP = null;
-function _geoLoadLeaflet(){
-  if (window.L && window.L.map) return Promise.resolve();
-  if (_geoLeafletP) return _geoLeafletP;
-  _geoLeafletP = new Promise(function(ok, no){
-    var css=document.createElement('link'); css.rel='stylesheet'; css.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(css);
-    var js=document.createElement('script'); js.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
-    js.onload=function(){ ok(); }; js.onerror=function(){ _geoLeafletP=null; no(new Error('The map could not load — check the connection')); };
-    document.head.appendChild(js);
-  });
-  return _geoLeafletP;
-}
-async function geoPickOnMap(px){
-  try { await _geoLoadLeaflet(); } catch(e){ showToast(e.message,'error'); return; }
-  var old=document.getElementById('geo-map-pick'); if (old) old.remove();
-  var a = _geoAddrFromForm(px), addrTxt = [a.street, a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-  var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x==null?'':x); };
-  var ov=document.createElement('div'); ov.id='geo-map-pick';
+  // r567 (Joe 12/19): "nobody's going to get that right without instruction" — the steps come up first, then Google opens
+  var old=document.getElementById('geo-gmaps-help'); if (old) old.remove();
+  var ov=document.createElement('div'); ov.id='geo-gmaps-help';
   ov.style.cssText='position:fixed;inset:0;z-index:100060;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px';
-  ov.innerHTML='<div style="background:#fff;border-radius:10px;width:min(900px,100%);max-height:96%;display:flex;flex-direction:column;overflow:hidden">'+
-    '<div style="padding:10px 14px;border-bottom:1px solid #e0e7ef;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
-      '<b style="font-size:14px">🗺 Pick the job site on the map</b>'+
-      '<input id="geo-map-q" type="text" value="'+e(addrTxt)+'" placeholder="Find a place (address, town, zip)" style="flex:1;min-width:180px;padding:6px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">'+
-      '<button type="button" class="btn btn-outline btn-sm" id="geo-map-find">Find</button>'+
-    '</div>'+
-    '<div id="geo-map-el" style="height:min(60vh,520px);width:100%"></div>'+
-    '<div style="padding:10px 14px;border-top:1px solid #e0e7ef;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
-      '<span id="geo-map-msg" style="flex:1;font-size:12px;color:#546e7a">Zoom in and click the building (or its parking lot entrance).</span>'+
-      '<button type="button" class="btn btn-ghost btn-sm" id="geo-map-cancel">Cancel</button>'+
-      '<button type="button" class="btn btn-primary btn-sm" id="geo-map-use" disabled>Use this spot</button>'+
+  ov.innerHTML='<div style="background:#fff;border-radius:12px;max-width:460px;width:100%;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3);font-size:14px;color:#263238">'+
+    '<div style="font-size:16px;font-weight:700;margin-bottom:10px">🌎 Get the job\'s spot from Google Maps</div>'+
+    '<ol style="margin:0 0 12px 18px;padding:0;line-height:1.55">'+
+      '<li>Google Maps opens in a new tab. Switch it to <b>Satellite</b> (the Layers box, bottom left) so you can see the building.</li>'+
+      '<li><b>Right-click on the building itself</b>, right next to the red pin — <b>not on the pin</b> (the pin gives a different menu).</li>'+
+      '<li>Click the <b>two numbers at the top of the menu</b> (they look like 35.18, -79.40). That copies them.</li>'+
+      '<li>Come back to this tab. <b>Both boxes fill in by themselves</b> (the first time, your browser may ask to let ProBid see what you copied — click Allow). If they don\'t, click in <b>Latitude</b> and paste (Ctrl+V).</li>'+
+      '<li>Press <b>Save</b>.</li>'+
+    '</ol>'+
+    '<div style="display:flex;gap:8px;justify-content:flex-end">'+
+      '<button type="button" class="btn btn-outline btn-sm" id="geo-gmaps-cancel">Cancel</button>'+
+      '<button type="button" class="btn btn-primary btn-sm" id="geo-gmaps-go">Open Google Maps</button>'+
     '</div></div>';
   document.body.appendChild(ov);
-  var la0=Number((document.getElementById(px+'-lat')||{}).value), ln0=Number((document.getElementById(px+'-lng')||{}).value);
-  var s=(typeof DB!=='undefined' && DB.settings) || {};
-  var start = (isFinite(la0) && isFinite(ln0) && (la0||ln0)) ? [la0, ln0, 18]
-            : (isFinite(Number(s.officeGpsLat)) && isFinite(Number(s.officeGpsLng)) && s.officeGpsLat!=null && s.officeGpsLat!=='') ? [Number(s.officeGpsLat), Number(s.officeGpsLng), 10] : [35.5, -79.5, 7];
-  var map = L.map('geo-map-el').setView([start[0], start[1]], start[2]);
-  // r565 (Joe 12/19: "a hybrid satellite view instead of the abstract one"): a Map / Satellite switch. Satellite = USGS National
-  // Map imagery (US government, public domain, no account or key). Its pictures stop at zoom 16 (~2 m per pixel), so closer in
-  // it is enlarged — enough to tell one building from the next. Sharper imagery (Esri) needs a company ArcGIS account + key.
-  var _osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
-  var _sat = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16, attribution: 'Imagery: USGS The National Map' });
-  _osm.addTo(map);
-  L.control.layers({ 'Map': _osm, 'Satellite': _sat }, null, { collapsed: false, position: 'topright' }).addTo(map);
-  var mk = null, picked = null, msg=document.getElementById('geo-map-msg'), use=document.getElementById('geo-map-use'); use.style.opacity='.45';
-  var place = function(lat, lng){ picked = { lat: Math.round(lat*1e6)/1e6, lng: Math.round(lng*1e6)/1e6 }; if (mk) mk.setLatLng([lat,lng]); else mk = L.marker([lat,lng]).addTo(map); use.disabled=false; use.style.opacity='1'; msg.textContent='Picked '+picked.lat+', '+picked.lng+' — click again to move it, then Use this spot.'; };
-  if (start[2] === 18) place(start[0], start[1]);
-  map.on('click', function(ev){ place(ev.latlng.lat, ev.latlng.lng); });
-  var find = async function(){
-    var q = String((document.getElementById('geo-map-q')||{}).value||'').trim(); if (!q) return;
-    msg.textContent='Finding…';
-    try {
-      var r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q='+encodeURIComponent(q));
-      var d = r.ok ? await r.json() : [];
-      if (!d || !d.length) {   // the street may be too new for the map — try just the town / zip
-        var q2 = [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-        if (q2 && q2 !== q) { r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q='+encodeURIComponent(q2)); d = r.ok ? await r.json() : []; if (d && d.length) { map.setView([+d[0].lat, +d[0].lon], 15); msg.textContent='The street isn\'t on the map yet — showing '+q2+'. Zoom in and click the building.'; return; } }
-        msg.textContent='Not found — zoom and drag the map to the site, then click it.'; return;
-      }
-      map.setView([+d[0].lat, +d[0].lon], 18); msg.textContent='Found it — click the exact building, then Use this spot.';
-    } catch(e){ msg.textContent='Search didn\'t answer — zoom and drag the map to the site, then click it.'; }
+  document.getElementById('geo-gmaps-cancel').onclick=function(){ ov.remove(); };
+  document.getElementById('geo-gmaps-go').onclick=function(){
+    ov.remove();
+    window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q), '_blank', 'noopener');
+    var msg=document.getElementById(px+'-geo-msg');
+    if (msg) msg.textContent='Waiting for the spot: right-click the building (not the pin) in Google Maps, click the numbers at the top, then come back here — the boxes fill in by themselves (or paste into Latitude), then Save.';
+    _geoClipWatch(px, q);
   };
-  document.getElementById('geo-map-find').onclick = find;
-  document.getElementById('geo-map-q').onkeydown = function(ev){ if (ev.key==='Enter') { ev.preventDefault(); find(); } };
-  document.getElementById('geo-map-cancel').onclick = function(){ map.remove(); ov.remove(); };
-  use.onclick = function(){
-    if (!picked) return;
-    var la=document.getElementById(px+'-lat'), ln=document.getElementById(px+'-lng');
-    if (la) la.value = picked.lat; if (ln) ln.value = picked.lng;
-    geoLocTouched(px);
-    var m=document.getElementById(px+'-geo-msg'); if (m) m.innerHTML='Picked on the map — <b>save to keep it</b>.';
-    map.remove(); ov.remove();
-    showToast('Spot picked — save to keep it','success');
-  };
-  setTimeout(function(){ try { map.invalidateSize(); } catch(_){} }, 150);
-  if (start[2] !== 18 && addrTxt) find();
 }
+// r568 (Joe 12/19): when the person comes back from Google Maps, ProBid reads what they copied and fills both boxes —
+// no paste step. Only after "Open Google Maps", only for 10 minutes, only text that is a lat/lng (_geoParseCoords), and
+// only if it isn't the same spot Google was opened on (that would be the old point). The browser asks once to allow it;
+// if it says no (or the browser can't), the paste into Latitude still works.
+var _geoClip = null;
+function _geoClipWatch(px, openedQ){
+  _geoClipStop();
+  _geoClip = { px: px, q: String(openedQ||''), until: Date.now() + 10*60*1000 };
+  _geoClip.onBack = function(){ if (document.visibilityState === 'visible') _geoClipTry(); };
+  window.addEventListener('focus', _geoClip.onBack);
+  document.addEventListener('visibilitychange', _geoClip.onBack);
+}
+function _geoClipStop(){
+  if (!_geoClip) return;
+  try { window.removeEventListener('focus', _geoClip.onBack); document.removeEventListener('visibilitychange', _geoClip.onBack); } catch(e){}
+  _geoClip = null;
+}
+async function _geoClipTry(){
+  var w = _geoClip; if (!w) return;
+  if (Date.now() > w.until) { _geoClipStop(); return; }
+  var la = document.getElementById(w.px+'-lat'), ln = document.getElementById(w.px+'-lng');
+  if (!la || !ln) { _geoClipStop(); return; }            // the job was closed
+  if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return;
+  var txt; try { txt = await navigator.clipboard.readText(); } catch(e) { return; }   // not allowed / tab not focused yet — paste still works
+  var c = _geoParseCoords(txt || ''); if (!c) return;     // they haven't copied the numbers yet — wait for the next return
+  var o = _geoParseCoords(w.q); if (o && o.lat === c.lat && o.lng === c.lng) return;   // that's the old spot
+  la.value = c.lat; ln.value = c.lng;
+  geoLocTouched(w.px);
+  var msg = document.getElementById(w.px+'-geo-msg'); if (msg) msg.textContent = 'Filled in from Google Maps ('+c.lat+', '+c.lng+') — press Save to keep it.';
+  try { showToast('Job spot filled in from Google Maps — press Save', 'success', 5000); } catch(e){}
+  _geoClipStop();
+}
+try { window.geoOpenGoogleMaps = geoOpenGoogleMaps; } catch(_w){}
+// r567 (Joe 12/19): the in-app map picker (r563/r565) was removed — its free photos were too blurry to place a building; Google Maps does it.
+
 function geoUseMyLocation(px){
   var msg=document.getElementById(px+'-geo-msg');
   if (!navigator.geolocation){ showToast('This device has no location','error'); return; }

@@ -1984,6 +1984,8 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   }
   renderWorkOrders();
   showToast('Work Order '+woNum+' saved ✓','success');
+  // r567: the location box shows what is now saved (it kept saying "pasted — save to keep it" after the save)
+  try { var _gm=document.getElementById('wo-geo-geo-msg'); if (_gm && typeof geoLocStatusText==='function') _gm.innerHTML = geoLocStatusText({ lat:data.siteLat, lng:data.siteLng, geoSource:data.siteGeoSource, geoAt:data.siteGeoAt }); } catch(_g){}
   // r447: a note typed in the composer but not added yet goes in with the save (a new WO waits for its row to reach the cloud)
   try { if (typeof _woNoteComposerText==='function' && _woNoteComposerText()) setTimeout(function(){ woNoteAdd(id, { quiet: true }); }, isNew ? 2500 : 0); } catch(e){}
   document.getElementById('wo-modal-num').textContent=woNum;

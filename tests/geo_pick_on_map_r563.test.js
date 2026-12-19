@@ -8,11 +8,6 @@ t('Google Maps link with @lat,lng', ()=>assert.deepStrictEqual(_geoParseCoords('
 t('?q=lat,lng link', ()=>assert.deepStrictEqual(_geoParseCoords('https://www.google.com/maps?q=35.5,-79.25'), {lat:35.5,lng:-79.25}));
 t('ordinary number is not coordinates', ()=>assert.strictEqual(_geoParseCoords('35'), null));
 t('out-of-range rejected', ()=>assert.strictEqual(_geoParseCoords('135.123, -78.123'), null));
-t('Pick on map button in the box, office first', ()=>assert.ok(S.indexOf('geoPickOnMap(')>0 && S.indexOf('🗺 Pick on map')<S.indexOf('Standing at the site right now?')));
 t('Latitude box takes a paste', ()=>assert.ok(/onpaste="return geoPasteCoords\(event,/.test(S)));
-t('map search is one request per press (no typing-as-you-go)', ()=>assert.ok(/getElementById\('geo-map-find'\)\.onclick = find/.test(S) && !/geo-map-q'\)\.oninput/.test(S)));
-t('stored as a hand-set point (allowed by the database check)', ()=>assert.ok(/geoLocTouched\(px\)/.test(grab('geoPickOnMap')) && /src'\); if \(src\) src\.value='manual'/.test(S)));
-t('nothing saved until Save', ()=>assert.ok(/save to keep it/.test(grab('geoPickOnMap'))));
-t('not-found messages point to the map, not "I\'m at the site"', ()=>assert.ok(!/tap "🛰 I\\'m at the site"/.test(S) && /use "🗺 Pick on map"/.test(S)));
-t('r565: Map / Satellite switch (USGS imagery, enlarged past zoom 16)', ()=>assert.ok(/USGSImageryOnly\/MapServer\/tile\/\{z\}\/\{y\}\/\{x\}/.test(S) && /maxNativeZoom: 16/.test(S) && /L\.control\.layers\(\{ 'Map': _osm, 'Satellite': _sat \}/.test(S)));
+t('r567: in-app map picker removed (blurry); not-found messages point to Google Maps', ()=>assert.ok(!/geoPickOnMap|Leaflet|USGSImagery/.test(S) && /use "🌎 Find in Google Maps"/.test(S) && !/use "🗺 Pick on map"/.test(S)));
 console.log(n+' passed');
