@@ -4381,7 +4381,16 @@ function _crClockStart(name, date){
   });
   return first;
 }
+// r551: on an out-of-date build the server write is held back but looks like it worked — an office decision must not
+// say "approved" when nothing was saved (rule 156). Ask for a refresh first; nothing is changed.
+function _crStaleBuildStop(){
+  try { if (typeof _writesBlocked==='function' && _writesBlocked()) {
+    showToast('ProBid was updated — refresh (tap the blue bar) before approving or denying, so your decision is saved.','warning',9000);
+    return true; } } catch(e){}
+  return false;
+}
 async function clockReqApprove(id){
+  if (typeof _crStaleBuildStop==='function' && _crStaleBuildStop()) return false;   // r551
   var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
   if (!r || r.status!=='pending'){ showToast('That request was already handled','warning'); return; }
   if (!_crCanDecide()){ showToast('Approving needs "Edit Time Corrections"','error'); return; }
@@ -4452,6 +4461,7 @@ async function _crAddEntryAndApprove(r, start, end){
 }
 // One place that decides a request and sends it now (not left for the background save).
 async function _crSetDecision(r, status, entryId){
+  if (typeof _crStaleBuildStop==='function' && _crStaleBuildStop()) return false;   // r551
   // r537: a download can replace DB.clockRequests while a dialog is open — decide on the copy the page holds now
   var _cur=(DB.clockRequests||[]).find(function(x){ return x && r && x.id===r.id; });
   if (_cur && _cur!==r){ if (r.denyReason!==undefined) _cur.denyReason=r.denyReason; r=_cur; }
@@ -4491,6 +4501,7 @@ function _crMarkApproved(entryId){
   try{ renderClockExceptions(); }catch(e){}
 }
 async function clockReqDeny(id){
+  if (typeof _crStaleBuildStop==='function' && _crStaleBuildStop()) return false;   // r551
   var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
   if (!r || r.status!=='pending'){ showToast('That request was already handled','warning'); return; }
   if (!_crCanDecide()){ showToast('Denying needs "Edit Time Corrections"','error'); return; }

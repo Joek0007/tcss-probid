@@ -3149,6 +3149,28 @@ function _makeBlockedBuilder(){
 // initSupabase(). Only .from()'s write methods and write RPCs are intercepted; reads pass through
 // unchanged, and when writes are NOT blocked every call behaves exactly as the raw client.
 var _GATE_EXEMPT = { time_events: 1, clock_sessions: 1 };
+// r551: a person's OWN clock requests, lunch-flag answers and absence reports also go through on an out-of-date build
+// (measured 12/19: an old tab said "Sent — the office will check it" while the request sat on the phone until a refresh).
+// Only rows in these collections whose person is the signed-in person pass; anything else — an office decision on
+// someone else's request, any other collection — stays blocked. The server guard (fn_collections_guard) still decides what
+// a requester may change (a decided request can't be reopened by its requester).
+var _GATE_OWN_COLL = { clockRequests: 1, lunchFlags: 1, absences: 1 };
+function _gateOwnCollRows(table, method, args){
+  try {
+    if (table !== 'app_collections' || (method !== 'upsert' && method !== 'insert' && method !== 'update')) return false;
+    var me = (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.full_name) ? String(_currentUser.full_name).trim().toLowerCase() : '';
+    if (!me) return false;
+    var rows = args && args[0]; rows = Array.isArray(rows) ? rows : (rows ? [rows] : []);
+    if (!rows.length) return false;
+    return rows.every(function(r){
+      // an update carries no collection in its row (it's in the filter) — it passes only when the item it writes is mine
+      // (e.g. marking an approval the office gave as used); an office decision on someone else's request stays blocked
+      var collOk = (method === 'update') ? !r.collection : !!_GATE_OWN_COLL[r.collection];
+      if (method === 'update' && (r.is_active === false)) return false;   // retiring stays blocked
+      return r && collOk && r.data && String(r.data.techName || '').trim().toLowerCase() === me;
+    });
+  } catch(e){ return false; }
+}
 function _installWriteGate(sb){
   try {
     if (!sb || sb.__writeGated) return sb;
@@ -3162,7 +3184,7 @@ function _installWriteGate(sb){
         if (typeof qb[m] !== 'function') return;
         var orig = qb[m].bind(qb);
         qb[m] = function(){
-          if (_writesBlocked()) {
+          if (_writesBlocked() && !(typeof _gateOwnCollRows === 'function' && _gateOwnCollRows(table, m, arguments))) {
             try { console.warn('[version-gate] '+m+'() on "'+table+'" suppressed — app out of date; edit saved locally, will sync after refresh'); } catch(e){}
             return _makeBlockedBuilder();
           }
@@ -5036,6 +5058,12 @@ function showToast(msg, type, duration) {
   }
   toast.textContent = msg;
   toast.style.background = colors[type] || colors.info;
+  // r551: the "Update required" bar sits in the same corner — show the message above it, never behind it
+  try {
+    var _ub = document.getElementById('app-update-bar');
+    if (_ub) { var _r = _ub.getBoundingClientRect(); toast.style.bottom = Math.max(24, Math.round(window.innerHeight - _r.top + 12)) + 'px'; toast.style.zIndex = '100001'; }
+    else { toast.style.bottom = '24px'; toast.style.zIndex = '99999'; }
+  } catch(e){}
   toast.style.opacity = '1';
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(function(){ toast.style.opacity='0'; }, duration);

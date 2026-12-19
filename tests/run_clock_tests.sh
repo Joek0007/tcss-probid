@@ -248,3 +248,4 @@ echo "── r547: GPS Story 8 fixes ──"; node tests/gps_story8_fixes_r547.t
 echo "── r548: Story 7 no-signal fixes ──"; node tests/story7_no_signal_r548.test.js
 echo "── r549: Timesheets Refresh downloads only timesheet tables ──"; node tests/ts_refresh_scope_r549.test.js
 echo "── r550: Refresh during a running download fetches fresh; smoke never waits on a dialog ──"; node tests/ts_refresh_fresh_r550.test.js
+echo "── r551: own clock requests pass the old-build block; messages above the update bar ──"; node tests/old_build_own_requests_r551.test.js
