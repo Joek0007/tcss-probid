@@ -429,6 +429,40 @@ function _geoAutoAllowed(kind){
   if (typeof hasPermission!=='function') return true;
   return kind==='wo' ? hasPermission('wo.edit') : (hasPermission('cust.edit') || hasPermission('wo.edit'));
 }
+// r569: a spot this customer already has at the same street (another work order or a saved site). Street is compared with
+// case, punctuation and common words (Drive/Dr, Street/St, …) evened out, plus the same zip — or the same city when either has
+// no zip. Newest spot wins. → {lat,lng,src,from} or null
+function _geoStreetKey(v){
+  var w = { drive:'dr', street:'st', road:'rd', avenue:'ave', boulevard:'blvd', lane:'ln', court:'ct', circle:'cir', place:'pl', parkway:'pkwy', highway:'hwy', north:'n', south:'s', east:'e', west:'w', suite:'ste' };
+  return String(v||'').toLowerCase().replace(/[.,#]/g,' ').split(/\s+/).filter(Boolean).map(function(x){ return w[x]||x; }).join(' ');
+}
+function geoKnownSpot(o, kind){
+  try {
+    var cid = o && o.customerId; if (!cid) return null;
+    var a = _geoAddrOf(o, kind), st = _geoStreetKey(a.street); if (!st) return null;
+    var zip = String(a.zip||'').trim().slice(0,5), city = String(a.city||'').trim().toLowerCase();
+    var same = function(b){
+      if (_geoStreetKey(b.street) !== st) return false;
+      var bz = String(b.zip||'').trim().slice(0,5);
+      if (zip && bz) return zip === bz;
+      return !!city && city === String(b.city||'').trim().toLowerCase();
+    };
+    var best = null;
+    var take = function(lat, lng, src, at, from){
+      if (lat==null || lat==='' || lng==null || lng==='') return;
+      if (!best || String(at||'') > String(best.at||'')) best = { lat:Number(lat), lng:Number(lng), src:(['address','pin','manual'].indexOf(src)>=0 ? src : 'manual'), at:at, from:from };
+    };
+    (typeof DB!=='undefined' && DB.workOrders || []).forEach(function(w){
+      if (!w || w.deleted || w.id===o.id || w.customerId!==cid) return;
+      if (same(_geoAddrOf(w,'wo'))) take(w.siteLat, w.siteLng, w.siteGeoSource, w.siteGeoAt, w.woNumber||'another work order');
+    });
+    (typeof DB!=='undefined' && DB.customerSites || []).forEach(function(x){
+      if (!x || x.id===o.id || x.customerId!==cid) return;
+      if (same(_geoAddrOf(x,'site'))) take(x.lat, x.lng, x.geoSource, x.geoAt, x.name ? ('saved site '+x.name) : 'a saved site');
+    });
+    return best;
+  } catch(e){ return null; }
+}
 // → {ok:true,lat,lng} | {ok:false, why:'skip'|'notfound'|'error'|'changed', msg}
 async function geoAutoLocate(o, kind){
   if (!geoNeedsPoint(o, kind)) return { ok:false, why:'skip' };
@@ -436,21 +470,29 @@ async function geoAutoLocate(o, kind){
   var key = kind+':'+o.id; if (_geoAutoBusy[key]) return { ok:false, why:'skip' };
   _geoAutoBusy[key] = true;
   try {
-    var d;
-    try { d = await geocodeAddress(_geoAddrOf(o, kind), { auto:true }); }
-    catch(e){ return { ok:false, why:/not found|check it/i.test(String(e&&e.message)) ? 'notfound' : 'error', msg:String(e&&e.message||e) }; }
-    var lat = Math.round(d.lat*1e6)/1e6, lng = Math.round(d.lng*1e6)/1e6, at = new Date().toISOString();
+    // r569 (Joe 12/19: "that is an account" — don't make the office find the same building for every work order): the same
+    // customer's other work orders and saved sites at the same street are checked FIRST; a spot already set there (by hand, by
+    // the address or at the site) is copied with its own source, and the address lookup only runs when there is none.
+    var lat, lng, src = 'address', at = new Date().toISOString(), from = null;
+    var known = geoKnownSpot(o, kind);
+    if (known) { lat = known.lat; lng = known.lng; src = known.src; from = known.from; }
+    else {
+      var d;
+      try { d = await geocodeAddress(_geoAddrOf(o, kind), { auto:true }); }
+      catch(e){ return { ok:false, why:/not found|check it/i.test(String(e&&e.message)) ? 'notfound' : 'error', msg:String(e&&e.message||e) }; }
+      lat = Math.round(d.lat*1e6)/1e6; lng = Math.round(d.lng*1e6)/1e6;
+    }
     var r = (kind==='wo')
-      ? await _sb.from('work_orders').update({ site_lat:lat, site_lng:lng, site_geo_source:'address', site_geo_at:at }).eq('id', o.id).is('site_lat', null).select('id,updated_at')
-      : await _sb.from('customer_sites').update({ lat:lat, lng:lng, geo_source:'address', geo_at:at }).eq('id', o.id).is('lat', null).select('id,updated_at');
+      ? await _sb.from('work_orders').update({ site_lat:lat, site_lng:lng, site_geo_source:src, site_geo_at:at }).eq('id', o.id).is('site_lat', null).select('id,updated_at')
+      : await _sb.from('customer_sites').update({ lat:lat, lng:lng, geo_source:src, geo_at:at }).eq('id', o.id).is('lat', null).select('id,updated_at');
     if (r.error) return { ok:false, why:'error', msg:r.error.message };
     if (!r.data || !r.data.length) return { ok:false, why:'changed' };   // someone located it first, or the row isn't there
     var list = kind==='wo' ? (DB.workOrders||[]) : (DB.customerSites||[]);
     var loc = list.find(function(x){ return x && x.id===o.id; });
     [loc, o].forEach(function(x){
       if (!x) return;
-      if (kind==='wo'){ x.siteLat=lat; x.siteLng=lng; x.siteGeoSource='address'; x.siteGeoAt=at; }
-      else { x.lat=lat; x.lng=lng; x.geoSource='address'; x.geoAt=at; }
+      if (kind==='wo'){ x.siteLat=lat; x.siteLng=lng; x.siteGeoSource=src; x.siteGeoAt=at; }
+      else { x.lat=lat; x.lng=lng; x.geoSource=src; x.geoAt=at; }
       if (r.data[0].updated_at) x.updatedAt = r.data[0].updated_at;   // rule 124: the database's time, so an older download can't win
     });
     if (kind==='wo' && loc && typeof _officeMarkSynced==='function'){ try { _officeMarkSynced('work_orders', loc); } catch(e){} }
@@ -460,14 +502,15 @@ async function geoAutoLocate(o, kind){
       var openId = (kind==='wo' && typeof _woCurrentId!=='undefined') ? _woCurrentId : '';
       var latBox = document.getElementById(px+'-lat');
       if (kind==='wo' && latBox && openId && String(openId)===String(o.id) && !String(latBox.value||'').trim())
-        geoLocFill(px, { lat:lat, lng:lng, radiusFt:(document.getElementById(px+'-rad')||{}).value, geofence:(document.getElementById(px+'-gf')||{}).value, geoSource:'address', geoAt:at });
+        geoLocFill(px, { lat:lat, lng:lng, radiusFt:(document.getElementById(px+'-rad')||{}).value, geofence:(document.getElementById(px+'-gf')||{}).value, geoSource:src, geoAt:at });
     } catch(e){}
     if (typeof saveDB==='function'){ try { saveDB(); } catch(e){} }
-    return { ok:true, lat:lat, lng:lng };
+    return { ok:true, lat:lat, lng:lng, from:from };
   } finally { delete _geoAutoBusy[key]; }
 }
 function geoAutoLocateWO(wo){
   return geoAutoLocate(wo, 'wo').then(function(res){
+    try { if (res && res.ok && res.from && typeof _woCurrentId!=='undefined' && String(_woCurrentId)===String(wo.id)) showToast((wo.woNumber||'This job')+': location copied from '+res.from+' (same customer, same address)', 'success', 6000); } catch(e){}
     // r555: the person who just saved this job hears when its address can't be put on the map (else clock-ins there are never checked)
     try {
       if (res && (res.why==='notfound' || res.why==='error') && typeof _woCurrentId!=='undefined' && String(_woCurrentId)===String(wo.id))

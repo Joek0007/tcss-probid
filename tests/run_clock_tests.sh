@@ -260,3 +260,4 @@ echo "── r561: no fake \"saved\" on an out-of-date build ──"; node tests
 echo "── r563: the office pins a job on the map / pastes coordinates ──"; node tests/geo_pick_on_map_r563.test.js
 echo "── r564: a Save keeps a hand-set job point ──"; node tests/wo_save_keeps_hand_point_r564.test.js
 node tests/geo_google_maps_link_r566.test.js
+node tests/geo_known_spot_r569.test.js
