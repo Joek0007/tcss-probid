@@ -9,7 +9,7 @@ const R=fs.readFileSync(path.join(__dirname,'../js/reports.js'),'utf8'), A=fs.re
 const a=R.indexOf('function _dashClockStatus'), b=R.indexOf('function _renderDashFieldActivity');
 const src=R.slice(a,b);
 function run(ctx){
-  const f=new Function('DB','getTodayISO','_dashLiveStatusFor','_liveSessionsFetchedAt', src+'; return {_dashClockStatus,_dashClockedInCount};');
+  const f=new Function('DB','getTodayISO','_dashLiveStatusFor','_liveSessionsFetchedAt', src+'; return {_dashClockStatus,_dashClockedInCount,_dashClockedInParts};');
   return f(ctx.DB, ()=> '2026-12-13', ctx.live||(()=>null), ctx.fetched||0);
 }
 const team=[{name:'Test Tech',role:'lead_tech'},{name:'Aron Smith',role:'helper_tech'},{name:'Dawn Brown',role:'manager'},{name:'Gone',role:'helper_tech',active:false}];
@@ -23,9 +23,9 @@ ok('before the live answer, an unfinished day counts (offline)', m._dashClockSta
 m=run({DB:{team,workDays:[{date:'2026-12-13',techName:'Aron Smith',totalPaidMins:0,events:[{type:'day_start'}]}]}, fetched:Date.now()});
 ok('once the live answer is in, a day record alone is not "on the clock"', m._dashClockedInCount()==='0 / 2');
 m=run({DB:{team,workDays:[]}, live:(p)=>p.name==='Dawn Brown'?{key:'onsite'}:null, fetched:1});
-ok('office people on the clock count too, on both sides (r556: was 1 / 2)', m._dashClockedInCount()==='1 / 3');
-ok('tile and panel use the same rule', /setT\('ds-clocked-in', _dashClockedInCount\(\)\)/.test(R) && /_fstat = function\(m\)\{ return _dashClockStatus\(m, todayDays\); \}/.test(R));
-ok('panel refresh (live fetch) also refreshes the tile', /getElementById\('ds-clocked-in'\); if \(_ci\) _ci.textContent = _dashClockedInCount\(\)/.test(R));
+ok('office people on the clock show on their own line; tile = techs (r560)', m._dashClockedInCount()==='0 / 2' && m._dashClockedInParts().onOther===1);
+ok('tile and panel use the same rule', /_dashClockedInPaint\(\);   \/\/ r488/.test(R) && /_fstat = function\(m\)\{ return _dashClockStatus\(m, todayDays\); \}/.test(R));
+ok('panel refresh (live fetch) also refreshes the tile', /try \{ _dashClockedInPaint\(\); \} catch\(_e\)\{\}   \/\/ r560/.test(R));
 ok('open WOs paged past the 1,000-row cap', /_sbSelectAll\(function\(\)\{ return _sb\.from\('work_orders'\)\.select\('\*'\)\.in\('status',_openWOIds\)\.order\('id'\); \}\)/.test(A) && !/in\('status',_openWOIds\)\.limit\(3000\)/.test(A));
 // boot log cap
 const bm=A.slice(A.indexOf('function _bootMark'), A.indexOf('\n', A.indexOf('function _bootMark')));

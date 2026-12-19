@@ -1630,21 +1630,36 @@ function _dashClockStatus(m, todayDays){
   if (/day_end|clock_out/.test(last)) return 'out';
   return wd.currentStatus || 'in';
 }
-function _dashClockedInCount(){
+function _dashClockedInParts(){
   var today = getTodayISO();
   var todayDays = (DB.workDays||[]).filter(function(d){ return d.date===today; });
   var team = (DB.team||[]).filter(function(m){ return m.active!==false; });
-  // r556: both sides count the same people. Office staff clock in too (prod: back office, manager, owner punch),
-  // so an office person who is on the clock is added to BOTH numbers — never "3 / 2".
   var _isTech = function(m){ return m.role==='helper_tech'||m.role==='lead_tech'; };
-  var techs = team.filter(_isTech).length;
-  var onTech = 0, onOther = 0;
+  var techs = team.filter(_isTech).length, onTech = 0, onOther = 0;
   team.forEach(function(m){ if (_dashClockStatus(m, todayDays)!=='out') { if (_isTech(m)) onTech++; else onOther++; } });
-  return (onTech + onOther) + ' / ' + (techs + onOther);
+  return { onTech:onTech, techs:techs, onOther:onOther };
+}
+// r560 (Joe 12/19: the tile read "0 / 10", then "1 / 11" when he — not a tech — clocked in; "should there be more
+// information?"): the number stays techs on the clock of all techs; anyone else on the clock is a separate line
+// under it ("+ 1 office"), so the right-hand number never moves. The Field Activity list below shows names.
+function _dashClockedInCount(){
+  var p = _dashClockedInParts();
+  return p.onTech + ' / ' + p.techs;
+}
+function _dashClockedInPaint(){
+  var el = document.getElementById('ds-clocked-in'); if (!el) return;
+  var p = _dashClockedInParts();
+  el.textContent = p.onTech + ' / ' + p.techs;
+  var tile = el.closest && el.closest('.dash-stat-tile'), lbl = tile && tile.querySelector('.dash-stat-lbl');
+  if (lbl) lbl.textContent = 'Techs Clocked In';
+  var sub = tile && tile.querySelector('.ds-ci-office');
+  if (!sub && tile) { sub = document.createElement('div'); sub.className = 'ds-ci-office'; sub.style.cssText = 'font-size:11px;font-weight:700;color:#5e35b1;margin-top:2px'; tile.appendChild(sub); }
+  if (sub) sub.textContent = p.onOther ? ('+ ' + p.onOther + ' office on the clock') : '';
+  if (tile) tile.title = p.onTech + ' of ' + p.techs + ' techs on the clock' + (p.onOther ? '; ' + p.onOther + ' other (office) on the clock' : '') + ' — names in Field Activity';
 }
 function _renderDashFieldActivity(){
   var fieldEl = document.getElementById('dash-field-activity');
-  try { var _ci = document.getElementById('ds-clocked-in'); if (_ci) _ci.textContent = _dashClockedInCount(); } catch(_e){}
+  try { _dashClockedInPaint(); } catch(_e){}   // r560
   if(!fieldEl) return;
   var today = getTodayISO();
   var todayDays = (DB.workDays||[]).filter(function(d){ return d.date===today; });
@@ -1870,7 +1885,7 @@ function renderDash() {
   setT('ds-active-jobs', activeJobs.length);
 
   // Clocked in today
-  setT('ds-clocked-in', _dashClockedInCount());   // r488: same rule as the Field Activity panel (live clock first)
+  _dashClockedInPaint();   // r488: same rule as the Field Activity panel (live clock first); r560: techs + office line
 
   // Avg project % (Work Tracking)
   var wtProjects = DB.wtProjects || [];

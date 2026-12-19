@@ -255,3 +255,4 @@ echo "── r555: automatic lookups use the Census only ──"; node tests/aut
 echo "── r556: dashboard Clocked In counts the same people on both sides; Urgent badge reads priority ──"; node tests/dash_tiles_r556.test.js
 echo "── r557: PDF tables repeat their column titles on each new page ──"; node tests/pdf_repeat_heads_r557.test.js
 echo "── r558: a download during a WO push cannot bring back the older copy ──"; node tests/wo_push_race_r558.test.js
+echo "── r560: end-of-day reminder skips late/short shifts; pick-a-job bar; Clocked In = techs + office line ──"; node tests/clock_reminders_tile_r560.test.js

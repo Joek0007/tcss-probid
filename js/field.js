@@ -1950,8 +1950,45 @@ function _saveFieldSettingsOld(){
 }
 
 // EOD REMINDER
-function scheduleEodReminder(){clearInterval(window._eodInterval);window._eodInterval=setInterval(function(){if(_clockState.status==='out'){clearInterval(window._eodInterval);return;}var now=new Date(),_eo=String(((typeof payrollCfg==='function')?payrollCfg().eodReminder:'16:45')||'16:45').split(':'),_eh=parseInt(_eo[0],10),_em=parseInt(_eo[1],10)||0;if(isNaN(_eh)){_eh=16;_em=45;}if(now.getHours()*60+now.getMinutes()>=_eh*60+_em){if(!_eodReminderShown){_eodReminderShown=true;showEodReminder();}}},60000);}
+function scheduleEodReminder(){clearInterval(window._eodInterval);window._eodInterval=setInterval(function(){if(_clockState.status==='out'){clearInterval(window._eodInterval);return;}var now=new Date(),_eo=String(((typeof payrollCfg==='function')?payrollCfg().eodReminder:'16:45')||'16:45').split(':'),_eh=parseInt(_eo[0],10),_em=parseInt(_eo[1],10)||0;if(isNaN(_eh)){_eh=16;_em=45;}if(now.getHours()*60+now.getMinutes()>=_eh*60+_em){if(!_eodReminderShown&&_eodShouldRemind(now,_eh*60+_em)){_eodReminderShown=true;showEodReminder();}}},60000);}
+// r560 (Joe 12/19, clocked in at 5:01 PM and got "end of the day — don't forget to clock out" at once): the reminder is for
+// someone who has worked a day and may forget to stop — not for a late shift. Skip it when this clock started at or after
+// the reminder time today, or has run less than Settings → Time & Payroll → "Remind only after" hours (default 6).
+function _eodShouldRemind(now, remindMin){
+  try {
+    var st = (typeof _clockState !== 'undefined' && _clockState) || {};
+    var s0 = st.homebaseStart || st.dayStart; if (!s0) return true;
+    var sd = (s0 instanceof Date) ? s0 : new Date(s0); if (isNaN(sd)) return true;
+    var sameDay = sd.getFullYear()===now.getFullYear() && sd.getMonth()===now.getMonth() && sd.getDate()===now.getDate();
+    if (sameDay && (sd.getHours()*60 + sd.getMinutes()) >= remindMin) return false;      // clocked in after the reminder time
+    var minH = (typeof payrollCfg==='function') ? parseFloat(payrollCfg().eodMinHours) : 6; if (isNaN(minH)) minH = 6;
+    return (now - sd) >= minH * 3600000;
+  } catch(e){ return true; }
+}
 function showEodReminder(){if(document.getElementById('eod-reminder'))return;var div=document.createElement('div');div.id='eod-reminder';div.className='eod-reminder';var btn=_clockState.status==='onsite'?'<button class="eod-clock-out-btn" onclick="doLeaveOnSite()">Leave Site</button>':_clockState.status==='returning'?'<button class="eod-clock-out-btn" onclick="doArriveBack()">End Day</button>':'<button class="eod-clock-out-btn" onclick="doArriveBack()">Clock Out</button>';div.innerHTML='<div class="eod-reminder-text">⏰ It\'s the end of the day — don\'t forget to clock out!</div>'+btn+'<button onclick="hideEodReminder()" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0 4px">×</button>';document.body.appendChild(div);}
+// r560 (Joe 12/19): after Start Day at base the clock runs on purpose (pay starts at the shop), but a person who never picks
+// a job or "Work at the Office" leaves the day unassigned. After Settings → Time & Payroll → "Remind to pick a job after"
+// minutes (default 30, 0 = off) still at base, a bar asks them to pick one. Once per Start Day; gone as soon as they pick.
+var _basePickShownFor = null;
+function _basePickCheck(){
+  try {
+    var st = (typeof _clockState !== 'undefined' && _clockState) || {};
+    var bar = document.getElementById('base-pick-reminder');
+    if (st.status !== 'at_homebase' || !st.homebaseStart) { if (bar) bar.remove(); return; }
+    var mins = (typeof payrollCfg==='function') ? parseFloat(payrollCfg().basePickMins) : 30; if (isNaN(mins)) mins = 30;
+    if (!(mins > 0)) return;
+    var hs = (st.homebaseStart instanceof Date) ? st.homebaseStart : new Date(st.homebaseStart); if (isNaN(hs)) return;
+    var key = String(hs.getTime()); if (_basePickShownFor === key || bar) return;
+    var on = Math.floor((Date.now() - hs.getTime()) / 60000); if (on < mins) return;
+    _basePickShownFor = key;
+    var div = document.createElement('div'); div.id = 'base-pick-reminder'; div.className = 'eod-reminder';
+    div.innerHTML = '<div class="eod-reminder-text">⏱ You\'ve been clocked in ' + on + ' min at base — pick a job, or tap Work at the Office.</div>'
+      + '<button class="eod-clock-out-btn" onclick="document.getElementById(\'base-pick-reminder\').remove();goPage(\'field\')">Pick now</button>'
+      + '<button onclick="this.parentNode.remove()" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0 4px">×</button>';
+    document.body.appendChild(div);
+  } catch(e){}
+}
+if (typeof window !== 'undefined' && !window._basePickTimer) window._basePickTimer = setInterval(_basePickCheck, 60000);
 function hideEodReminder(){var el=document.getElementById('eod-reminder');if(el)el.remove();}
 
 // r500: the person's own time-off requests on the Time Clock page — newest first, pending included, redrawn the moment one is sent
