@@ -1969,6 +1969,9 @@ function _pdfPaginate(root, pageH, opts){
       // r449: the letterhead and the two-column "Prepared for / Project details" block move as one piece —
       // never push something inside them (it pushed "Project details" down its own column)
       if (SKIP && el.parentElement && el.parentElement.closest && el.parentElement.closest(SKIP)) continue;
+      // r559: a title copy (data-pb-rephead) moves with the row after it — measure and push from the copy
+      var _cp = (el.tagName === 'TR' && el.previousElementSibling && el.previousElementSibling.hasAttribute && el.previousElementSibling.hasAttribute('data-pb-rephead')) ? el.previousElementSibling : null;
+      if (_cp) r = { top: _cp.getBoundingClientRect().top, bottom: r.bottom };
       var top = r.top - rootTop, bot = r.bottom - rootTop, h = bot - top;
       if (h <= 0 || h > pageH * 0.8) continue;
       // r455: a whole kept section is only moved when it is short — a tall one is left to split between its own blocks
@@ -1989,43 +1992,52 @@ function _pdfPaginate(root, pageH, opts){
       if (el.tagName === 'TR') { sp = document.createElement('tr'); sp.innerHTML = '<td colspan="99" style="height:'+gap+'px;padding:0;border:0;background:transparent"></td>'; }
       else { sp = document.createElement('div'); sp.style.cssText = 'height:'+gap+'px;margin:0;padding:0;border:0'; }
       sp.setAttribute('data-pb-spacer','1');
-      el.parentNode.insertBefore(sp, el);
+      el.parentNode.insertBefore(sp, _cp || el);
       pushes++; moved = true;
     }
     if (!moved) break;
   }
   return pushes;
 }
-// r557: a table that runs onto a new page repeats its column titles at the top of that page (Joe's list: invoice page 2+
-// had rows with no "Description / Qty / Rate / Amount" over them). The PDF is a picture, so the browser's own
-// thead repeat never happens: a copy of the header row is put before the first row of each new page. Adds ONE copy
-// per call and returns true, so the caller re-pages (the copy pushes the rows under it down).
-function _pdfRepeatHeads(root, pageH){
-  if (!root || !(pageH > 50)) return false;
-  var rootTop = root.getBoundingClientRect().top;
-  var tables = root.querySelectorAll('table');
-  for (var t = 0; t < tables.length; t++) {
-    var tb = tables[t], head = tb.tHead && tb.tHead.rows[0];
-    if (!head || !tb.tBodies.length) continue;
-    var hr = head.getBoundingClientRect(), hh = hr.bottom - hr.top;
-    if (!(hh > 0)) continue;
-    var lastPage = Math.floor((hr.top - rootTop) / pageH);
-    var rows = tb.tBodies[0].rows;
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i];
-      if (row.hasAttribute('data-pb-spacer') && !row.hasAttribute('data-pb-rephead')) continue;
-      var r = row.getBoundingClientRect(); if (!(r.bottom - r.top > 0)) continue;
-      var pg = Math.floor((r.top - rootTop + 0.5) / pageH);
-      if (pg <= lastPage) continue;
-      lastPage = pg;
-      if (row.hasAttribute('data-pb-rephead')) continue;          // this page already has its titles
-      var cp = head.cloneNode(true);
-      cp.setAttribute('data-pb-spacer', '1'); cp.setAttribute('data-pb-rephead', '1');
+// r557/r559: a table that runs onto a new page repeats its column titles at the top of that page (the PDF is a picture, so
+// the browser's own thead repeat never happens). r559 (seen live on a 3-page invoice): adding a title copy pushed every
+// later row down, but the spacers made earlier kept their old heights — a blank strip and a gap appeared on the next page.
+// Now each round starts clean: every spacer and title copy is removed, the copies go back before the rows chosen so far,
+// the pages are worked out again, and the first row of any new page without titles is added to the list. A copy always
+// moves with the row after it (_pdfPaginate). Stops when nothing changes (max 30 rounds).
+function _pdfRepeatHeads(root, pageH, opts){
+  if (!root || !(pageH > 50)) return 0;
+  var want = [];                                                   // rows that start a page and get a title copy
+  var clean = function(){ Array.prototype.slice.call(root.querySelectorAll('[data-pb-spacer]')).forEach(function(n){ if (n.parentNode) n.parentNode.removeChild(n); }); };
+  for (var round = 0; round < 30; round++) {
+    clean();
+    want.forEach(function(row){
+      var tb = row.closest && row.closest('table'), head = tb && tb.tHead && tb.tHead.rows[0];
+      if (!head || !row.parentNode) return;
+      var cp = head.cloneNode(true); cp.setAttribute('data-pb-spacer', '1'); cp.setAttribute('data-pb-rephead', '1');
       row.parentNode.insertBefore(cp, row);
-      return true;
+    });
+    _pdfPaginate(root, pageH, opts);
+    var rootTop = root.getBoundingClientRect().top, next = [], tables = root.querySelectorAll('table');
+    for (var t = 0; t < tables.length; t++) {
+      var tb2 = tables[t], hd = tb2.tHead && tb2.tHead.rows[0];
+      if (!hd || !tb2.tBodies.length) continue;
+      var hr = hd.getBoundingClientRect(); if (!(hr.bottom - hr.top > 0)) continue;
+      var lastPage = Math.floor((hr.top - rootTop) / pageH), rows = tb2.tBodies[0].rows;
+      for (var i = 0; i < rows.length; i++) {
+        var row2 = rows[i];
+        if (row2.hasAttribute('data-pb-spacer')) continue;         // spacers and title copies
+        var r = row2.getBoundingClientRect(); if (!(r.bottom - r.top > 0)) continue;
+        var pg = Math.floor((r.top - rootTop + 0.5) / pageH);
+        if (pg > lastPage) next.push(row2);
+        lastPage = Math.max(lastPage, pg);
+      }
     }
+    var same = next.length === want.length && next.every(function(x, k){ return x === want[k]; });
+    want = next;
+    if (same) return want.length;
   }
-  return false;
+  return want.length;
 }
 // r450: ONE way to turn a rendered page into a PDF picture — proposals, invoices and managed-services invoices.
 // Blocks never cut by a page line (_pdfPaginate), top/bottom margins, a footer "<label> · Page X of Y".
@@ -2067,7 +2079,7 @@ async function _pdfFromDiv(el, opts){
   try {
     _pdfPaginate(el, pageDom, opts);
     // r557: column titles repeated on each new page (opt-in: invoices). Each copy can push rows down → page again.
-    if (opts.repeatHeads) { for (var _rh = 0; _rh < 60 && _pdfRepeatHeads(el, pageDom); _rh++) _pdfPaginate(el, pageDom, opts); }
+    if (opts.repeatHeads) _pdfRepeatHeads(el, pageDom, opts);   // r559: re-pages from clean each round
   } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
   var rh = el.getBoundingClientRect().height;
   // r518: html2canvas copies the WHOLE page before drawing (live 12/17: ~16,000 app elements, 8.2 s vs 0.5 s) - skip the
