@@ -340,10 +340,12 @@ function geoLocBlockHTML(px, v){
     '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">📍 Job site location (for clock-in checks)</div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">'+
       '<button type="button" class="btn btn-outline btn-sm" id="'+px+'-geo-locate" onclick="geoLocateFromAddress(\''+px+'\')">📍 Locate from address</button>'+
-      '<button type="button" class="btn btn-outline btn-sm" onclick="geoUseMyLocation(\''+px+'\')">🛰 I\'m at the site — use my location</button>'+
+      '<button type="button" class="btn btn-outline btn-sm" onclick="geoPickOnMap(\''+px+'\')">🗺 Pick on map</button>'+
     '</div>'+
+    // r563 (Joe 12/19): the office sets the spot ahead of time (address or map); standing at the site is only a fallback
+    '<div style="font-size:11px;margin:-2px 0 6px"><a href="#" onclick="geoUseMyLocation(\''+px+'\');return false" style="color:#78909c">Standing at the site right now? Use this phone\'s location</a></div>'+
     '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">'+
-      '<div><label style="font-size:11px;color:#78909c">Latitude</label><input id="'+px+'-lat" type="number" step="any" style="'+inp+'" value="'+e(v.lat==null?'':v.lat)+'" oninput="geoLocTouched(\''+px+'\')"></div>'+
+      '<div><label style="font-size:11px;color:#78909c">Latitude</label><input id="'+px+'-lat" type="number" step="any" style="'+inp+'" value="'+e(v.lat==null?'':v.lat)+'" oninput="geoLocTouched(\''+px+'\')" onpaste="return geoPasteCoords(event,\''+px+'\')"></div>'+
       '<div><label style="font-size:11px;color:#78909c">Longitude</label><input id="'+px+'-lng" type="number" step="any" style="'+inp+'" value="'+e(v.lng==null?'':v.lng)+'" oninput="geoLocTouched(\''+px+'\')"></div>'+
       '<div><label style="font-size:11px;color:#78909c">Distance (ft)</label><input id="'+px+'-rad" type="number" min="50" max="5000" step="50" style="'+inp+'" placeholder="'+def+' (default)" value="'+e(v.radiusFt==null?'':v.radiusFt)+'"></div>'+
     '</div>'+
@@ -357,7 +359,7 @@ function geoLocBlockHTML(px, v){
 }
 function geoLocStatusText(v){
   if (!v || v.lat==null || v.lat==='' || v.lng==null || v.lng==='') return 'Not located yet — clock-in checks skip this site until it is.';
-  var how = ({address:'from the address', pin:'from a phone at the site', manual:'typed in'})[v.geoSource] || '';
+  var how = ({address:'from the address', pin:'from a phone at the site', manual:'set by hand (map or typed)'})[v.geoSource] || '';
   var when = v.geoAt ? ' · '+((typeof coDayOf==='function') ? coDayOf(v.geoAt) : String(v.geoAt).slice(0,10)) : '';   // r547: the company's day (rule 148) — slicing showed tomorrow after 7 PM Eastern
   var map = 'https://www.google.com/maps?q='+encodeURIComponent(v.lat+','+v.lng);
   return 'Located '+how+when+' · <a href="'+map+'" target="_blank" rel="noopener">check on a map</a>';
@@ -396,7 +398,7 @@ async function geocodeAddress(a, opts){
   var r = await _sb.functions.invoke('geocode', { body: { street:a.street, city:a.city||'', state:a.state||'', zip:a.zip||'', auto: !!(opts && opts.auto) } });
   if (r.error) throw new Error('Address lookup failed — '+(r.error.message||'try again'));
   var d = r.data || {};
-  if (!d.ok) throw new Error(d.message || 'That address was not found — check it, or stand at the site and use your location');
+  if (!d.ok) throw new Error(d.message || 'That address was not found — check it, or use 🗺 Pick on map');
   return d;
 }
 // ============================================================
@@ -468,7 +470,7 @@ function geoAutoLocateWO(wo){
     // r555: the person who just saved this job hears when its address can't be put on the map (else clock-ins there are never checked)
     try {
       if (res && (res.why==='notfound' || res.why==='error') && typeof _woCurrentId!=='undefined' && String(_woCurrentId)===String(wo.id))
-        showToast((wo.woNumber||'This job')+': the address couldn\'t be found on the map — check the street, city, state and zip, or open the job at the site and tap "🛰 I\'m at the site". Until then clock-ins there aren\'t checked.', 'warning', 9000);
+        showToast((wo.woNumber||'This job')+': the address couldn\'t be found on the map — check the street, city, state and zip, or open the job and use "🗺 Pick on map". Until then clock-ins there aren\'t checked.', 'warning', 9000);
     } catch(e){}
     return res;
   }).catch(function(){ return { ok:false, why:'error' }; });
@@ -495,7 +497,7 @@ async function geoLocateAllOpen(btn){
       if (res.ok) found++; else if (res.why!=='changed' && res.why!=='skip') missed.push(jobs[i].label+(res.why==='notfound'?' (address not found)':' (lookup failed'+(res.msg?': '+String(res.msg).replace(/^Address lookup failed — /,'').slice(0,60):'')+')'));
       await new Promise(function(z){ setTimeout(z, 250); });
     }
-    var msg = 'Located '+found+' of '+jobs.length+'.'+(missed.length ? ' Not located: '+missed.join('; ')+' — open each one and fix the address, or use "I\'m at the site".' : '')+(noAddr?' '+noAddr+' open job(s) have no full address'+(noAddrList.length?' (street but no state or zip: '+noAddrList.slice(0,12).join(', ')+(noAddrList.length>12?'…':'')+')':'')+'.':'');
+    var msg = 'Located '+found+' of '+jobs.length+'.'+(missed.length ? ' Not located: '+missed.join('; ')+' — open each one and fix the address, or use "🗺 Pick on map".' : '')+(noAddr?' '+noAddr+' open job(s) have no full address'+(noAddrList.length?' (street but no state or zip: '+noAddrList.slice(0,12).join(', ')+(noAddrList.length>12?'…':'')+')':'')+'.':'');
     if (note) note.textContent = msg;
     showToast('Located '+found+' of '+jobs.length+' jobs', missed.length?'warning':'success', 6000);
   } finally { if (btn) btn.disabled = false; }
@@ -512,6 +514,101 @@ async function geoLocateFromAddress(px){
     showToast('Located — save to keep it','success');
   } catch(err){ if (msg) msg.textContent = err.message; showToast(err.message,'error'); }
   finally { if (btn) btn.disabled=false; }
+}
+// r563 (Joe 12/19: "the office should set it ahead of time, from right in here"): when the address isn't found
+// (new streets — The Allison at Fenton, Cary), the office pins the building on a map inside ProBid. OpenStreetMap map,
+// a "Find a place" box (one search per press — OpenStreetMap's rules allow a person's own searches, not automatic ones),
+// click the building, "Use this spot", then Save. Also: pasting "35.79, -78.78" or a Google Maps link into Latitude
+// fills both boxes. Stored like a typed point (source 'manual'); nothing is saved until Save.
+function _geoParseCoords(t){
+  t = String(t||'');
+  var m = t.match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/) || t.match(/[?&]q=(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/) || t.match(/(?:^|[^\d.])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})(?![\d])/);
+  if (!m) return null;
+  var la = Number(m[1]), ln = Number(m[2]);
+  return (la>=-90 && la<=90 && ln>=-180 && ln<=180) ? { lat: Math.round(la*1e6)/1e6, lng: Math.round(ln*1e6)/1e6 } : null;
+}
+function geoPasteCoords(ev, px){
+  try {
+    var t = (ev.clipboardData || window.clipboardData).getData('text');
+    var c = _geoParseCoords(t); if (!c) return true;
+    ev.preventDefault();
+    var la=document.getElementById(px+'-lat'), ln=document.getElementById(px+'-lng');
+    if (la) la.value = c.lat; if (ln) ln.value = c.lng;
+    geoLocTouched(px);
+    var msg=document.getElementById(px+'-geo-msg'); if (msg) msg.textContent='Location pasted — save to keep it.';
+    return false;
+  } catch(e){ return true; }
+}
+var _geoLeafletP = null;
+function _geoLoadLeaflet(){
+  if (window.L && window.L.map) return Promise.resolve();
+  if (_geoLeafletP) return _geoLeafletP;
+  _geoLeafletP = new Promise(function(ok, no){
+    var css=document.createElement('link'); css.rel='stylesheet'; css.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(css);
+    var js=document.createElement('script'); js.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    js.onload=function(){ ok(); }; js.onerror=function(){ _geoLeafletP=null; no(new Error('The map could not load — check the connection')); };
+    document.head.appendChild(js);
+  });
+  return _geoLeafletP;
+}
+async function geoPickOnMap(px){
+  try { await _geoLoadLeaflet(); } catch(e){ showToast(e.message,'error'); return; }
+  var old=document.getElementById('geo-map-pick'); if (old) old.remove();
+  var a = _geoAddrFromForm(px), addrTxt = [a.street, a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x==null?'':x); };
+  var ov=document.createElement('div'); ov.id='geo-map-pick';
+  ov.style.cssText='position:fixed;inset:0;z-index:100060;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px';
+  ov.innerHTML='<div style="background:#fff;border-radius:10px;width:min(900px,100%);max-height:96%;display:flex;flex-direction:column;overflow:hidden">'+
+    '<div style="padding:10px 14px;border-bottom:1px solid #e0e7ef;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+      '<b style="font-size:14px">🗺 Pick the job site on the map</b>'+
+      '<input id="geo-map-q" type="text" value="'+e(addrTxt)+'" placeholder="Find a place (address, town, zip)" style="flex:1;min-width:180px;padding:6px 8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">'+
+      '<button type="button" class="btn btn-outline btn-sm" id="geo-map-find">Find</button>'+
+    '</div>'+
+    '<div id="geo-map-el" style="height:min(60vh,520px);width:100%"></div>'+
+    '<div style="padding:10px 14px;border-top:1px solid #e0e7ef;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+      '<span id="geo-map-msg" style="flex:1;font-size:12px;color:#546e7a">Zoom in and click the building (or its parking lot entrance).</span>'+
+      '<button type="button" class="btn btn-ghost btn-sm" id="geo-map-cancel">Cancel</button>'+
+      '<button type="button" class="btn btn-primary btn-sm" id="geo-map-use" disabled>Use this spot</button>'+
+    '</div></div>';
+  document.body.appendChild(ov);
+  var la0=Number((document.getElementById(px+'-lat')||{}).value), ln0=Number((document.getElementById(px+'-lng')||{}).value);
+  var s=(typeof DB!=='undefined' && DB.settings) || {};
+  var start = (isFinite(la0) && isFinite(ln0) && (la0||ln0)) ? [la0, ln0, 18]
+            : (isFinite(Number(s.officeGpsLat)) && isFinite(Number(s.officeGpsLng)) && s.officeGpsLat!=null && s.officeGpsLat!=='') ? [Number(s.officeGpsLat), Number(s.officeGpsLng), 10] : [35.5, -79.5, 7];
+  var map = L.map('geo-map-el').setView([start[0], start[1]], start[2]);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  var mk = null, picked = null, msg=document.getElementById('geo-map-msg'), use=document.getElementById('geo-map-use');
+  var place = function(lat, lng){ picked = { lat: Math.round(lat*1e6)/1e6, lng: Math.round(lng*1e6)/1e6 }; if (mk) mk.setLatLng([lat,lng]); else mk = L.marker([lat,lng]).addTo(map); use.disabled=false; msg.textContent='Picked '+picked.lat+', '+picked.lng+' — click again to move it, then Use this spot.'; };
+  if (start[2] === 18) place(start[0], start[1]);
+  map.on('click', function(ev){ place(ev.latlng.lat, ev.latlng.lng); });
+  var find = async function(){
+    var q = String((document.getElementById('geo-map-q')||{}).value||'').trim(); if (!q) return;
+    msg.textContent='Finding…';
+    try {
+      var r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q='+encodeURIComponent(q));
+      var d = r.ok ? await r.json() : [];
+      if (!d || !d.length) {   // the street may be too new for the map — try just the town / zip
+        var q2 = [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+        if (q2 && q2 !== q) { r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q='+encodeURIComponent(q2)); d = r.ok ? await r.json() : []; if (d && d.length) { map.setView([+d[0].lat, +d[0].lon], 15); msg.textContent='The street isn\'t on the map yet — showing '+q2+'. Zoom in and click the building.'; return; } }
+        msg.textContent='Not found — zoom and drag the map to the site, then click it.'; return;
+      }
+      map.setView([+d[0].lat, +d[0].lon], 18); msg.textContent='Found it — click the exact building, then Use this spot.';
+    } catch(e){ msg.textContent='Search didn\'t answer — zoom and drag the map to the site, then click it.'; }
+  };
+  document.getElementById('geo-map-find').onclick = find;
+  document.getElementById('geo-map-q').onkeydown = function(ev){ if (ev.key==='Enter') { ev.preventDefault(); find(); } };
+  document.getElementById('geo-map-cancel').onclick = function(){ map.remove(); ov.remove(); };
+  use.onclick = function(){
+    if (!picked) return;
+    var la=document.getElementById(px+'-lat'), ln=document.getElementById(px+'-lng');
+    if (la) la.value = picked.lat; if (ln) ln.value = picked.lng;
+    geoLocTouched(px);
+    var m=document.getElementById(px+'-geo-msg'); if (m) m.innerHTML='Picked on the map — <b>save to keep it</b>.';
+    map.remove(); ov.remove();
+    showToast('Spot picked — save to keep it','success');
+  };
+  setTimeout(function(){ try { map.invalidateSize(); } catch(_){} }, 150);
+  if (start[2] !== 18 && addrTxt) find();
 }
 function geoUseMyLocation(px){
   var msg=document.getElementById(px+'-geo-msg');

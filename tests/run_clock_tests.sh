@@ -257,3 +257,4 @@ echo "── r557: PDF tables repeat their column titles on each new page ──
 echo "── r558: a download during a WO push cannot bring back the older copy ──"; node tests/wo_push_race_r558.test.js
 echo "── r560: end-of-day reminder skips late/short shifts; pick-a-job bar; Clocked In = techs + office line ──"; node tests/clock_reminders_tile_r560.test.js
 echo "── r561: no fake \"saved\" on an out-of-date build ──"; node tests/stale_build_no_fake_save_r561.test.js
+echo "── r563: the office pins a job on the map / pastes coordinates ──"; node tests/geo_pick_on_map_r563.test.js
