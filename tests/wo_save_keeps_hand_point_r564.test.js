@@ -15,4 +15,5 @@ t('phone point kept', ()=>{ const d=run({lat:35.7,lng:-79.8,geoSource:'pin',geof
 t('untouched empty box keeps a point found meanwhile', ()=>{ const d=run({lat:null,lng:null,geoSource:null,geofence:'required'},'',Object.assign({},ex,{siteLat:35.1,siteLng:-79.1,siteGeoSource:'address'})); assert.strictEqual(d.siteLat,35.1); });
 t('address changed + point from the old address → dropped', ()=>{ const d=run({lat:35.1,lng:-79.1,geoSource:'address',geofence:'required'},'address',Object.assign({},ex,{siteLat:35.1,siteLng:-79.1,siteGeoSource:'address'}),{siteAddr:'99 New Rd'}); assert.strictEqual(d.siteLat,null); });
 t('box not on screen → keeps what it had', ()=>{ const d=run({},'',Object.assign({},ex,{siteLat:35.2,siteLng:-79.2,siteGeoSource:'manual'})); assert.strictEqual(d.siteLat,35.2); });
+t('r565: own save updates the open window stamp (no false "changed on another device")', ()=>assert.ok(/_woCurrentId === wo\.id && typeof _woRecStamp === 'function'\) window\._woOpenedStamp = _woRecStamp\(wo\)/.test(W)));
 console.log(n+' passed');

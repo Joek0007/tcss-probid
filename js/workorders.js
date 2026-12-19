@@ -4231,6 +4231,9 @@ async function _pushWOToCloudNow(wo) {
       var _woList = DB.workOrders || [], _woAt = _woList.findIndex(function(x){ return x && String(x.id) === String(wo.id); });
       if (_woAt >= 0 && _woList[_woAt] !== wo && _tsMs(_woList[_woAt].updatedAt) < _tsMs(_woStamp)) { _woList[_woAt] = wo; if (typeof saveDB === 'function') saveDB(); }
     } catch(_wr){}
+    // r565: this device's own save is not "changed on another device" — the open window takes the new stamp (since r558 a save
+    // moves updatedAt, and the next download told the person their own save came from another device)
+    try { if (typeof _woCurrentId !== 'undefined' && _woCurrentId === wo.id && typeof _woRecStamp === 'function') window._woOpenedStamp = _woRecStamp(wo); } catch(_os){}
     return null;
   } catch(e) { console.warn('[WO Push]',e.message); return e; }
 }

@@ -14,4 +14,5 @@ t('map search is one request per press (no typing-as-you-go)', ()=>assert.ok(/ge
 t('stored as a hand-set point (allowed by the database check)', ()=>assert.ok(/geoLocTouched\(px\)/.test(grab('geoPickOnMap')) && /src'\); if \(src\) src\.value='manual'/.test(S)));
 t('nothing saved until Save', ()=>assert.ok(/save to keep it/.test(grab('geoPickOnMap'))));
 t('not-found messages point to the map, not "I\'m at the site"', ()=>assert.ok(!/tap "🛰 I\\'m at the site"/.test(S) && /use "🗺 Pick on map"/.test(S)));
+t('r565: Map / Satellite switch (USGS imagery, enlarged past zoom 16)', ()=>assert.ok(/USGSImageryOnly\/MapServer\/tile\/\{z\}\/\{y\}\/\{x\}/.test(S) && /maxNativeZoom: 16/.test(S) && /L\.control\.layers\(\{ 'Map': _osm, 'Satellite': _sat \}/.test(S)));
 console.log(n+' passed');

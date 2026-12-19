@@ -576,7 +576,13 @@ async function geoPickOnMap(px){
   var start = (isFinite(la0) && isFinite(ln0) && (la0||ln0)) ? [la0, ln0, 18]
             : (isFinite(Number(s.officeGpsLat)) && isFinite(Number(s.officeGpsLng)) && s.officeGpsLat!=null && s.officeGpsLat!=='') ? [Number(s.officeGpsLat), Number(s.officeGpsLng), 10] : [35.5, -79.5, 7];
   var map = L.map('geo-map-el').setView([start[0], start[1]], start[2]);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  // r565 (Joe 12/19: "a hybrid satellite view instead of the abstract one"): a Map / Satellite switch. Satellite = USGS National
+  // Map imagery (US government, public domain, no account or key). Its pictures stop at zoom 16 (~2 m per pixel), so closer in
+  // it is enlarged — enough to tell one building from the next. Sharper imagery (Esri) needs a company ArcGIS account + key.
+  var _osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+  var _sat = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16, attribution: 'Imagery: USGS The National Map' });
+  _osm.addTo(map);
+  L.control.layers({ 'Map': _osm, 'Satellite': _sat }, null, { collapsed: false, position: 'topright' }).addTo(map);
   var mk = null, picked = null, msg=document.getElementById('geo-map-msg'), use=document.getElementById('geo-map-use'); use.style.opacity='.45';
   var place = function(lat, lng){ picked = { lat: Math.round(lat*1e6)/1e6, lng: Math.round(lng*1e6)/1e6 }; if (mk) mk.setLatLng([lat,lng]); else mk = L.marker([lat,lng]).addTo(map); use.disabled=false; use.style.opacity='1'; msg.textContent='Picked '+picked.lat+', '+picked.lng+' — click again to move it, then Use this spot.'; };
   if (start[2] === 18) place(start[0], start[1]);
