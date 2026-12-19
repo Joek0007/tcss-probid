@@ -250,3 +250,4 @@ echo "── r549: Timesheets Refresh downloads only timesheet tables ──"; n
 echo "── r550: Refresh during a running download fetches fresh; smoke never waits on a dialog ──"; node tests/ts_refresh_fresh_r550.test.js
 echo "── r551: own clock requests pass the old-build block; messages above the update bar ──"; node tests/old_build_own_requests_r551.test.js
 echo "── r553: approval page lists the items again ──"; node tests/portal_items_r553.test.js
+echo "── r554: jobs located from their address on their own ──"; node tests/auto_locate_jobs_r554.test.js

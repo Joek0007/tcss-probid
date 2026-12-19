@@ -71,6 +71,7 @@ async function sitesSave(site){
   var ix = DB.customerSites.findIndex(function(x){ return x.id===saved.id; });
   if (ix>=0) DB.customerSites[ix]=saved; else DB.customerSites.push(saved);
   if (typeof auditLog==='function') { try { auditLog('customer_site_saved','customer',site.customerId,{site:saved.name}); } catch(e){} }
+  try { if (typeof geoAutoLocateSite==='function') geoAutoLocateSite(saved); } catch(e){}   // r554: an address with no point is located on its own
   return saved;
 }
 
@@ -397,6 +398,97 @@ async function geocodeAddress(a){
   if (!d.ok) throw new Error(d.message || 'That address was not found — check it, or stand at the site and use your location');
   return d;
 }
+// ============================================================
+// r554: jobs are located from their address on their own (Joe 12/19: prod had 0 of 7 scheduled jobs located, so Monday's
+// clock-ins would not be checked against the job). After a work order or saved site is saved with a street + city/zip and no
+// point, the address is looked up and ONLY the point columns are written — and only while the point is still empty, so a
+// point the office set by hand or by "I'm at the site" is never replaced. Office people only (the same rights the editor
+// needs). Settings → Field Operations "📍 Locate all open jobs" does every open job and saved site at once.
+// ============================================================
+var _geoAutoBusy = {};
+function _geoAddrOf(o, kind){
+  return kind==='wo' ? { street:o.siteAddr, city:o.siteCity, state:o.siteState, zip:o.siteZip }
+                     : { street:o.street, city:o.city, state:o.state, zip:o.zip };
+}
+function geoNeedsPoint(o, kind){
+  if (!o || o.deleted) return false;
+  var lat = kind==='wo' ? o.siteLat : o.lat, gf = kind==='wo' ? o.siteGeofence : o.geofence;
+  if (lat!=null && lat!=='') return false;
+  if (gf==='off') return false;
+  var a = _geoAddrOf(o, kind);
+  return !!(String(a.street||'').trim() && (String(a.city||'').trim() || String(a.zip||'').trim()));
+}
+function _geoAutoAllowed(kind){
+  if (typeof _sb==='undefined' || !_sb || typeof _currentUser==='undefined' || !_currentUser) return false;
+  if (typeof _writesBlocked==='function' && _writesBlocked()) return false;
+  if (typeof hasPermission!=='function') return true;
+  return kind==='wo' ? hasPermission('wo.edit') : (hasPermission('cust.edit') || hasPermission('wo.edit'));
+}
+// → {ok:true,lat,lng} | {ok:false, why:'skip'|'notfound'|'error'|'changed', msg}
+async function geoAutoLocate(o, kind){
+  if (!geoNeedsPoint(o, kind)) return { ok:false, why:'skip' };
+  if (!_geoAutoAllowed(kind)) return { ok:false, why:'skip' };
+  var key = kind+':'+o.id; if (_geoAutoBusy[key]) return { ok:false, why:'skip' };
+  _geoAutoBusy[key] = true;
+  try {
+    var d;
+    try { d = await geocodeAddress(_geoAddrOf(o, kind)); }
+    catch(e){ return { ok:false, why:/not found|check it/i.test(String(e&&e.message)) ? 'notfound' : 'error', msg:String(e&&e.message||e) }; }
+    var lat = Math.round(d.lat*1e6)/1e6, lng = Math.round(d.lng*1e6)/1e6, at = new Date().toISOString();
+    var r = (kind==='wo')
+      ? await _sb.from('work_orders').update({ site_lat:lat, site_lng:lng, site_geo_source:'address', site_geo_at:at }).eq('id', o.id).is('site_lat', null).select('id,updated_at')
+      : await _sb.from('customer_sites').update({ lat:lat, lng:lng, geo_source:'address', geo_at:at }).eq('id', o.id).is('lat', null).select('id,updated_at');
+    if (r.error) return { ok:false, why:'error', msg:r.error.message };
+    if (!r.data || !r.data.length) return { ok:false, why:'changed' };   // someone located it first, or the row isn't there
+    var list = kind==='wo' ? (DB.workOrders||[]) : (DB.customerSites||[]);
+    var loc = list.find(function(x){ return x && x.id===o.id; });
+    [loc, o].forEach(function(x){
+      if (!x) return;
+      if (kind==='wo'){ x.siteLat=lat; x.siteLng=lng; x.siteGeoSource='address'; x.siteGeoAt=at; }
+      else { x.lat=lat; x.lng=lng; x.geoSource='address'; x.geoAt=at; }
+      if (r.data[0].updated_at) x.updatedAt = r.data[0].updated_at;   // rule 124: the database's time, so an older download can't win
+    });
+    if (kind==='wo' && loc && typeof _officeMarkSynced==='function'){ try { _officeMarkSynced('work_orders', loc); } catch(e){} }
+    // an editor still open on this record shows the point, so its next Save keeps it
+    try {
+      var px = 'wo-geo';
+      var openId = (kind==='wo' && typeof _woCurrentId!=='undefined') ? _woCurrentId : '';
+      var latBox = document.getElementById(px+'-lat');
+      if (kind==='wo' && latBox && openId && String(openId)===String(o.id) && !String(latBox.value||'').trim())
+        geoLocFill(px, { lat:lat, lng:lng, radiusFt:(document.getElementById(px+'-rad')||{}).value, geofence:(document.getElementById(px+'-gf')||{}).value, geoSource:'address', geoAt:at });
+    } catch(e){}
+    if (typeof saveDB==='function'){ try { saveDB(); } catch(e){} }
+    return { ok:true, lat:lat, lng:lng };
+  } finally { delete _geoAutoBusy[key]; }
+}
+function geoAutoLocateWO(wo){ return geoAutoLocate(wo, 'wo').catch(function(){ return { ok:false, why:'error' }; }); }
+function geoAutoLocateSite(site){ return geoAutoLocate(site, 'site').catch(function(){ return { ok:false, why:'error' }; }); }
+// Settings → Field Operations: locate every open job and saved site that has an address and no point
+async function geoLocateAllOpen(btn){
+  var note = document.getElementById('geo-locate-all-note');
+  if (!_geoAutoAllowed('wo')){ showToast('Only office people with Edit Work Orders can locate jobs'+((typeof _writesBlocked==='function'&&_writesBlocked())?' — refresh ProBid first':''),'warning',6000); return; }
+  if (btn) btn.disabled = true;
+  try {
+    if (typeof sitesLoad==='function'){ try { await sitesLoad(true); } catch(e){} }
+    var wos = (DB.workOrders||[]).filter(function(w){ return w && !w.deleted && ((typeof _getWOStatusDef==='function') ? !!_getWOStatusDef(w.status).open : true) && geoNeedsPoint(w,'wo'); });
+    var sites = (DB.customerSites||[]).filter(function(s){ return s && s.active!==false && !s.dismissed && geoNeedsPoint(s,'site'); });
+    var jobs = wos.map(function(w){ return { o:w, k:'wo', label:(w.woNumber||'WO')+' — '+(w.customerName||'') }; })
+               .concat(sites.map(function(s){ return { o:s, k:'site', label:'Site: '+(s.name||'') }; }));
+    var noAddr = (DB.workOrders||[]).filter(function(w){ return w && !w.deleted && ((typeof _getWOStatusDef==='function') ? !!_getWOStatusDef(w.status).open : true) && (w.siteLat==null||w.siteLat==='') && w.siteGeofence!=='off' && !geoNeedsPoint(w,'wo'); }).length;
+    if (!jobs.length){ if (note) note.textContent = 'Every open job with an address already has a location.'+(noAddr?' '+noAddr+' open job(s) have no full address — add the street and city on the work order.':''); return; }
+    var done=0, found=0, missed=[];
+    for (var i=0;i<jobs.length;i++){
+      if (note) note.textContent = 'Locating '+(i+1)+' of '+jobs.length+'…';
+      var res = await geoAutoLocate(jobs[i].o, jobs[i].k); done++;
+      if (res.ok) found++; else if (res.why!=='changed' && res.why!=='skip') missed.push(jobs[i].label+(res.why==='notfound'?' (address not found)':' (lookup failed)'));
+      await new Promise(function(z){ setTimeout(z, 250); });
+    }
+    var msg = 'Located '+found+' of '+jobs.length+'.'+(missed.length ? ' Not located: '+missed.join('; ')+' — open each one and fix the address, or use "I\'m at the site".' : '')+(noAddr?' '+noAddr+' open job(s) have no full address.':'');
+    if (note) note.textContent = msg;
+    showToast('Located '+found+' of '+jobs.length+' jobs', missed.length?'warning':'success', 6000);
+  } finally { if (btn) btn.disabled = false; }
+}
+
 async function geoLocateFromAddress(px){
   var btn=document.getElementById(px+'-geo-locate'), msg=document.getElementById(px+'-geo-msg');
   if (btn) btn.disabled=true; if (msg) msg.textContent='Looking up the address…';

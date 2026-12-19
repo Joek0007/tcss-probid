@@ -1901,6 +1901,15 @@ async function saveWorkOrder() {
     var gl = geoLocRead('wo-geo', _existingWO);
     if (gl._geoErr){ data._geoErr = gl._geoErr; return; }
     if ('lat' in gl){ data.siteLat=gl.lat; data.siteLng=gl.lng; data.siteRadiusFt=gl.radiusFt; data.siteGeofence=gl.geofence; data.siteGeoSource=gl.geoSource; data.siteGeoAt=gl.geoAt; }
+    // r554: an empty box the person didn't touch never wipes a point found meanwhile (located on its own after an earlier save)
+    var _boxSrc = (document.getElementById('wo-geo-src')||{}).value;
+    if ('lat' in gl && gl.lat==null && _boxSrc!=='manual' && _existingWO && _existingWO.siteLat!=null && _existingWO.siteLat!==''){
+      data.siteLat=_existingWO.siteLat; data.siteLng=_existingWO.siteLng; data.siteGeoSource=_existingWO.siteGeoSource; data.siteGeoAt=_existingWO.siteGeoAt;
+    }
+    // r554: the address changed and the point came from the OLD address → drop it, so the new address is located after the save
+    if (_existingWO && data.siteGeoSource==='address' && _boxSrc!=='manual' && ['siteAddr','siteCity','siteZip'].some(function(k){ return String(data[k]||'').trim().toLowerCase() !== String(_existingWO[k]||'').trim().toLowerCase(); })){
+      data.siteLat=null; data.siteLng=null; data.siteGeoSource=null; data.siteGeoAt=null;
+    }
     else ['siteLat','siteLng','siteRadiusFt','siteGeofence','siteGeoSource','siteGeoAt'].forEach(function(k){ if (_existingWO && (k in _existingWO)) data[k]=_existingWO[k]; });   // box not shown → keep what it had
   })();
   if (!isNew && _existingWO && typeof hasPermission==='function' && !hasPermission('wo.edit')) {
@@ -4113,7 +4122,9 @@ function _pushWOToCloud(wo) {
     var cur = q.latest; q.again = false;
     q.running = _pushWOToCloudNow(cur).then(function(r){
       if (q.again) return run();
-      q.running = null; var w = q.waiters.splice(0); w.forEach(function(f){ f(r); }); delete _woPushQ[k]; return r;
+      q.running = null; var w = q.waiters.splice(0); w.forEach(function(f){ f(r); }); delete _woPushQ[k];
+      try { if (typeof geoAutoLocateWO==='function') geoAutoLocateWO(cur); } catch(e){}   // r554: a job with an address and no point is located on its own
+      return r;
     }, function(e){
       q.running = null; var w = q.waiters.splice(0); w.forEach(function(f){ f(e); }); delete _woPushQ[k]; return e;
     });
