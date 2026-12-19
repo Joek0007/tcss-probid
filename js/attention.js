@@ -56,6 +56,7 @@
   attnRegister({ key:'clockexc', title:'Clock exceptions', visible:function(){ return typeof clockExceptionsList === 'function' && (_can('time.correct') || _can('time.viewall')); },
     items:function(){
       var list = []; try{ list = clockExceptionsList() || []; }catch(e){ return []; }
+      try{ if (typeof geoFetchFlags==='function') geoFetchFlags(); }catch(e){}   // r547: the location flags are downloaded here too (they were only fetched by Timesheets/Payroll, so the dashboard never counted them); throttled to once a minute, redraws this list when they arrive
       var out = [], n = { missing:0, running:0, autostop:0, forgot:0, geo:0, geohotel:0 }, names = { missing:{}, running:{}, autostop:{}, forgot:{}, geo:{}, geohotel:{} };   // GPS step 4: + new hotel points   // r538: forgotten clock-outs were dropped · GPS step 3: geo
       list.forEach(function(x){
         if (x.kind === 'request') {
@@ -70,7 +71,7 @@
       grp('running', n.running===1 ? 'clock still running' : 'clocks still running');
       grp('autostop', n.autostop===1 ? 'clock auto-stopped' : 'clocks auto-stopped');
       grp('forgot', n.forgot===1 ? 'forgotten clock-out to check' : 'forgotten clock-outs to check');
-      grp('geo', n.geo===1 ? 'punch away from the job site to check' : 'punches away from the job site to check');   // GPS step 3
+      grp('geo', n.geo===1 ? 'location flag to check' : 'location flags to check');   // r547: covers away from the job / office / hotel, weak and no location   // GPS step 3
       grp('geohotel', n.geohotel===1 ? 'new hotel point to check' : 'new hotel points to check');   // GPS step 4 (Joe 12/18)
       // r538: open lunch flags hold payroll — they belong on this list too (Story 5)
       if (_can('time.approveflag')){

@@ -244,3 +244,4 @@ echo "── GPS step 1: job location on the server, Off / Flag / Block, company
 echo "── GPS step 3: server judges each punch, office review, Block → Ask the office ──"; node tests/gps_step3.test.js
 echo "── GPS step 4: an approval used once on any device; site-only clock; hotel base point ──"; node tests/gps_step4.test.js
 echo "── GPS step 5: cleanup — one distance setting, one save, dead auto clock-in gone ──"; node tests/gps_step5.test.js
+echo "── r547: GPS Story 8 fixes ──"; node tests/gps_story8_fixes_r547.test.js

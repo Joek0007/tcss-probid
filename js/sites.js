@@ -357,7 +357,7 @@ function geoLocBlockHTML(px, v){
 function geoLocStatusText(v){
   if (!v || v.lat==null || v.lat==='' || v.lng==null || v.lng==='') return 'Not located yet — clock-in checks skip this site until it is.';
   var how = ({address:'from the address', pin:'from a phone at the site', manual:'typed in'})[v.geoSource] || '';
-  var when = v.geoAt ? ' · '+String(v.geoAt).slice(0,10) : '';
+  var when = v.geoAt ? ' · '+((typeof coDayOf==='function') ? coDayOf(v.geoAt) : String(v.geoAt).slice(0,10)) : '';   // r547: the company's day (rule 148) — slicing showed tomorrow after 7 PM Eastern
   var map = 'https://www.google.com/maps?q='+encodeURIComponent(v.lat+','+v.lng);
   return 'Located '+how+when+' · <a href="'+map+'" target="_blank" rel="noopener">check on a map</a>';
 }

@@ -330,7 +330,7 @@
       subject:'⚠ Clock exceptions', body:'{comment}',
       recipients:[ { cat:'perm', id:'time.correct', label:'Everyone with Edit Time Corrections', ch:{ bell:1 }, extval:'@perm' } ] },
     { name:'Forgot-to-clock request → Edit Time Corrections', module:'clockoffice', event:'created', status:'',
-      subject:'🕘 {number} forgot to clock — approve?', body:'{comment}',
+      subject:'🕘 {number} — clock request to approve', body:'{comment}',
       recipients:[ { cat:'perm', id:'time.correct', label:'Everyone with Edit Time Corrections', ch:{ bell:1 }, extval:'@perm' } ] },
     { name:'Forgot-to-clock decided → the person', module:'clock', event:'status', status:'',
       subject:'🕘 Your clock request was {status}', body:'{comment}',

@@ -401,8 +401,22 @@ function logTimeEvent(type,lat,lng,acc,note,atIso,base){   // r502: atIso = the 
 }
 
 // PHASE 0 — START OF DAY (GPS required, must be at office/hotel)
+// r547 (Story 8): starting a day inside a pay period that is already processed (sealed) saved nothing — the database
+// refuses those day records and time lines (rule 100 sealed-day guard) while the screen said "Day complete". Say so first
+// (rule 159: check what the database will refuse before writing). Someone with "Unlock Processed Payroll" may go on.
+async function _clockSealedTodayStop(){
+  try{
+    if (!_currentUser || typeof _dayLockState!=='function') return false;
+    var st=_dayLockState(_currentUser.full_name, (typeof getTodayISO==='function') ? getTodayISO() : _localDateStr(new Date()));
+    if (!st || !st.sealed) return false;
+    if (typeof hasPermission==='function' && hasPermission('payroll.unlock')) return false;
+    await showConfirm('Today is inside a pay period the office already processed, so time clocked today can\'t be saved.\n\nAsk the office to reopen the pay period, or tell them your hours with "Forgot to clock?".', { title:'Pay period already processed', okLabel:'OK', cancelLabel:'Close' });
+    return true;
+  }catch(e){ return false; }
+}
 async function doStartDay(afterJob, startAt) {   // r440: afterJob {id,name} = "Start my day & go to this job" from a work order
   if (!_clockTapOk('doStartDay')) return;   // r514: same button pressed again within 2 s
+  if (await _clockSealedTodayStop()) return;   // r547
   if (afterJob && (typeof afterJob !== 'object' || !afterJob.id)) afterJob = null;   // an onclick event is not a job
   // r504: startAt = the time the person says they really started (they forgot to clock in) — today, earlier than now
   if (!(startAt instanceof Date) || isNaN(startAt) || startAt > new Date() || _localDateStr(startAt) !== _localDateStr(new Date())) startAt = null;
@@ -568,6 +582,7 @@ window._forgotClockOutCheck=_forgotClockOutCheck;
 // A FIRST travel of the day opens the clock_session; a mid-day travel (session already open — e.g.
 // office→WO) UPDATES that same session instead of orphaning it with a new id.
 async function _beginTravel(jobId, jobName){
+  try{ clearGeoAlert(); }catch(e){}   // r547: an earlier "you're N ft away" message no longer applies once they head off
   getGPS(async function(lat,lng,acc){
     var now=new Date();
     var firstTravel = !_clockState.sessionId;
@@ -750,6 +765,7 @@ async function doSiteClockIn(jobId){
   if (!_clockTapOk('doSiteClockIn')) return;
   if (typeof hasPermission==='function' && !hasPermission('time.clock')) { showToast('You do not have permission to clock in','error'); return; }
   if (_clockState.status!=='out'){ showToast('You are already on the clock','warning'); return; }
+  if (await _clockSealedTodayStop()) return;   // r547
   jobId = (jobId && typeof jobId==='string') ? jobId : _siteClockPick;
   var j = _getMyAssignedJobs().find(function(x){ return x.id===jobId; });
   if (!j){ showToast('Tap one of your jobs first','warning'); return; }
@@ -1246,6 +1262,7 @@ async function doNextJob(pickId, pickName){   // r441: the "Where are you headed
     // so a refresh (restoreClockSession reads the session) snapped the tech back to the first job,
     // and the office dashboard showed the wrong job too.
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{job_id:nextId,job_name:nextName,status:'traveling'}});
+    try{ clearGeoAlert(); }catch(e){}   // r547
     await logTimeEvent('job_change',lat,lng,acc,'Left '+prev+' → '+nextName);
     _clockState.todayEvents.push({type:'job_change',time:now,lat:lat,lng:lng,label:'Left '+prev+' → '+nextName,jobId:nextId,jobName:nextName});
     _clockArmUndo('leave','Heading to '+nextName);   // r441
@@ -4561,7 +4578,7 @@ async function geoAskOffice(){
   });
   saveDB();
   window._geoBlockCtx=null;
-  showGeoAlert('📨 Sent to the office. When they approve it you get a bell — then tap <b>Record it</b> under "Forgot to clock?" (it records the time you asked: '+_crEsc(_tcFmt12?_tcFmt12(hhmm):hhmm)+').');
+  showGeoAlert('📨 Sent to the office. When they approve it you get a bell — then tap the <b>same button again</b> (it records the time you asked: '+_crEsc(_tcFmt12?_tcFmt12(hhmm):hhmm)+').');
   showToast('Sent — the office will check it ✓','success');
   try{ if (typeof updateClockUI==='function') updateClockUI(); }catch(e){}
 }
@@ -4581,7 +4598,7 @@ function geoReqRecord(id){
 }
 async function _geoReqApprove(r){
   var where = r.geoWhy==='no_location' ? 'with location turned off' : ((r.distanceFt||'?')+' ft from '+(r.woLabel||'the job')+' ('+(r.radiusFt||'?')+' ft allowed)');
-  if (!(await showConfirm(r.techName+' wants to '+(r.actionLabel||GEO_ACTIONS[r.action]||'clock')+' at '+_tcFmt12(r.start)+' on '+_crFmtDate(r.date)+', '+where+'.\n\n“'+(r.reason||'')+'”\n\nApprove? Their phone records it at '+_tcFmt12(r.start)+' when they tap Record it (within '+GEO_APPROVAL_HOURS+' hours).', { title:'Approve clocking away from the site', okLabel:'Approve', cancelLabel:'Cancel' }))) return;
+  if (!(await showConfirm(r.techName+' wants to '+(r.actionLabel||GEO_ACTIONS[r.action]||'clock')+' at '+_tcFmt12(r.start)+' on '+_crFmtDate(r.date)+', '+where+'.\n\n“'+(r.reason||'')+'”\n\nApprove? Their phone records it at '+_tcFmt12(r.start)+' when they tap the same button again (within '+GEO_APPROVAL_HOURS+' hours).', { title:'Approve clocking away from the site', okLabel:'Approve', cancelLabel:'Cancel' }))) return;
   r=(DB.clockRequests||[]).find(function(x){ return x.id===r.id; })||r;   // r537: the current copy after the question
   return _crSetDecision(r, 'approved', '');
 }
@@ -4636,12 +4653,17 @@ function geoOpenFlags(name, from, to){
     var d = geoEventDate(ev);
     if (from && d < from) return false; if (to && d > to) return false;
     if (nl && _crNameL(ev.user_name)!==nl) return false;
+    if (/^Approved outside geofence by /.test(String(ev.note||''))) return false;   // r547: the office already approved this punch through "Ask the office" — nothing left to review
     return !_geoReviewed(ev.id) && !_geoDayClosed(ev.user_name, d);
   });
 }
 var GEO_EVENT_LABEL = { day_start:'Start Day', office_start:'Back at the office', clock_in:'Clocked in', clock_out:'Left the site', return_office:'Left for the office', day_end:'End Day' };
 // GPS step 4: the chip label (a new hotel point first — it may also be in range)
-function geoFlagLabel(ev){ return (ev && ev.geo_new_base) ? 'New hotel point' : (GEO_FLAG_LABEL[ev && ev.geo_result] || (ev && ev.geo_result) || ''); }
+function geoFlagLabel(ev){
+  if (ev && ev.geo_new_base) return 'New hotel point';
+  if (ev && ev.geo_result==='outside') return ev.geo_point==='office' ? 'Away from the office' : ev.geo_point==='hotel' ? 'Away from the hotel point' : 'Away from the job site';   // r547: a Start Day flag said "job site"
+  return GEO_FLAG_LABEL[ev && ev.geo_result] || (ev && ev.geo_result) || '';
+}
 function geoFlagText(ev){
   if (ev && ev.geo_new_base){   // Joe 12/18: the tech sets the hotel point on their phone — the office sees each new one
     var _hx = 'New hotel point — '+(ev.user_name||'')+' · '+(ev.base_addr ? ev.base_addr : 'no address given');
