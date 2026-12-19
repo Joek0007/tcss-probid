@@ -336,7 +336,8 @@ function geoLocBlockHTML(px, v){
   var inp = 'width:100%;padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;box-sizing:border-box';
   var gf = (v.geofence==='optional'||v.geofence==='off') ? v.geofence : 'required';
   var def = (typeof geoCfg==='function') ? geoCfg().radiusFt : 500;
-  return '<div id="'+px+'-geo-box" style="margin-top:10px;padding:10px;border:1px solid #e0e7ef;border-radius:8px;background:#fafcff">'+
+  var _pinned = !(v.lat==null || v.lat==='' || v.lng==null || v.lng==='');
+  return '<div id="'+px+'-geo-box" style="margin-top:10px;padding:10px;border-radius:8px;'+geoBoxStyle(_pinned)+'">'+
     '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">📍 Job site location (for clock-in checks)</div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">'+
       '<button type="button" class="btn btn-outline btn-sm" id="'+px+'-geo-locate" onclick="geoLocateFromAddress(\''+px+'\')">📍 Locate from address</button>'+
@@ -355,23 +356,36 @@ function geoLocBlockHTML(px, v){
         ['required','optional','off'].map(function(k){ return '<option value="'+k+'"'+(k===gf?' selected':'')+'>'+({required:'Required',optional:'Optional (flag only)',off:'Off'})[k]+'</option>'; }).join('')+
       '</select></div>'+
     '<input type="hidden" id="'+px+'-src" value="'+e(v.geoSource||'')+'"><input type="hidden" id="'+px+'-at" value="'+e(v.geoAt||'')+'">'+
-    '<div id="'+px+'-geo-msg" style="font-size:11px;color:#78909c;margin-top:6px">'+geoLocStatusText(v)+'</div>'+
+    '<div id="'+px+'-geo-msg" style="font-size:12px;color:#546e7a;margin-top:8px">'+geoLocStatusText(v)+'</div>'+
   '</div>';
 }
 function geoLocStatusText(v){
-  if (!v || v.lat==null || v.lat==='' || v.lng==null || v.lng==='') return 'Not located yet — clock-in checks skip this site until it is.';
-  var how = ({address:'from the address', pin:'from a phone at the site', manual:'set by hand (map or typed)'})[v.geoSource] || '';
+  // r570 (Joe 12/19: "it ought to stand out a little bit more"): a clear green "pinned" badge (or amber "not pinned yet"), then the detail
+  var badge = function(bg, fg, bd, txt){ return '<span style="display:inline-block;padding:3px 10px;border-radius:12px;background:'+bg+';color:'+fg+';border:1px solid '+bd+';font-weight:700;font-size:12px;margin-right:6px">'+txt+'</span>'; };
+  if (!v || v.lat==null || v.lat==='' || v.lng==null || v.lng==='') return badge('#fff8e1','#8d6e00','#ffe082','⚠ Not pinned yet')+'Clock-ins here aren\'t checked until the job site is pinned.';
+  var how = ({address:'from the address', pin:'from a phone at the site', manual:'set by hand'})[v.geoSource] || '';
   var when = v.geoAt ? ' · '+((typeof coDayOf==='function') ? coDayOf(v.geoAt) : String(v.geoAt).slice(0,10)) : '';   // r547: the company's day (rule 148) — slicing showed tomorrow after 7 PM Eastern
   var map = 'https://www.google.com/maps?q='+encodeURIComponent(v.lat+','+v.lng);
-  return 'Located '+how+when+' · <a href="'+map+'" target="_blank" rel="noopener">check on a map</a>';
+  return badge('#e8f5e9','#1b5e20','#a5d6a7','📍 Job site pinned')+(how ? how : '')+when+' · <a href="'+map+'" target="_blank" rel="noopener">check on a map</a>';
 }
-function geoLocTouched(px){ var src=document.getElementById(px+'-src'); if (src) src.value='manual'; var at=document.getElementById(px+'-at'); if (at) at.value=new Date().toISOString(); }
+// r570 (Joe 12/19): the box's outline turns green once the job site has a spot, amber while it has none — easy to pick up at a glance
+function geoBoxStyle(pinned){ return pinned ? 'border:2px solid #43a047;background:#f1f8e9' : 'border:2px solid #ffb300;background:#fffdf5'; }
+function geoBoxPaint(px){
+  try {
+    var box=document.getElementById(px+'-geo-box'); if (!box) return;
+    var la=document.getElementById(px+'-lat'), ln=document.getElementById(px+'-lng');
+    var pinned = !!(la && ln && String(la.value).trim()!=='' && String(ln.value).trim()!=='');
+    box.style.border = pinned ? '2px solid #43a047' : '2px solid #ffb300';
+    box.style.background = pinned ? '#f1f8e9' : '#fffdf5';
+  } catch(e){}
+}
+function geoLocTouched(px){ var src=document.getElementById(px+'-src'); if (src) src.value='manual'; var at=document.getElementById(px+'-at'); if (at) at.value=new Date().toISOString(); geoBoxPaint(px); }
 function geoLocFill(px, v){
   v = v || {};
   var set=function(id,val){ var el=document.getElementById(px+id); if (el) el.value = (val==null?'':val); };
   set('-lat', v.lat); set('-lng', v.lng); set('-rad', v.radiusFt); set('-src', v.geoSource||''); set('-at', v.geoAt||'');
   var gf=document.getElementById(px+'-gf'); if (gf) gf.value = (v.geofence==='optional'||v.geofence==='off') ? v.geofence : 'required';
-  var m=document.getElementById(px+'-geo-msg'); if (m) m.innerHTML = geoLocStatusText(v);
+  var m=document.getElementById(px+'-geo-msg'); if (m) m.innerHTML = geoLocStatusText(v); geoBoxPaint(px);
 }
 // read the block into {lat,lng,radiusFt,geofence,geoSource,geoAt}; prev = the record before (unchanged block → same values)
 function geoLocRead(px, prev){

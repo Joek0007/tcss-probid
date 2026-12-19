@@ -1985,7 +1985,7 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   renderWorkOrders();
   showToast('Work Order '+woNum+' saved ✓','success');
   // r567: the location box shows what is now saved (it kept saying "pasted — save to keep it" after the save)
-  try { var _gm=document.getElementById('wo-geo-geo-msg'); if (_gm && typeof geoLocStatusText==='function') _gm.innerHTML = geoLocStatusText({ lat:data.siteLat, lng:data.siteLng, geoSource:data.siteGeoSource, geoAt:data.siteGeoAt }); } catch(_g){}
+  try { var _gm=document.getElementById('wo-geo-geo-msg'); if (_gm && typeof geoLocStatusText==='function') _gm.innerHTML = geoLocStatusText({ lat:data.siteLat, lng:data.siteLng, geoSource:data.siteGeoSource, geoAt:data.siteGeoAt }); if (typeof geoBoxPaint==='function') geoBoxPaint('wo-geo'); } catch(_g){}
   // r447: a note typed in the composer but not added yet goes in with the save (a new WO waits for its row to reach the cloud)
   try { if (typeof _woNoteComposerText==='function' && _woNoteComposerText()) setTimeout(function(){ woNoteAdd(id, { quiet: true }); }, isNew ? 2500 : 0); } catch(e){}
   document.getElementById('wo-modal-num').textContent=woNum;
@@ -5951,5 +5951,5 @@ function woGeoRender(wo){
   if (v.lat==null && wo.siteId && typeof siteById==='function'){ var st=siteById(wo.siteId); if (st && st.lat!=null) v={ lat:st.lat, lng:st.lng, radiusFt:st.radiusFt, geofence:st.geofence, geoSource:st.geoSource, geoAt:st.geoAt }; }
   var canEdit = (typeof hasPermission!=='function') || hasPermission('wo.edit');
   slot.innerHTML = canEdit ? geoLocBlockHTML('wo-geo', v)
-    : '<div style="font-size:11px;color:#78909c;margin-top:6px">📍 '+geoLocStatusText(v)+'</div>';
+    : '<div style="font-size:11px;color:#78909c;margin-top:6px">'+geoLocStatusText(v)+'</div>';
 }
