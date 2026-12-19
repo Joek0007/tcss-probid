@@ -12,7 +12,7 @@ console.log('── r549 Timesheets Refresh downloads only timesheet tables ─�
     .forEach(c => ok(impl.indexOf('await ' + c) >= 0, 'the full download still runs ' + c.split('(')[0]));
   ok(!/from\('time_entries'\)|from\('app_work_days'\)|from\('time_off_requests'\)/.test(impl), 'the full download has no second copy of those downloads');
   ok(/scope === 'timesheets' \? _syncTimesheetsImpl\(\) : _syncAllFromCloudImpl\(silent\)/.test(A), 'syncAllFromCloud picks the timesheets-only path by scope, inside the same lock');
-  ok(/if \(scope !== 'timesheets'\) _syncAgain = true; return _syncInFlight;/.test(A), 'a running full download covers a Timesheets Refresh (no extra full download queued)');
+  ok(/if \(scope !== 'timesheets'\) \{ _syncAgain = true; return _syncInFlight; \}/.test(A) && /_prev\.catch\(function\(\)\{\}\)\.then\(function\(\)\{ return syncAllFromCloud\(silent, 'timesheets'\); \}\)/.test(A), 'r550: a Refresh during a running download waits for it, then fetches the timesheet tables fresh (no extra full download)');
   ok(/syncAllFromCloud\(true, 'timesheets'\)/.test(grab(F, 'tsRefreshFromCloud', 'async function ')), 'Timesheets Refresh asks for the timesheets scope');
 
   // run _syncTimesheetsImpl with fakes: office person → only the four timesheet pulls, all started together

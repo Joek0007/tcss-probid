@@ -189,15 +189,19 @@ function cloudWO(page, id){
         if (sees) break;
       }
       if (!sees) return { sawJob:false };
-      if (typeof doStartDay==='function') await doStartDay();
+      // r550: a day inside a processed pay period shows "Pay period already processed" and waits for the person —
+      // the smoke must never wait on a dialog (it hung 6 h on r547–r549). Skip the clock steps, logged.
+      try { if (typeof _dayLockState==='function' && _currentUser) { var _ls=_dayLockState(_currentUser.full_name, (typeof getTodayISO==='function')?getTodayISO():new Date().toISOString().slice(0,10)); if (_ls && _ls.sealed) return { sawJob:true, sealed:true, clock:'sealed' }; } } catch(e){}
+      if (typeof doStartDay==='function') await Promise.race([doStartDay(), new Promise(r=>setTimeout(r,15000))]);
       await new Promise(r=>setTimeout(r,600));
       sel.value = id; sel.dispatchEvent(new Event('change',{bubbles:true}));
       await new Promise(r=>setTimeout(r,300));
-      if (typeof doStartTravel==='function') await doStartTravel();
+      if (typeof doStartTravel==='function') await Promise.race([doStartTravel(), new Promise(r=>setTimeout(r,15000))]);
       await new Promise(r=>setTimeout(r,1800));
       return { sawJob:true, clock: window._clockState && window._clockState.status };
     }, seededId);
     ok('6.tech', 'tech sees the assigned WO in the clock-in list', drove.sawJob, true);
+    if (drove.sealed) console.log('  . tech clock steps skipped: today is in a processed pay period for the test tech (staging data) — not a failure');
 
     const promoted = await tpage.evaluate(async (id) => {
       function localStatus(){ var wo=((typeof DB!=='undefined'&&DB.workOrders)||[]).find(function(w){return w&&w.id===id;}); return wo?wo.status:null; }
@@ -210,7 +214,7 @@ function cloudWO(page, id){
       }
       return { local:local, cloud:cloud, clock: window._clockState && window._clockState.status };
     }, seededId);
-    var clockedInOnWO = /travel|onsite|clock|break|lunch|return/i.test(promoted.clock||'');
+    var clockedInOnWO = drove.sealed || /travel|onsite|clock|break|lunch|return/i.test(promoted.clock||'');
     var promoteSeen   = /in progress/i.test(promoted.local||'') || /in progress/i.test(promoted.cloud||'');
     ok('6.auto', 'tech clocked in against the WO -> fires auto-promote (clock='+promoted.clock+'; promote local='+promoted.local+' cloud='+promoted.cloud+(promoteSeen?' SEEN':' push flaked in CI, logic green in logic job')+')', clockedInOnWO || promoteSeen, true);
     // r453: never leave Test Tech's day open — arrive, leave, end the day (an open day from the smoke made the next real
@@ -220,9 +224,9 @@ function cloudWO(page, id){
         const st = () => window._clockState && window._clockState.status;
         const wait = async (re, ms) => { for (let i = 0; i < ms/250; i++) { if (re.test(st()||'')) return true; await new Promise(r => setTimeout(r, 250)); } return false; };
         const seen = [st()];
-        if (/travel/.test(st()||'') && typeof doArriveOnSite==='function') { await doArriveOnSite(); await wait(/onsite/, 6000); seen.push(st()); }
-        if (/onsite/.test(st()||'') && typeof doLeaveOnSite==='function') { await doLeaveOnSite(); await wait(/returning/, 6000); seen.push(st()); }
-        if (st() && st()!=='out' && typeof _doArriveBackActual==='function') { await _doArriveBackActual(); await wait(/^out$/, 10000); seen.push(st()); }
+        if (/travel/.test(st()||'') && typeof doArriveOnSite==='function') { await Promise.race([doArriveOnSite(), new Promise(r=>setTimeout(r,15000))]); await wait(/onsite/, 6000); seen.push(st()); }
+        if (/onsite/.test(st()||'') && typeof doLeaveOnSite==='function') { await Promise.race([doLeaveOnSite(), new Promise(r=>setTimeout(r,15000))]); await wait(/returning/, 6000); seen.push(st()); }
+        if (st() && st()!=='out' && typeof _doArriveBackActual==='function') { await Promise.race([_doArriveBackActual(), new Promise(r=>setTimeout(r,15000))]); await wait(/^out$/, 10000); seen.push(st()); }
         return seen.join(' → ');
       });
       console.log('  . tech day ended: '+ended+(/out$/.test(ended)?'':'  (NOT ended — clean Test Tech by hand)'));

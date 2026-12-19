@@ -2035,7 +2035,13 @@ async function _syncTimesheetsImpl(){
 var _syncInFlight = null, _syncAgain = false, _lastSyncDoneAt = 0;
 function syncAllFromCloud(silent, scope) {
   // r549: scope 'timesheets' = only the timesheet tables (Timesheets ↻ Refresh). A full download already running covers it.
-  if (_syncInFlight) { if (scope !== 'timesheets') _syncAgain = true; return _syncInFlight; }
+  if (_syncInFlight) {
+    if (scope !== 'timesheets') { _syncAgain = true; return _syncInFlight; }
+    // r550: a download already running may have left before the newest change (measured: a tech's request sent while the
+    // background download ran) — wait for it, then fetch the timesheet tables fresh. Never return the older download alone.
+    var _prev = _syncInFlight;
+    return _prev.catch(function(){}).then(function(){ return syncAllFromCloud(silent, 'timesheets'); });
+  }
   _syncInFlight = (async function(){
     var _numsBefore = (typeof _r502NumSnap==='function') ? _r502NumSnap() : null;   // r502
     try { var _res = await (scope === 'timesheets' ? _syncTimesheetsImpl() : _syncAllFromCloudImpl(silent)); try { if (_numsBefore) _r502NumDiff(_numsBefore); } catch(_e){}
