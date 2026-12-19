@@ -3,7 +3,7 @@
 // No key is needed or stored. Body: { street, city, state, zip }. Signed-in, active users only.
 // Primary: US Census Geocoder (public, no key; US addresses). Fallback: OpenStreetMap Nominatim, one request per
 // user action, identified by a User-Agent (its usage policy forbids bulk/automatic use — this is only ever a person
-// pressing "Locate from address").
+// pressing "Locate from address"; r555: automatic lookups send auto:true and skip it).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -55,7 +55,10 @@ Deno.serve(async (req) => {
   const line = [a.street, a.city, [a.state, a.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
   try {
-    const hit = (await census(line).catch(() => null)) || (await nominatim(a).catch(() => null));
+    // r555: OpenStreetMap's usage policy forbids automatic/bulk lookups — a lookup the app makes on its own (after a save, or
+    // "Locate all open jobs") sends auto:true and uses the US Census only; OpenStreetMap is only for a person's own button press.
+    const auto = b.auto === true;
+    const hit = (await census(line).catch(() => null)) || (auto ? null : await nominatim(a).catch(() => null));
     if (!hit || !isFinite(hit.lat) || !isFinite(hit.lng)) return out(200, { ok: false, message: "That address was not found — check it, or stand at the site and use your location" });
     return out(200, { ok: true, ...hit });
   } catch (e) {

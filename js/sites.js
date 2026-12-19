@@ -389,10 +389,11 @@ function _geoAddrFromForm(px){
                    : { street:g('wo-site-addr'), city:g('wo-site-city'), state:g('wo-site-state'), zip:g('wo-site-zip') };
 }
 // geocodeAddress({street,city,state,zip}) → {lat,lng,matched,provider} — server function 'geocode' (no key on the device)
-async function geocodeAddress(a){
+async function geocodeAddress(a, opts){
   if (!a || !a.street || !(a.zip || (a.city && a.state))) throw new Error('Type the street and the city + state (or zip) first');
   if (typeof _sb==='undefined' || !_sb || !_sb.functions) throw new Error('Not connected — try again when online');
-  var r = await _sb.functions.invoke('geocode', { body: { street:a.street, city:a.city||'', state:a.state||'', zip:a.zip||'' } });
+  // r555: auto:true = a lookup the app makes on its own → the server uses the US Census only (OpenStreetMap forbids automatic use)
+  var r = await _sb.functions.invoke('geocode', { body: { street:a.street, city:a.city||'', state:a.state||'', zip:a.zip||'', auto: !!(opts && opts.auto) } });
   if (r.error) throw new Error('Address lookup failed — '+(r.error.message||'try again'));
   var d = r.data || {};
   if (!d.ok) throw new Error(d.message || 'That address was not found — check it, or stand at the site and use your location');
@@ -416,7 +417,8 @@ function geoNeedsPoint(o, kind){
   if (lat!=null && lat!=='') return false;
   if (gf==='off') return false;
   var a = _geoAddrOf(o, kind);
-  return !!(String(a.street||'').trim() && (String(a.city||'').trim() || String(a.zip||'').trim()));
+  // r555: the same rule the lookup itself needs — street + zip, or street + city + state (a city with no state or zip can't be looked up)
+  return !!(String(a.street||'').trim() && (String(a.zip||'').trim() || (String(a.city||'').trim() && String(a.state||'').trim())));
 }
 function _geoAutoAllowed(kind){
   if (typeof _sb==='undefined' || !_sb || typeof _currentUser==='undefined' || !_currentUser) return false;
@@ -432,7 +434,7 @@ async function geoAutoLocate(o, kind){
   _geoAutoBusy[key] = true;
   try {
     var d;
-    try { d = await geocodeAddress(_geoAddrOf(o, kind)); }
+    try { d = await geocodeAddress(_geoAddrOf(o, kind), { auto:true }); }
     catch(e){ return { ok:false, why:/not found|check it/i.test(String(e&&e.message)) ? 'notfound' : 'error', msg:String(e&&e.message||e) }; }
     var lat = Math.round(d.lat*1e6)/1e6, lng = Math.round(d.lng*1e6)/1e6, at = new Date().toISOString();
     var r = (kind==='wo')
@@ -461,7 +463,16 @@ async function geoAutoLocate(o, kind){
     return { ok:true, lat:lat, lng:lng };
   } finally { delete _geoAutoBusy[key]; }
 }
-function geoAutoLocateWO(wo){ return geoAutoLocate(wo, 'wo').catch(function(){ return { ok:false, why:'error' }; }); }
+function geoAutoLocateWO(wo){
+  return geoAutoLocate(wo, 'wo').then(function(res){
+    // r555: the person who just saved this job hears when its address can't be put on the map (else clock-ins there are never checked)
+    try {
+      if (res && (res.why==='notfound' || res.why==='error') && typeof _woCurrentId!=='undefined' && String(_woCurrentId)===String(wo.id))
+        showToast((wo.woNumber||'This job')+': the address couldn\'t be found on the map — check the street, city, state and zip, or open the job at the site and tap "🛰 I\'m at the site". Until then clock-ins there aren\'t checked.', 'warning', 9000);
+    } catch(e){}
+    return res;
+  }).catch(function(){ return { ok:false, why:'error' }; });
+}
 function geoAutoLocateSite(site){ return geoAutoLocate(site, 'site').catch(function(){ return { ok:false, why:'error' }; }); }
 // Settings → Field Operations: locate every open job and saved site that has an address and no point
 async function geoLocateAllOpen(btn){
@@ -475,15 +486,16 @@ async function geoLocateAllOpen(btn){
     var jobs = wos.map(function(w){ return { o:w, k:'wo', label:(w.woNumber||'WO')+' — '+(w.customerName||'') }; })
                .concat(sites.map(function(s){ return { o:s, k:'site', label:'Site: '+(s.name||'') }; }));
     var noAddr = (DB.workOrders||[]).filter(function(w){ return w && !w.deleted && ((typeof _getWOStatusDef==='function') ? !!_getWOStatusDef(w.status).open : true) && (w.siteLat==null||w.siteLat==='') && w.siteGeofence!=='off' && !geoNeedsPoint(w,'wo'); }).length;
+    var noAddrList = (DB.workOrders||[]).filter(function(w){ return w && !w.deleted && ((typeof _getWOStatusDef==='function') ? !!_getWOStatusDef(w.status).open : true) && (w.siteLat==null||w.siteLat==='') && w.siteGeofence!=='off' && !geoNeedsPoint(w,'wo') && String(w.siteAddr||'').trim(); }).map(function(w){ return w.woNumber||w.id; });   // r555: has a street but no state/zip — name them
     if (!jobs.length){ if (note) note.textContent = 'Every open job with an address already has a location.'+(noAddr?' '+noAddr+' open job(s) have no full address — add the street and city on the work order.':''); return; }
     var done=0, found=0, missed=[];
     for (var i=0;i<jobs.length;i++){
       if (note) note.textContent = 'Locating '+(i+1)+' of '+jobs.length+'…';
       var res = await geoAutoLocate(jobs[i].o, jobs[i].k); done++;
-      if (res.ok) found++; else if (res.why!=='changed' && res.why!=='skip') missed.push(jobs[i].label+(res.why==='notfound'?' (address not found)':' (lookup failed)'));
+      if (res.ok) found++; else if (res.why!=='changed' && res.why!=='skip') missed.push(jobs[i].label+(res.why==='notfound'?' (address not found)':' (lookup failed'+(res.msg?': '+String(res.msg).replace(/^Address lookup failed — /,'').slice(0,60):'')+')'));
       await new Promise(function(z){ setTimeout(z, 250); });
     }
-    var msg = 'Located '+found+' of '+jobs.length+'.'+(missed.length ? ' Not located: '+missed.join('; ')+' — open each one and fix the address, or use "I\'m at the site".' : '')+(noAddr?' '+noAddr+' open job(s) have no full address.':'');
+    var msg = 'Located '+found+' of '+jobs.length+'.'+(missed.length ? ' Not located: '+missed.join('; ')+' — open each one and fix the address, or use "I\'m at the site".' : '')+(noAddr?' '+noAddr+' open job(s) have no full address'+(noAddrList.length?' (street but no state or zip: '+noAddrList.slice(0,12).join(', ')+(noAddrList.length>12?'…':'')+')':'')+'.':'');
     if (note) note.textContent = msg;
     showToast('Located '+found+' of '+jobs.length+' jobs', missed.length?'warning':'success', 6000);
   } finally { if (btn) btn.disabled = false; }
