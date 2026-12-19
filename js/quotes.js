@@ -7452,7 +7452,7 @@ async function uapDeactivate(uid, name){
 
 function newTeamMemberV2() {
   if (typeof hasPermission==='function' && !hasPermission('settings.team')) { showToast('You do not have permission to add team members','error'); return; }
-  ['m-tmname','m-tmrole','m-tmph','m-tmem','m-tmid','m-tmhire','m-tm-invited'].forEach(function(id){
+  ['m-tmname','m-tmrole','m-tmph','m-tmem','m-tmid','m-tmhire','m-tm-invited','m-tm-clockstart'].forEach(function(id){   // GPS step 4: + paid time starts at (blank = company default)
     var el=document.getElementById(id); if(el) el.value='';
   });
   var el=document.getElementById('m-tmrate');        if(el)  el.value=65;
@@ -7515,6 +7515,11 @@ function editTeamMemberV2(id) {
   }
   var woViewEl = document.getElementById('m-tm-wo-view');
   if (woViewEl) woViewEl.value = t.woViewMode||'all';
+  // GPS step 4: where this person's paid time starts (blank = the company default)
+  var _csEl=document.getElementById('m-tm-clockstart');
+  if (_csEl){ var _csMap=((DB.settings&&DB.settings.payroll&&DB.settings.payroll.clockStart)||{}), _csV='';
+    Object.keys(_csMap).forEach(function(k){ if (String(k).trim().toLowerCase()===String(t.name||'').trim().toLowerCase()) _csV=_csMap[k]; });
+    _csEl.value=(_csV==='site'||_csV==='base')?_csV:''; }
   onTmAccessChange();
   document.getElementById('team-modal-title').textContent='Edit: '+escHtml(t.name||'');
   _applyTeamModalPayGate();
@@ -7580,6 +7585,7 @@ function saveTeamMemberV2() {
   if (typeof probidCheckContactFields==='function' && !probidCheckContactFields('modal-team')) return;
   var data = _buildTeamMemberData(); if(!data) return;
   _upsertTeamMember(data);
+  _tmSaveClockStart(data.name);   // GPS step 4
   saveDB(); closeModal('modal-team'); renderTeam();
   showToast(data.name+' saved ✓','success');
   _syncLoginRoleFromTeam(data);   // owner-only: push the role onto their login profile too
@@ -7621,6 +7627,20 @@ async function _syncLoginNameFromTeam(data) {
   } catch(e) { console.warn('[NameSync]', e.message||e); }
 }
 
+// GPS step 4: Team → Edit "Paid time starts at" — kept with the other per-person time rules (settings.payroll.clockStart,
+// keyed by name like noClock / leaveStart). Blank = the company default (Settings → Field Operations).
+function _tmSaveClockStart(name){
+  var el=document.getElementById('m-tm-clockstart'); if (!el || !name) return;
+  var v=el.value==='site'||el.value==='base' ? el.value : '';
+  var pay=Object.assign({}, (DB.settings&&DB.settings.payroll)||{}), map=Object.assign({}, pay.clockStart||{}), nl=String(name).trim().toLowerCase(), had=null;
+  Object.keys(map).forEach(function(k){ if (String(k).trim().toLowerCase()===nl){ had=map[k]; delete map[k]; } });
+  if (v) map[name]=v;
+  if ((had||'')===v) return;   // unchanged — don't touch the company settings
+  pay.clockStart=map;
+  DB.settings=Object.assign({}, DB.settings, { payroll: pay });
+  if (typeof _pushSettingsToSupabase==='function') { try { _pushSettingsToSupabase(); } catch(e){} }
+}
+
 // Keep old name working
 function saveTeamMember() { saveTeamMemberV2(); }
 
@@ -7628,6 +7648,7 @@ async function saveAndInviteTeamMember() {
   var data = _buildTeamMemberData(); if(!data) return;
   if (!data.email) { showToast('Email address is required to send an invite','error'); return; }
   _upsertTeamMember(data);
+  _tmSaveClockStart(data.name);   // GPS step 4
   saveDB();
   showToast('Sending invite to '+data.email+'...','info',3000);
   await sendInviteToMember(data.id);

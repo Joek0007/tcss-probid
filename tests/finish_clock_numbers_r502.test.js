@@ -45,7 +45,7 @@ ok('a normal day in progress is left alone', !_sameDay || !_forgotOpenDay());
 global._clockState = { status:'out', dayStart:y };
 ok('nothing to ask when clocked out', !_forgotOpenDay());
 var ab = slice(field, '_doArriveBackActual');
-ok('End Day can end at a given time (no GPS for a past moment)', /var now = opts \? new Date\(opts\.endAt\) : new Date\(\);/.test(ab) && /function\(cb\)\{ cb\(null,null,null\); \}/.test(ab));
+ok('End Day can end at a given time (no GPS for a past moment)', /var now = opts \? new Date\(opts\.endAt\) : (\(_site && _site\.at\) \? new Date\(_site\.at\) : )?new Date\(\);/.test(ab) && /function\(cb\)\{ cb\(null,null,null\); \}/.test(ab));
 ok('the day_end punch carries the given time + a note', /logTimeEvent\('day_end',lat,lng,acc, opts \? \('Forgot to clock out — time given by '/.test(ab) && /now\.toISOString\(\)\);/.test(ab));
 ok('the day record is marked forgotOut for the office', /forgotOut:\s+\(opts && opts\.forgot\) \? opts\.forgot : undefined/.test(ab));
 ok('the day line belongs to the day the clock started', /return 'te-clock-'\+tid\+'-'\+_clockDayDate\(\);/.test(field));

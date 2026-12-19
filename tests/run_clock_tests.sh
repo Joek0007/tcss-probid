@@ -240,3 +240,7 @@ echo "── r537 act on the current copy after a confirm ──"; node tests/ac
 echo "── r538 dashboard lists forgotten clock-outs + lunch flags ──"; node tests/dash_forgot_lunch_r538.test.js
 echo "── r539 Story 6 fixes ──"; node tests/story6_fixes_r539.test.js
 echo "── r541 one invoice file everywhere ──"; node tests/invoice_one_file_r541.test.js
+echo "── GPS step 1: job location on the server, Off / Flag / Block, company distance ──"; node tests/gps_step1.test.js
+echo "── GPS step 3: server judges each punch, office review, Block → Ask the office ──"; node tests/gps_step3.test.js
+echo "── GPS step 4: an approval used once on any device; site-only clock; hotel base point ──"; node tests/gps_step4.test.js
+echo "── GPS step 5: cleanup — one distance setting, one save, dead auto clock-in gone ──"; node tests/gps_step5.test.js

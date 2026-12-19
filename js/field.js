@@ -23,7 +23,7 @@ var _clockState = {
 };
 
 var _eodReminderShown = false;
-var GEO_RADIUS_FT = 500;
+var GEO_RADIUS_FT = 500;   // GPS step 1/5: the ONE default distance — geoCfg() falls back to it; live distance = geoCfg().radiusFt / the job's own radius
 
 function geoDistanceFt(lat1,lng1,lat2,lng2) {
   var R=20902231;
@@ -49,47 +49,172 @@ function getGPS(callback) {
   );
 }
 
+// GPS step 1 (MAP-gps-honest-clock): the job's location lives on the SERVER (the work order's own point, else its saved
+// job site's point) — never a device-only anchor made from someone's first arrival. Company settings decide the check:
+// geoCfg().mode 'off' | 'flag' | 'block' (older 'geofenceEnforce' true = block), default distance geoRadiusFt (500).
+function geoCfg(){
+  var s = (typeof DB!=='undefined' && DB.settings) || {};
+  var mode = (s.geoMode==='off'||s.geoMode==='flag'||s.geoMode==='block') ? s.geoMode : (s.geofenceEnforce ? 'block' : 'flag');
+  var r = parseInt(s.geoRadiusFt,10); if (!(r>=50 && r<=5000)) r = GEO_RADIUS_FT;   // GPS step 5: one default (was its own 500)
+  // GPS step 3: what to do when the phone gives no location (allow + flag, or refuse in Block mode) and how rough a reading
+  // may be before it counts as "weak" (metres; the server judges with the same number)
+  var w = parseInt(s.geoWeakM,10); if (!(w>=20 && w<=2000)) w = 150;
+  return { mode: mode, radiusFt: r, noLocation: (s.geoNoLocation==='refuse' ? 'refuse' : 'allow'), weakM: w };
+}
+// GPS step 4 — where a person's paid time starts: 'base' (home base / the office: Start Day, travel, on site — as
+// before) or 'site' (job site only: "Clock in at <job>" on arrival, "Clock out" on leaving; paid = time on site).
+// Company default: Settings → Field Operations (DB.settings.clockStartDefault). Per person: Team → Edit, kept with the
+// other per-person time rules (DB.settings.payroll.clockStart = { "<name>": 'base'|'site' }, like noClock / leaveStart).
+function clockStartFor(name){
+  var s=(typeof DB!=='undefined' && DB && DB.settings) || {}, per=(s.payroll && s.payroll.clockStart) || {}, nl=String(name||'').trim().toLowerCase(), v=null;
+  Object.keys(per).forEach(function(k){ if (String(k).trim().toLowerCase()===nl) v=per[k]; });
+  if (v==='site' || v==='base') return v;
+  return s.clockStartDefault==='site' ? 'site' : 'base';
+}
+function _clockSiteOnly(){ return !!(typeof _currentUser!=='undefined' && _currentUser && clockStartFor(_currentUser.full_name)==='site'); }
+function _geoNum(v){ var n = (v===null||v===undefined||v==='') ? NaN : Number(v); return isFinite(n) ? n : null; }
+// jobSiteAnchor(jobOrWo) → { lat, lng, radiusFt, required:'required'|'optional'|'off', source:'wo'|'site'|'legacy' } or null
+function jobSiteAnchor(j){
+  if (!j) return null;
+  var cfg = geoCfg();
+  function pack(lat, lng, rad, gf, src){
+    var r = parseInt(rad,10); if (!(r>=50 && r<=5000)) r = cfg.radiusFt;
+    return { lat:lat, lng:lng, radiusFt:r, required:(gf==='off'||gf==='optional')?gf:'required', source:src };
+  }
+  var la = _geoNum(j.siteLat), ln = _geoNum(j.siteLng);
+  if (la!=null && ln!=null) return pack(la, ln, j.siteRadiusFt, j.siteGeofence, 'wo');
+  var site = (j.siteId && typeof siteById==='function') ? siteById(j.siteId) : null;
+  if (site){ la=_geoNum(site.lat); ln=_geoNum(site.lng); if (la!=null && ln!=null) return pack(la, ln, site.radiusFt, site.geofence, 'site'); }
+  // last fallback: an old anchor made on THIS device from a first arrival (pre GPS step 1) — flagged as legacy
+  if (j.gpsAnchor && _geoNum(j.gpsAnchor.lat)!=null && _geoNum(j.gpsAnchor.lng)!=null) return pack(Number(j.gpsAnchor.lat), Number(j.gpsAnchor.lng), null, 'optional', 'legacy');
+  return null;
+}
+function geoRadiusFt(jobId){
+  var job = jobId ? (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id==jobId;})) : null;
+  var a = jobSiteAnchor(job); return a ? a.radiusFt : geoCfg().radiusFt;
+}
 function checkGeofence(lat,lng,jobId) {
+  var cfg = geoCfg();
+  if (cfg.mode==='off') return {ok:true,distanceFt:null,reason:'off'};
   if (!lat||!lng) return {ok:true,distanceFt:null,reason:'no_gps'};
   var job=typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id==jobId;});
-  if (!job||!job.gpsAnchor) return {ok:true,distanceFt:null,reason:'no_anchor'};
-  var dist=geoDistanceFt(lat,lng,job.gpsAnchor.lat,job.gpsAnchor.lng);
-  return {ok:dist<=GEO_RADIUS_FT,distanceFt:dist,reason:dist<=GEO_RADIUS_FT?'in_range':'out_of_range'};
+  var a = jobSiteAnchor(job);
+  if (!a) return {ok:true,distanceFt:null,reason:'no_anchor'};
+  if (a.required==='off') return {ok:true,distanceFt:null,reason:'off',anchor:a.source};
+  var dist=geoDistanceFt(lat,lng,a.lat,a.lng);
+  var inRange = dist<=a.radiusFt;
+  return {ok:inRange,distanceFt:dist,radiusFt:a.radiusFt,anchor:a.source,optional:a.required==='optional',
+          reason:inRange?'in_range':'out_of_range'};
 }
+// a block applies only in 'block' mode and only for a required (not optional) location
+function geoBlocks(geo){ return !!(geo && geo.reason==='out_of_range' && geoCfg().mode==='block' && !geo.optional); }
 
-function setJobAnchor(jobId,lat,lng) {
-  if (!lat||!lng) return;
-  var job=typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id==jobId;});
-  if (!job||job.gpsAnchor) return;
-  job.gpsAnchor={lat:lat,lng:lng,setBy:_currentUser?_currentUser.full_name:'Unknown',setAt:new Date().toISOString()};
-  saveDB();
-  showToast('Job site anchor set for '+job.name,'info',4000);
-}
+// GPS step 1: retired — the first arrival's spot is no longer kept as the job's location (it made whoever clocked in first,
+// wherever they were, define "the job site"). Kept as a no-op so older callers don't break.
+function setJobAnchor(jobId,lat,lng) { return; }
 
 function showGeoAlert(msg){var el=document.getElementById('geo-alert');if(el){el.innerHTML=msg;el.style.display='block';}}
 function clearGeoAlert(){var el=document.getElementById('geo-alert');if(el){el.innerHTML='';el.style.display='none';}}
 
+// GPS step 4 — the hotel base belongs to the PERSON, on their own phone. Before step 4 it was DB.settings.currentHotel —
+// the COMPANY settings: sent to the server (owner / back office only may write them, so a tech's save was refused) and
+// downloaded by everyone, so one person's hotel became every device's hotel. Now: localStorage, keyed by the signed-in
+// person, holding { addr, lat, lng, src:'pin'|'address', acc, at }. The point is taken by "I'm at the hotel — use my
+// location" (±100 m or better, same as a job site) or looked up from the address (server function 'geocode').
+// While out of town, Start Day / Arrived back are measured against this point (not the office), and each such punch
+// carries the point to the server (time_events.base_kind 'hotel' + base_lat/base_lng/base_addr) so the server's
+// judgement uses it too — the office sees it was measured against the person's own hotel point.
+function _hotelKey(){ return 'probid_hotel_'+String((typeof _currentUser!=='undefined' && _currentUser && (_currentUser.id||_currentUser.full_name))||'me'); }
+function hotelGet(){ try { var h=JSON.parse(localStorage.getItem(_hotelKey())||'null'); return (h && h.addr) ? h : null; } catch(e){ return null; } }
+function hotelSet(h){ try { if (h && h.addr) localStorage.setItem(_hotelKey(), JSON.stringify(h)); else localStorage.removeItem(_hotelKey()); } catch(e){} }
+// the hotel point in use: out of town + a saved hotel with a point; else null
+function hotelPoint(){
+  if (!_clockState.outOfTown) return null;
+  var h=hotelGet(); if (!h) return null;
+  var la=_geoNum(h.lat), ln=_geoNum(h.lng);
+  return (la!=null && ln!=null) ? { lat:la, lng:ln, addr:h.addr, src:h.src||'' } : null;
+}
+// the base a start / end-of-day punch is measured against: while out of town the hotel (its point, or lat null when it
+// has none yet — then nothing is checked, never the office); otherwise the office (null when the office has no point)
+function clockBasePoint(){
+  if (_clockState.outOfTown){
+    var hp=hotelPoint(), h=hotelGet();
+    return hp ? { lat:hp.lat, lng:hp.lng, kind:'hotel', label:'your hotel', addr:hp.addr }
+              : { lat:null, lng:null, kind:'hotel', label:'your hotel', addr:(h&&h.addr)||'' };
+  }
+  var s=DB.settings||{}, la=_geoNum(s.officeGpsLat), ln=_geoNum(s.officeGpsLng);
+  return (la!=null && ln!=null) ? { lat:la, lng:ln, kind:'office', label:'the office' } : null;
+}
+// what a day_start / day_end punch tells the server it is measured against (null = the office, as before)
+function _clockEventBase(){
+  if (typeof clockStartFor==='function' && _currentUser && clockStartFor(_currentUser.full_name)==='site') return { kind:'site_only' };
+  var b=clockBasePoint(); return (b && b.kind==='hotel') ? b : null;
+}
+// "street, city, ST 12345" → {street, city, state, zip} for the geocode function (null when it can't be split)
+function _hotelAddrParts(addr){
+  var p=String(addr||'').split(',').map(function(x){ return x.trim(); }).filter(Boolean);
+  if (p.length<2) return null;
+  var last=p[p.length-1], m=last.match(/^([A-Za-z]{2})\s*(\d{5})?(?:-\d{4})?$/), zipOnly=last.match(/^(\d{5})(?:-\d{4})?$/);
+  if (m) return { street:p[0], city:(p.length>2?p[p.length-2]:''), state:m[1].toUpperCase(), zip:m[2]||'' };
+  if (zipOnly) return { street:p[0], city:(p.length>2?p[p.length-2]:''), state:'', zip:zipOnly[1] };
+  var m2=last.match(/^(.*\S)\s+([A-Za-z]{2})\s*(\d{5})?$/);   // "City ST 12345" in one part
+  if (m2) return { street:p[0], city:m2[1], state:m2[2].toUpperCase(), zip:m2[3]||'' };
+  return null;
+}
+function _hotelRenderStatus(){
+  var el=document.getElementById('hotel-point-status'); if (!el) return;
+  var h=hotelGet();
+  if (!h){ el.innerHTML=''; return; }
+  el.innerHTML = (_geoNum(h.lat)!=null && _geoNum(h.lng)!=null)
+    ? '<span style="color:#2e7d32">📍 Hotel point set ('+(h.src==='pin'?'your location'+(h.acc?' ±'+h.acc+' m':''):'from the address')+') — Start Day and Arrived back are checked against it.</span>'
+    : '<span style="color:#e65100">No map point for the hotel yet — tap <b>I\'m at the hotel</b> when you are there, or type the full address (street, city, state).</span>';
+}
 function toggleOutOfTown(){
   var cb=document.getElementById('clock-out-of-town');
   var wrap=document.getElementById('hotel-addr-wrap');
   _clockState.outOfTown=cb?cb.checked:false;
   if(wrap) wrap.style.display=_clockState.outOfTown?'block':'none';
-  // Persist hotel setting across days — saved until explicitly cleared
-  if (!_clockState.outOfTown) {
-    DB.settings = Object.assign({}, DB.settings, {currentHotel:''});
-    _clockState.hotelAddr = '';
-    saveDB();
-  }
+  // Persist hotel setting across days — saved (on this phone, for this person) until explicitly cleared
+  if (!_clockState.outOfTown) { hotelSet(null); _clockState.hotelAddr = ''; }
+  _hotelRenderStatus();
 }
 
-function saveHotelAddress() {
+async function saveHotelAddress() {
   var inp = document.getElementById('clock-hotel-addr');
   var addr = inp ? inp.value.trim() : '';
   if (!addr) return;
+  var old = hotelGet();
+  if (old && old.addr === addr) { _hotelRenderStatus(); return; }   // nothing changed (the box's blur after a save)
   _clockState.hotelAddr = addr;
-  DB.settings = Object.assign({}, DB.settings, {currentHotel: addr});
-  saveDB();
-  showToast('Hotel base saved — will persist for consecutive days', 'success', 3000);
+  hotelSet({ addr:addr, lat:null, lng:null, src:'', at:new Date().toISOString() });   // a new address drops the old point
+  _hotelRenderStatus();
+  var parts=_hotelAddrParts(addr);
+  if (parts && typeof geocodeAddress==='function'){
+    try {
+      var d=await geocodeAddress(parts);
+      var cur=hotelGet();
+      if (cur && cur.addr===addr){ hotelSet({ addr:addr, lat:Math.round(d.lat*1e6)/1e6, lng:Math.round(d.lng*1e6)/1e6, src:'address', at:new Date().toISOString() }); }
+      _hotelRenderStatus();
+      showToast('Hotel base saved — located from the address','success',3500);
+      return;
+    } catch(e){ /* falls through: no point yet */ }
+  }
+  showToast('Hotel base saved. Tap "I\'m at the hotel" when you get there so the clock can check it.', 'info', 5000);
+}
+// "I'm at the hotel — use my location": the point is where the phone is now, if the reading is good enough (±100 m)
+function hotelUseMyLocation(){
+  var inp=document.getElementById('clock-hotel-addr');
+  var addr=(inp && inp.value.trim()) || (hotelGet()||{}).addr || '';
+  if (!addr){ showToast('Type the hotel name or address first','warning'); return; }
+  getGPS(function(lat,lng,acc){
+    if (!lat || !lng){ showToast('Location is off on this phone — allow it, or type the full address','error'); return; }
+    var a=Math.round(acc||0);
+    if (a > 100){ showToast('Location too rough (±'+a+' m) — step outside or try again, or type the full address','warning',6000); return; }
+    _clockState.hotelAddr=addr;
+    hotelSet({ addr:addr, lat:Math.round(lat*1e6)/1e6, lng:Math.round(lng*1e6)/1e6, src:'pin', acc:a, at:new Date().toISOString() });
+    _hotelRenderStatus();
+    showToast('Hotel point set (±'+a+' m)','success');
+  });
 }
 
 function clearHotelBase() {
@@ -101,8 +226,8 @@ function clearHotelBase() {
   if (inp) inp.value = '';
   _clockState.outOfTown = false;
   _clockState.hotelAddr = '';
-  DB.settings = Object.assign({}, DB.settings, {currentHotel:''});
-  saveDB();
+  hotelSet(null);
+  _hotelRenderStatus();
   showToast('Hotel base cleared — using office as home base', 'info');
 }
 
@@ -256,7 +381,10 @@ if (typeof window !== 'undefined'){
 }
 
 // Record a clock event. Offline → it queues and syncs later (never silently dropped).
-function logTimeEvent(type,lat,lng,acc,note,atIso){   // r502: atIso = the moment it happened (a forgotten clock-out's given time)
+function logTimeEvent(type,lat,lng,acc,note,atIso,base){   // r502: atIso = the moment it happened (a forgotten clock-out's given time)
+  // GPS step 4: a start / end-of-day punch says what it is measured against — the person's hotel point while out of town
+  // (base_kind 'hotel' + the point), or 'site_only' for someone whose pay starts at the job site (judged against the job).
+  if (base === undefined && (type==='day_start' || type==='day_end')) base = _clockEventBase();
   var row = {
     id: _clockNewId(),
     session_id:_clockState.sessionId,
@@ -266,6 +394,9 @@ function logTimeEvent(type,lat,lng,acc,note,atIso){   // r502: atIso = the momen
     event_type:type, lat:lat, lng:lng, accuracy:acc,
     timestamp:atIso||new Date().toISOString(), note:note||''
   };
+  if (base && base.kind==='hotel' && base.lat!=null && base.lng!=null){ row.base_kind='hotel'; row.base_lat=base.lat; row.base_lng=base.lng; row.base_addr=String(base.addr||'').slice(0,200); }
+  else if (base && base.kind==='hotel'){ row.base_kind='hotel'; row.base_addr=String(base.addr||'').slice(0,200); }   // out of town, hotel not pinned → the server records "no point", not "away from the office"
+  else if (base && base.kind==='site_only'){ row.base_kind='site_only'; }
   return _clockSubmit({ kind:'time_event', row: row });
 }
 
@@ -279,27 +410,34 @@ async function doStartDay(afterJob, startAt) {   // r440: afterJob {id,name} = "
   var _ts = (typeof _findOpenTeamShift==='function' && _currentUser) ? _findOpenTeamShift(_currentUser.full_name) : null;
   if (_ts && !(await showConfirm((_ts.addedBy||'A teammate')+' already has you on the clock since '+_tcFmt12(_ts.startTime)+'. Starting your own day too would count the same time twice.\n\nStart your own day anyway?', { title:'You\'re already on the clock', okLabel:'Start my own day anyway', cancelLabel:'Cancel' }))) return;
   getGPS(async function(lat, lng, acc) {
+    var _gate = null;
     if (!lat || !lng) {
       showToast('GPS required to start your day. Enable location and try again.', 'error', 4000);
       return;
     }
-    // Check if at office (soft mode — warn but allow; hard mode — block)
-    var officeAnchor = DB.settings && DB.settings.officeGpsLat ? {lat: DB.settings.officeGpsLat, lng: DB.settings.officeGpsLng} : null;
+    // Check if at the base (soft mode — warn but allow; hard mode — block). GPS step 4: out of town the base is the
+    // person's hotel point (none yet → not checked here; the server records "no point"), not the office.
+    var _bp = clockBasePoint(), officeAnchor = (_bp && _bp.lat!=null) ? _bp : null;
     if (officeAnchor) {
       var dist = geoDistanceFt(lat, lng, officeAnchor.lat, officeAnchor.lng);
-      var enforce = !!(DB.settings && DB.settings.geofenceEnforce);
-      if (dist > GEO_RADIUS_FT) {
-        if (enforce) { showGeoAlert('🔒 Must be at the office or hotel to start your day. You are '+dist+' ft away.'); return; }
-        else { showGeoAlert('⚠️ You appear to be '+dist+' ft from the office. Proceeding — flagged for review.'); }
+      var _gc = geoCfg(), enforce = _gc.mode==='block';
+      if (_gc.mode!=='off' && dist > _gc.radiusFt) {
+        if (enforce) {   // GPS step 3: blocked → "Ask the office" (or an approval the office already gave)
+          _gate = _geoGate('start', { reason:'office_out', distanceFt:dist, radiusFt:_gc.radiusFt, base:officeAnchor.kind }, lat, lng, acc, officeAnchor.kind==='hotel'?'hotel':'office');
+          if (!_gate.go) return;
+          _gate = await _geoGateClaimed(_gate);   // GPS step 4: an approval is used once, on any device
+          if (!_gate.go) return;
+        }
+        else { showGeoAlert('⚠️ You appear to be '+dist+' ft from '+officeAnchor.label+'. Proceeding — flagged for review.'); }
       } else { clearGeoAlert(); }
     }
-    var now = startAt || new Date();
+    var now = (_gate && _gate.at) || startAt || new Date();
     _clockState.status = 'at_homebase';
     _clockState.dayStart = now;
     _clockState.homebaseStart = now;
     _clockState.gpsLat = lat; _clockState.gpsLng = lng; _clockState.gpsAccuracy = acc;
     _clockState.todayEvents.push({type:'day_start', time:now, lat:lat, lng:lng, label:'Started Day at Base'});
-    await logTimeEvent('day_start', lat, lng, acc, startAt ? ('Forgot to clock in — start time given by '+((_currentUser&&_currentUser.full_name)||'')) : '', now.toISOString());
+    await logTimeEvent('day_start', lat, lng, acc, startAt ? ('Forgot to clock in — start time given by '+((_currentUser&&_currentUser.full_name)||'')) : ((_gate && _gate.note) || ''), now.toISOString());
     _ensureClockDayEntry();   // r43: open the day's itemized timesheet line now (base/office)
     updateClockUI(); startClockTimer();
     showToast('Day started — select a job and start travel when ready', 'success');
@@ -509,19 +647,18 @@ async function doWorkAtOffice(){
 async function doReturnToOffice(){
   if (!_clockTapOk('doReturnToOffice')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
-    var enforce=!!(DB.settings&&DB.settings.geofenceEnforce);
     var geo=checkGeofence(lat,lng,_clockState.jobId);
-    if(geo.reason==='out_of_range'&&enforce){
-      showGeoAlert('🔒 Must be within '+GEO_RADIUS_FT+' ft to clock out. Current distance: <strong>'+geo.distanceFt+' ft</strong>.');
-      return;
-    }
+    var _gate=_geoGate('return', geo, lat, lng, acc, _clockState.jobId);   // GPS step 3: Block → "Ask the office"
+    if(!_gate.go) return;
+    _gate=await _geoGateClaimed(_gate);   // GPS step 4: an approval is used once, on any device
+    if(!_gate.go) return;
     clearGeoAlert();
-    _clockSnapForUndo(); var now=new Date();
+    _clockSnapForUndo(); var now=_gate.at||new Date();
     _clockState.onsiteMins+=Math.round((now-(_clockState.onsiteStart||now))/60000);
     _clockState.travelBackStart=now; _clockState.returnTo='office';
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{status:'returning'}});
     // distinct event type so a mid-return refresh restores "heading to the office" (not "end day").
-    await logTimeEvent('return_office',lat,lng,acc,geo.reason==='out_of_range'?'Outside geofence':null);
+    await logTimeEvent('return_office',lat,lng,acc,_gate.note||(geo.reason==='out_of_range'?'Outside geofence':null),_gate.at?_gate.at.toISOString():undefined);
     _clockState.status='returning';onClockStateChange('returning');
     _clockState.todayEvents.push({type:'return_office',time:now,lat:lat,lng:lng,label:'Left site — returning to office'});
     _clockArmUndo('leave','Heading back to the office');   // r441
@@ -553,15 +690,17 @@ async function doArriveAtOffice(){
 async function doArriveOnSite(){
   if (!_clockTapOk('doArriveOnSite')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
-    var enforce=!!(DB.settings&&DB.settings.geofenceEnforce);
     var geo=checkGeofence(lat,lng,_clockState.jobId);
-    if(geo.reason==='out_of_range'){
-      var msg='📍 You are <strong>'+geo.distanceFt+' ft</strong> from the job site ('+GEO_RADIUS_FT+' ft required).';
-      if(enforce){showGeoAlert('🔒 '+msg+'<br>Clock-in blocked. Move closer and try again.');return;}
-      else{showGeoAlert('⚠️ '+msg+'<br>Proceeding — flagged for review.');}
+    var _gate=_geoGate('arrive', geo, lat, lng, acc, _clockState.jobId);   // GPS step 3: Block → "Ask the office"
+    if(!_gate.go) return;
+    _gate=await _geoGateClaimed(_gate);   // GPS step 4: an approval is used once, on any device
+    if(!_gate.go) return;
+    if(_gate.note){ clearGeoAlert(); }
+    else if(geo.reason==='out_of_range'){
+      showGeoAlert('⚠️ 📍 You are <strong>'+geo.distanceFt+' ft</strong> from the job site ('+geo.radiusFt+' ft required).<br>Proceeding — flagged for review.');
     } else {clearGeoAlert();}
-    var now=new Date();
-    setJobAnchor(_clockState.jobId,lat,lng);
+    var now=_gate.at||new Date();
+    // GPS step 1: the first arrival no longer sets the job's location (setJobAnchor retired)
     _clockState.travelOutMins=Math.round((now-_clockState.travelOutStart)/60000);
     _clockState.onsiteStart=now;
     // Baseline the break/lunch already taken earlier today so THIS leg's "On Site" timer only
@@ -569,7 +708,7 @@ async function doArriveOnSite(){
     // second job after a lunch made the timer sit at 0:00:00 until the new leg exceeded that lunch.
     _clockState.onsiteBreakBase=_clockState.breakMins+_clockState.lunchMins;
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{status:'clocked_in'}});
-    await logTimeEvent('clock_in',lat,lng,acc,geo.reason==='out_of_range'?'Outside geofence':null);
+    await logTimeEvent('clock_in',lat,lng,acc,_gate.note||(geo.reason==='out_of_range'?'Outside geofence':null),_gate.at?_gate.at.toISOString():undefined);
     _clockState.status='onsite';onClockStateChange('onsite');
     _clockState.todayEvents.push({type:'clock_in',time:now,lat:lat,lng:lng,label:'Arrived On Site',flagged:geo.reason==='out_of_range',jobId:_clockState.jobId,jobName:_clockState.jobName});
     updateClockUI();startClockTimer();showToast('Clocked in to '+_clockState.jobName,'success');
@@ -580,23 +719,85 @@ async function doArriveOnSite(){
 async function doLeaveOnSite(){
   if (!_clockTapOk('doLeaveOnSite')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
-    var enforce=!!(DB.settings&&DB.settings.geofenceEnforce);
     var geo=checkGeofence(lat,lng,_clockState.jobId);
-    if(geo.reason==='out_of_range'&&enforce){
-      showGeoAlert('🔒 Must be within '+GEO_RADIUS_FT+' ft to clock out. Current distance: <strong>'+geo.distanceFt+' ft</strong>.');
-      return;
-    }
+    var _gate=_geoGate('leave', geo, lat, lng, acc, _clockState.jobId);   // GPS step 3: Block → "Ask the office"
+    if(!_gate.go) return;
+    _gate=await _geoGateClaimed(_gate);   // GPS step 4: an approval is used once, on any device
+    if(!_gate.go) return;
     clearGeoAlert();
-    _clockSnapForUndo(); var now=new Date();
+    _clockSnapForUndo(); var now=_gate.at||new Date();
     _clockState.onsiteMins+=Math.round((now-_clockState.onsiteStart)/60000);
     _clockState.travelBackStart=now; _clockState.returnTo='base';
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{status:'returning'}});
-    await logTimeEvent('clock_out',lat,lng,acc,geo.reason==='out_of_range'?'Outside geofence':null);
+    await logTimeEvent('clock_out',lat,lng,acc,_gate.note||(geo.reason==='out_of_range'?'Outside geofence':null),_gate.at?_gate.at.toISOString():undefined);
     _clockState.status='returning';onClockStateChange('returning');
     _clockState.todayEvents.push({type:'clock_out',time:now,lat:lat,lng:lng,label:'Left Job Site',flagged:geo.reason==='out_of_range'});
     _clockArmUndo('leave','Heading back to base');   // r441
     updateClockUI();showToast('Clocked out — traveling back','info');
   });
+}
+
+// ============================================================
+// GPS step 4 — SITE-ONLY CLOCK (pay starts at the job site). No Start Day, no travel, no home base: the person taps a
+// job card → "Clock in at <job>" when they get there, and "Clock out" when they leave. Each tap is checked against that
+// job's site point with the company's Off / Flag / Block (+ "Ask the office"), exactly like Arrive / Leave site. Breaks
+// and lunch work as usual. The day record is the normal one (paid = clock-in to clock-out minus lunch = time on site),
+// so payroll reads it the same way. A second job the same day = clock in there again (its own record, like a 2nd shift).
+// ============================================================
+var _siteClockPick = '';
+function siteClockPick(id){ _siteClockPick = id; updateClockUI(); }
+async function doSiteClockIn(jobId){
+  if (!_clockTapOk('doSiteClockIn')) return;
+  if (typeof hasPermission==='function' && !hasPermission('time.clock')) { showToast('You do not have permission to clock in','error'); return; }
+  if (_clockState.status!=='out'){ showToast('You are already on the clock','warning'); return; }
+  jobId = (jobId && typeof jobId==='string') ? jobId : _siteClockPick;
+  var j = _getMyAssignedJobs().find(function(x){ return x.id===jobId; });
+  if (!j){ showToast('Tap one of your jobs first','warning'); return; }
+  var jobName = _fieldJobLabel(j)+(j.customer?' — '+j.customer:'');
+  getGPS(async function(lat,lng,acc){
+    var geo=checkGeofence(lat,lng,jobId);
+    var _gate=_geoGate('arrive', geo, lat, lng, acc, jobId);
+    if(!_gate.go) return;
+    _gate=await _geoGateClaimed(_gate);
+    if(!_gate.go) return;
+    if(_gate.note){ clearGeoAlert(); }
+    else if(geo.reason==='out_of_range'){ showGeoAlert('⚠️ 📍 You are <strong>'+geo.distanceFt+' ft</strong> from the job site ('+geo.radiusFt+' ft required).<br>Proceeding — flagged for review.'); }
+    else { clearGeoAlert(); }
+    var now=_gate.at||new Date();
+    var sessionId=_clockNewId();
+    await _clockSubmit({kind:'session_upsert', row:{ id:sessionId, user_id:_currentUser?_currentUser.id:null, user_name:_currentUser?_currentUser.full_name:'Unknown',
+      job_id:jobId, job_name:jobName, status:'clocked_in', clock_in_at:now.toISOString(), clock_in_lat:lat, clock_in_lng:lng, date:dateStr(now) }});
+    _clockState.sessionId=sessionId;
+    _clockState.jobId=jobId; _clockState.jobName=jobName;
+    _clockState.dayStart=now; _clockState.homebaseStart=null; _clockState.travelOutStart=null; _clockState.travelOutMins=0;
+    _clockState.onsiteStart=now; _clockState.onsiteBreakBase=_clockState.breakMins+_clockState.lunchMins;
+    _clockState.gpsLat=lat; _clockState.gpsLng=lng; _clockState.gpsAccuracy=acc;
+    _clockState.status='onsite'; onClockStateChange('onsite');
+    _clockState.todayEvents.push({type:'clock_in',time:now,lat:lat,lng:lng,label:'Clocked in on site',flagged:geo.reason==='out_of_range',jobId:jobId,jobName:jobName});
+    await logTimeEvent('clock_in',lat,lng,acc,_gate.note||(geo.reason==='out_of_range'?'Outside geofence':null),_gate.at?_gate.at.toISOString():undefined);
+    _ensureClockDayEntry();
+    _siteClockPick='';
+    updateClockUI(); startClockTimer(); scheduleEodReminder();
+    showToast('Clocked in at '+jobName,'success');
+  });
+}
+async function doSiteClockOut(){
+  if (!_clockTapOk('doSiteClockOut')) return;
+  if (_clockState.status!=='onsite'){ showToast(_clockState.status==='break'||_clockState.status==='lunch' ? 'End your break or lunch first' : 'You are not clocked in on a job','warning'); return; }
+  var _go = function(){
+    getGPS(async function(lat,lng,acc){
+      var geo=checkGeofence(lat,lng,_clockState.jobId);
+      var _gate=_geoGate('leave', geo, lat, lng, acc, _clockState.jobId);
+      if(!_gate.go) return;
+      _gate=await _geoGateClaimed(_gate);
+      if(!_gate.go) return;
+      clearGeoAlert();
+      // one punch ends the day: day_end, marked site_only, judged by the server against this job's site point
+      _doArriveBackActual({ siteOut:{ lat:lat, lng:lng, acc:acc, at:_gate.at||null, note:_gate.note||(geo.reason==='out_of_range'?'Outside geofence':'') } });
+    });
+  };
+  if (typeof checkFieldLogBeforeClockOut === 'function') { checkFieldLogBeforeClockOut(_go); return; }
+  _go();
 }
 
 // PHASE 4 — ARRIVE BACK / END DAY
@@ -775,14 +976,15 @@ function _buildDaySegments(events){
 
 var _arriveBackBusy=false;   // r322: one end-of-day at a time (a double tap wrote the same shift twice)
 async function _doArriveBackActual(opts){
+  var _site = (opts && typeof opts==='object' && opts.siteOut) ? opts.siteOut : null;   // GPS step 4: a site-only clock-out — location already taken and checked
   opts = (opts && typeof opts==='object' && opts.endAt) ? opts : null;   // r502: {endAt, forgot} = a forgotten clock-out ended at the time the person gave
   if (_arriveBackBusy || _clockState.status==='out') return;
   _arriveBackBusy=true;
-  var _gps = opts ? function(cb){ cb(null,null,null); } : getGPS;   // the person isn't where they left — no location for a past moment
+  var _gps = _site ? function(cb){ cb(_site.lat, _site.lng, _site.acc); } : opts ? function(cb){ cb(null,null,null); } : getGPS;   // the person isn't where they left — no location for a past moment
   _gps(async function(lat,lng,acc){
    try {
     if (_clockState.status==='out') return;
-    var now = opts ? new Date(opts.endAt) : new Date();
+    var now = opts ? new Date(opts.endAt) : (_site && _site.at) ? new Date(_site.at) : new Date();
     var travelBackMins=_clockState.travelBackStart?Math.round((now-_clockState.travelBackStart)/60000):0;
     _clockState.travelBackMins+=travelBackMins;
     var _dt=_computeClockDayTotals(_clockState, now);
@@ -797,7 +999,7 @@ async function _doArriveBackActual(opts){
       var confirmed=await showLunchFlagModal(totalPaid);
       if(!confirmed) return;
     }
-    await logTimeEvent('day_end',lat,lng,acc, opts ? ('Forgot to clock out — time given by '+((opts.forgot&&opts.forgot.by)||'')) : '', now.toISOString());
+    await logTimeEvent('day_end',lat,lng,acc, opts ? ('Forgot to clock out — time given by '+((opts.forgot&&opts.forgot.by)||'')) : ((_site && _site.note) || ''), now.toISOString());
     // r18: close the cloud session so OTHER devices and the office dashboard see the day is done.
     // Without this the open session lingered at 'returning' and a second device showed "traveling"
     // after the tech had already arrived back. Goes through the offline queue so it works with no signal.
@@ -1309,7 +1511,7 @@ function updateClockUI(){
   if(dot)dot.className='clock-status-dot '+s.cls;
   if(txt)txt.textContent=s.text;
   // Job wrap — show when out (to select job) or at_homebase (to pick a work order before traveling)
-  if(jobWrap)jobWrap.style.display=(_clockState.status==='out'||_clockState.status==='at_homebase')?'block':'none';
+  if(jobWrap)jobWrap.style.display=((_clockState.status==='out'&&!_clockSiteOnly())||_clockState.status==='at_homebase')?'block':'none';   // GPS step 4: site-only has no base (no hotel toggle)
   // r441: the drop-down is replaced by tap cards; it stays in the page (hidden) as the value doStartTravel reads.
   var _jsel=document.getElementById('clock-job-select');
   if(_jsel){ _jsel.style.display='none'; var _jl=_jsel.previousElementSibling; if(_jl&&!_jl.id) _jl.style.display='none'; }
@@ -1338,6 +1540,18 @@ function updateClockUI(){
         '<b>● You\'re on the clock</b> since '+escHtml(_tcFmt12(_ts.startTime))+(_ts.date!==getTodayISO()?' (yesterday)':'')+' — started by '+escHtml(_ts.addedBy||'a teammate')+
         (_ts.woLabel ? '<br>On: '+escHtml(_ts.woLabel) : '')+
         '<br><span style="color:#2e7d32;font-size:12px">They clock you out when the crew is done. Don\'t start your own day as well, or the time counts twice.</span></div>') : '';
+    if (_clockSiteOnly()){
+      // GPS step 4: pay starts at the job site — pick the job, clock in there
+      var _sj=_getMyAssignedJobs(), _sp=_siteClockPick && _sj.some(function(j){ return j.id===_siteClockPick; }) ? _siteClockPick : '';
+      var _spj=_sp ? _sj.find(function(j){ return j.id===_sp; }) : null;
+      btnGrid.innerHTML=_tsBanner+
+        (_sj.length
+          ? '<div style="grid-column:1/-1"><div style="font-size:11px;font-weight:800;color:#546e7a;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Your jobs — your time starts when you clock in at the site</div>'+
+              _clockJobCardsHtml(_sj,'siteClockPick',_sp,'clock-site-cards')+'</div>'+
+            '<button class="clock-btn clock-in" id="btn-site-clock-in" onclick="doSiteClockIn()" style="grid-column:1/-1;margin-top:8px"'+(_sp?'':' disabled')+'><span class="btn-icon">📍</span>'+(_spj?'Clock in at '+escHtml(_fieldJobLabel(_spj)):'Tap a job above')+'</button>'
+          : '<div style="grid-column:1/-1;font-size:13px;color:#607d8b;padding:6px 0">No work orders are assigned to you right now — ask the office to add you to the job.</div>')+
+        (typeof clockReqMyListHtml==='function' ? clockReqMyListHtml() : '');
+    } else
     btnGrid.innerHTML=_tsBanner+'<button class="clock-btn clock-in" onclick="doStartDay()" style="grid-column:1/-1"><span class="btn-icon">☀️</span>Start Day at Base</button>'+
       (typeof clockReqMyListHtml==='function' ? clockReqMyListHtml() : '');   // r453: "Forgot to clock?" + my requests
   }
@@ -1370,6 +1584,13 @@ function updateClockUI(){
   }
   else if(_clockState.status==='traveling'){
     btnGrid.innerHTML='<button class="clock-btn clock-in" style="grid-column:1/-1;background:#1565c0" id="btn-arrive-site" onclick="doArriveOnSite()"><span class="btn-icon">📍</span>Arrive On Site — Clock In</button>';
+  }
+  else if(_clockState.status==='onsite' && _clockSiteOnly()){
+    // GPS step 4: pay ends when they leave the site — one Clock out (checked against the site)
+    btnGrid.innerHTML=
+      '<button class="clock-btn break-start" onclick="doBreakStart()"><span class="btn-icon">⏸</span>Break</button>'+
+      '<button class="clock-btn lunch-start" onclick="doLunchStart()"><span class="btn-icon">🍽</span>Lunch</button>'+
+      '<button class="clock-btn clock-out" id="btn-site-clock-out" onclick="doSiteClockOut()" style="grid-column:1/-1;min-height:80px;font-size:18px"><span class="btn-icon">🏁</span>Clock out</button>';
   }
   else if(_clockState.status==='onsite' && _clockLeavePick){
     // r441 — "Where are you headed?": another job, or home base. Nothing is punched until he picks.
@@ -1429,7 +1650,7 @@ function renderPunchLog(){
   list.innerHTML=_clockState.todayEvents.slice().reverse().map(function(ev){
     var t=ev.time instanceof Date?ev.time:new Date(ev.time);
     var timeStr=t.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
-    var flagStr=ev.flagged?' <span style="color:#c62828;font-size:10px">⚠️ Outside geofence</span>':'';
+    var flagStr=ev.flagged?' <span style="color:#c62828;font-size:10px">⚠ outside the job site</span>':'';   // GPS step 3: also set from the server's judgement on a restore
     return '<div class="clock-log-item"><div class="clock-log-dot" style="background:'+(colors[ev.type]||'#90a4ae')+'"></div><span class="clock-log-time">'+timeStr+'</span><span class="clock-log-event">'+(ev.label||ev.type)+(ev.lat?' 📍':'')+flagStr+'</span></div>';
   }).join('');
 }
@@ -1644,7 +1865,7 @@ function renderFieldPage(){
   var hotelCb = document.getElementById('clock-out-of-town');
   var hotelWrap = document.getElementById('hotel-addr-wrap');
   var hotelInput = document.getElementById('clock-hotel-addr');
-  var savedHotel = DB.settings && DB.settings.currentHotel;
+  var _savedH = hotelGet(), savedHotel = _savedH && _savedH.addr;   // GPS step 4: this person's hotel, on this phone
   if (savedHotel && hotelCb) {
     hotelCb.checked = true;
     _clockState.outOfTown = true;
@@ -1652,14 +1873,15 @@ function renderFieldPage(){
     if (hotelWrap) hotelWrap.style.display='block';
     if (hotelInput) hotelInput.value=savedHotel;
   }
+  _hotelRenderStatus();
 
   var myJobsEl=document.getElementById('field-my-jobs');
   if(myJobsEl){
     var active=_getMyAssignedJobs();
     if(!active.length){myJobsEl.innerHTML='<div style="color:#90a4ae;font-size:13px">No active jobs assigned.</div>';}
     else{myJobsEl.innerHTML=active.map(function(j){
-      var ha=!!j.gpsAnchor;
-      return '<div onclick="openWOForTech(\''+escHtml(j.id)+'\')" title="Open this work order to enter its Field Log" style="display:flex;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid #f5f5f5;cursor:pointer;border-radius:8px"><div><div style="font-weight:700;font-size:13px">'+_fieldJobTitleHtml(j)+'</div><div style="font-size:11px;color:#90a4ae">'+escHtml(j.customer||'')+(j.address?' · '+escHtml(j.address):'')+' · '+(ha?'<span style="color:#2e7d32">📍 Anchor set</span>':'<span style="color:#90a4ae">No anchor yet</span>')+'</div></div><div style="display:flex;align-items:center;gap:8px"><span class="status-badge '+(j.status==='In Progress'?'s-inprogress':'s-pending')+'" style="font-size:10px">'+escHtml(j.status)+'</span><span style="color:#90a4ae;font-size:18px;font-weight:700">›</span></div></div>';}).join('');}
+      var ha=!!jobSiteAnchor(j);   // GPS step 1
+      return '<div onclick="openWOForTech(\''+escHtml(j.id)+'\')" title="Open this work order to enter its Field Log" style="display:flex;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid #f5f5f5;cursor:pointer;border-radius:8px"><div><div style="font-weight:700;font-size:13px">'+_fieldJobTitleHtml(j)+'</div><div style="font-size:11px;color:#90a4ae">'+escHtml(j.customer||'')+(j.address?' · '+escHtml(j.address):'')+' · '+(ha?'<span style="color:#2e7d32">📍 Location set</span>':'<span style="color:#90a4ae">No job location yet</span>')+'</div></div><div style="display:flex;align-items:center;gap:8px"><span class="status-badge '+(j.status==='In Progress'?'s-inprogress':'s-pending')+'" style="font-size:10px">'+escHtml(j.status)+'</span><span style="color:#90a4ae;font-size:18px;font-weight:700">›</span></div></div>';}).join('');}
   }
 
   try{ renderFieldTimeOffList(); }catch(e){}   // r500: one function, also called right after a request is sent
@@ -1685,6 +1907,16 @@ function toggleGeofenceEnforcement(){
   var on=cb?cb.checked:false;
   if(lbl){lbl.textContent=on?'ON':'OFF';lbl.className='toggle-value-label'+(on?' on':'');}
   if(note)note.innerHTML=on?'<span style="color:#c62828;font-weight:700">🔒 Hard mode ON</span> — techs blocked if outside 500 ft.':'Currently: <strong>Soft mode</strong> — GPS captured and flagged, techs never blocked.';
+}
+
+// GPS step 1: the note under Settings → Location check
+function geoModeNote(){
+  var m=(document.getElementById('s-geo-mode')||{}).value||'flag';
+  var r=parseInt((document.getElementById('s-geo-radius')||{}).value,10); if(!(r>=50&&r<=5000)) r=500;
+  var note=document.getElementById('geofence-status-note'); if(!note) return;
+  note.innerHTML = m==='block' ? '<span style="color:#c62828;font-weight:700">🔒 Block</span> — a clock-in or clock-out more than '+r+' ft from a located job is refused.'
+                 : m==='off'   ? 'Off — location is recorded with each punch but never checked.'
+                 : '<strong>Flag</strong> — clock-ins more than '+r+' ft from a located job go through and are flagged for review.';
 }
 
 function _saveFieldSettingsOld(){
@@ -3594,7 +3826,10 @@ var LOC_POLL_ONSITE_MS  = 4 * 60 * 1000;  // check every 4 min while on site
 var LOC_POLL_RETURN_MS  = 3 * 60 * 1000;  // check every 3 min while returning
 var LOC_ARRIVE_CONFIRM  = 2;  // need 2 consecutive "near" readings to confirm arrival
 var LOC_DEPART_CONFIRM  = 2;  // need 2 consecutive "far" readings to confirm departure
-var LOC_BASE_RADIUS_FT  = 800; // slightly larger radius for base detection
+// GPS step 5: "back at base" used its own fixed 800 ft while Start Day used the company distance — now both follow the
+// one setting (base = 1.6 × the company distance, the same 800 ft at the 500 ft default; wider, like departure's 1.8 ×).
+var LOC_BASE_FACTOR = 1.6;
+function _locBaseRadiusFt(){ return Math.round(geoCfg().radiusFt * LOC_BASE_FACTOR); }
 
 // ── Start monitoring ──────────────────────────────────────────────────────────
 function startLocationMonitoring() {
@@ -3668,16 +3903,13 @@ function _checkJobArrival(lat, lng) {
   var job = typeof _findJobOrWO==='function'?_findJobOrWO(_clockState.jobId):(DB.jobs||[]).find(function(j){return j.id===_clockState.jobId;});
   if (!job) return;
 
-  // Auto-set anchor if not set
-  if (!job.gpsAnchor) {
-    // First visit — we don't have an anchor yet
-    // Check if WO has a site address we could geocode — for now skip
-    return;
-  }
+  // GPS step 1: the job's stored location (no location yet → nothing to compare; the office sets it from the address)
+  var _anc = jobSiteAnchor(job);
+  if (!_anc || _anc.required==='off') return;
 
-  var dist = geoDistanceFt(lat, lng, job.gpsAnchor.lat, job.gpsAnchor.lng);
+  var dist = geoDistanceFt(lat, lng, _anc.lat, _anc.lng);
 
-  if (dist <= GEO_RADIUS_FT) {
+  if (dist <= _anc.radiusFt) {
     _locMonitor.consecutiveNear++;
     _locMonitor.consecutiveFar = 0;
     if (_locMonitor.consecutiveNear >= LOC_ARRIVE_CONFIRM && !_locMonitor.arrivalShown) {
@@ -3696,10 +3928,11 @@ function _checkJobDeparture(lat, lng) {
   if (!_clockState.jobId) return;
 
   var job = typeof _findJobOrWO==='function'?_findJobOrWO(_clockState.jobId):(DB.jobs||[]).find(function(j){return j.id===_clockState.jobId;});
-  if (!job || !job.gpsAnchor) return;
+  var _anc = jobSiteAnchor(job);   // GPS step 1: the job's stored location
+  if (!_anc || _anc.required==='off') return;
 
-  var dist = geoDistanceFt(lat, lng, job.gpsAnchor.lat, job.gpsAnchor.lng);
-  var departureRadius = GEO_RADIUS_FT * 1.8; // slightly wider — allow some movement
+  var dist = geoDistanceFt(lat, lng, _anc.lat, _anc.lng);
+  var departureRadius = _anc.radiusFt * 1.8; // slightly wider — allow some movement
 
   if (dist > departureRadius) {
     _locMonitor.consecutiveFar++;
@@ -3721,16 +3954,15 @@ function _checkBaseReturn(lat, lng) {
   var officeAnchor = DB.settings && DB.settings.officeGpsLat
     ? { lat: DB.settings.officeGpsLat, lng: DB.settings.officeGpsLng } : null;
 
-  // If out of town, check hotel instead
-  if (_clockState.outOfTown && _clockState.hotelGpsLat) {
-    officeAnchor = { lat: _clockState.hotelGpsLat, lng: _clockState.hotelGpsLng };
-  }
+  // If out of town, check the hotel point instead (GPS step 4)
+  var _hp = (typeof hotelPoint==='function') ? hotelPoint() : null;
+  if (_hp) officeAnchor = { lat: _hp.lat, lng: _hp.lng };
 
   if (!officeAnchor) return;
 
   var dist = geoDistanceFt(lat, lng, officeAnchor.lat, officeAnchor.lng);
 
-  if (dist <= LOC_BASE_RADIUS_FT) {
+  if (dist <= _locBaseRadiusFt()) {
     _locMonitor.consecutiveNear++;
     if (_locMonitor.consecutiveNear >= LOC_ARRIVE_CONFIRM && !_locMonitor.baseReturnShown) {
       _locMonitor.baseReturnShown = true;
@@ -3954,6 +4186,8 @@ function toggleAutoDetectArrivals() {
   if (!DB.settings) DB.settings = {};
   DB.settings.autoDetectArrivals = cb ? cb.checked : !DB.settings.autoDetectArrivals;
   saveDB();
+  // GPS step 1: a company setting — saved for everyone like every other setting (was this device only)
+  if (typeof _pushSettingsToSupabase==='function') { try { _pushSettingsToSupabase(); } catch(e){} }
   showToast(
     DB.settings.autoDetectArrivals
       ? '✅ Auto arrival detection ON — app will prompt when you arrive at job sites'
@@ -3971,7 +4205,7 @@ function toggleAutoDetectArrivals() {
 // new → clockoffice/created; approved / denied → clock/status to the person. Approve opens the normal manual time entry
 // window filled in; saving it marks the request approved. The 8 AM reminder + morning exceptions bell = fn_clock_sweep.
 // ============================================================
-var CLOCKREQ_KINDS = { 'in':'Forgot to clock in', out:'Forgot to clock out', shift:'Forgot the whole day' };
+var CLOCKREQ_KINDS = { 'in':'Forgot to clock in', out:'Forgot to clock out', shift:'Forgot the whole day', geo:'Clock away from the job site' };   // GPS step 3: geo
 function _crEsc(v){ return (typeof escHtml==='function') ? escHtml(v==null?'':String(v)) : String(v==null?'':v); }
 function _crNameL(n){ return String(n||'').trim().toLowerCase(); }
 function _crMine(r){ return !!(_currentUser && r && _crNameL(r.techName) === _crNameL(_currentUser.full_name)); }
@@ -4005,7 +4239,8 @@ function clockReqMyListHtml(){
         '<span><b>'+_crEsc(_crFmtDate(r.date))+'</b> · '+_crEsc(CLOCKREQ_KINDS[r.kind]||r.kind)+(_crTimes(r)?' · '+_crEsc(_crTimes(r)):'')+
         (r.status==='denied'&&r.denyReason?'<br><span style="color:#b71c1c;font-size:12px">'+_crEsc(r.denyReason)+'</span>':'')+'</span>'+
         '<span style="display:flex;gap:6px;align-items:center">'+_crStatusChip(r.status)+
-        (r.status==='pending' ? '<button class="btn btn-outline btn-sm" onclick="clockReqCancel(\''+_crEsc(r.id)+'\')">Cancel</button>' : '')+'</span></div>';
+        (r.status==='pending' ? '<button class="btn btn-outline btn-sm" onclick="clockReqCancel(\''+_crEsc(r.id)+'\')">Cancel</button>' : '')+
+        (r.kind==='geo' && r.status==='approved' && _geoReqUsable(r) ? '<button class="btn btn-success btn-sm" onclick="geoReqRecord(\''+_crEsc(r.id)+'\')">Record it ('+_crEsc(_crFmtT(r.start))+')</button>' : '')+'</span></div>';
     }).join('')+'</div>' : '')+
   '</div>';
 }
@@ -4105,6 +4340,7 @@ async function clockReqApprove(id){
   if (!r || r.status!=='pending'){ showToast('That request was already handled','warning'); return; }
   if (!_crCanDecide()){ showToast('Approving needs "Edit Time Corrections"','error'); return; }
   if (_crMine(r) && !(_currentUser && _currentUser.role==='owner')){ showToast('Someone else approves your own request','error'); return; }
+  if (r.kind==='geo') return _geoReqApprove(r);   // GPS step 3: a blocked punch — the person records it at the asked time
   if (r.kind==='out') return _clockReqApproveWindow(r);   // a forgotten clock-out: the person answers it themselves now (r502); the office corrects in the window
   if (typeof _dayEditBlockMsg==='function'){ var b=_dayEditBlockMsg(r.techName, r.date); if (b){ showToast(b,'error',7000); return; } }
   var start=r.start||'', end=r.end||'', cs=_crClockStart(r.techName, r.date), note='';
@@ -4219,6 +4455,218 @@ async function clockReqDeny(id){
   await _crSetDecision(r, 'denied', null);   // r504: sent now, not left for the background save
 }
 
+// ============================================================
+// GPS step 3 — Block mode never dead-ends: "Ask the office".
+// A punch the location check refuses (outside the job site, or no location when the company refuses that) becomes a
+// clockRequests item kind 'geo' (same collection, guard, bells and Exceptions row as "Forgot to clock?"). The office
+// approves or denies it there. Approved → the person's phone records the punch AT THE ASKED TIME (backdated, note
+// "Approved outside geofence by <office>"), through the normal clock path — the clock state lives on the phone, so the
+// office never writes someone else's punches. Each approval is used once. GPS step 4: once on ANY device — before the punch
+// is recorded the phone marks the request used on the server (usedAt + usedPunchId; the database lets only the person who
+// asked set them, once, on their own approved 'geo' request, and never changes them after) and refuses if it already was.
+// ============================================================
+var GEO_ACTIONS = { start:'start the day', arrive:'clock in on site', leave:'leave the site', 'return':'head back to the office' };
+var GEO_FN = { start:'doStartDay', arrive:'doArriveOnSite', leave:'doLeaveOnSite', 'return':'doReturnToOffice' };
+var GEO_APPROVAL_HOURS = 4;
+function _geoUsedIds(){ try{ return JSON.parse(localStorage.getItem('probid_geoUsed')||'[]'); }catch(e){ return []; } }
+function _geoMarkUsed(id){ try{ var a=_geoUsedIds(); if (a.indexOf(id)<0){ a.push(id); localStorage.setItem('probid_geoUsed', JSON.stringify(a.slice(-50))); } }catch(e){} }
+function _geoReqUsable(r){
+  if (!r || r.kind!=='geo' || r.status!=='approved' || !_crMine(r)) return false;
+  if (_geoUsedIds().indexOf(r.id)>=0) return false;
+  if (r.usedAt) return false;   // GPS step 4: used on another device (the server copy says so)
+  var t = Date.parse(r.decidedAt||r.at||''); return !(t && Date.now()-t > GEO_APPROVAL_HOURS*3600e3);
+}
+// the approved request for this action on this job, if any (used once)
+function _geoApproved(action, jobId){
+  return _crList().find(function(r){ return _geoReqUsable(r) && r.action===action && String(r.woId||'')===String(jobId||''); }) || null;
+}
+// One gate every location-checked punch passes. Returns {go:true, at:Date|null, note:string|null} or {go:false}.
+//   geo = checkGeofence(...) result (or {reason:'office_out', distanceFt, radiusFt} for Start Day)
+function _geoGate(action, geo, lat, lng, acc, jobId){
+  var cfg = geoCfg(), blocked=false, why='';
+  if (cfg.mode==='block'){
+    if (!lat || !lng){ if (cfg.noLocation==='refuse'){ blocked=true; why='no_location'; } }
+    else if (geo && (geoBlocks(geo) || geo.reason==='office_out')){ blocked=true; why='outside'; }
+  }
+  if (!blocked) return { go:true, at:null, note:null };
+  var ok = _geoApproved(action, jobId);
+  if (ok){
+    _geoMarkUsed(ok.id);
+    var at = new Date(ok.at); if (isNaN(at) || at > new Date()) at = null;
+    return { go:true, at:at, note:'Approved outside geofence by '+(ok.decidedBy||'the office'), claim:ok };
+  }
+  window._geoBlockCtx = { action:action, at:new Date().toISOString(), lat:lat||null, lng:lng||null, acc:acc||null,
+    distanceFt:(geo&&geo.distanceFt)||null, radiusFt:(geo&&geo.radiusFt)||cfg.radiusFt, jobId:jobId||'', why:why };
+  var head = why==='no_location' ? '🔒 Your location is turned off — the company needs it to '+GEO_ACTIONS[action]+'.'
+                                 : '🔒 You are <strong>'+((geo&&geo.distanceFt)||'?')+' ft</strong> away ('+((geo&&geo.radiusFt)||cfg.radiusFt)+' ft allowed) — can’t '+GEO_ACTIONS[action]+' from here.';
+  showGeoAlert(head+'<br>Move closer and try again, or <button class="btn btn-sm btn-primary" style="margin-top:6px" onclick="geoAskOffice()">Ask the office</button>');
+  return { go:false };
+}
+// GPS step 4 — use an approval once across devices. The gate above found an approval (and marked it used on this phone);
+// before the punch is recorded, mark it used ON THE SERVER and refuse when it already was. No signal: the punch is recorded
+// (a tech with no signal must not be stuck) and the mark is sent with the next save — the server keeps the FIRST mark,
+// so a second phone that also used it with no signal can't hide it (its mark is refused and logged).
+async function _geoClaim(r){
+  if (!r || !r.id) return { ok:false, why:'missing' };
+  var punchId = 'gp-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+  var usedAt = new Date().toISOString();
+  var _cur=(DB.clockRequests||[]).find(function(x){ return x && x.id===r.id; }) || r;
+  _cur.usedAt=usedAt; _cur.usedPunchId=punchId; try{ saveDB(); }catch(e){}   // this phone's copy (sent with the normal save if offline)
+  if (typeof _sb==='undefined' || !_sb) return { ok:true, offline:true };
+  try {
+    var got = await _sb.from('app_collections').select('data').eq('collection','clockRequests').eq('item_id', r.id).maybeSingle();
+    if (got && got.error) throw got.error;
+    var d = got && got.data && got.data.data;
+    if (!d) return { ok:false, why:'missing' };
+    if (d.usedAt && d.usedPunchId!==punchId) return { ok:false, why:'used', at:d.usedAt };
+    if (d.status!=='approved' || d.kind!=='geo') return { ok:false, why:'changed' };
+    var nd = Object.assign({}, d, { usedAt:usedAt, usedPunchId:punchId });
+    var up = await _sb.from('app_collections').update({ data:nd, updated_at:new Date().toISOString() }).eq('collection','clockRequests').eq('item_id', r.id).select('data');
+    if (up && up.error) throw up.error;
+    var back = up && up.data && up.data[0] && up.data[0].data;
+    if (!back || back.usedPunchId!==punchId) return { ok:false, why:'used', at:back&&back.usedAt };   // another phone got there first (the server kept its mark)
+    Object.assign(_cur, back); try{ saveDB(); }catch(e){}
+    return { ok:true };
+  } catch(e){
+    if (/fetch|network|timed out|Load failed|Failed to fetch/i.test(String((e&&e.message)||e||''))) return { ok:true, offline:true };
+    return { ok:false, why:'error', msg:String((e&&e.message)||e||'') };
+  }
+}
+async function _geoGateClaimed(gate){
+  if (!gate || !gate.go || !gate.claim) return gate;
+  var c = await _geoClaim(gate.claim);
+  if (c.ok) return gate;
+  var msg = c.why==='used' ? 'That approval was already used'+(c.at?' at '+new Date(c.at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'')+' (on another device) — ask the office again.'
+          : c.why==='changed' ? 'The office changed that request — check "Forgot to clock?" or ask again.'
+          : c.why==='missing' ? 'That approval isn\'t on the server — ask the office again.'
+          : 'Couldn\'t check the approval with the server'+(c.msg?' ('+c.msg+')':'')+' — try again.';
+  showGeoAlert('🔒 '+_crEsc(msg));
+  showToast(msg,'warning',7000);
+  return { go:false };
+}
+async function geoAskOffice(){
+  var c = window._geoBlockCtx; if (!c || !_currentUser){ showToast('Try the clock button again first','warning'); return; }
+  var why = await showPrompt('Ask the office', 'Tell the office why you need to '+GEO_ACTIONS[c.action]+' here (they see this):', { placeholder:'e.g. parking is across the street', okLabel:'Send to the office' });
+  if (why===null) return;
+  why=String(why).trim(); if (!why){ showToast('Say briefly why','error'); return; }
+  var d=new Date(c.at), hhmm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  var wo = c.jobId ? (DB.workOrders||[]).find(function(w){ return w.id===c.jobId; }) : null;
+  if (!DB.clockRequests) DB.clockRequests=[];
+  DB.clockRequests.push({
+    id:'cr-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), techName:_currentUser.full_name, userId:_currentUser.id||'',
+    date:_crISO(d), kind:'geo', kindLabel:CLOCKREQ_KINDS.geo, action:c.action, actionLabel:GEO_ACTIONS[c.action],
+    start:hhmm, end:'', at:c.at, lat:c.lat, lng:c.lng, accuracy:c.acc, distanceFt:c.distanceFt, radiusFt:c.radiusFt, geoWhy:c.why,
+    woId:c.jobId||'', woLabel: wo ? ((wo.woNumber||wo.num||'')+' — '+(wo.customerName||'')) : (c.jobId==='hotel' ? 'Hotel (out of town)' : (c.jobId==='office'||c.action==='start' ? 'Office' : '')),
+    reason:why, status:'pending', createdAt:new Date().toISOString()
+  });
+  saveDB();
+  window._geoBlockCtx=null;
+  showGeoAlert('📨 Sent to the office. When they approve it you get a bell — then tap <b>Record it</b> under "Forgot to clock?" (it records the time you asked: '+_crEsc(_tcFmt12?_tcFmt12(hhmm):hhmm)+').');
+  showToast('Sent — the office will check it ✓','success');
+  try{ if (typeof updateClockUI==='function') updateClockUI(); }catch(e){}
+}
+// the person taps "Record it" after the office approved — runs the same clock button, which finds the approval
+function geoReqRecord(id){
+  var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
+  if (!_geoReqUsable(r)){ showToast('That approval was already used or has expired — ask again','warning'); return; }
+  var fn = window[GEO_FN[r.action]];
+  // GPS step 4: someone whose pay starts at the job site clocks in / out with the site buttons
+  if (typeof clockStartFor==='function' && _currentUser && clockStartFor(_currentUser.full_name)==='site'){
+    if (r.action==='arrive') return doSiteClockIn(r.woId);
+    if (r.action==='leave') return doSiteClockOut();
+  }
+  if (typeof fn!=='function'){ showToast('Open the Time Clock and tap the button again','warning'); return; }
+  if (r.action==='start') return fn(null);
+  return fn();
+}
+async function _geoReqApprove(r){
+  var where = r.geoWhy==='no_location' ? 'with location turned off' : ((r.distanceFt||'?')+' ft from '+(r.woLabel||'the job')+' ('+(r.radiusFt||'?')+' ft allowed)');
+  if (!(await showConfirm(r.techName+' wants to '+(r.actionLabel||GEO_ACTIONS[r.action]||'clock')+' at '+_tcFmt12(r.start)+' on '+_crFmtDate(r.date)+', '+where+'.\n\n“'+(r.reason||'')+'”\n\nApprove? Their phone records it at '+_tcFmt12(r.start)+' when they tap Record it (within '+GEO_APPROVAL_HOURS+' hours).', { title:'Approve clocking away from the site', okLabel:'Approve', cancelLabel:'Cancel' }))) return;
+  r=(DB.clockRequests||[]).find(function(x){ return x.id===r.id; })||r;   // r537: the current copy after the question
+  return _crSetDecision(r, 'approved', '');
+}
+function _geoMapLink(lat, lng, label){
+  if (lat==null || lng==null || lat==='' || lng==='') return '';
+  return ' <a href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lng)+'" target="_blank" rel="noopener" style="font-size:12px">'+(label||'map')+'</a>';
+}
+
+// GPS step 3 — the server judges every punch (trigger fn_time_event_geo writes geo_result + geo_distance_ft). The office
+// reads the flagged ones (outside / weak / no location) for Exceptions (last 7 days) and Payroll (the period). Same fetch
+// pattern as the "clock still running" rows (_crFetchRunning). Marked reviewed = app_collections 'geoReviews' (the office
+// decides it, the database checks Edit Time Corrections); approving / locking the day also clears it, like a forgotten clock-out.
+var GEO_FLAG_LABEL = { outside:'Away from the job site', weak:'Weak location reading', no_location:'No location' };
+var _geoFlagsAt = 0;
+async function geoFetchFlags(force){
+  if (!force && Date.now()-_geoFlagsAt < 60000) return;
+  if (typeof _sb==='undefined' || !_sb || !_crCanSeeAll()) return;
+  _geoFlagsAt = Date.now();
+  try{
+    var res = await _sb.from('time_events').select('id,user_name,job_id,job_name,event_type,lat,lng,accuracy,timestamp,note,geo_result,geo_distance_ft,geo_radius_ft,geo_point')
+      .in('geo_result',['outside','weak','no_location']).gte('timestamp', new Date(Date.now()-45*86400e3).toISOString())
+      .order('timestamp',{ascending:false}).limit(500);
+    if (res && !res.error && Array.isArray(res.data)){
+      // GPS step 4 (Joe 12/18): + punches at a hotel point the person never used before (the server sets geo_new_base).
+      // Asked separately so a database without the column still shows the step-3 rows.
+      try{
+        var _nb = await _sb.from('time_events').select('id,user_name,job_id,job_name,event_type,lat,lng,accuracy,timestamp,note,geo_result,geo_distance_ft,geo_radius_ft,geo_point,geo_new_base,base_lat,base_lng,base_addr')
+          .eq('geo_new_base', true).gte('timestamp', new Date(Date.now()-45*86400e3).toISOString()).order('timestamp',{ascending:false}).limit(200);
+        if (_nb && !_nb.error && Array.isArray(_nb.data)){
+          var _ids={}; _nb.data.forEach(function(e){ _ids[e.id]=1; });
+          res.data = _nb.data.concat(res.data.filter(function(e){ return !_ids[e.id]; }));
+        }
+      }catch(_e){}
+      window._geoFlags = res.data;
+      try{ renderClockExceptions(true); }catch(e){}
+      try{ var _pe=document.getElementById('ts-payroll-content'); if (_pe && _pe.offsetParent && typeof renderPayrollTab==='function') renderPayrollTab(); }catch(e){}
+      try{ if (typeof attnRender==='function') attnRender(true); }catch(e){}
+    }
+  }catch(e){}
+}
+function _geoReviewed(evId){ return (DB.geoReviews||[]).some(function(g){ return g && g.eventId===evId; }); }
+function _geoDayClosed(name, date){
+  var nl=_crNameL(name);
+  return (DB.workDays||[]).some(function(w){ return w && w.date===date && _crNameL(w.techName)===nl && (w.approved || w.dayLocked); });
+}
+function geoEventDate(ev){ try{ return (typeof coDayOf==='function') ? coDayOf(ev.timestamp) : _crISO(new Date(ev.timestamp)); }catch(e){ return String(ev.timestamp||'').slice(0,10); } }
+// open flagged punches (not reviewed, day not approved/locked) — for one person and a date range, or everyone
+function geoOpenFlags(name, from, to){
+  var nl = name ? _crNameL(name) : null;
+  return (window._geoFlags||[]).filter(function(ev){
+    if (!ev || !(GEO_FLAG_LABEL[ev.geo_result] || ev.geo_new_base)) return false;   // GPS step 4: + a new hotel point
+    var d = geoEventDate(ev);
+    if (from && d < from) return false; if (to && d > to) return false;
+    if (nl && _crNameL(ev.user_name)!==nl) return false;
+    return !_geoReviewed(ev.id) && !_geoDayClosed(ev.user_name, d);
+  });
+}
+var GEO_EVENT_LABEL = { day_start:'Start Day', office_start:'Back at the office', clock_in:'Clocked in', clock_out:'Left the site', return_office:'Left for the office', day_end:'End Day' };
+// GPS step 4: the chip label (a new hotel point first — it may also be in range)
+function geoFlagLabel(ev){ return (ev && ev.geo_new_base) ? 'New hotel point' : (GEO_FLAG_LABEL[ev && ev.geo_result] || (ev && ev.geo_result) || ''); }
+function geoFlagText(ev){
+  if (ev && ev.geo_new_base){   // Joe 12/18: the tech sets the hotel point on their phone — the office sees each new one
+    var _hx = 'New hotel point — '+(ev.user_name||'')+' · '+(ev.base_addr ? ev.base_addr : 'no address given');
+    if (ev.geo_result==='outside') _hx += ' · '+(GEO_EVENT_LABEL[ev.event_type]||ev.event_type)+' '+Number(ev.geo_distance_ft||0).toLocaleString()+' ft from it';
+    return _hx;
+  }
+  var what = GEO_EVENT_LABEL[ev.event_type] || ev.event_type;
+  var where = ev.geo_point==='office' ? 'the office' : ev.geo_point==='hotel' ? 'their hotel point (out of town — set on their own phone)' : (ev.job_name || 'the job');   // GPS step 4
+  if (ev.geo_result==='outside') return what+' '+Number(ev.geo_distance_ft||0).toLocaleString()+' ft from '+where+(ev.geo_radius_ft?' ('+ev.geo_radius_ft+' ft allowed)':'');
+  if (ev.geo_result==='weak') return what+' with a weak location reading (±'+Math.round(ev.accuracy||0)+' m) near '+where;
+  return what+' with no location';
+}
+async function geoMarkReviewed(evId){
+  if (!_crCanDecide()){ showToast('Marking reviewed needs "Edit Time Corrections"','error'); return; }
+  var ev=(window._geoFlags||[]).find(function(e){ return e.id===evId; }); if (!ev) return;
+  if (!DB.geoReviews) DB.geoReviews=[];
+  if (_geoReviewed(evId)) return;
+  DB.geoReviews.push({ id:'gr-'+evId, eventId:evId, techName:ev.user_name, date:geoEventDate(ev), result:(ev.geo_new_base?'new_hotel':ev.geo_result),
+    reviewedBy:_currentUser?_currentUser.full_name:'', reviewedAt:new Date().toISOString() });
+  saveDB();
+  showToast('Marked reviewed','success');
+  try{ renderClockExceptions(true); }catch(e){}
+  try{ if (typeof attnRender==='function') attnRender(true); }catch(e){}
+}
+
 // Timesheets → ⚠ Exceptions: last 7 days. Office (Edit Time Corrections / View All Timesheets) sees everyone; a tech sees
 // their own requests. Missing clock-ins use the same people rule as the server sweep, read from the timesheet lines this
 // device holds: anyone with a clock line in the last 14 days, on a scheduled workday that isn't a holiday, with no line,
@@ -4276,6 +4724,8 @@ function clockExceptionsList(){
     out.push({ kind:'forgot', name:w.techName, date:w.date, wd:w });
   });
   (window._crRunning||[]).forEach(function(s){ out.push({ kind:'running', name:s.user_name, date:String(s.clock_in_at||'').slice(0,10), at:s.clock_in_at }); });
+  // GPS step 3: punches the server judged away from the site / weak / no location (last 7 days, not reviewed, day not approved)
+  if (typeof geoOpenFlags==='function') geoOpenFlags(null, _crDaysAgo(7), null).forEach(function(ev){ out.push({ kind:'geo', name:ev.user_name, date:geoEventDate(ev), ev:ev }); });
   return out;
 }
 var _crRunningAt=0;
@@ -4293,7 +4743,7 @@ function renderClockExceptions(noFetch){
   var list=clockExceptionsList(), decide=_crCanDecide();
   var badge=document.getElementById('ts-exc-badge');
   if (badge) badge.innerHTML = list.length ? ' <span style="background:#c62828;color:#fff;border-radius:9px;padding:0 6px;font-size:11px">'+list.length+'</span>' : '';
-  var order={request:0,forgot:1,missing:2,running:3,autostop:4};
+  var order={request:0,forgot:1,geo:2,missing:3,running:4,autostop:5};
   list.sort(function(a,b){ return (order[a.kind]-order[b.kind]) || String(b.date).localeCompare(String(a.date)) || String(a.name).localeCompare(String(b.name)); });
   var row=function(x){
     var issue='', action='';
@@ -4301,6 +4751,7 @@ function renderClockExceptions(noFetch){
       var r=x.req;
       issue='<span class="ts-flag-chip" style="background:#fff8e1;color:#8d6e00">🕘 '+_crEsc(CLOCKREQ_KINDS[r.kind]||r.kind)+'</span> '+_crEsc(_crTimes(r))+
         (r.woLabel?'<br><span style="font-size:12px;color:#607d8b">'+_crEsc(r.woLabel)+'</span>':'')+
+        (r.kind==='geo'?'<br><span style="font-size:12px;color:#455a64">📍 Wants to '+_crEsc(r.actionLabel||'')+' — '+(r.geoWhy==='no_location'?'location turned off':_crEsc(String(r.distanceFt||'?'))+' ft away ('+_crEsc(String(r.radiusFt||'?'))+' ft allowed)')+'</span>'+_geoMapLink(r.lat,r.lng,'where they were'):'')+
         '<br><span style="font-size:12px;color:#455a64">“'+_crEsc(r.reason||'')+'”</span>';
       action = (decide && (!_crMine(r) || (_currentUser&&_currentUser.role==='owner')))
         ? '<button class="btn btn-success btn-sm" onclick="clockReqApprove(\''+_crEsc(r.id)+'\')">✓ Approve…</button> <button class="btn btn-outline btn-sm" onclick="clockReqDeny(\''+_crEsc(r.id)+'\')">Deny</button>'
@@ -4310,6 +4761,12 @@ function renderClockExceptions(noFetch){
       var _qn=_crEsc(String(x.name).replace(/'/g,"\\'"));
       action = ((typeof hasPermission!=='function'||hasPermission('time.clockteam')) ? '<button class="btn btn-outline btn-sm" onclick="openAddTimeEntry(\''+_qn+'\',\''+x.date+'\')">+ Add time</button> ' : '')+
                ((typeof hasPermission!=='function'||hasPermission('leave.approve')) ? '<button class="btn btn-outline btn-sm" onclick="crMarkOff(\''+_qn+'\',\''+x.date+'\')">Mark as off…</button>' : '');   // r506
+    } else if (x.kind==='geo'){
+      var _ev=x.ev;
+      issue='<span class="ts-flag-chip" style="background:#e3f2fd;color:#0d47a1">'+(_ev.geo_new_base?'🏨 ':'📍 ')+_crEsc(geoFlagLabel(_ev))+'</span> '+_crEsc(geoFlagText(_ev))+
+        '<br><span style="font-size:12px;color:#607d8b">'+_crEsc(new Date(_ev.timestamp).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'}))+'</span>'+
+        (_ev.geo_new_base ? _geoMapLink(_ev.base_lat,_ev.base_lng,'the hotel point')+' ·' : '')+_geoMapLink(_ev.lat,_ev.lng,'where they were');   // GPS step 4
+      action = decide ? '<button class="btn btn-outline btn-sm" onclick="geoMarkReviewed(\''+_crEsc(_ev.id)+'\')">✓ Reviewed</button> <span style="font-size:11px;color:#607d8b">Approving the day in Payroll clears it too</span>' : '';
     } else if (x.kind==='running'){
       issue='<span class="ts-flag-chip" style="background:#fff3e0;color:#e65100">⏱ Clock still running</span> since '+_crEsc(new Date(x.at).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'}));
       action='<span style="font-size:11px;color:#607d8b">Ask them to End Day</span>';
@@ -4329,6 +4786,7 @@ function renderClockExceptions(noFetch){
       ? '<table style="margin-bottom:18px"><thead><tr><th>Person</th><th>Date</th><th>What</th><th>Action</th></tr></thead><tbody>'+list.map(row).join('')+'</tbody></table>'
       : '<div style="color:#90a4ae;padding:12px 0 18px">Nothing to fix — everyone’s clock looks right.</div>');
   if (!noFetch) _crFetchRunning();
+  if (!noFetch && typeof geoFetchFlags==='function') geoFetchFlags();   // GPS step 3
 }
 // r506 — "No clock-in" with no time that should be there (Joe 12/16): sick, didn't work, not scheduled, or PTO / vacation.
 // Every choice is an office-entered time-off record approved through the ONE time-off path (resolveTimeOff): balance and

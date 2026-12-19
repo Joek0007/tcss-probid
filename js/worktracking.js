@@ -543,17 +543,16 @@ function startMorningDetection() {
     var now = new Date();
     var hour = now.getHours();
     if (hour < 5 || hour > 10) return; // Only check 5am-10am window
-    var officeAnchor = DB.settings && DB.settings.officeGpsLat
-      ? {lat:DB.settings.officeGpsLat, lng:DB.settings.officeGpsLng} : null;
-    if (!officeAnchor && !_clockState.outOfTown) return;
+    if (typeof _clockSiteOnly==='function' && _clockSiteOnly()) return;   // GPS step 4: pay starts at the job site — no "Start Day at base"
+    // GPS step 4: the base is the hotel point while out of town (none yet → no prompt), else the office
+    var baseAnchor = (typeof clockBasePoint==='function') ? clockBasePoint()
+      : (DB.settings && DB.settings.officeGpsLat ? {lat:DB.settings.officeGpsLat, lng:DB.settings.officeGpsLng} : null);
+    if (!baseAnchor || baseAnchor.lat==null) return;
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(function(pos){
       var lat=pos.coords.latitude, lng=pos.coords.longitude;
-      var baseAnchor = _clockState.outOfTown && _clockState.hotelAddr
-        ? officeAnchor : officeAnchor;
-      if (!baseAnchor) return;
       var dist = geoDistanceFt(lat,lng,baseAnchor.lat,baseAnchor.lng);
-      if (dist <= GEO_RADIUS_FT) {
+      if (dist <= ((typeof geoCfg==='function') ? geoCfg().radiusFt : GEO_RADIUS_FT)) {   // GPS step 1: company distance
         showMorningPrompt(now);
       }
     }, null, {enableHighAccuracy:true,timeout:8000,maximumAge:60000});
@@ -582,52 +581,8 @@ function dismissMorningPrompt() {
   if (prompt) prompt.style.display='none';
 }
 
-// ============================================================
-// PHASE 2 — AUTO CLOCK-IN ON GEOFENCE (Q72: C)
-// Notification → auto clock-in after 30 seconds if no action
-// ============================================================
-var _autoClockInTimer = null;
-var _autoClockInCountdown = null;
-
-function triggerGeofenceArrival(lat, lng, acc) {
-  // Called when GPS detects entry into job site geofence
-  if (_clockState.status !== 'traveling') return;
-  clearTimeout(_autoClockInTimer);
-  clearInterval(_autoClockInCountdown);
-
-  var countdown = 30;
-  var geoEl = document.getElementById('geo-alert');
-  if (geoEl) {
-    geoEl.style.display='block';
-    geoEl.style.background='#e8f5e9';
-    geoEl.style.borderColor='#a5d6a7';
-    geoEl.style.color='#2e7d32';
-    geoEl.innerHTML='📍 You\'ve arrived at <strong>'+escHtml(_clockState.jobName||'job site')+'</strong>.<br>'+
-      'Clocking in automatically in <strong id="auto-ci-count">30</strong> seconds — '+
-      '<button onclick="doArriveOnSite()" style="background:#2e7d32;color:#fff;border:none;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;font-weight:700">Clock In Now</button> '+
-      '<button onclick="cancelAutoClockIn()" style="background:none;border:1px solid #2e7d32;color:#2e7d32;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer">Cancel</button>';
-  }
-  _autoClockInCountdown = setInterval(function(){
-    countdown--;
-    var el=document.getElementById('auto-ci-count');
-    if(el) el.textContent=countdown;
-    if(countdown<=0){
-      clearInterval(_autoClockInCountdown);
-      cancelAutoClockIn();
-    }
-  },1000);
-  _autoClockInTimer = setTimeout(function(){
-    clearInterval(_autoClockInCountdown);
-    doArriveOnSite();
-    addNotification('assignment','Clocked in — '+(_clockState.jobName||'Job'),'Auto clock-in from geofence detection');
-  }, 30000);
-}
-
-function cancelAutoClockIn() {
-  clearTimeout(_autoClockInTimer);
-  clearInterval(_autoClockInCountdown);
-  clearGeoAlert();
-}
+// GPS step 5: the old "auto clock-in after 30 seconds" (triggerGeofenceArrival / cancelAutoClockIn) was removed — nothing
+// ever called it and its countdown cancelled itself. Arrival help is the smart location monitoring prompt (field.js).
 
 
 // ============================================================
@@ -7229,6 +7184,9 @@ function resolveLunchFlag(flagId, action) {
 // doNextJob / break+lunch / day_end) so a RESTORED day matches exactly what the tech had.
 // No DOM, no _sb here — so it can be unit-tested directly.
 function _reconstructClockState(events){
+// GPS step 3: a punch the server judged away from the site (geo_result 'outside'), or one the phone noted itself.
+// Kept inside so the unit suites that slice this function out still run it.
+  function _geoEvFlag(e){ return !!(e && (e.geo_result==='outside' || /Outside geofence/.test(String(e.note||'')))); }
 // r441: an Undo never deletes a punch — it adds a closing punch noted "UNDO:". Drop that punch AND the one it
 // undid (the latest earlier break_start / lunch_start / job_change / return_office / clock_out), so the day
 // replays as if the mistaken tap never happened (no 0-minute lunch that trips the lunch flag, no stray travel).
@@ -7286,7 +7244,7 @@ function _reconstructClockState(events){
           // break / travel carried over, so a second shift on the same day was recorded short (Lisa 11/4: −52 min).
           _newShift();
           s.status='at_homebase'; s.dayStart=t; s.homebaseStart=t; s.dayEnded=false; // new day — clear the terminal flag
-          s.todayEvents.push({type:'day_start', time:t, label:'Started Day at Base'});
+          s.todayEvents.push({type:'day_start', time:t, label:'Started Day at Base', flagged:_geoEvFlag(e)});
         }
         break;
       case 'travel_start':
@@ -7295,17 +7253,19 @@ function _reconstructClockState(events){
         s.dayStart=t; s.travelOutStart=t; s.jobId=e.job_id||s.jobId; s.jobName=e.job_name||s.jobName;
         s.todayEvents.push({type:'travel_start', time:t, label:'Started Travel', jobId:s.jobId, jobName:s.jobName}); break;
       case 'clock_in':
+        // GPS step 4: a clock-in with no day open = someone whose pay starts at the job site — the day starts here
+        if (s.status==='out'){ _newShift(); s.dayStart=t; s.homebaseStart=null; if(e.session_id) s.sessionId=e.session_id; }
         s.travelOutMins += mins(s.travelOutStart, t); s.onsiteStart=t; s.status='onsite';
         s.onsiteBreakBase = s.breakMins + s.lunchMins; // this leg discounts only breaks taken AFTER it starts
         if(e.job_id) s.jobId=e.job_id; if(e.job_name) s.jobName=e.job_name;
-        s.todayEvents.push({type:'clock_in', time:t, label:'Arrived On Site', jobId:s.jobId, jobName:s.jobName}); break;
+        s.todayEvents.push({type:'clock_in', time:t, label:'Arrived On Site', jobId:s.jobId, jobName:s.jobName, flagged:_geoEvFlag(e)}); break;
       case 'clock_out':
         s.onsiteMins += mins(s.onsiteStart, t); s.onsiteStart=null; s.travelBackStart=t; s.status='returning'; s.returnTo='base';
-        s.todayEvents.push({type:'clock_out', time:t, label:'Left Job Site'}); break;
+        s.todayEvents.push({type:'clock_out', time:t, label:'Left Job Site', flagged:_geoEvFlag(e)}); break;
       // #2 — leaving a WO to go BACK to the office (distinct from ending the day).
       case 'return_office':
         s.onsiteMins += mins(s.onsiteStart, t); s.onsiteStart=null; s.travelBackStart=t; s.status='returning'; s.returnTo='office';
-        s.todayEvents.push({type:'return_office', time:t, label:'Returning to the office'}); break;
+        s.todayEvents.push({type:'return_office', time:t, label:'Returning to the office', flagged:_geoEvFlag(e)}); break;
       case 'job_change':
         s.onsiteMins += mins(s.onsiteStart||t, t); s.jobId=e.job_id||s.jobId; s.jobName=e.job_name||s.jobName;
         s.status='traveling'; s.travelOutStart=t; s.onsiteStart=null;
@@ -7315,7 +7275,7 @@ function _reconstructClockState(events){
         _newShift();
         if (s.travelBackStart){ s.travelBackMins += mins(s.travelBackStart, t); s.travelBackStart=null; } // close the return trip
         s.status='office'; s.jobId='office'; s.jobName='Office / General'; s.onsiteStart=null; s.travelOutStart=null;
-        s.todayEvents.push({type:'office_start', time:t, label:'At the Office', jobId:'office', jobName:'Office / General'}); break;
+        s.todayEvents.push({type:'office_start', time:t, label:'At the Office', jobId:'office', jobName:'Office / General', flagged:_geoEvFlag(e)}); break;
       case 'break_start':
         s.breakStart=t; s.resumeStatus=(s.status==='office'?'office':'onsite'); s.status='break'; s.todayEvents.push({type:'break_start', time:t, label:'Break Started'}); break;
       case 'break_end':
@@ -7382,9 +7342,13 @@ async function restoreClockSession(opts){
     // midnight, so nobody was ever asked what time they left. A later completed day still closes it in the replay.
     if (!sess){ var _lb=now.getTime()-4*86400e3; if (_lb<floor) floor=_lb; }
     var evRes = await _sb.from('time_events')
-      .select('event_type,timestamp,job_id,job_name,session_id,note')
+      .select('event_type,timestamp,job_id,job_name,session_id,note,geo_result')   // GPS step 3: the server's judgement
       .eq('user_id',uid).gte('timestamp', new Date(floor).toISOString())
       .order('timestamp',{ascending:true});
+    if (evRes.error && /geo_result/.test(evRes.error.message||'')) {   // database not updated yet — the clock must still restore
+      evRes = await _sb.from('time_events').select('event_type,timestamp,job_id,job_name,session_id,note')
+        .eq('user_id',uid).gte('timestamp', new Date(floor).toISOString()).order('timestamp',{ascending:true});
+    }
     if (evRes.error){ console.warn('[Clock restore] events error', evRes.error.message); return; }
     var st = _reconstructClockState(evRes.data||[]);
     // 3) Decide whether there is an active day to resume.
@@ -8669,14 +8633,15 @@ function loadSettings() {
   // Geofence settings
   sv('s-office-addr', s.officeAddr||'');
   sv('s-clockin-reminder', s.clockInReminderTime||'');
-  var gfCb  = document.getElementById('s-geofence-enforce');
-  var gfLbl = document.getElementById('s-geofence-label');
-  var gfNote= document.getElementById('geofence-status-note');
-  if (gfCb) gfCb.checked = !!(s.geofenceEnforce);
-  if (gfLbl) { gfLbl.textContent = s.geofenceEnforce ? 'ON' : 'OFF'; gfLbl.className = 'toggle-value-label' + (s.geofenceEnforce ? ' on' : ''); }
-  if (gfNote) gfNote.innerHTML = s.geofenceEnforce
-    ? '<span style="color:#c62828;font-weight:700">🔒 Hard mode ON</span> — techs are blocked if outside 500 ft of job site.'
-    : 'Currently: <strong>Soft mode</strong> — GPS is captured and flagged but techs are never blocked.';
+  // GPS step 1: Location check Off / Flag / Block + default distance (older key geofenceEnforce true = Block)
+  var _gc = (typeof geoCfg==='function') ? geoCfg() : { mode:(s.geofenceEnforce?'block':'flag'), radiusFt:500 };
+  sv('s-geo-mode', _gc.mode);
+  var _gr = document.getElementById('s-geo-radius'); if (_gr) _gr.value = (s.geoRadiusFt ? s.geoRadiusFt : '');
+  sv('s-geo-noloc', s.geoNoLocation==='refuse' ? 'refuse' : 'allow');   // GPS step 3
+  sv('s-clock-start', s.clockStartDefault==='site' ? 'site' : 'base');   // GPS step 4
+  var _gw = document.getElementById('s-geo-weak'); if (_gw) _gw.value = (s.geoWeakM ? s.geoWeakM : '');
+  var gfCb = document.getElementById('s-geofence-enforce'); if (gfCb) gfCb.checked = _gc.mode==='block';
+  if (typeof geoModeNote==='function') geoModeNote();
   // ClickSend SMS settings
   sv('s-csfrom', s.csFrom||'');   // r360: no hard-coded tenant
   // r360: Email sending card

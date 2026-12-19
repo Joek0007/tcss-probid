@@ -3238,7 +3238,9 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
             <button data-save-main type="button" class="btn btn-success btn-sm" style="flex:1;padding:10px" onclick="saveHotelAddress()">💾 Save Hotel Base</button>
             <button type="button" class="btn btn-outline btn-sm" style="padding:10px" onclick="clearHotelBase()">✕ Clear</button>
           </div>
-          <div style="font-size:11px;color:#546e7a;margin-top:6px">Hotel base persists across consecutive out-of-town days.</div>
+          <button type="button" class="btn btn-outline btn-sm" style="width:100%;margin-top:8px;padding:10px" onclick="hotelUseMyLocation()">📍 I'm at the hotel — use my location</button>
+          <div id="hotel-point-status" style="font-size:11px;margin-top:6px"></div>
+          <div style="font-size:11px;color:#546e7a;margin-top:6px">Hotel base persists across consecutive out-of-town days (kept on this phone, for you only).</div>
         </div>
       </div>
 
@@ -5626,19 +5628,35 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
           <div style="font-size:11px;color:#90a4ae;margin-top:6px">Requires location permission. Checks every 3-4 minutes — does not run continuously.</div>
         </div>
 
-        <div style="font-size:13px;font-weight:700;color:#0d1b2a;margin-bottom:4px">Geofence Enforcement</div>
-        <div style="font-size:12px;color:#546e7a;margin-bottom:10px">When ON, techs must be within 500 ft of the job site to clock in or out. The first tech to clock in on a job establishes the site anchor point.</div>
-        <div class="section-toggle-row" onclick="toggleGeofenceEnforcement()">
-          <label class="toggle-switch" onclick="event.stopPropagation()">
-            <input type="checkbox" id="s-geofence-enforce" onchange="toggleGeofenceEnforcement()">
-            <span class="toggle-slider"></span>
-          </label>
-          <span class="toggle-value-label" id="s-geofence-label">OFF</span>
-          <span class="toggle-label">Enforce geofence — block clock in/out if outside 500 ft</span>
+        <div style="font-size:13px;font-weight:700;color:#0d1b2a;margin-bottom:4px">Location check at clock-in / clock-out</div>
+        <div style="font-size:12px;color:#546e7a;margin-bottom:10px">Each job's location comes from its job site (📍 Locate from address on the work order or the saved site). A job with no location yet is never checked.</div>
+        <div class="form-row cols2">
+          <div><label>Location check</label>
+            <select id="s-geo-mode" onchange="geoModeNote()">
+              <option value="off">Off — don't check</option>
+              <option value="flag">Flag — let them clock, flag it for review</option>
+              <option value="block">Block — must be at the site</option>
+            </select></div>
+          <div><label>Default distance (ft)</label><input id="s-geo-radius" type="number" min="50" max="5000" step="50" placeholder="500"></div>
         </div>
-        <div id="geofence-status-note" style="margin-top:8px;font-size:11px;padding:8px 12px;border-radius:8px;background:#f5f5f5;color:#607d8b">
-          Currently: <strong>Soft mode</strong> — GPS is captured and flagged but techs are never blocked.
+        <div class="form-row cols2" style="margin-top:8px">
+          <div><label>Location turned off on the phone</label>
+            <select id="s-geo-noloc">
+              <option value="allow">Let them clock — flag it for review</option>
+              <option value="refuse">Refuse (Block mode) — they can ask the office</option>
+            </select></div>
+          <div><label>Weak reading above (m)</label><input id="s-geo-weak" type="number" min="20" max="2000" step="10" placeholder="150"></div>
         </div>
+        <div class="form-row cols2" style="margin-top:8px">
+          <div><label>Paid time starts at (company default)</label>
+            <select id="s-clock-start">
+              <option value="base">Home base — Start Day at the office, travel is paid</option>
+              <option value="site">Job site only — clock in on arrival, clock out on leaving</option>
+            </select></div>
+          <div style="font-size:11px;color:#78909c;align-self:end;padding-bottom:6px">Each person can be set differently in Team → Edit.</div>
+        </div>
+        <input type="checkbox" id="s-geofence-enforce" style="display:none"><!-- older key kept in step with the mode (Block = on) -->
+        <div id="geofence-status-note" style="margin-top:8px;font-size:11px;padding:8px 12px;border-radius:8px;background:#f5f5f5;color:#607d8b"></div>
       </div>
       <div style="border-top:1px solid #f0f0f0;padding-top:12px">
         <div style="font-size:13px;font-weight:700;color:#0d1b2a;margin-bottom:4px">Office / Home Base</div>
@@ -7341,6 +7359,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
               <input id="wo-site-zip" placeholder="Zip" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
             </div>
             <div id="wo-site-access" style="font-size:12px;color:#6d4c41;margin-top:4px"></div>
+            <div id="wo-geo-slot"></div><!-- GPS step 1: this job's location (woGeoRender) -->
           </div>
 
           <!-- r436: Bill To for THIS job — default = the customer's Bill To; tick to bill this job somewhere else -->
@@ -8202,6 +8221,14 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
         </select>
       </div>
       <div style="border-top:1px solid #e0e0e0;margin-top:12px;padding-top:12px">
+        <label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:8px">TIME CLOCK — PAID TIME STARTS AT</label>
+        <select id="m-tm-clockstart" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">
+          <option value="">Company default</option>
+          <option value="base">Home base — Start Day at the office, travel is paid</option>
+          <option value="site">Job site only — clock in on arrival, clock out on leaving</option>
+        </select>
+      </div>
+      <div style="border-top:1px solid #e0e0e0;margin-top:12px;padding-top:12px">
         <label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:8px">LEAVE BALANCE VISIBILITY</label>
         <div style="display:flex;flex-direction:column;gap:8px">
           <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px">
@@ -8304,16 +8331,16 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r515"></script>
-<script src="js/quotes.js?v=r545"></script>
+<script src="js/core.js?v=r546"></script>
+<script src="js/quotes.js?v=r546"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r528"></script>
-<script src="js/attention.js?v=r538"></script>
+<script src="js/attention.js?v=r546"></script>
 <script src="js/quoterevisions.js?v=r540"></script>
-<script src="js/sites.js?v=r443"></script>
+<script src="js/sites.js?v=r546"></script>
 <script src="js/leads.js?v=r515"></script>
 <script src="js/techleads.js?v=r399"></script>
-<script src="js/settingsave.js?v=r489"></script>
+<script src="js/settingsave.js?v=r546"></script>
 <script src="js/savekey.js?v=r405"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -8322,15 +8349,15 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
 <script src="js/collections_db.js?v=r536"></script>
 <script src="js/tools.js?v=r533"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
-<script src="js/field.js?v=r537"></script>
+<script src="js/field.js?v=r546"></script>
 <script src="js/crm.js?v=r523"></script>
 <script src="js/vehicles.js?v=r370"></script>
 <script src="js/dispatch.js?v=r526"></script>
-<script src="js/permissions.js?v=r527"></script>
-<script src="js/worktracking.js?v=r536"></script>
-<script src="js/payroll.js?v=r538"></script>
+<script src="js/permissions.js?v=r546"></script>
+<script src="js/worktracking.js?v=r546"></script>
+<script src="js/payroll.js?v=r546"></script>
 <script src="js/calendar.js?v=r535"></script>
-<script src="js/workorders.js?v=r540"></script>
+<script src="js/workorders.js?v=r546"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r528"></script>
@@ -8349,7 +8376,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r536"></script>
+  <script src="js/auth.js?v=r546"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
     // Served from the app root as /tcss-probid/sw.js → scope covers the whole app.
@@ -9419,7 +9446,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r545';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r546';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

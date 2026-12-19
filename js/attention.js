@@ -56,12 +56,13 @@
   attnRegister({ key:'clockexc', title:'Clock exceptions', visible:function(){ return typeof clockExceptionsList === 'function' && (_can('time.correct') || _can('time.viewall')); },
     items:function(){
       var list = []; try{ list = clockExceptionsList() || []; }catch(e){ return []; }
-      var out = [], n = { missing:0, running:0, autostop:0, forgot:0 }, names = { missing:{}, running:{}, autostop:{}, forgot:{} };   // r538: forgotten clock-outs were dropped
+      var out = [], n = { missing:0, running:0, autostop:0, forgot:0, geo:0, geohotel:0 }, names = { missing:{}, running:{}, autostop:{}, forgot:{}, geo:{}, geohotel:{} };   // GPS step 4: + new hotel points   // r538: forgotten clock-outs were dropped · GPS step 3: geo
       list.forEach(function(x){
         if (x.kind === 'request') {
           var r = x.req || {};
-          out.push({ title:x.name||'', btn:'Review', sub:'Forgot-to-clock request · '+_day(x.date)+(r.reason ? ' — “'+r.reason+'”' : ''), open:function(){ _goTs('flags'); } });
-        } else if (n[x.kind] !== undefined) { n[x.kind]++; names[x.kind][x.name||''] = 1; }
+          out.push({ title:x.name||'', btn:'Review', sub:(r.kind==='geo' ? 'Wants to clock away from the job site' : 'Forgot-to-clock request')+' · '+_day(x.date)+(r.reason ? ' — “'+r.reason+'”' : ''), open:function(){ _goTs('flags'); } });
+        } else if (x.kind === 'geo' && x.ev && x.ev.geo_new_base) { n.geohotel++; names.geohotel[x.name||''] = 1; }   // GPS step 4
+        else if (n[x.kind] !== undefined) { n[x.kind]++; names[x.kind][x.name||''] = 1; }
       });
       var grp = function(k, label){ if (!n[k]) return; var who = Object.keys(names[k]).filter(Boolean);
         out.push({ title:n[k]+' '+label, btn:'Open', sub:who.slice(0,4).join(', ')+(who.length>4 ? ' +'+(who.length-4)+' more' : ''), open:function(){ _goTs('flags'); } }); };
@@ -69,6 +70,8 @@
       grp('running', n.running===1 ? 'clock still running' : 'clocks still running');
       grp('autostop', n.autostop===1 ? 'clock auto-stopped' : 'clocks auto-stopped');
       grp('forgot', n.forgot===1 ? 'forgotten clock-out to check' : 'forgotten clock-outs to check');
+      grp('geo', n.geo===1 ? 'punch away from the job site to check' : 'punches away from the job site to check');   // GPS step 3
+      grp('geohotel', n.geohotel===1 ? 'new hotel point to check' : 'new hotel points to check');   // GPS step 4 (Joe 12/18)
       // r538: open lunch flags hold payroll — they belong on this list too (Story 5)
       if (_can('time.approveflag')){
         var lf = ((typeof DB!=='undefined' && DB.lunchFlags)||[]).filter(function(f){ return f && f.status==='pending_review'; });

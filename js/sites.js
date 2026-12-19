@@ -14,13 +14,24 @@ var _sitesLoaded = false, _sitesLoading = null;
 function _siteRowToObj(r){
   return { id:r.id, customerId:r.customer_id, name:r.name||'', street:r.street||'', city:r.city||'', state:r.state||'',
            zip:r.zip||'', contactId:r.contact_id||'', accessNotes:r.access_notes||'', active:r.active!==false,
-           dismissed:!!r.dismissed, ownerCo:r.owner_co||null, updatedAt:r.updated_at };   // r373: + ownerCo
+           dismissed:!!r.dismissed, ownerCo:r.owner_co||null, updatedAt:r.updated_at,   // r373: + ownerCo
+           // GPS step 1: the site's location (null = not located yet) — only when the database has the columns,
+           // so a database without them is never sent fields it would refuse
+           ...(('lat' in r) ? { lat:(r.lat==null?null:Number(r.lat)), lng:(r.lng==null?null:Number(r.lng)),
+               radiusFt:(r.radius_ft==null?null:Number(r.radius_ft)), geofence:r.geofence||'', geoSource:r.geo_source||'', geoAt:r.geo_at||null } : {}) };
 }
 function _siteObjToRow(s){
   return { id:s.id, customer_id:s.customerId, name:(s.name||'').trim(), street:s.street||null, city:s.city||null,
            state:s.state||null, zip:s.zip||null, contact_id:s.contactId||null, access_notes:s.accessNotes||null,
            active:s.active!==false, dismissed:!!s.dismissed,
            ...(s.ownerCo ? { owner_co: s.ownerCo } : {}),   // r373 omit-on-absent
+           // GPS step 1: omit-on-absent — a copy made before the location existed can't wipe it
+           ...(('lat' in s) ? { lat: (s.lat===''||s.lat==null) ? null : Number(s.lat) } : {}),
+           ...(('lng' in s) ? { lng: (s.lng===''||s.lng==null) ? null : Number(s.lng) } : {}),
+           ...(('radiusFt' in s) ? { radius_ft: (s.radiusFt===''||s.radiusFt==null) ? null : parseInt(s.radiusFt,10) } : {}),
+           ...(('geofence' in s) ? { geofence: s.geofence || null } : {}),
+           ...(('geoSource' in s) ? { geo_source: s.geoSource || null } : {}),
+           ...(('geoAt' in s) ? { geo_at: s.geoAt || null } : {}),
            updated_at:new Date().toISOString() };
 }
 function sitesLoad(force){
@@ -204,6 +215,7 @@ function openSiteEditor(siteId, customerId, prefill, onSaved){
     '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Site contact (optional)</label><select id="se-contact" style="'+inp+'"><option value="">— none —</option>'+
       contacts.map(function(c){ return '<option value="'+e(c.id)+'"'+(c.id===v.contactId?' selected':'')+'>'+e(c.name)+'</option>'; }).join('')+'</select>'+
     '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Access notes (gate code, check-in, parking)</label><textarea id="se-notes" rows="3" style="'+inp+'">'+e(v.accessNotes)+'</textarea>'+
+    geoLocBlockHTML('se', v)+   // GPS step 1: where the site is (for clock-in checks)
     '<div style="font-size:11px;color:#90a4ae;margin-top:6px">Editing a site never changes past quotes or work orders — they keep the address they had.</div>'+
     '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-ghost" onclick="document.getElementById(\'modal-site-editor\').remove()">Cancel</button>'+
     '<button class="btn btn-primary" id="se-save">💾 Save site</button></div></div></div></div>';
@@ -211,8 +223,9 @@ function openSiteEditor(siteId, customerId, prefill, onSaved){
   document.getElementById('se-save').onclick = async function(){
     var g = function(id){ return (document.getElementById(id)||{}).value||''; };
     var site = Object.assign({}, s||{}, { customerId:cid, name:g('se-name').trim(), street:g('se-street').trim(), city:g('se-city').trim(),
-      state:g('se-state').trim().toUpperCase(), zip:g('se-zip').trim(), contactId:g('se-contact'), accessNotes:g('se-notes').trim(), active: s ? s.active : true, dismissed:false });
+      state:g('se-state').trim().toUpperCase(), zip:g('se-zip').trim(), contactId:g('se-contact'), accessNotes:g('se-notes').trim(), active: s ? s.active : true, dismissed:false }, geoLocRead('se', s));
     if (!site.name){ showToast('Give the site a name','error'); return; }
+    if (site._geoErr){ showToast(site._geoErr,'error'); return; } delete site._geoErr;
     this.disabled = true;
     try { var saved = await sitesSave(site); document.getElementById('modal-site-editor').remove();
           showToast('Job site saved','success'); _cpSitesRefresh(); if (typeof onSaved==='function') onSaved(saved); }
@@ -287,6 +300,7 @@ function woPickSite(){
   if (!s){ if (hid) hid.value=''; return; }
   [['wo-site-addr',s.street],['wo-site-city',s.city],['wo-site-state',s.state],['wo-site-zip',s.zip]].forEach(function(p){ var el=document.getElementById(p[0]); if(el) el.value=p[1]||''; });
   if (hid) hid.value = s.id;
+  if (typeof geoLocFill==='function') geoLocFill('wo-geo', { lat:s.lat, lng:s.lng, radiusFt:s.radiusFt, geofence:s.geofence, geoSource:s.geoSource, geoAt:s.geoAt });   // GPS step 1
   var info = document.getElementById('wo-site-access'); if (info) info.textContent = s.accessNotes ? '🔑 '+s.accessNotes : '';
 }
 function woSaveSiteFromWO(){
@@ -307,4 +321,103 @@ function _siteUnlinkOnType(hidId, selId){
     if (selId==='qq-site-pick' && typeof qqSitesRefresh==='function') qqSitesRefresh();
     if (selId==='wo-site-pick' && typeof woSitesRefresh==='function') woSitesRefresh();
   }
+}
+
+
+// ============================================================
+// GPS step 1 — a job site's location (MAP-gps-honest-clock-2026-12-17): one block used by the saved-site editor (prefix 'se')
+// and the work order's job-site box (prefix 'wo-geo'). Located from the address (server lookup, function 'geocode'),
+// or typed, or "I'm standing at it" (this device's GPS). Radius blank = the company default; Required / Optional / Off per site.
+// ============================================================
+function geoLocBlockHTML(px, v){
+  v = v || {};
+  var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x==null?'':x); };
+  var inp = 'width:100%;padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;box-sizing:border-box';
+  var gf = (v.geofence==='optional'||v.geofence==='off') ? v.geofence : 'required';
+  var def = (typeof geoCfg==='function') ? geoCfg().radiusFt : 500;
+  return '<div id="'+px+'-geo-box" style="margin-top:10px;padding:10px;border:1px solid #e0e7ef;border-radius:8px;background:#fafcff">'+
+    '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">📍 Job site location (for clock-in checks)</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">'+
+      '<button type="button" class="btn btn-outline btn-sm" id="'+px+'-geo-locate" onclick="geoLocateFromAddress(\''+px+'\')">📍 Locate from address</button>'+
+      '<button type="button" class="btn btn-outline btn-sm" onclick="geoUseMyLocation(\''+px+'\')">🛰 I\'m at the site — use my location</button>'+
+    '</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">'+
+      '<div><label style="font-size:11px;color:#78909c">Latitude</label><input id="'+px+'-lat" type="number" step="any" style="'+inp+'" value="'+e(v.lat==null?'':v.lat)+'" oninput="geoLocTouched(\''+px+'\')"></div>'+
+      '<div><label style="font-size:11px;color:#78909c">Longitude</label><input id="'+px+'-lng" type="number" step="any" style="'+inp+'" value="'+e(v.lng==null?'':v.lng)+'" oninput="geoLocTouched(\''+px+'\')"></div>'+
+      '<div><label style="font-size:11px;color:#78909c">Distance (ft)</label><input id="'+px+'-rad" type="number" min="50" max="5000" step="50" style="'+inp+'" placeholder="'+def+' (default)" value="'+e(v.radiusFt==null?'':v.radiusFt)+'"></div>'+
+    '</div>'+
+    '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><label style="font-size:11px;color:#78909c">Location check here</label>'+
+      '<select id="'+px+'-gf" style="padding:5px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">'+
+        ['required','optional','off'].map(function(k){ return '<option value="'+k+'"'+(k===gf?' selected':'')+'>'+({required:'Required',optional:'Optional (flag only)',off:'Off'})[k]+'</option>'; }).join('')+
+      '</select></div>'+
+    '<input type="hidden" id="'+px+'-src" value="'+e(v.geoSource||'')+'"><input type="hidden" id="'+px+'-at" value="'+e(v.geoAt||'')+'">'+
+    '<div id="'+px+'-geo-msg" style="font-size:11px;color:#78909c;margin-top:6px">'+geoLocStatusText(v)+'</div>'+
+  '</div>';
+}
+function geoLocStatusText(v){
+  if (!v || v.lat==null || v.lat==='' || v.lng==null || v.lng==='') return 'Not located yet — clock-in checks skip this site until it is.';
+  var how = ({address:'from the address', pin:'from a phone at the site', manual:'typed in'})[v.geoSource] || '';
+  var when = v.geoAt ? ' · '+String(v.geoAt).slice(0,10) : '';
+  var map = 'https://www.google.com/maps?q='+encodeURIComponent(v.lat+','+v.lng);
+  return 'Located '+how+when+' · <a href="'+map+'" target="_blank" rel="noopener">check on a map</a>';
+}
+function geoLocTouched(px){ var src=document.getElementById(px+'-src'); if (src) src.value='manual'; var at=document.getElementById(px+'-at'); if (at) at.value=new Date().toISOString(); }
+function geoLocFill(px, v){
+  v = v || {};
+  var set=function(id,val){ var el=document.getElementById(px+id); if (el) el.value = (val==null?'':val); };
+  set('-lat', v.lat); set('-lng', v.lng); set('-rad', v.radiusFt); set('-src', v.geoSource||''); set('-at', v.geoAt||'');
+  var gf=document.getElementById(px+'-gf'); if (gf) gf.value = (v.geofence==='optional'||v.geofence==='off') ? v.geofence : 'required';
+  var m=document.getElementById(px+'-geo-msg'); if (m) m.innerHTML = geoLocStatusText(v);
+}
+// read the block into {lat,lng,radiusFt,geofence,geoSource,geoAt}; prev = the record before (unchanged block → same values)
+function geoLocRead(px, prev){
+  var g=function(id){ return (document.getElementById(px+id)||{}).value; };
+  if (g('-lat')===undefined) return {};   // block not on the screen → send nothing (omit-on-absent)
+  var la=String(g('-lat')||'').trim(), ln=String(g('-lng')||'').trim(), rd=String(g('-rad')||'').trim();
+  var out = { geofence: g('-gf')||'required', geoSource: g('-src')||null, geoAt: g('-at')||null,
+              lat: la===''?null:Number(la), lng: ln===''?null:Number(ln), radiusFt: rd===''?null:parseInt(rd,10) };
+  if ((la==='') !== (ln==='')) out._geoErr = 'Give both latitude and longitude, or neither';
+  else if (out.lat!=null && !(out.lat>=-90 && out.lat<=90 && out.lng>=-180 && out.lng<=180)) out._geoErr = 'That latitude/longitude is not a real place';
+  else if (out.radiusFt!=null && !(out.radiusFt>=50 && out.radiusFt<=5000)) out._geoErr = 'Distance must be 50 to 5,000 ft';
+  if (out.lat==null){ out.geoSource=null; out.geoAt=null; }
+  return out;
+}
+function _geoAddrFromForm(px){
+  var g=function(id){ return String((document.getElementById(id)||{}).value||'').trim(); };
+  return px==='se' ? { street:g('se-street'), city:g('se-city'), state:g('se-state'), zip:g('se-zip') }
+                   : { street:g('wo-site-addr'), city:g('wo-site-city'), state:g('wo-site-state'), zip:g('wo-site-zip') };
+}
+// geocodeAddress({street,city,state,zip}) → {lat,lng,matched,provider} — server function 'geocode' (no key on the device)
+async function geocodeAddress(a){
+  if (!a || !a.street || !(a.zip || (a.city && a.state))) throw new Error('Type the street and the city + state (or zip) first');
+  if (typeof _sb==='undefined' || !_sb || !_sb.functions) throw new Error('Not connected — try again when online');
+  var r = await _sb.functions.invoke('geocode', { body: { street:a.street, city:a.city||'', state:a.state||'', zip:a.zip||'' } });
+  if (r.error) throw new Error('Address lookup failed — '+(r.error.message||'try again'));
+  var d = r.data || {};
+  if (!d.ok) throw new Error(d.message || 'That address was not found — check it, or stand at the site and use your location');
+  return d;
+}
+async function geoLocateFromAddress(px){
+  var btn=document.getElementById(px+'-geo-locate'), msg=document.getElementById(px+'-geo-msg');
+  if (btn) btn.disabled=true; if (msg) msg.textContent='Looking up the address…';
+  try {
+    var d = await geocodeAddress(_geoAddrFromForm(px));
+    var rad=(document.getElementById(px+'-rad')||{}).value, gf=(document.getElementById(px+'-gf')||{}).value;
+    geoLocFill(px, { lat:Math.round(d.lat*1e6)/1e6, lng:Math.round(d.lng*1e6)/1e6, radiusFt:rad, geofence:gf, geoSource:'address', geoAt:new Date().toISOString() });
+    if (msg && d.matched) msg.innerHTML += '<br>Matched: '+((typeof escHtml==='function')?escHtml(d.matched):d.matched)+(d.provider?' ('+d.provider+')':'');
+    showToast('Located — save to keep it','success');
+  } catch(err){ if (msg) msg.textContent = err.message; showToast(err.message,'error'); }
+  finally { if (btn) btn.disabled=false; }
+}
+function geoUseMyLocation(px){
+  var msg=document.getElementById(px+'-geo-msg');
+  if (!navigator.geolocation){ showToast('This device has no location','error'); return; }
+  if (msg) msg.textContent='Getting this device\'s location…';
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var acc=Math.round(pos.coords.accuracy||0);
+    if (acc > 100){ if (msg) msg.textContent='Location too rough (±'+acc+' m) — step outside or try again, or use the address.'; return; }
+    var rad=(document.getElementById(px+'-rad')||{}).value, gf=(document.getElementById(px+'-gf')||{}).value;
+    geoLocFill(px, { lat:Math.round(pos.coords.latitude*1e6)/1e6, lng:Math.round(pos.coords.longitude*1e6)/1e6, radiusFt:rad, geofence:gf, geoSource:'pin', geoAt:new Date().toISOString() });
+    showToast('Location taken (±'+acc+' m) — save to keep it','success');
+  }, function(){ if (msg) msg.textContent='Location denied on this device — allow it, or use the address.'; }, {enableHighAccuracy:true,timeout:15000,maximumAge:0});
 }

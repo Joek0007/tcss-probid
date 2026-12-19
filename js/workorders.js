@@ -63,6 +63,8 @@ function _woToJob(wo) {
     assignedTo:    techs[0] || '',
     crew:          techs.map(function(n,i){ return {techName:n, role:i===0?'lead':'helper'}; }),
     gpsAnchor:     wo.gpsAnchor || null,
+    siteId:        wo.siteId || '',              // GPS step 1: the job's stored location (jobSiteAnchor reads these)
+    siteLat:       wo.siteLat, siteLng: wo.siteLng, siteRadiusFt: wo.siteRadiusFt, siteGeofence: wo.siteGeofence || '',
     priority:      wo.priority || 'Normal',
     _isWO:         true
   };
@@ -1626,6 +1628,7 @@ function openWorkOrder(id) {
   sv('wo-site-id',        wo.siteId||'');   // r341: saved job site link
   (function(){ var st=(typeof siteById==='function')?siteById(wo.siteId):null; var a=document.getElementById('wo-site-access'); if(a) a.textContent=(st&&st.accessNotes)?'🔑 '+st.accessNotes:''; })();
   if (typeof woSitesRefresh==='function') woSitesRefresh();
+  woGeoRender(wo);   // GPS step 1: this job's location
   _woBillLoad(wo);   // r436
   sv('wo-date-requested', wo.dateRequested||'');
   sv('wo-date-followup',  wo.dateFollowup||'');
@@ -1892,6 +1895,14 @@ async function saveWorkOrder() {
   // r23 defense in depth: a user without wo.edit can READ the description / resolution / site fields
   // but never change them. The UI locks these on open; this also blocks a forced or scripted save by
   // preserving the existing values. (DB-level RLS remains the hard floor for a determined attacker.)
+  // GPS step 1: the job's location from the job-site box (nothing on screen → nothing sent; the push omits absent keys)
+  (function(){
+    if (typeof geoLocRead!=='function') return;
+    var gl = geoLocRead('wo-geo', _existingWO);
+    if (gl._geoErr){ data._geoErr = gl._geoErr; return; }
+    if ('lat' in gl){ data.siteLat=gl.lat; data.siteLng=gl.lng; data.siteRadiusFt=gl.radiusFt; data.siteGeofence=gl.geofence; data.siteGeoSource=gl.geoSource; data.siteGeoAt=gl.geoAt; }
+    else ['siteLat','siteLng','siteRadiusFt','siteGeofence','siteGeoSource','siteGeoAt'].forEach(function(k){ if (_existingWO && (k in _existingWO)) data[k]=_existingWO[k]; });   // box not shown → keep what it had
+  })();
   if (!isNew && _existingWO && typeof hasPermission==='function' && !hasPermission('wo.edit')) {
     data.description         = _existingWO.description;
     data.descriptionIsHtml   = _existingWO.descriptionIsHtml;
@@ -1900,11 +1911,14 @@ async function saveWorkOrder() {
     data.siteAddr   = _existingWO.siteAddr;   data.siteCity  = _existingWO.siteCity;
     data.siteState  = _existingWO.siteState;  data.siteZip   = _existingWO.siteZip;
     data.siteId     = _existingWO.siteId;   // r341
+    ['siteLat','siteLng','siteRadiusFt','siteGeofence','siteGeoSource','siteGeoAt'].forEach(function(k){ if (k in _existingWO) data[k]=_existingWO[k]; else delete data[k]; });   // GPS step 1: only the office moves a job's location
+    delete data._geoErr;
     data.serviceType= _existingWO.serviceType; data.refNum   = _existingWO.refNum;
     data.billTo     = _existingWO.billTo || null;   // r436
   }
   // r436: the Bill To is billing information — a person who can't see it (no wo.view_financial) never changes it.
   if (!isNew && _existingWO && typeof hasPermission==='function' && !hasPermission('wo.view_financial')) data.billTo = _existingWO.billTo || null;
+  if (data._geoErr){ showToast(data._geoErr,'error'); return; }   // GPS step 1: a half-typed location never saves
 
   // r54: status defense-in-depth — a user can only save a status they're allowed to SET. A field tech
   // (mobile-only) or a no-permission user who somehow submits a disallowed status keeps the existing one.
@@ -4127,6 +4141,13 @@ async function _pushWOToCloudNow(wo) {
       reference_num: wo.refNum||null,
       site_address:  wo.siteAddr||null,
       site_id:       wo.siteId||null,   // r341
+      // GPS step 1: the job's location — omit-on-absent (a copy without these keys can't wipe them)
+      ...(('siteLat' in wo) ? { site_lat: (wo.siteLat==null||wo.siteLat==='') ? null : Number(wo.siteLat),
+                                site_lng: (wo.siteLng==null||wo.siteLng==='') ? null : Number(wo.siteLng) } : {}),
+      ...(('siteRadiusFt' in wo) ? { site_radius_ft: (wo.siteRadiusFt==null||wo.siteRadiusFt==='') ? null : parseInt(wo.siteRadiusFt,10) } : {}),
+      ...(('siteGeofence' in wo) ? { site_geofence: wo.siteGeofence || null } : {}),
+      ...(('siteGeoSource' in wo) ? { site_geo_source: wo.siteGeoSource || null } : {}),
+      ...(('siteGeoAt' in wo) ? { site_geo_at: wo.siteGeoAt || null } : {}),
       ...(('billTo' in wo) ? { bill_to: (wo.billTo && (wo.billTo.street||wo.billTo.city||wo.billTo.zip)) ? wo.billTo : null } : {}),   // r436: omit-on-absent — an old cached copy can't wipe it
       ...(wo.leadId ? { lead_id: wo.leadId } : {}),   // r384: the lead this WO was made from — omit-on-absent
       site_city:     wo.siteCity||null,
@@ -5154,6 +5175,7 @@ function confirmCreateChangeOrder(parentWoId) {
     sv('wo-site-zip',      parent.siteZip||'');
     sv('wo-site-id',       parent.siteId||'');   // r341: change order keeps the parent's saved site
     if (typeof woSitesRefresh==='function') woSitesRefresh();   // r342: build the picker for the parent's customer
+    woGeoRender(parent);   // GPS step 1: a change order is at the parent's job site
     if (parent.billTo) _woBillLoad({ billTo: parent.billTo }); else _woBillRefresh();   // r436: a change order bills like its parent
     sv('wo-labor-rate',    parent.laborRate||125);
     sv('wo-tax-rate',      parent.taxRate||0);
@@ -5884,4 +5906,16 @@ function woRenderQuoteLink(wo){
   el.innerHTML = '<span style="font-size:10px;font-weight:700;color:#455a64;text-transform:uppercase;letter-spacing:.4px">From quote</span>' +
     '<span style="font-weight:700;color:#1565c0">' + e(num) + (wo.quoteRev ? ' · Rev ' + e(wo.quoteRev) : '') +
     (wo.quoteRevId ? ' <button type="button" class="btn btn-ghost btn-sm" data-action="qrOpenRev" data-id="' + e(wo.quoteRevId) + '" style="padding:0 6px;font-size:11px">Open</button>' : '') + '</span>';
+}
+
+
+// GPS step 1 — the work order's job-site location box. The office (wo.edit) sets it; everyone else only sees it.
+function woGeoRender(wo){
+  var slot = document.getElementById('wo-geo-slot'); if (!slot || typeof geoLocBlockHTML!=='function') return;
+  wo = wo || {};
+  var v = { lat:wo.siteLat, lng:wo.siteLng, radiusFt:wo.siteRadiusFt, geofence:wo.siteGeofence, geoSource:wo.siteGeoSource, geoAt:wo.siteGeoAt };
+  if (v.lat==null && wo.siteId && typeof siteById==='function'){ var st=siteById(wo.siteId); if (st && st.lat!=null) v={ lat:st.lat, lng:st.lng, radiusFt:st.radiusFt, geofence:st.geofence, geoSource:st.geoSource, geoAt:st.geoAt }; }
+  var canEdit = (typeof hasPermission!=='function') || hasPermission('wo.edit');
+  slot.innerHTML = canEdit ? geoLocBlockHTML('wo-geo', v)
+    : '<div style="font-size:11px;color:#78909c;margin-top:6px">📍 '+geoLocStatusText(v)+'</div>';
 }

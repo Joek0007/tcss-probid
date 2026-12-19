@@ -56,6 +56,7 @@ var PAYROLL_DEFAULTS = {
   rolloverPto: false,                     // r330: unused PTO carries into the next year (off = forfeited Dec 31 — TCSS)
   minLeaveHours: 2,                       // r332: smallest vacation/PTO block a person can request (TCSS: 2 h)
   partTime: [],                           // r332: names of part-time people — they earn no vacation/PTO (TCSS: full-time only)
+  clockStart: {},                         // GPS step 4: { "<name>": 'base'|'site' } — where that person's paid time starts (Team → Edit; blank = Field Operations default)
   leaveStart: {}                          // { "<name>": { asOf:'YYYY-MM-DD', vacation:<hrs>, pto:<hrs> } } — balances copied from ADP / the spreadsheet
 };
 
@@ -81,6 +82,7 @@ function payrollCfg(){
   if (c.periodFreq!=='weekly') c.periodFreq = 'biweekly';
   if (!Array.isArray(c.vacTiers)) c.vacTiers = PAYROLL_DEFAULTS.vacTiers;
   if (!c.leaveStart || typeof c.leaveStart!=='object') c.leaveStart = {};
+  if (!c.clockStart || typeof c.clockStart!=='object' || Array.isArray(c.clockStart)) c.clockStart = {};   // GPS step 4
   c.dayHours = parseFloat(c.dayHours) || 8;
   c.ptoHoursYear = parseFloat(c.ptoHoursYear) || 0;
   c.ptoWaitDays = parseInt(c.ptoWaitDays,10) || 0;
@@ -591,6 +593,7 @@ function _mtsCollect(silent){
     minLeaveHours: (function(){ var x=parseFloat(v('mts-minleave',c.minLeaveHours)); return isNaN(x)||x<0 ? c.minLeaveHours : x; })(),
     partTime: c.partTime,
     vacTiers: c.vacTiers, leaveStart: c.leaveStart,
+    clockStart: c.clockStart,   // GPS step 4: set in Team → Edit — carried through a Time & Payroll save
     timeZone: (function(){ var z=String(v('mts-tz',c.timeZone)||'').trim(); return _mtsValidTZ(z) ? z : (_mtsValidTZ(c.timeZone) ? c.timeZone : _mtsDeviceTZ()); })()
   };
   // r453: the server's clock check skips holidays — it gets the observed dates (this year + 3) worked out here from the rules
@@ -723,6 +726,7 @@ function buildPayroll(p, cfg, today){
 function renderPayrollTab(){
   var el=document.getElementById('ts-payroll-content'); if(!el) return;
   var lockEl=document.getElementById('ts-payroll-lock-warning');
+  if (typeof geoFetchFlags==='function') geoFetchFlags();   // GPS step 3: redraws when the flagged punches arrive (throttled)
   var canView=(typeof _canViewPay==='function') ? _canViewPay() : (typeof _currentUser!=='undefined' && _currentUser && ['owner','manager'].indexOf(_currentUser.role)>=0);
   if (!canView){ el.innerHTML='<div style="color:#90a4ae;padding:20px;text-align:center">You do not have permission to view payroll.</div>'; return; }
   var pxBtn=document.getElementById('ts-payroll-export-btn');
@@ -773,6 +777,12 @@ function renderPayrollTab(){
         issues.push('<div class="py-issue py-info">🕘 '+_pyFmtDate(d.date)+' — forgot to clock out; said they left at '+_pyEsc(_ft)+' ('+_pyHrs(d.totalPaidMins)+' h). Approving the day accepts that time.</div>');
       }
     });
+    // GPS step 3: punches the server judged away from the job site / office, not yet reviewed (days approved/locked drop off)
+    if (typeof geoOpenFlags==='function'){
+      var _gf = geoOpenFlags(r.name, p.startStr, p.endStr), _go = _gf.filter(function(ev){ return ev.geo_result==='outside'; }).length;
+      if (_gf.length) issues.push('<div class="py-issue py-info">📍 '+(_go ? _go+' punch'+(_go>1?'es':'')+' outside the job site' : '')+
+        (_gf.length>_go ? (_go?' · ':'')+(_gf.length-_go)+' with a weak or missing location' : '')+' — see the ⚠ Exceptions tab.</div>');
+    }
     r.holidays.forEach(function(h){
       var e=h.elig, nm=_pyEsc(h.hol.name)+' ('+_pyFmtDate(h.hol.date)+')';
       if (e.status==='paid') issues.push('<div class="py-issue py-ok">🎉 '+nm+' — '+_pyHrs(e.mins)+' h holiday pay'+(cfg.holidayRequireAdjacent?' (present '+_pyFmtDate(e.before)+' and '+_pyFmtDate(e.after)+(cfg.holidayPtoCounts?' — worked or approved leave':'')+')':'')+'</div>');

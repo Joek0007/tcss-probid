@@ -373,8 +373,24 @@ function saveFieldSettings(){
   var reminder=document.getElementById('s-clockin-reminder');
   var lat=document.getElementById('s-office-lat');
   var lng=document.getElementById('s-office-lng');
+  // GPS step 1: Location check Off / Flag / Block + default distance (the older geofenceEnforce key follows: Block = on)
+  var gm=document.getElementById('s-geo-mode'), gr=document.getElementById('s-geo-radius');
+  var mode = gm ? (gm.value||'flag') : ((DB.settings&&DB.settings.geoMode) || ((cb&&cb.checked)?'block':'flag'));
+  var rad = gr && gr.value!=='' ? parseInt(gr.value,10) : null;
+  if (rad!=null && !(rad>=50 && rad<=5000)) { showToast('Default distance must be 50 to 5,000 ft','error'); return; }
+  // GPS step 3: location-off rule + weak-reading limit
+  var gn=document.getElementById('s-geo-noloc'), gw=document.getElementById('s-geo-weak');
+  var noloc = gn ? (gn.value==='refuse'?'refuse':'allow') : ((DB.settings&&DB.settings.geoNoLocation)||'allow');
+  var weak = gw && gw.value!=='' ? parseInt(gw.value,10) : null;
+  if (weak!=null && !(weak>=20 && weak<=2000)) { showToast('Weak reading limit must be 20 to 2,000 m','error'); return; }
+  var cst=document.getElementById('s-clock-start');   // GPS step 4: where paid time starts (company default)
   DB.settings=Object.assign({},DB.settings,{
-    geofenceEnforce:cb?cb.checked:false,
+    clockStartDefault:cst ? (cst.value==='site'?'site':'base') : ((DB.settings&&DB.settings.clockStartDefault)||'base'),
+    geoMode:mode,
+    geoRadiusFt:rad,
+    geoNoLocation:noloc,
+    geoWeakM:weak,
+    geofenceEnforce:mode==='block',
     officeAddr:addr?addr.value:'',
     clockInReminderTime:reminder?reminder.value:'',
     officeGpsLat:lat&&lat.value?parseFloat(lat.value):DB.settings.officeGpsLat||null,

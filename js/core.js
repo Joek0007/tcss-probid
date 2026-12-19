@@ -1093,6 +1093,7 @@ function loadDB() {
     if (!DB.timeOffRequests) DB.timeOffRequests = [];
     if (!DB.timeCorrections) DB.timeCorrections = [];
     if (!DB.clockRequests)   DB.clockRequests   = [];   // r453: "Forgot to clock?" requests (app_collections)
+    if (!DB.geoReviews)      DB.geoReviews      = [];   // GPS step 3: punches away from the site the office marked reviewed
     if (!DB.leaveForfeiture) DB.leaveForfeiture = [];
     if (!DB.payrollLog)      DB.payrollLog      = [];
     if (!DB.absences)        DB.absences        = [];
@@ -5036,7 +5037,9 @@ function _sdBuildBody(moduleKey) {
 
     case 'field':
       return _sdSection('📍', 'Clock-in rules', [
-        _sdToggle('Enforce geofence (block if off-site)', 'sd-fi-geofence',   s.geofenceEnforce),
+        _sdRow('Location check', _sdSelect('sd-fi-geomode', [   // GPS step 1: same key as Settings → Field Operations
+          {v:'off', l:'Off'}, {v:'flag', l:'Flag for review'}, {v:'block', l:'Block — must be at the site'},
+        ], (typeof geoCfg==='function') ? geoCfg().mode : (s.geofenceEnforce?'block':'flag'))),
         _sdToggle('Auto-detect job site arrivals',         'sd-fi-autodetect', s.autoDetectArrivals),
         _sdRow('Clock-in reminder time', _sdInput('sd-fi-reminder', s.clockInReminderTime || '', 'time')),
       ]) +
@@ -5148,12 +5151,16 @@ function _saveDrawerTeam() {
 
 function _saveDrawerField() {
   DB.settings = Object.assign({}, DB.settings, {
-    geofenceEnforce:      _sdCv('sd-fi-geofence'),
+    geoMode:              _sdGv('sd-fi-geomode') || 'flag',             // GPS step 1
+    geofenceEnforce:      (_sdGv('sd-fi-geomode') === 'block'),        // older key kept in step (Block = on)
     autoDetectArrivals:   _sdCv('sd-fi-autodetect'),
     clockInReminderTime:  _sdGv('sd-fi-reminder') || '',
     officeAddr:           _sdGv('sd-fi-addr')     || '',
   });
   saveDB(); if (typeof _pushSettingsToSupabase==='function') _pushSettingsToSupabase();
+  // GPS step 5: same follow-up as Settings → Field Operations (saveFieldSettings) — a changed reminder time / location
+  // check takes effect now, not after a reload (the two save paths behaved differently)
+  try { if (typeof startClockInReminder==='function') startClockInReminder(); if (typeof startMorningDetection==='function') startMorningDetection(); } catch(_e){}
   showToast('Time clock settings saved ✓','success'); closeSettingsDrawer();
 }
 
