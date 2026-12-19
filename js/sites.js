@@ -577,8 +577,8 @@ async function geoPickOnMap(px){
             : (isFinite(Number(s.officeGpsLat)) && isFinite(Number(s.officeGpsLng)) && s.officeGpsLat!=null && s.officeGpsLat!=='') ? [Number(s.officeGpsLat), Number(s.officeGpsLng), 10] : [35.5, -79.5, 7];
   var map = L.map('geo-map-el').setView([start[0], start[1]], start[2]);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
-  var mk = null, picked = null, msg=document.getElementById('geo-map-msg'), use=document.getElementById('geo-map-use');
-  var place = function(lat, lng){ picked = { lat: Math.round(lat*1e6)/1e6, lng: Math.round(lng*1e6)/1e6 }; if (mk) mk.setLatLng([lat,lng]); else mk = L.marker([lat,lng]).addTo(map); use.disabled=false; msg.textContent='Picked '+picked.lat+', '+picked.lng+' — click again to move it, then Use this spot.'; };
+  var mk = null, picked = null, msg=document.getElementById('geo-map-msg'), use=document.getElementById('geo-map-use'); use.style.opacity='.45';
+  var place = function(lat, lng){ picked = { lat: Math.round(lat*1e6)/1e6, lng: Math.round(lng*1e6)/1e6 }; if (mk) mk.setLatLng([lat,lng]); else mk = L.marker([lat,lng]).addTo(map); use.disabled=false; use.style.opacity='1'; msg.textContent='Picked '+picked.lat+', '+picked.lng+' — click again to move it, then Use this spot.'; };
   if (start[2] === 18) place(start[0], start[1]);
   map.on('click', function(ev){ place(ev.latlng.lat, ev.latlng.lng); });
   var find = async function(){

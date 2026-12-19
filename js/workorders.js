@@ -1910,7 +1910,10 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
     if (_existingWO && data.siteGeoSource==='address' && _boxSrc!=='manual' && ['siteAddr','siteCity','siteZip'].some(function(k){ return String(data[k]||'').trim().toLowerCase() !== String(_existingWO[k]||'').trim().toLowerCase(); })){
       data.siteLat=null; data.siteLng=null; data.siteGeoSource=null; data.siteGeoAt=null;
     }
-    else ['siteLat','siteLng','siteRadiusFt','siteGeofence','siteGeoSource','siteGeoAt'].forEach(function(k){ if (_existingWO && (k in _existingWO)) data[k]=_existingWO[k]; });   // box not shown → keep what it had
+    // r564 (found live 12/19 testing r563's map pin): this "keep what it had" was the ELSE of the address check above, so it ran
+    // on EVERY save where the address didn't change and threw away a point picked on the map, typed in, or taken at the site
+    // (since r554). It is only for when the box isn't on the screen at all.
+    if (!('lat' in gl)) ['siteLat','siteLng','siteRadiusFt','siteGeofence','siteGeoSource','siteGeoAt'].forEach(function(k){ if (_existingWO && (k in _existingWO)) data[k]=_existingWO[k]; });   // box not shown → keep what it had
   })();
   if (!isNew && _existingWO && typeof hasPermission==='function' && !hasPermission('wo.edit')) {
     data.description         = _existingWO.description;
