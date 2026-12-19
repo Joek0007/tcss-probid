@@ -23,7 +23,7 @@ ok('before the live answer, an unfinished day counts (offline)', m._dashClockSta
 m=run({DB:{team,workDays:[{date:'2026-12-13',techName:'Aron Smith',totalPaidMins:0,events:[{type:'day_start'}]}]}, fetched:Date.now()});
 ok('once the live answer is in, a day record alone is not "on the clock"', m._dashClockedInCount()==='0 / 2');
 m=run({DB:{team,workDays:[]}, live:(p)=>p.name==='Dawn Brown'?{key:'onsite'}:null, fetched:1});
-ok('office people on the clock count too; denominator = active techs', m._dashClockedInCount()==='1 / 2');
+ok('office people on the clock count too, on both sides (r556: was 1 / 2)', m._dashClockedInCount()==='1 / 3');
 ok('tile and panel use the same rule', /setT\('ds-clocked-in', _dashClockedInCount\(\)\)/.test(R) && /_fstat = function\(m\)\{ return _dashClockStatus\(m, todayDays\); \}/.test(R));
 ok('panel refresh (live fetch) also refreshes the tile', /getElementById\('ds-clocked-in'\); if \(_ci\) _ci.textContent = _dashClockedInCount\(\)/.test(R));
 ok('open WOs paged past the 1,000-row cap', /_sbSelectAll\(function\(\)\{ return _sb\.from\('work_orders'\)\.select\('\*'\)\.in\('status',_openWOIds\)\.order\('id'\); \}\)/.test(A) && !/in\('status',_openWOIds\)\.limit\(3000\)/.test(A));

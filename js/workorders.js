@@ -4136,6 +4136,12 @@ async function _pushWOToCloudNow(wo) {
   if(!_sb||!_currentUser) return null;
   try {
     if (typeof coStamp === 'function') coStamp('wo', wo);   // r373: a brand-new WO belongs to the installing company
+    // r558: the local copy carries the same "changed at" stamp the cloud row gets. Before, a status change (e.g. Print →
+    // Invoice Sent) left wo.updatedAt at its old value, so a download that had left BEFORE this push and landed AFTER it
+    // replaced the job with its older cloud copy (last-write-wins saw "equal"), and the next sweep sent that old copy back
+    // (WO-996849, staging 12/18 06:25:50 Invoice Sent → 06:26:12 Scheduled, no save in between).
+    var _woStamp = new Date().toISOString();
+    wo.updatedAt = _woStamp;
     var _woPayload = {
       id:            wo.id,
       wo_number:     wo.woNumber,
@@ -4185,7 +4191,7 @@ async function _pushWOToCloudNow(wo) {
       assigned_tech_ids:_woTechIds(wo.assignedTechs),
       created_by:    wo.createdBy||_currentUser.id,
       created_by_name:wo.createdByName||null,
-      updated_at:     new Date().toISOString(),
+      updated_at:     _woStamp,
       parent_wo_id:   wo.parentWoId||null,
       is_change_order:wo.isChangeOrder||false,
       change_order_reason: wo.changeOrderReason||null,
@@ -4213,6 +4219,12 @@ async function _pushWOToCloudNow(wo) {
     // version gate suppressed the write (benign no-op result, error===null), do NOT mark it — the
     // edit isn't in the cloud and must stay dirty so it re-pushes after the stale tab reloads.
     try { if (typeof _writesBlocked!=='function' || !_writesBlocked()) { if (typeof _officeMarkSynced==='function') _officeMarkSynced('work_orders', wo); } } catch(e){}
+    // r558: a download that landed while this push was in flight may have swapped in an OLDER copy of this job. The
+    // version just saved is the newest one: put it back, so the list shows it and nothing re-sends the old copy.
+    try {
+      var _woList = DB.workOrders || [], _woAt = _woList.findIndex(function(x){ return x && String(x.id) === String(wo.id); });
+      if (_woAt >= 0 && _woList[_woAt] !== wo && _tsMs(_woList[_woAt].updatedAt) < _tsMs(_woStamp)) { _woList[_woAt] = wo; if (typeof saveDB === 'function') saveDB(); }
+    } catch(_wr){}
     return null;
   } catch(e) { console.warn('[WO Push]',e.message); return e; }
 }

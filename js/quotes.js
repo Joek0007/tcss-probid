@@ -198,7 +198,7 @@ async function invRenderPdf(inv, opts){
     ]);
   } catch(_img){}
   try {
-    return await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', invoiceFooter:true, browserDraw:true, format:'letter',
+    return await _pdfFromDiv(div, { blocks:_PB_INV_BLOCKS, heads:'', skipInside:'', repeatHeads:true, invoiceFooter:true, browserDraw:true, format:'letter',
       mt:34, mb:72, sideMargin:48, remit:_invRemitText(inv, cr.co),
       footer: String((inv.num||'') + ((inv.billName || (inv.job && inv.job.customer)) ? ' \u00b7 ' + (inv.billName || inv.job.customer) : '')) });
   } finally { if (div.parentNode) div.parentNode.removeChild(div); }
@@ -1996,6 +1996,37 @@ function _pdfPaginate(root, pageH, opts){
   }
   return pushes;
 }
+// r557: a table that runs onto a new page repeats its column titles at the top of that page (Joe's list: invoice page 2+
+// had rows with no "Description / Qty / Rate / Amount" over them). The PDF is a picture, so the browser's own
+// thead repeat never happens: a copy of the header row is put before the first row of each new page. Adds ONE copy
+// per call and returns true, so the caller re-pages (the copy pushes the rows under it down).
+function _pdfRepeatHeads(root, pageH){
+  if (!root || !(pageH > 50)) return false;
+  var rootTop = root.getBoundingClientRect().top;
+  var tables = root.querySelectorAll('table');
+  for (var t = 0; t < tables.length; t++) {
+    var tb = tables[t], head = tb.tHead && tb.tHead.rows[0];
+    if (!head || !tb.tBodies.length) continue;
+    var hr = head.getBoundingClientRect(), hh = hr.bottom - hr.top;
+    if (!(hh > 0)) continue;
+    var lastPage = Math.floor((hr.top - rootTop) / pageH);
+    var rows = tb.tBodies[0].rows;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (row.hasAttribute('data-pb-spacer') && !row.hasAttribute('data-pb-rephead')) continue;
+      var r = row.getBoundingClientRect(); if (!(r.bottom - r.top > 0)) continue;
+      var pg = Math.floor((r.top - rootTop + 0.5) / pageH);
+      if (pg <= lastPage) continue;
+      lastPage = pg;
+      if (row.hasAttribute('data-pb-rephead')) continue;          // this page already has its titles
+      var cp = head.cloneNode(true);
+      cp.setAttribute('data-pb-spacer', '1'); cp.setAttribute('data-pb-rephead', '1');
+      row.parentNode.insertBefore(cp, row);
+      return true;
+    }
+  }
+  return false;
+}
 // r450: ONE way to turn a rendered page into a PDF picture — proposals, invoices and managed-services invoices.
 // Blocks never cut by a page line (_pdfPaginate), top/bottom margins, a footer "<label> · Page X of Y".
 // Measures in the browser's own units (Text Size zoom — rule 121). The caller removes the element afterwards.
@@ -2033,7 +2064,11 @@ async function _pdfFromDiv(el, opts){
   try {
   var rw = el.getBoundingClientRect().width || 609;
   var pageDom = (pageH - mt - mb) * rw / pageW;
-  try { _pdfPaginate(el, pageDom, opts); } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
+  try {
+    _pdfPaginate(el, pageDom, opts);
+    // r557: column titles repeated on each new page (opt-in: invoices). Each copy can push rows down → page again.
+    if (opts.repeatHeads) { for (var _rh = 0; _rh < 60 && _pdfRepeatHeads(el, pageDom); _rh++) _pdfPaginate(el, pageDom, opts); }
+  } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
   var rh = el.getBoundingClientRect().height;
   // r518: html2canvas copies the WHOLE page before drawing (live 12/17: ~16,000 app elements, 8.2 s vs 0.5 s) - skip the
   // app's own top-level blocks; only the PDF element (and the page's styles) are needed.
@@ -3707,7 +3742,7 @@ async function sendQuoteConfirmed(){
     document.body.appendChild(div);
     // r448/r450: pages with margins + a footer, and no block cut by a page line (same rules as Print)
     var pdf;
-    try { pdf = await _pdfFromDiv(div, { footer: String((q.num||'') + (q.cn ? ' · ' + q.cn : '')) }); }
+    try { pdf = await _pdfFromDiv(div, { repeatHeads:true, footer: String((q.num||'') + (q.cn ? ' · ' + q.cn : '')) }); }
     finally { if (div.parentNode) div.parentNode.removeChild(div); }
     var pdfBlob = pdf.output('blob');
     var pdfName = _proposalFileBase(q) + '.pdf';   // r312: same name as Print/Save (was "<co>-Q-####.pdf")

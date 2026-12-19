@@ -61,7 +61,7 @@ ok('Print runs the check first and stops on "Go back"', /if \(!\(await _quoteChe
 ok('Send runs the check first (fireEmailQuote is async)', /async function fireEmailQuote\(q\) \{\s*if \(!q\) return;\s*if \(!\(await _quoteCheckBeforeOut\(q, 'send'\)\)\) return;/.test(qsrc));
 ok('the check can never block (errors → continue)', /catch\(e\) \{ return true; \}   \/\/ the check must never stop a send/.test(qsrc));
 ok('Print gets a page footer with Page X of Y', /@bottom-center\{content:"' \+ _foot/.test(qsrc) && /counter\(pages\)/.test(qsrc));
-ok('emailed PDF: blocks pushed off page lines before the picture', /_pdfPaginate\(el, pageDom, opts\)/.test(qsrc) && /pdf = await _pdfFromDiv\(div, \{ footer:/.test(qsrc));
+ok('emailed PDF: blocks pushed off page lines before the picture', /_pdfPaginate\(el, pageDom, opts\)/.test(qsrc) && /pdf = await _pdfFromDiv\(div, \{ (repeatHeads:true, )?footer:/.test(qsrc));
 ok('emailed PDF: page margins + footer per page', /pdf\.text\(\(foot \? foot \+ ' · ' : ''\) \+ 'Page '/.test(qsrc));
 ok('print CSS: heading keeps with next, blocks never split, box edges on each page',
    /break-after:avoid;page-break-after:avoid/.test(qsrc) && /\.pb-keep,\.scope-box li/.test(qsrc) && /box-decoration-break:clone/.test(qsrc) && /orphans:3;widows:3/.test(qsrc));

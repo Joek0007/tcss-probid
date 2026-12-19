@@ -1037,7 +1037,7 @@ async function _ldSheetPdf(d){
   if (typeof _pdfFromDiv !== 'function') { _ldcToast('The PDF maker is not available — reload ProBid and try again.', 'error'); return null; }
   var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff';
   host.innerHTML = _ldSheetHTML(d.l, d.acts); document.body.appendChild(host);
-  try { return await _pdfFromDiv(host.firstChild, { footer: _ldSheetName(d.l), blocks: 'tr,[data-pb-keep]' }); } finally { host.remove(); }
+  try { return await _pdfFromDiv(host.firstChild, { repeatHeads:true, footer: _ldSheetName(d.l), blocks: 'tr,[data-pb-keep]' }); } finally { host.remove(); }
 }
 async function ldSheetPdf(id){
   var d = await _ldSheetData(id); if (!d) return;

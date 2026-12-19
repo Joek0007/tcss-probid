@@ -1634,9 +1634,13 @@ function _dashClockedInCount(){
   var today = getTodayISO();
   var todayDays = (DB.workDays||[]).filter(function(d){ return d.date===today; });
   var team = (DB.team||[]).filter(function(m){ return m.active!==false; });
-  var techs = team.filter(function(m){ return m.role==='helper_tech'||m.role==='lead_tech'; }).length;
-  var on = team.filter(function(m){ return _dashClockStatus(m, todayDays)!=='out'; }).length;
-  return on + ' / ' + techs;
+  // r556: both sides count the same people. Office staff clock in too (prod: back office, manager, owner punch),
+  // so an office person who is on the clock is added to BOTH numbers — never "3 / 2".
+  var _isTech = function(m){ return m.role==='helper_tech'||m.role==='lead_tech'; };
+  var techs = team.filter(_isTech).length;
+  var onTech = 0, onOther = 0;
+  team.forEach(function(m){ if (_dashClockStatus(m, todayDays)!=='out') { if (_isTech(m)) onTech++; else onOther++; } });
+  return (onTech + onOther) + ' / ' + (techs + onOther);
 }
 function _renderDashFieldActivity(){
   var fieldEl = document.getElementById('dash-field-activity');
@@ -1913,7 +1917,9 @@ function renderDash() {
     if (w.deleted) return false;
     return (typeof _getWOStatusDef==='function') ? !!_getWOStatusDef(w.status).open : true;
   });
-  var urgentWO = workOrders.filter(function(w){ return !w.deleted&&w.status==='urgent'; }).length;
+  // r556: urgent is the WO's priority (the Work Orders list's red dot), counted only among the open WOs above.
+  // The old test looked for a status named "urgent", which no status is, so the badge never showed.
+  var urgentWO = openWOs.filter(function(w){ return String(w.priority||'').toLowerCase()==='urgent'; }).length;
   var woTile = document.getElementById('ds-wo-tile');
   if (woTile) {
     woTile.innerHTML =

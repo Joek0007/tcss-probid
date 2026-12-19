@@ -484,7 +484,7 @@ async function _sendMSInvoice(inv, opts){
     document.body.appendChild(div);
     // r450: the shared PDF builder (quotes.js) — no row / total / box cut by a page line, margins, page footer
     var pdf;
-    try { pdf=await _pdfFromDiv(div,{ blocks:'tr,[data-pb-keep]', heads:'', skipInside:'', footer:String((inv.num||'')+(inv.clientName?' · '+inv.clientName:'')) }); }
+    try { pdf=await _pdfFromDiv(div,{ blocks:'tr,[data-pb-keep]', heads:'', repeatHeads:true, skipInside:'', footer:String((inv.num||'')+(inv.clientName?' · '+inv.clientName:'')) }); }
     finally { if(div.parentNode) div.parentNode.removeChild(div); }
     var pdfBlob=pdf.output('blob');
     var emailHTML=_rcEmailCoverHTML(inv, opts.sandboxFor||null);
