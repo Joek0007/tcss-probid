@@ -42,7 +42,7 @@ function grab(src, name){ const i = src.indexOf('function ' + name); const a = s
   // 4) the clock queue never drops a held-back or failed punch
   ok(/suppressed[\s\S]{0,120}return false/.test(grab(F, '_clockApplyOp')), 'a held-back punch is kept in the queue, not counted as sent');
   ok(/window\._netDown = true/.test(grab(F, '_clockApplyOp')) && /_netIsDown\(\)/.test(grab(F, '_updateConnPill')), 'a failed send makes the pill say Offline');
-  ok(/setInterval\(function\(\)\{ try \{ if \(_clockPending\(\) > 0\) _clockFlush\(\);/.test(F), 'queued punches retried every 30 s');
+  ok(/setInterval\(function\(\)\{ try \{\s*if \(_clockPending\(\) > 0\) _clockFlush\(\);/.test(F), 'queued punches retried every 30 s');   // r548: the loop also retries day records
   const W = grab(F, '_weakSignalUpdate');
   ok(/No need to tap again, close the app or use airplane mode/.test(W), 'weak signal: plain message tells the person their punch is saved and not to retry');
   ok(/__pbSessionFromDevice === true/.test(W) && /if \(!show\)\{ if \(el\) el\.remove\(\)/.test(W), 'message shows while sends fail or the app runs from the phone, and goes away by itself');

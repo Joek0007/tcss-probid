@@ -377,7 +377,16 @@ if (typeof window !== 'undefined'){
   setInterval(function(){ try { _refreshClockView(); } catch(e){} }, 20000); // light cross-device clock resync while the page is open
   setTimeout(function(){ try { _updateConnPill(); _clockFlush(); } catch(e){} }, 3500);
   // r513: on a weak signal the phone never fires "online" — keep trying queued punches every 30 s
-  setInterval(function(){ try { if (_clockPending() > 0) _clockFlush(); } catch(e){} }, 30000);
+  setInterval(function(){ try {
+    if (_clockPending() > 0) _clockFlush();
+    else {
+      if (typeof _wdRetryFlush==='function') _wdRetryFlush();   // r548: day records that failed without signal
+      // r548: nothing of ours waiting to send — "Offline" no longer describes anything (the queue can be sent by another
+      // window of the same app on this computer, which left this window on Offline forever: the r516 "cause not pinned")
+      if (window._netDown === true && !Object.keys((typeof _wdRetrySet==='function') ? _wdRetrySet() : {}).length){ window._netDown = false; _updateConnPill(); }
+    }
+    if (typeof _geoReqAlertFollow==='function') _geoReqAlertFollow();   // r548
+  } catch(e){} }, 30000);
 }
 
 // Record a clock event. Offline → it queues and syncs later (never silently dropped).
@@ -3051,9 +3060,29 @@ async function _pushWorkDayToCloud(wd) {
     var row = (typeof _workDayToRow === 'function') ? _workDayToRow(wd) : null;
     if (!row) return;
     var r = await _wdUpsertSafe(row);
-    if (r && r.error) console.warn('[WorkDay push]', r.error.message);
-  } catch(e) { console.warn('[WorkDay push]', e.message||e); }
+    if (r && r.error) {
+      console.warn('[WorkDay push]', r.error.message);
+      // r548 (Story 7): a day record that couldn't be sent for lack of signal used to wait until the app was opened
+      // again (only the start-up flush re-sent it) — the punches arrived but payroll's day did not. Keep it for the
+      // 30-second retry. A refusal by the database (permission / sealed day) is not retried here.
+      if (/fetch|network|timed out|Load failed/i.test(String(r.error.message||''))) { _wdRetrySet()[wd.id]=1; window._netDown = true; }
+    } else { delete _wdRetrySet()[wd.id]; }
+  } catch(e) { console.warn('[WorkDay push]', e.message||e); _wdRetrySet()[wd.id]=1; }
   finally { if (typeof _lwEnd==='function') _lwEnd('app_work_days', wd.id); }
+}
+function _wdRetrySet(){ if (!window._wdRetry) window._wdRetry = {}; return window._wdRetry; }
+// r548: re-send day records that failed for lack of signal (this device's own copies, newest data)
+async function _wdRetryFlush(){
+  var ids = Object.keys(_wdRetrySet()); if (!ids.length || !_sb || window._wdRetrying) return;
+  window._wdRetrying = true;
+  try {
+    for (var i=0;i<ids.length;i++){
+      var wd = (DB.workDays||[]).find(function(d){ return d && d.id===ids[i]; });
+      if (!wd){ delete _wdRetrySet()[ids[i]]; continue; }
+      await _pushWorkDayToCloud(wd);
+      if (_wdRetrySet()[ids[i]]) break;   // still no signal — try again next round
+    }
+  } finally { window._wdRetrying = false; }
 }
 
 // r340: send this person's own day records (last 60 days) that exist on this device but not in the cloud.
@@ -4583,6 +4612,16 @@ async function geoAskOffice(){
   try{ if (typeof updateClockUI==='function') updateClockUI(); }catch(e){}
 }
 // the person taps "Record it" after the office approved — runs the same clock button, which finds the approval
+// r548 (Story 7): the "📨 Sent to the office…" note stayed on screen after the office said no. Follow the person's newest
+// "Ask the office" request: denied → say so with the reason; approved → remind them to tap the same button again.
+function _geoReqAlertFollow(){
+  var el=document.getElementById('geo-alert'); if (!el || el.style.display==='none' || !/^📨/.test(el.textContent||'')) return;
+  var mine=(DB.clockRequests||[]).filter(function(r){ return r && r.kind==='geo' && typeof _crMine==='function' && _crMine(r); })
+    .sort(function(a,b){ return String(b.createdAt||'').localeCompare(String(a.createdAt||'')); })[0];
+  if (!mine) return;
+  if (mine.status==='denied') showGeoAlert('❌ The office said no'+(mine.denyReason ? ': “'+_crEsc(mine.denyReason)+'”' : '')+'. Move closer and try again, or call the office.');
+  else if (mine.status==='approved' && !mine.usedAt) showGeoAlert('✅ The office approved it — tap the <b>same button again</b> to record it ('+_crEsc(_tcFmt12?_tcFmt12(mine.start):mine.start)+').');
+}
 function geoReqRecord(id){
   var r=(DB.clockRequests||[]).find(function(x){ return x.id===id; });
   if (!_geoReqUsable(r)){ showToast('That approval was already used or has expired — ask again','warning'); return; }
