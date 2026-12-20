@@ -11,3 +11,7 @@ assert.ok(/win-max-btn/.test(W) && /addEventListener\('dblclick'/.test(W), 'maxi
 assert.ok(/querySelectorAll\('\[data-win-css\]'\), reset\)/.test(W), 'closing resets position/size');
 assert.ok(/id="windows-css"/.test(H) && /\.modal-overlay\.win-moved-ov\{background:rgba\(0,0,0,\.12\)!important\}/.test(H) && /\.modal-overlay \.win-max\{position:fixed!important/.test(H), 'styles');
 console.log('r590: movable windows ok');
+// r591: a window whose overlay has its own onclick (site editor) still drags; ▢ sits by the ✕
+assert.ok((W.match(/var sk = e\.target\.closest\(SKIP\); if \(sk && sk !== head && head\.contains\(sk\)\) return;/g)||[]).length===2, 'skip only title-bar controls');
+assert.ok(/\.win-max-btn\{margin-left:auto;margin-right:4px\}/.test(H), 'max button next to close');
+console.log('r591: drag inside onclick overlays ok');

@@ -45,7 +45,7 @@
   document.addEventListener('mousedown', function(e){
     if (e.button !== 0 || small()) return;
     var head = e.target.closest && e.target.closest(HEAD); if (!head) return;
-    if (e.target.closest(SKIP) && e.target.closest(SKIP) !== head) return;
+    var sk = e.target.closest(SKIP); if (sk && sk !== head && head.contains(sk)) return;   // a button/field in the title bar (r591: not the overlay's own onclick)
     var box = boxOf(head); if (!box || box.classList.contains('win-max')) return;
     drag = { box: box, x: e.clientX, y: e.clientY, moved: false, left: 0, top: 0 };
   }, true);
@@ -91,7 +91,7 @@
   document.addEventListener('dblclick', function(e){
     if (small()) return;
     var head = e.target.closest && e.target.closest(HEAD); if (!head) return;
-    if (e.target.closest(SKIP) && e.target.closest(SKIP) !== head) return;
+    var sk = e.target.closest(SKIP); if (sk && sk !== head && head.contains(sk)) return;   // a button/field in the title bar (r591: not the overlay's own onclick)
     toggleMax(boxOf(head));
   }, true);
   function isClose(b){
