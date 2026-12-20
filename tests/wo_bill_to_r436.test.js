@@ -28,7 +28,7 @@ function ok(n, c, x){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++
 
   // the form — real DOM, real functions
   const browser = await chromium.launch(); const page = await browser.newPage();
-  const box = cut(html, '<!-- r436: Bill To for THIS job', '<!-- Divider before work fields -->');
+  const box = cut(html, '<!-- r436: Bill To for THIS job', '</div><!-- /Job site card -->');
   await page.setContent('<!doctype html><body><input id="wo-customer-id" value="c2">' + box + '</body>');
   await page.addScriptTag({ content: 'var DB=' + JSON.stringify(DB) + ';' + rules + cut(wo, '// r436 — Bill To for ONE work order.', 'function openNewWorkOrder() {') });
   const r = await page.evaluate(() => {

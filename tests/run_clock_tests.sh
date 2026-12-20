@@ -267,3 +267,4 @@ node tests/geo_site_check_checkbox_r572.test.js
 node tests/unsaved_guard_r573.test.js
 node tests/auto_site_from_pin_r574.test.js
 node tests/new_wo_fresh_geo_box_r575.test.js
+node tests/wo_cards_r576.test.js
