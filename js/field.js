@@ -1525,11 +1525,20 @@ function _clockJobCardsHtml(jobs, onPick, selectedId, boxId){
     return '<button type="button" class="clock-jobcard" data-hay="'+escHtml(hay)+'"'+(extra?' data-more="1"':'')+' onclick="'+onPick+'(\''+escHtml(j.id)+'\')" '+
       'style="'+(extra?'display:none;':'')+'text-align:left;width:100%;min-height:56px;padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;'+
       (on?'border:2px solid #1565c0;background:#e3f2fd;':'border:2px solid #cfd8dc;background:#fff;')+'">'+
-      '<div style="font-size:14px;font-weight:800;color:#0d1b2a">'+escHtml(_fieldJobLabel(j))+'</div>'+
-      '<div style="font-size:12px;color:#455a64">'+escHtml([j.customer, j.address].filter(Boolean).join(' · '))+'</div>'+
+      // r601 (Joe 12/20): a long work order (e.g. a site walk with a big write-up) made one card fill the screen — the
+      // title shows 2 lines and the customer/address 1 line; "more" opens the whole text without picking the job.
+      '<div class="cj-title" style="font-size:14px;font-weight:800;color:#0d1b2a">'+escHtml(_fieldJobLabel(j))+'</div>'+
+      '<div class="cj-sub" style="font-size:12px;color:#455a64">'+escHtml([j.customer, j.address].filter(Boolean).join(' · '))+'</div>'+
+      ((_fieldJobLabel(j).length + String([j.customer, j.address].filter(Boolean).join(' · ')).length) > 90
+        ? '<span class="cj-more" role="button" tabindex="0" onclick="event.stopPropagation();_clockCardMore(this)" style="font-size:12px;font-weight:700;color:#1565c0;text-decoration:underline">more</span>' : '')+
       (when?'<div style="font-size:11px;font-weight:700;color:#1565c0;margin-top:2px">'+escHtml(when)+'</div>':'')+
     '</button>';
   }).join('')+'</div>'+more;
+}
+function _clockCardMore(el){
+  var card = el && el.closest ? el.closest('.clock-jobcard') : null; if (!card) return;
+  var open = card.classList.toggle('cj-open');
+  el.textContent = open ? 'less' : 'more';
 }
 function _clockFilterCards(q, boxId){
   q=(q||'').toLowerCase().trim(); var box=document.getElementById(boxId); if(!box) return;

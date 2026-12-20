@@ -55,6 +55,6 @@ ok(/🕘 \{number\} — clock request to approve/.test(N) && !/forgot to clock �
 
 // 8) build bumped
 ok(/var SHELL_VERSION = 'r[5-9]\d\d'/.test(SW) && /APP_BUILD = 'v9 · r[5-9]\d\d'/.test(H), 'build number set');
-['attention','sites','field','notifrules'].forEach(f => ok(new RegExp('js/' + f + '\\.js\\?v=r5\\d\\d"').test(H), f + '.js cache token bumped'));
+['attention','sites','field','notifrules'].forEach(f => ok(new RegExp('js/' + f + '\\.js\\?v=r[5-9]\\d\\d"').test(H), f + '.js cache token bumped'));
 
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
