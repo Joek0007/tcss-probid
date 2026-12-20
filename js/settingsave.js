@@ -133,9 +133,9 @@ function _sgAsk(labels){
       '<div class="modal-overlay open" id="' + id + '" style="z-index:100000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:460px">' +
       '<div class="modal-head"><h3>Unsaved settings</h3><button class="btn-icon" data-ac="stay" aria-label="Close">&#x2715;</button></div>' +
       '<div class="modal-body"><div style="font-size:14px;color:#334155;line-height:1.5">You changed settings that are not saved yet: <b>' + esc(labels.join(', ')) + '</b>. Save them now?</div>' +
-      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px">' +
-      '<button class="btn btn-outline" data-ac="stay">Keep editing</button><button class="btn btn-outline" data-ac="discard">Discard changes</button>' +
-      '<button class="btn btn-primary" data-ac="save">💾 Save</button></div></div></div></div>');
+      '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:22px">' +   // r592: two choices + a small leave link
+      '<button class="unsaved-discard-link" data-ac="discard" style="margin-right:auto">Leave without saving</button><button class="btn btn-outline" data-ac="stay">Stay on Settings</button>' +
+      '<button class="btn btn-primary" data-ac="save">Save and Close</button></div></div></div></div>');
     var el = document.getElementById(id);
     var done = function(v){ document.removeEventListener('keydown', key, true); if (el) el.remove(); resolve(v); };
     var key = function(e){ if (e.key === 'Escape') { e.stopPropagation(); done('stay'); } };

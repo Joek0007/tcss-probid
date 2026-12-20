@@ -20,7 +20,7 @@ ok('Save Settings also saves the Leads tab when it changed (r401: through saveAl
 ok('ldcSaveSettings reports success/failure (true/false)', /return true;\s*\}$/.test(fn(leads, 'ldcSaveSettings')) && !/return; \}/.test(fn(leads, 'ldcSaveSettings')));
 ok('leaving the Leads tab asks first (r401: the shared guard, which includes Leads)', /ldcLeaveGuard\(function\(\)\{ switchMsTab\(tab\); \}\)/.test(fn(disp, 'switchMsTab')) || (/settingsLeaveGuard\(function\(\)\{ switchMsTab\(tab\); \}/.test(fn(disp, 'switchMsTab')) && /_ldcDirty\(\)\) out\.push\(\{ key:'leads'/.test(sgs)));
 ok('switching company on the Leads tab asks first', /ldcLeaveGuard\(function\(\)\{ ldcPickCo\(co\); \}\)/.test(fn(leads, 'ldcPickCo')));
-ok('the question has Save / Discard / Keep editing, and ✕ / Esc = keep editing', /data-ac="stay">Keep editing/.test(leads) && /data-ac="discard">Discard changes/.test(leads) && /aria-label="Close">&#x2715;<\/button>/.test(leads) && /'Escape'\) \{ e\.stopPropagation\(\); done\('stay'\)/.test(leads));
+ok('the question has Save / Discard / Keep editing, and ✕ / Esc = keep editing', /data-ac="stay">Stay on Leads settings/.test(leads) && /data-ac="discard"[^>]*>Leave without saving/.test(leads) && /data-ac="save">Save and Close/.test(leads) && /aria-label="Close">&#x2715;<\/button>/.test(leads) && /'Escape'\) \{ e\.stopPropagation\(\); done\('stay'\)/.test(leads));
 ok('a refused save keeps them on the tab', /if \(choice === 'save' && !\(await ldcSaveSettings\(\)\)\) return;/.test(leads));
 ok('every redraw keeps unsaved choices', /_LDC_SETTING_IDS\.forEach/.test(fn(leads, '_ldcRedraw')) && /_ldcRedraw\(\)/.test(fn(leads, 'ldcToggleRetired')));
 // the dirty check reads every field Save reads

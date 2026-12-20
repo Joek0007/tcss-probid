@@ -7,7 +7,7 @@
 // MAP: claude/MAP-r590-movable-windows-2026-12-19.md. Loaded BEFORE unsaved.js so its background-click path never fires.
 (function(){
   if (window._winInstalled) return; window._winInstalled = true;
-  var HEAD = '.modal-head, .modal-header';
+  var HEAD = '.modal-head, .modal-header, [data-win-head]';   // r592: [data-win-head] for windows with their own title row (lead window)
   var BOX = '.modal-box, .modal';
   var SKIP = 'button, input, select, textarea, a, label, [contenteditable="true"], .btn, [onclick]';
   function small(){ return (window.innerWidth || 1000) < 700; }

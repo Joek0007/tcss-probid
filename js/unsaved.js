@@ -103,11 +103,11 @@
       ov.style.cssText = 'position:fixed;inset:0;z-index:100080;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:12px';
       ov.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)">'+
         '<div style="font-size:16px;font-weight:700;color:#263238;margin-bottom:8px">You have unsaved changes</div>'+
-        '<div style="font-size:14px;color:#455a64;margin-bottom:14px">Save them first, or leave without saving?</div>'+
-        '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">'+
-          '<button type="button" class="btn btn-outline btn-sm" data-u="stay">Keep editing</button>'+
-          '<button type="button" class="btn btn-sm" data-u="leave" style="background:#c62828;color:#fff;border:none">Leave without saving</button>'+
-          '<button type="button" class="btn btn-primary btn-sm" data-u="save">Save</button>'+
+        '<div style="font-size:14px;color:#455a64;margin-bottom:14px">Save them before you close this window?</div>'+
+        '<div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap">'+   // r592: two choices + a small leave link
+          '<button type="button" class="unsaved-discard-link" data-u="leave" style="margin-right:auto">Close without saving</button>'+
+          '<button type="button" class="btn btn-outline btn-sm" data-u="stay">Stay</button>'+
+          '<button type="button" class="btn btn-primary btn-sm" data-u="save">Save and Close</button>'+
         '</div></div>';
       document.body.appendChild(ov);
       function done(v){ document.removeEventListener('keydown', onKey, true); ov.remove(); resolve(v); }

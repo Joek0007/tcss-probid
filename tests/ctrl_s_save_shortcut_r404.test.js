@@ -20,7 +20,7 @@ files.forEach(f => {
   }
 });
 const NEVER = ['saveCustomerAndAnother','saveContactAndAnother','saveAndInviteTeamMember','duplicateContract','saveAsTemplate','saveAsCompanyDefault',
-  'woNavWarnSave','qqSaveSiteFromQuote','woSaveSiteFromWO','saveAndPrintInvoice','printQuote','AppLock.savePinSetup','saveRFQAward','saveCheckoutModal',
+  'woNavWarnSave','qqNavWarnSave','qqSaveSiteFromQuote','woSaveSiteFromWO','saveAndPrintInvoice','printQuote','AppLock.savePinSetup','saveRFQAward','saveCheckoutModal',
   'saveFieldLogEntry','_pdSavePay','savePaymentRecord','submitTimeOffRequest','emailInvoiceDirect','createWOInvoice','saveQuoteSortDefault','saveWTRooms',
   'closeModal'];   // the count sheet's "Save &amp; Close" only closes — each count saves as it is typed
 const badWords = /send|e-?mail|invite|print|another|as new|company default|leave|as a site|pdf|award|check out|submit|record payment/i;

@@ -26,7 +26,7 @@ ok('the main group tracks exactly the boxes the main save reads (' + mainIds.len
 ok('saveSettings() = the one combined save', /function saveSettings\(\)\{ return \(typeof saveAllSettings === 'function'\) \? saveAllSettings\(\) : _saveMainSettings\(\); \}/.test(wt));
 ok('script loaded', /<script src="js\/settingsave\.js\?v=r\d+"><\/script>/.test(html));
 ok('leaving a tab or the Settings page asks first', /settingsLeaveGuard\(function\(\)\{ switchMsTab\(tab\); \}, _sgActiveTab\(\)\)/.test(disp) && /settingsLeaveGuard\(function\(\)\{ goPage\(id, true\); \}\)/.test(core));
-ok('the question has Save / Discard / Keep editing; ✕ and Esc = keep editing', /data-ac="stay">Keep editing/.test(sg) && /data-ac="discard">Discard changes/.test(sg) && /aria-label="Close">&#x2715;/.test(sg) && /'Escape'\) \{ e\.stopPropagation\(\); done\('stay'\)/.test(sg));
+ok('the question has Save / Discard / Keep editing; ✕ and Esc = keep editing', /data-ac="stay">Stay on Settings/.test(sg) && /data-ac="discard"[^>]*>Leave without saving/.test(sg) && /data-ac="save">Save and Close/.test(sg) && /aria-label="Close">&#x2715;/.test(sg) && /'Escape'\) \{ e\.stopPropagation\(\); done\('stay'\)/.test(sg));
 ok('the clause library reset (saves itself after asking) does not mark it changed', /resetTermsAdmin/.test(sg));
 
 

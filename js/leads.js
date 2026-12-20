@@ -214,9 +214,9 @@ function _ldcAskUnsaved(){
       '<div class="modal-overlay open" id="' + id + '" style="z-index:100000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:460px">' +
       '<div class="modal-head"><h3>Unsaved Leads settings</h3><button class="btn-icon" data-ac="stay" aria-label="Close">&#x2715;</button></div>' +
       '<div class="modal-body"><div style="font-size:14px;color:#334155;line-height:1.5">You changed Leads settings that are not saved yet. Save them now?</div>' +
-      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px">' +
-      '<button class="btn btn-outline" data-ac="stay">Keep editing</button><button class="btn btn-outline" data-ac="discard">Discard changes</button>' +
-      '<button class="btn btn-primary" data-ac="save">💾 Save</button></div></div></div></div>');
+      '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:22px">' +   // r592: two choices + a small leave link
+      '<button class="unsaved-discard-link" data-ac="discard" style="margin-right:auto">Leave without saving</button><button class="btn btn-outline" data-ac="stay">Stay on Leads settings</button>' +
+      '<button class="btn btn-primary" data-ac="save">Save and Close</button></div></div></div></div>');
     var el = document.getElementById(id);
     var done = function(v){ document.removeEventListener('keydown', esc, true); if (el) el.remove(); resolve(v); };
     var esc = function(e){ if (e.key === 'Escape') { e.stopPropagation(); done('stay'); } };
@@ -781,7 +781,7 @@ function ldOpen(id, stageId){
     : '<div style="font-size:13px;color:#64748b;background:#f6f8fb;border-radius:12px;padding:14px">Calls, emails, meetings and notes can be logged once the lead is saved. Stage changes and hand-overs are recorded automatically.</div>';
   var html = '<div class="modal-overlay open" id="modal-ld" style="z-index:12000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:1080px">' +
     '<div style="padding:16px 20px 12px;border-bottom:1px solid #e2e8f0">' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+      '<div data-win-head="1" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +   // r592: title bar for moving / ▢ (js/windows.js)
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">' +
           '<h3 style="margin:0;font-size:22px;color:#1f2933">' + (l ? _ldcEsc(l.title || l.company_name || 'Lead') : 'New lead') + '</h3>' +
           (asgName ? '<span style="display:inline-flex;align-items:center;gap:7px;background:#eef2f7;border:1px solid #d5dde8;padding:4px 11px 4px 5px;border-radius:999px;font-size:13px;color:#334155"><span aria-hidden="true" style="width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(asgName)) + '</span>Assigned to <b>' + _ldcEsc(asgName) + '</b></span>' : '') +

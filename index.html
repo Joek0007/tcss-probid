@@ -7221,36 +7221,44 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
   </div>
 </div>
 <div id="modal-qq-nav-warn" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;align-items:center;justify-content:center">
-  <div style="background:#fff;border-radius:12px;padding:28px 32px;max-width:420px;width:90%;box-shadow:0 8px 40px rgba(0,0,0,.2)">
+  <!-- r592 (Joe 12/19): the old box said "You have an unsaved quote" and then "your work has been auto-saved" — both at once.
+       Now: one plain question, two choices (Stay / Save and Close); leaving without saving is a small link. -->
+  <div style="background:#fff;border-radius:12px;padding:28px 32px;max-width:500px;width:92%;box-shadow:0 8px 40px rgba(0,0,0,.2)">
     <div style="font-size:22px;margin-bottom:8px">⚠️</div>
-    <div style="font-size:16px;font-weight:700;color:#1f3b57;margin-bottom:8px">You have an unsaved quote</div>
-    <div id="modal-qq-nav-msg" style="font-size:13px;color:#546e7a;margin-bottom:20px;line-height:1.6">Your work has been saved as a draft. You can resume it any time from the Quotes page.</div>
-    <div style="display:flex;gap:10px;justify-content:flex-end">
+    <div style="font-size:16px;font-weight:700;color:#1f3b57;margin-bottom:8px">Unsaved quote changes</div>
+    <div id="modal-qq-nav-msg" style="font-size:13px;color:#546e7a;margin-bottom:20px;line-height:1.6">Save your changes before you leave this quote?</div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap">
+      <button onclick="qqNavWarnLeave()" class="unsaved-discard-link" style="margin-right:auto">Leave without saving</button>
       <button onclick="qqNavWarnStay()" class="btn btn-outline" style="font-size:13px">Stay on Quote</button>
-      <button onclick="qqNavWarnLeave()" class="btn btn-primary" style="font-size:13px">Leave anyway</button>
+      <button onclick="qqNavWarnSave()" class="btn btn-primary" style="font-size:13px">Save and Close</button>
     </div>
   </div>
 </div>
 
 <!-- Work Order unsaved-changes navigation warning (mirrors the quote warning) -->
 <div id="modal-wo-nav-warn" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;align-items:center;justify-content:center">
-  <div style="background:#fff;border-radius:12px;padding:28px 32px;max-width:460px;width:90%;box-shadow:0 8px 40px rgba(0,0,0,.2)">
+  <div style="background:#fff;border-radius:12px;padding:28px 32px;max-width:520px;width:92%;box-shadow:0 8px 40px rgba(0,0,0,.2)">
     <div style="font-size:22px;margin-bottom:8px">⚠️</div>
     <div style="font-size:16px;font-weight:700;color:#1f3b57;margin-bottom:8px">Unsaved work order changes</div>
-    <div style="font-size:13px;color:#546e7a;margin-bottom:20px;line-height:1.6">You have unsaved changes on this work order. Save them before leaving, or discard them?</div>
-    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap">
-      <button onclick="woNavWarnStay()" class="btn btn-outline" style="font-size:13px">Stay</button>
-      <button onclick="woNavWarnDiscard()" class="btn btn-outline" style="font-size:13px;color:#c62828;border-color:#c62828">Discard &amp; Leave</button>
-      <button onclick="woNavWarnSave()" class="btn btn-primary" style="font-size:13px">Save &amp; Leave</button>
+    <div style="font-size:13px;color:#546e7a;margin-bottom:20px;line-height:1.6">Save your changes before you leave this work order?</div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap">
+      <button onclick="woNavWarnDiscard()" class="unsaved-discard-link" style="margin-right:auto">Leave without saving</button>
+      <button onclick="woNavWarnStay()" class="btn btn-outline" style="font-size:13px">Stay on Work Order</button>
+      <button onclick="woNavWarnSave()" class="btn btn-primary" style="font-size:13px">Save and Close</button>
     </div>
   </div>
 </div>
 
 
 
+<style id="unsaved-choices-css">
+/* r592: "leave without saving" is a small grey link, not a third big button (Joe: two choices — Stay / Save and Close) */
+.unsaved-discard-link{background:none;border:0;padding:4px 2px;color:#78909c;font-size:12px;text-decoration:underline;cursor:pointer}
+.unsaved-discard-link:hover{color:#c62828}
+</style>
 <style id="windows-css">
 /* r590 (Joe 12/19): windows move by the title bar, fill the screen with ▢ / double-click, and don't close on a backdrop click (js/windows.js) */
-@media (min-width:700px){ .modal-overlay .modal-head, .modal-overlay .modal-header{cursor:move;user-select:none} .modal-overlay .modal-head button, .modal-overlay .modal-header button, .modal-overlay .modal-head input, .modal-overlay .modal-head select, .modal-overlay .modal-head a{cursor:pointer} }
+@media (min-width:700px){ .modal-overlay .modal-head, .modal-overlay .modal-header, .modal-overlay [data-win-head]{cursor:move;user-select:none} .modal-overlay .modal-head button, .modal-overlay .modal-header button, .modal-overlay .modal-head input, .modal-overlay .modal-head select, .modal-overlay .modal-head a{cursor:pointer} }
 .modal-overlay.win-moved-ov{background:rgba(0,0,0,.12)!important}
 .modal-overlay .win-max{position:fixed!important;left:8px!important;top:8px!important;right:8px!important;bottom:8px!important;width:auto!important;max-width:none!important;height:auto!important;max-height:none!important;margin:0!important}
 body.win-dragging, body.win-dragging *{user-select:none!important}
@@ -8409,18 +8417,18 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r573"></script>
+<script src="js/core.js?v=r592"></script>
 <script src="js/quotes.js?v=r589"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r528"></script>
 <script src="js/attention.js?v=r547"></script>
 <script src="js/quoterevisions.js?v=r540"></script>
 <script src="js/sites.js?v=r574"></script>
-<script src="js/windows.js?v=r591"></script>
-<script src="js/unsaved.js?v=r574"></script>
-<script src="js/leads.js?v=r557"></script>
+<script src="js/windows.js?v=r592"></script>
+<script src="js/unsaved.js?v=r592"></script>
+<script src="js/leads.js?v=r592"></script>
 <script src="js/techleads.js?v=r399"></script>
-<script src="js/settingsave.js?v=r561"></script>
+<script src="js/settingsave.js?v=r592"></script>
 <script src="js/savekey.js?v=r405"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
 <script src="js/scanner.js?v=20261111r126scanner"></script>
@@ -8709,6 +8717,15 @@ function qqNavWarnLeave() {
   if (target && typeof goPage === 'function') goPage(target);
 }
 
+// r592: Save and Close — save the quote, then go where the person was heading (stays if the save didn't go through)
+async function qqNavWarnSave() {
+  var modal = document.getElementById('modal-qq-nav-warn');
+  if (modal) modal.style.display = 'none';
+  var target = _qqNavTarget; _qqNavTarget = null;
+  try { if (typeof saveQQ === 'function') await saveQQ(); } catch(e) {}
+  if (typeof _qqDirty !== 'undefined' && _qqDirty) return;   // not saved (a message already says why) — stay on the quote
+  if (target && typeof goPage === 'function') goPage(target);
+}
 // Protect against browser tab close / refresh when QQ is dirty
 window.addEventListener('beforeunload', function(e) {
   if (typeof _qqDirty !== 'undefined' && _qqDirty) {
@@ -9526,7 +9543,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r591';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r592';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

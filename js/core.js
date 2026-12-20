@@ -1490,9 +1490,7 @@ function goPage(id, _wtLeaveOk) {
     var msg = document.getElementById('modal-qq-nav-msg');
     var idEl = document.getElementById('qq-id');
     var hasSavedStub = idEl && idEl.value;
-    if (msg) msg.textContent = hasSavedStub
-      ? 'Your work has been auto-saved as a draft quote. You can resume it any time from the Quotes page.'
-      : 'Your draft has been saved locally in this browser. Resume it next time you open a new quote.';
+    if (msg) msg.textContent = 'Save your changes before you leave this quote?';   // r592: no more "unsaved" + "auto-saved" in one box
     if (modal) { modal.style.display = 'flex'; }
     _routeRevert();
     return; // don't navigate yet

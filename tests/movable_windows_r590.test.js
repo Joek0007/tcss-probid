@@ -4,7 +4,7 @@ const W=fs.readFileSync(__dirname+'/../js/windows.js','utf8'), H=fs.readFileSync
 new Function(W);
 assert.ok(/classList\.contains\('modal-overlay'\)\) \{ e\.stopImmediatePropagation\(\); e\.preventDefault\(\); \}/.test(W) && /\}, true\);/.test(W), 'backdrop click stopped in capture phase');
 assert.ok(H.indexOf('js/windows.js?v=') > 0 && H.indexOf('js/windows.js?v=') < H.indexOf('js/unsaved.js?v='), 'windows.js loads before unsaved.js');
-assert.ok(/'\.modal-head, \.modal-header'/.test(W) && /'\.modal-box, \.modal'/.test(W), 'title bars + windows covered');
+assert.ok(/'\.modal-head, \.modal-header, \[data-win-head\]'/.test(W) && /'\.modal-box, \.modal'/.test(W), 'title bars + windows covered');
 assert.ok(/var lo = Math\.min\(0, vw - w\), hi = Math\.max\(0, vw - w\);/.test(W), 'moved window keeps its full width on screen');
 assert.ok(/\/ z/.test(W), 'drag math divides by Text Size zoom');
 assert.ok(/win-max-btn/.test(W) && /addEventListener\('dblclick'/.test(W), 'maximize button + double-click');
@@ -15,3 +15,9 @@ console.log('r590: movable windows ok');
 assert.ok((W.match(/var sk = e\.target\.closest\(SKIP\); if \(sk && sk !== head && head\.contains\(sk\)\) return;/g)||[]).length===2, 'skip only title-bar controls');
 assert.ok(/\.win-max-btn\{margin-left:auto;margin-right:4px\}/.test(H), 'max button next to close');
 console.log('r591: drag inside onclick overlays ok');
+// r592: lead window title row is a title bar; unsaved prompts = Stay / Save and Close + small leave link
+const L=fs.readFileSync(__dirname+'/../js/leads.js','utf8'), C=fs.readFileSync(__dirname+'/../js/core.js','utf8');
+assert.ok(/<div data-win-head="1"/.test(L), 'lead window title bar');
+assert.ok(/onclick="qqNavWarnSave\(\)" class="btn btn-primary"[^>]*>Save and Close/.test(H) && /async function qqNavWarnSave\(\)/.test(H) && !/auto-saved as a draft quote/.test(C), 'quote: Save and Close, no contradictory text');
+assert.ok(/onclick="woNavWarnSave\(\)" class="btn btn-primary"[^>]*>Save and Close/.test(H) && /onclick="woNavWarnStay\(\)"[^>]*>Stay on Work Order/.test(H), 'work order: Stay on Work Order / Save and Close');
+console.log('r592: lead window + two-choice prompts ok');

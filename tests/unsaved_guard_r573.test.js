@@ -6,7 +6,7 @@ t('work order + quote keep their own guards', ()=>assert.ok(/'modal-work-order':
 t('snapshot at first touch (focus / mouse / key), dirty = differs', ()=>assert.ok(/addEventListener\('focusin', touch, true\)/.test(U) && /snapshot\(ov\) !== s\.snap/.test(U)));
 t('asks on ✕ / Cancel / Close, a real background close, Escape and page moves', ()=>assert.ok(/isDismiss\(btn, ov\)/.test(U) && /ov\.hasAttribute\('onclick'\)/.test(U) && /e\.key !== 'Escape'/.test(U) && /_unsavedGuardNav\(function\(\)\{ goPage\(id\); \}\)/.test(C)));
 t('the app\'s own closes after another button are never stopped (6 s pass)', ()=>assert.ok(/PASS_MS = 6000/.test(U) && /s\.passUntil = Date\.now\(\) \+ PASS_MS; return;/.test(U)));
-t('three answers: Save / Leave without saving / Keep editing', ()=>assert.ok(/data-u="stay">Keep editing/.test(U) && /data-u="leave"[^>]*>Leave without saving/.test(U) && /data-u="save">Save/.test(U)));
+t('r592: Stay / Save and Close + a small "Close without saving" link', ()=>assert.ok(/data-u="stay">Stay</.test(U) && /data-u="leave"[^>]*>Close without saving/.test(U) && /data-u="save">Save and Close/.test(U)));
 t('a success message while open retakes the snapshot', ()=>assert.ok(/type === 'success'[\s\S]{0,300}s\.snap = snapshot\(ov\)/.test(U)));
 // isDismiss on fake buttons
 const fn = U.slice(U.indexOf('function isDismiss'), U.indexOf('function saveButton'));
