@@ -278,3 +278,4 @@ node tests/clock_jobcard_short_r601.test.js || exit 1
 node tests/clock_undo_travel_office_r603.test.js || exit 1
 node tests/start_day_no_location_r604.test.js || exit 1
 node tests/office_time_on_wo_r605.test.js || exit 1
+node tests/nav_stars_visible_r607.test.js || exit 1
