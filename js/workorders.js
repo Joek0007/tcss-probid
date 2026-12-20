@@ -1333,6 +1333,9 @@ function openNewWorkOrder() {
     }
   });
   if (typeof renderAssignedTechs==='function') renderAssignedTechs(null);   // r343: don't show the previous WO's team/hours
+  // r575: the location box is drawn fresh for a new work order — before, it kept the LAST opened job's box (pin included), so a
+  // new WO's first Save could take another job's pin (live check found it; prod checked: no job has another job's pin)
+  try { if (typeof woGeoRender==='function') woGeoRender(null); } catch(e){}
   _woBillLoad(null);   // r436: a new WO bills to the customer until someone ticks 'Bill this job to someone else'
   var reqEl=document.getElementById('wo-date-requested'); if(reqEl) reqEl.value=today;
   document.getElementById('wo-modal-title').textContent='New Work Order';
