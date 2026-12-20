@@ -1211,15 +1211,7 @@ function _wireWOListEvents() {
     if (row) openWorkOrder(row.dataset.woid);
   });
 
-  // Row hover
-  body.addEventListener('mouseover', function(e) {
-    var row = e.target.closest('.wo-list-row');
-    if (row) row.style.background = '#f0f4ff';
-  });
-  body.addEventListener('mouseout', function(e) {
-    var row = e.target.closest('.wo-list-row');
-    if (row) row.style.background = '';
-  });
+  // Row hover: r581 — drawn by the shared list style (list-rows-css in index.html), not set here.
 
   // Close menus on outside click
   document.addEventListener('click', function(e) {

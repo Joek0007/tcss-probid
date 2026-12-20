@@ -7247,11 +7247,18 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
    every other row, a hover tint. Rows with their own warning tint keep it: inline background wins.
    New list page? Add its row selector here — never style rows one-off (no inline onmouseover backgrounds). */
 .page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,#cust-tbl > .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child),#vendor-list-body > .ven-row,#po-list-body > .po-row,.page .contract-row{border-bottom:1px solid #c5cfdb!important}
-.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),#cust-tbl > .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child),#vendor-list-body > .ven-row:nth-child(even of .ven-row),#po-list-body > .po-row:nth-child(even of .po-row),.page .contract-row:nth-child(even of .contract-row){background:#eef2f7}
-.page table:has(> thead) > tbody > tr:hover,#wo-list-body > .wo-list-row:hover,#cust-tbl > .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover,#vendor-list-body > .ven-row:hover,#po-list-body > .po-row:hover,.page .contract-row:hover{background:#dbe9fb}
+.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),#cust-tbl > .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child),#vendor-list-body > .ven-row:nth-child(even of .ven-row),#po-list-body > .po-row:nth-child(even of .po-row),.page .contract-row:nth-child(even of .contract-row){background:#f3f6fa}
+.page table:has(> thead) > tbody > tr:hover,#wo-list-body > .wo-list-row:hover,#cust-tbl > .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover,#vendor-list-body > .ven-row:hover,#po-list-body > .po-row:hover,.page .contract-row:hover{background:#d3e5fd;box-shadow:inset 4px 0 0 #1565c0}
 body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode #cust-tbl > .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child),body.dark-mode #vendor-list-body > .ven-row,body.dark-mode #po-list-body > .po-row,body.dark-mode .page .contract-row{border-bottom-color:#333!important}
 body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode #cust-tbl > .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child),body.dark-mode #vendor-list-body > .ven-row:nth-child(even of .ven-row),body.dark-mode #po-list-body > .po-row:nth-child(even of .po-row),body.dark-mode .page .contract-row:nth-child(even of .contract-row){background:#232323}
-body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode #cust-tbl > .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover,body.dark-mode #vendor-list-body > .ven-row:hover,body.dark-mode #po-list-body > .po-row:hover,body.dark-mode .page .contract-row:hover{background:#2b3440}
+body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode #cust-tbl > .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover,body.dark-mode #vendor-list-body > .ven-row:hover,body.dark-mode #po-list-body > .po-row:hover,body.dark-mode .page .contract-row:hover{background:#2b3a4f;box-shadow:inset 4px 0 0 #64b5f6}
+/* r581 (Joe: hovering made three rows look the same): the row under the mouse gets a clearer blue AND a blue bar on its left.
+   A table row draws the bar on its first cell (a table row does not show its own inset shadow reliably). */
+.page table:has(> thead) > tbody > tr:hover{box-shadow:none}
+/* the old general rule "tr:hover td{background:#fafbfc}" painted every cell near-white on hover, hiding the row's blue (Quotes looked different) */
+.page table:has(> thead) > tbody > tr:hover > td{background:transparent}
+.page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #1565c0}
+body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #64b5f6}
 </style>
 <style id="wo-cards-css">
 /* r576 (Joe 12/19, mockup option A): work order sections as cards on a light grey ground — same layout, clearer edges */
@@ -8397,7 +8404,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-li
 <script src="js/worktracking.js?v=r546"></script>
 <script src="js/payroll.js?v=r560"></script>
 <script src="js/calendar.js?v=r561"></script>
-<script src="js/workorders.js?v=r575"></script>
+<script src="js/workorders.js?v=r581"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r579"></script>
@@ -9486,7 +9493,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r580';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r581';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

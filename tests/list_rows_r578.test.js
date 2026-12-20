@@ -2,7 +2,7 @@
 const assert=require('assert'),fs=require('fs');const H=fs.readFileSync(__dirname+'/../index.html','utf8');
 const m=H.match(/<style id="list-rows-css">([\s\S]*?)<\/style>/); assert.ok(m,'list-rows-css block');
 ['.page table:has(> thead) > tbody > tr','#wo-list-body > .wo-list-row','#cust-tbl > .cust-card','#cont-tbl > .cont-card','#invp-list > div'].forEach(s=>assert.ok(m[1].includes(s),'covers '+s));
-assert.ok(/\{background:#eef2f7\}/.test(m[1])&&/:hover[^{]*\{background:#dbe9fb\}/.test(m[1]),'stripe + hover');
+assert.ok(/\{background:#f3f6fa\}/.test(m[1])&&/:hover[^{]*\{background:#d3e5fd;box-shadow:inset 4px 0 0 #1565c0\}/.test(m[1]),'stripe + hover');
 assert.ok(/body\.dark-mode/.test(m[1]),'dark mode');
 assert.strictEqual((H.match(/id="list-rows-css"/g)||[]).length,1,'one block');
 console.log('r578: list rows ok');
@@ -13,3 +13,8 @@ assert.ok(/class="ven-row"/.test(PO) && /class="po-row"/.test(PO), 'vendor + PO 
 assert.ok(!/onmouseover="this\.style\.background/.test(PO), 'PO/vendor rows: no inline hover');
 assert.ok(!/class="contract-row"[^\n]*onmouseover/.test(CT), 'contract rows: no inline hover');
 console.log('r579: vendors/POs/contracts ok');
+// r581: one hover everywhere — no script paints WO rows; table cells don't cover the row's hover
+const WO=fs.readFileSync(__dirname+'/../js/workorders.js','utf8');
+assert.ok(!/row\.style\.background = '#f0f4ff'/.test(WO), 'WO list hover not set by script');
+assert.ok(/tr:hover > td\{background:transparent\}/.test(m[1]), 'cells transparent on hover');
+console.log('r581: one hover ok');
