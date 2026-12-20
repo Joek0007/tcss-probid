@@ -485,7 +485,19 @@ function _rowHash(row){
   return Object.keys(row).filter(function(k){ return !_ROW_HASH_SKIP[k]; }).sort()
     .map(function(k){ var v = row[k]; return k + '=' + (v === undefined ? '' : JSON.stringify(v)); }).join('|');
 }
-function _rowSynced(table, id, row){ if (_rowSnap[table] && id != null) _rowSnap[table][String(id)] = _rowHash(row); }
+function _rowSynced(table, id, row){
+  if (_rowSnap[table] && id != null) _rowSnap[table][String(id)] = _rowHash(row);
+  // r612: the cloud just confirmed this content → nothing of it is waiting on this device, so it can't be "refused" any more
+  // (measured 12/20: Eric's estimator device kept 14 inventory rows in the refused list after a pull matched them → banner forever)
+  try { if (id != null && typeof DB !== 'undefined' && DB && DB._refused && DB._refused[table]) delete DB._refused[table][String(id)]; } catch(e){}
+}
+// r612: who may write the inventory mirror — the same keys as the database's app_can_move_stock() (RLS "inventory: write").
+// Anyone else's device never sends it (an estimator's sends were all refused and showed "N changes you're not allowed to save").
+var _INV_MIRROR_KEYS = ['page.inventory','page.scanner','po.receive','wo.parts_manage','inventory.edit','inv.adjust'];
+function _canWriteInventoryMirror(){
+  if (typeof hasPermission !== 'function') return true;
+  try { return _INV_MIRROR_KEYS.some(function(k){ return hasPermission(k); }); } catch(e){ return true; }
+}
 function _rowDirty(table, id, row){
   // r434: a row the database refused is not re-sent until its content changes (same memory as _officeDirty, r433)
   if (id != null && typeof DB !== 'undefined' && DB && DB._refused && DB._refused[table] && Object.prototype.hasOwnProperty.call(DB._refused[table], String(id))
@@ -4698,7 +4710,9 @@ function _pushErr(label, res, table, rec, rowH) {
 
     // Push inventory — the write-only mirror of the tracked catalog subset (nothing reads this table; stock lives in
     // catalog.locations). r347 changed-only: before this, every device re-sent all ~1,000 rows every cycle.
-    for (var inv of (DB.inventory || [])) {
+    var _invMirrorOk = _canWriteInventoryMirror();   // r612
+    if (!_invMirrorOk && DB._refused && DB._refused.inventory) delete DB._refused.inventory;   // r612: old refusals were never this person's changes
+    for (var inv of (_invMirrorOk ? (DB.inventory || []) : [])) {
       if (!inv || !inv.id) continue;
       try {
         var _invMRow = _inventoryRow(inv);

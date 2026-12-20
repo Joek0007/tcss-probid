@@ -811,7 +811,7 @@ function ldOpen(id, stageId){
   var types = [['call', 'Call'], ['email', 'Email'], ['text', 'Text'], ['meeting', 'Meeting'], ['note', 'Note']];
   var act = l ? ((canEdit ? '<div style="background:#0f2f57;border-radius:12px;padding:14px;color:#fff;margin-bottom:14px">' +
         '<h2 style="margin:0 0 10px;font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff">Log activity</h2>' +
-        '<input type="hidden" id="ld-a-type" value="call"><div role="group" aria-label="Activity type" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' +
+        '<input type="hidden" id="ld-a-type" value="call" data-unsaved-ignore="1"><div role="group" aria-label="Activity type" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' +
         types.map(function(t, i){ return '<button type="button" class="ld-a-pill" data-t="' + t[0] + '" aria-pressed="' + (i === 0) + '" onclick="ldPickActType(this)" style="height:34px;padding:0 13px;border-radius:999px;font-weight:700;font-size:13px;cursor:pointer;' + (i === 0 ? 'border:0;background:#ffb74d;color:#3e2200' : 'border:1px solid #4d6c94;background:transparent;color:#fff') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         '<label for="ld-a-body" style="font-size:12px;font-weight:600;color:#c7d6ea;display:block;margin-bottom:4px">What happened?</label>' +
         '<textarea id="ld-a-body" rows="3" placeholder="e.g. Spoke with them — wants a site walk next week" style="width:100%;box-sizing:border-box;border:0;border-radius:8px;padding:9px 11px;font-size:14px;resize:vertical;min-height:64px"></textarea>' +
@@ -822,12 +822,12 @@ function ldOpen(id, stageId){
     : '<div style="font-size:13px;color:#64748b;background:#f6f8fb;border-radius:12px;padding:14px">Calls, emails, meetings and notes can be logged once the lead is saved. Stage changes and hand-overs are recorded automatically.</div>';
   var html = '<div class="modal-overlay open" id="modal-ld" style="z-index:12000" data-no-backdrop-close="1"><div class="modal-box" style="max-width:1080px">' +
     '<div style="padding:16px 20px 12px;border-bottom:1px solid #e2e8f0">' +
-      '<div data-win-head="1" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +   // r592: title bar for moving / ▢ (js/windows.js)
-        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">' +
-          '<h3 style="margin:0;font-size:22px;color:#1f2933">' + (l ? _ldcEsc(l.title || l.company_name || 'Lead') : 'New lead') + '</h3>' +
-          (asgName ? '<span id="ld-asg-chip" style="display:inline-flex;align-items:center;gap:7px;background:#eef2f7;border:1px solid #d5dde8;padding:4px 11px 4px 5px;border-radius:999px;font-size:13px;color:#334155"><span aria-hidden="true" style="width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(asgName)) + '</span>Assigned to <b>' + _ldcEsc(asgName) + '</b></span>' : '') +
+      '<div data-win-head="1" class="ld-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:nowrap">' +   // r592: title bar for moving / ▢ (js/windows.js); r612: one row — a long name shortens with … (full name on hover)
+        '<div class="ld-head-l" style="display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0;flex:1 1 auto">' +
+          '<h3 title="' + _ldcEsc(l ? (l.title || l.company_name || 'Lead') : 'New lead') + '" style="margin:0;font-size:22px;color:#1f2933;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (l ? _ldcEsc(l.title || l.company_name || 'Lead') : 'New lead') + '</h3>' +
+          (asgName ? '<span id="ld-asg-chip" style="flex-shrink:0;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;background:#eef2f7;border:1px solid #d5dde8;padding:4px 11px 4px 5px;border-radius:999px;font-size:13px;color:#334155"><span aria-hidden="true" style="width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(asgName)) + '</span>Assigned to <b>' + _ldcEsc(asgName) + '</b></span>' : '') +
         '</div>' +
-        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+        '<div class="ld-head-r" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap;flex-shrink:0">' +
           (l ? '<div role="group" aria-label="Share this lead" style="display:flex;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden">' +
             '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPrint(\'' + l.id + '\')">Print</button>' +
             '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPdf(\'' + l.id + '\')">Save PDF</button>' +
@@ -838,7 +838,7 @@ function ldOpen(id, stageId){
         '</div></div>' +
       '<div id="ld-stagebar" role="group" aria-label="Stage" style="display:flex;gap:4px;margin-top:12px;flex-wrap:wrap"></div>' +
     '</div>' +
-    '<style>@media (max-width:760px){#modal-ld .ld-form-grid{grid-template-columns:1fr!important}}</style>' +
+    '<style>@media (max-width:760px){#modal-ld .ld-form-grid{grid-template-columns:1fr!important}#modal-ld .ld-head,#modal-ld .ld-head-l,#modal-ld .ld-head-r{flex-wrap:wrap!important}#modal-ld .ld-head h3{white-space:normal!important}}</style>' +
     '<div class="modal-body ld-form-grid" style="display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:20px">' +
     '<div>' +
       _ldCard('Who', '#1565c0', '#f4f7fb', '#dde5ef', who) +
@@ -954,7 +954,7 @@ async function ldSave(id, opts){
       if ((saved.assigned_to === row.assigned_to || !row.assigned_to) && !opts.keepOpen) _ldcToast('Lead saved');
     }
     _ldRedrawView();   // r608 (Joe 12/20): Save keeps the lead open; ✕ closes it
-    var h = document.querySelector('#modal-ld [data-win-head] h3'); if (h) h.textContent = saved.title || saved.company_name || 'Lead';
+    var h = document.querySelector('#modal-ld [data-win-head] h3'); if (h) { h.textContent = saved.title || saved.company_name || 'Lead'; h.title = h.textContent; }
     // r610 (story run 12/20): after a Save the open window shows what was saved — who it's assigned to and the timeline
     // (stage change, reassignment) — not only after reopening it.
     var chip = document.getElementById('ld-asg-chip'), nm = _ldPerson(saved.assigned_to);
