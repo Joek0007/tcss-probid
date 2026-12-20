@@ -301,6 +301,11 @@
       recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
     // r398 — the referring tech hears how it went: quoted / won / lost (kindly worded, no reason) and bonus earned / taken
     // back. The tech is passed as the record owner; {comment} carries the full sentence. Bell only.
+    // r609 (Joe 12/20) — a manager hands a lead to someone (assigns, reassigns, or creates it for them): trg_lead_notify_handed.
+    // Event 'updated' so the tech-lead rule ('assigned', any status) never fires on it. The new person is the record owner.
+    { name:'Lead assigned to you → assigned person', module:'lead', event:'updated', status:'',
+      subject:'🎯 Lead assigned to you: {number}', body:'{comment}',
+      recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
     { name:'Lead update → referring tech', module:'lead', event:'status', status:'',
       subject:'💡 {number}', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'Referring tech', ch:{ bell:1 } } ] },
@@ -388,12 +393,12 @@
   // r464: bumped 13→14 so seeded tenants pick up the three quote-approval rules.
   // r499: bumped 14→15 so seeded tenants pick up the time-off + not-clocked-in office rules (also seeded by the r499 SQL).
   // r502: bumped 15→16 so seeded tenants pick up the still-clocked-in rule (also seeded by the r502 SQL).
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=17); }catch(e){ return false; } }
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=18); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 17;
+      DB.settings.notifDefaultsSeededV = 18;   // r609: + Lead assigned to you
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

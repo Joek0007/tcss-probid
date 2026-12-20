@@ -471,7 +471,7 @@ async function ldcAddPipeline(){
 // ============================================================
 
 var _ld = { cos: [], settings: [], pipes: [], stages: [], sources: [], reasons: [], leads: [], co: null, pipe: null,
-            view: 'board', status: 'open', q: '', loaded: false, dragId: null };
+            view: 'board', status: 'open', q: '', person: '', loaded: false, dragId: null };
 var _ldEnabledCos = null;   // companies (of mine) with the module switched on; null = not checked yet
 
 function _ldMine(){ var m = (typeof coMine === 'function') ? coMine() : { list: [] }; return m.list || []; }
@@ -542,11 +542,20 @@ function _ldStage(id){ return _ld.stages.find(function(s){ return s.id === id; }
 function _ldLabel(list, id){ var x = list.find(function(y){ return y.id === id; }); return x ? x.label : ''; }
 function _ldPerson(id){ return (typeof coPersonName === 'function' ? coPersonName(id) : '') || ''; }
 
+// r609 (Joe 12/20): the people whose leads this person can see in the company on screen (row security decides what is loaded).
+// The Assigned-to filter shows only when that is more than one person — an own-only estimator never sees it.
+function _ldVisiblePeople(){
+  var ids = {}; _ld.leads.forEach(function(l){ if (l.owner_co === _ld.co && l.assigned_to) ids[l.assigned_to] = 1; });
+  return Object.keys(ids).map(function(id){ return { id: id, name: _ldPerson(id) || '(someone no longer active)' }; })
+    .sort(function(a, b){ return a.name.localeCompare(b.name); });
+}
+function ldSetPerson(p){ _ld.person = p || ''; _ldRedrawView(); }
 function _ldFiltered(){
   var q = _ld.q.trim().toLowerCase();
   return _ld.leads.filter(function(l){
     if (l.owner_co !== _ld.co || l.pipeline_id !== _ld.pipe) return false;
     if (_ld.drill && !_ld.drill.test(l)) return false;   // r386: a report row's leads
+    if (_ld.person && (l.assigned_to || '') !== _ld.person) return false;   // r609: Assigned-to filter
     if (!q) return true;
     return [l.title, l.description, l.company_name, l.contact_name, l.contact_email, l.contact_phone, l.service_interest, l.site_address, _ldPerson(l.assigned_to)]
       .some(function(v){ return v && String(v).toLowerCase().indexOf(q) >= 0; });
@@ -566,6 +575,8 @@ function _ldDraw(){
       ['board', 'list', 'reports'].map(function(v){ return '<button class="btn btn-sm" style="border:none;border-radius:0;' + (_ld.view === v ? 'background:#1565c0;color:#fff' : 'background:#fff;color:#455a64') + '" onclick="ldSetView(\'' + v + '\')">' + (v === 'board' ? '▦ Board' : v === 'list' ? '☰ List' : '📊 Reports') + '</button>'; }).join('') + '</div>' +
     (_ld.view === 'list' ? '<select onchange="ldSetStatus(this.value)" style="' + sel + '">' + [['open', 'Open'], ['won', 'Won'], ['lost', 'Lost'], ['all', 'All']].concat(_ldCan('lead.delete') ? [['trash', '🗑 Trash']] : []).map(function(s){ return '<option value="' + s[0] + '"' + (_ld.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' : '') +
     (_ld.view === 'list' && _ld.drill ? '<span style="font-size:12px;background:#e3f2fd;color:#1565c0;border-radius:12px;padding:3px 10px">' + _ldcEsc(_ld.drill.label) + ' <a href="javascript:void(0)" onclick="ldClearDrill()" style="color:#c62828;text-decoration:none;font-weight:700">✕</a></span>' : '') +   // r386: from a report row
+    (_ld.view !== 'reports' && _ldVisiblePeople().length > 1 ? '<select id="ld-person" aria-label="Assigned to" onchange="ldSetPerson(this.value)" style="' + sel + '"><option value="">Everyone</option>' +
+        _ldVisiblePeople().map(function(p){ return '<option value="' + p.id + '"' + (p.id === _ld.person ? ' selected' : '') + '>' + _ldcEsc(p.name) + '</option>'; }).join('') + '</select>' : '') +
     (_ld.view !== 'reports' ? '<input id="ld-q" placeholder="Search leads…" value="' + _ldcEsc(_ld.q) + '" oninput="ldSearch(this.value)" style="' + sel + ';min-width:200px">' : '') +
     '<button class="btn btn-outline btn-sm" onclick="renderLeadsPage()" title="Reload from the server">↻</button>' +
   '</div>';
@@ -575,7 +586,7 @@ function _ldDraw(){
 }
 function _ldViewHTML(){ return _ld.view === 'board' ? _ldBoardHTML() : _ld.view === 'list' ? _ldListHTML() : _ldReportShellHTML(); }
 function _ldRedrawView(){ var v = document.getElementById('ld-view'); if (!v) return; if (_ld.view === 'reports') return; v.innerHTML = _ldViewHTML(); }   // the report reloads only on demand
-function ldSetCo(c){ _ld.co = c; _ld.drill = null; var ps = _ldPipes(c); _ld.pipe = ps.length ? ps[0].id : null; _ldDraw(); }
+function ldSetCo(c){ _ld.co = c; _ld.drill = null; _ld.person = ''; var ps = _ldPipes(c); _ld.pipe = ps.length ? ps[0].id : null; _ldDraw(); }
 function ldSetPipe(p){ _ld.pipe = p; _ld.drill = null; _ldDraw(); }
 function ldSetView(v){ _ld.view = v; _ld.drill = null; _ldDraw(); }   // r386: a report drill-down ends when the view changes
 function ldSetStatus(s){ _ld.status = s; if (s === 'trash') { _ldLoadTrash(); return; } _ldRedrawView(); }
@@ -1468,8 +1479,59 @@ async function ldRunReport(fromForm){
   box = document.getElementById('ld-rep'); if (!box) return;
   if (res.error) { box.innerHTML = '<div style="color:#c62828">Could not run the report: ' + _ldcEsc(res.error.message || 'error') + '</div>'; return; }
   _ld.repData = res.data;
-  box.innerHTML = _ldReportHTML(res.data);
+  var team = await _ldTeamRows(r);   // r609: who is following up, from the leads + activity this person may see
+  box = document.getElementById('ld-rep'); if (!box) return;
+  _ld.repTeam = team;
+  box.innerHTML = _ldTeamHTML(team, r) + _ldReportHTML(res.data);
 }
+// r609 (Joe 12/20) — TEAM FOLLOW-UP: one row per person whose leads I can see in this company/pipeline. Open leads and their
+// estimated value, next steps overdue, open leads with no next step, oldest touch, and the calls / emails / texts / meetings /
+// notes they logged in the report's period (lead_activities rows I may read — row security follows the lead).
+async function _ldTeamRows(r){
+  var today = _ldToday();
+  var mine = _ld.leads.filter(function(l){ return l.owner_co === _ld.co && (!_ld.pipe || l.pipeline_id === _ld.pipe) && (!r.person || l.assigned_to === r.person); });
+  var by = {}, row = function(id){ id = id || ''; return by[id] || (by[id] = { id: id, open: 0, est: 0, overdue: 0, noNext: 0, won: 0, lost: 0, acts: { call: 0, email: 0, text: 0, meeting: 0, note: 0 }, actTotal: 0, lastTouch: null }); };
+  mine.forEach(function(l){
+    var x = row(l.assigned_to);
+    if (l.status === 'open') {
+      x.open++; x.est += Number(l.est_value) || 0;
+      if (!l.next_action_date) x.noNext++; else if (l.next_action_date < today) x.overdue++;
+      if (l.last_activity_at && (!x.lastTouch || l.last_activity_at < x.lastTouch)) x.lastTouch = l.last_activity_at;
+    } else {
+      var d = _ldLocalDay(l.stage_changed_at);
+      if (d >= r.from && d <= r.to) { if (l.status === 'won') x.won++; else if (l.status === 'lost') x.lost++; }
+    }
+  });
+  var ids = mine.map(function(l){ return l.id; });
+  if (ids.length) {
+    var from = new Date(r.from + 'T00:00:00').toISOString(), to = new Date(r.to + 'T23:59:59').toISOString();
+    for (var i = 0; i < ids.length; i += 200) {
+      var q = await _sb.from('lead_activities').select('lead_id,type,actor,occurred_at').in('lead_id', ids.slice(i, i + 200))
+        .in('type', ['call', 'email', 'text', 'meeting', 'note']).gte('occurred_at', from).lte('occurred_at', to).limit(5000);
+      if (q.error) break;
+      (q.data || []).forEach(function(a){ var x = row(a.actor); x.acts[a.type] = (x.acts[a.type] || 0) + 1; x.actTotal++; });
+    }
+  }
+  return Object.keys(by).map(function(k){ return by[k]; }).filter(function(x){ return x.id; })
+    .sort(function(a, b){ return (_ldPerson(a.id) || '').localeCompare(_ldPerson(b.id) || ''); });
+}
+function _ldTeamHTML(rows, r){
+  var th = 'padding:6px 8px;text-align:left;font-size:11px;color:#546e7a;text-transform:uppercase;background:#f0f4f8', td = 'padding:6px 8px;border-bottom:1px solid #f0f4f8';
+  var warn = function(n){ return n ? '<span style="color:#c62828;font-weight:700">' + n + '</span>' : '0'; };
+  var days = function(ts){ if (!ts) return '—'; var d = Math.floor((Date.now() - Date.parse(ts)) / 86400000); return d <= 0 ? 'today' : d + ' d ago'; };
+  return '<div style="margin-bottom:16px"><div style="font-size:12px;font-weight:800;color:#37474f;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Team follow-up</div>' +
+    '<div style="font-size:11px;color:#90a4ae;margin-bottom:4px">Open leads right now; activity, won and lost in the period above. Click a name to see that person\'s leads.</div>' +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;color:#37474f;background:#fff"><thead><tr>' +
+    ['Person', 'Open leads', 'Est. value', 'Overdue next steps', 'No next step', 'Oldest touch (open)', 'Calls', 'Emails', 'Texts', 'Meetings', 'Notes', 'Won', 'Lost'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    (rows.length ? rows.map(function(x){
+      return '<tr><td style="' + td + '"><a href="javascript:void(0)" onclick="ldTeamPerson(\'' + x.id + '\')" style="font-weight:700;color:#1565c0">' + _ldcEsc(_ldPerson(x.id) || '(someone no longer active)') + '</a></td>' +
+        '<td style="' + td + '">' + x.open + '</td><td style="' + td + '">' + _ldUSD(x.est) + '</td><td style="' + td + '">' + warn(x.overdue) + '</td><td style="' + td + '">' + warn(x.noNext) + '</td>' +
+        '<td style="' + td + '">' + days(x.lastTouch) + '</td>' +
+        ['call', 'email', 'text', 'meeting', 'note'].map(function(k){ return '<td style="' + td + '">' + (x.acts[k] || 0) + '</td>'; }).join('') +
+        '<td style="' + td + '">' + x.won + '</td><td style="' + td + '">' + x.lost + '</td></tr>';
+    }).join('') : '<tr><td style="' + td + ';color:#90a4ae" colspan="13">No leads here.</td></tr>') + '</tbody></table></div></div>';
+}
+function ldTeamPerson(id){ _ld.person = id; _ld.status = 'open'; _ld.view = 'list'; _ld.drill = null; _ldDraw(); }
 function _ldUSD(n){ n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }); }
 function _ldRate(w, l){ return (w + l) ? Math.round(1000 * w / (w + l)) / 10 + '%' : '—'; }
 function _ldReportHTML(d){

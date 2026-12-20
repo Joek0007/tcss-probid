@@ -15,5 +15,5 @@ ok('setting: Doesn\'t use the time clock (payroll.noClock)', /noClock: \[\]/.tes
 ok('app Exceptions skip noClock people', /payrollCfg\(\)\.noClock/.test(F) && /_nc\.indexOf\(_crNameL\(n\)\)>=0\) return false/.test(F));
 if (S) ok('server: fn_clock_no_clock + both clock functions patched (line-ending safe)', /function public\.fn_clock_no_clock/.test(S) && /public\.fn_clock_not_in\(date\)','public\.fn_clock_sweep\(\)/.test(S) && /\\s\+and public\\\.app_user_perm/.test(S));
 if (S) ok('server: person bell when time off is decided (trigger + rule)', /trg_notif_timeoff_decided after insert or update of status/.test(S) && /'d:timeoff:status:'/.test(S));
-ok('client default rule + seed v17', /name:'Time off decided → the person', module:'timeoff', event:'status'/.test(N) && /notifDefaultsSeededV\)>=17/.test(N));
+ok('client default rule + seed v17', /name:'Time off decided → the person', module:'timeoff', event:'status'/.test(N) && /notifDefaultsSeededV\)>=(1[7-9]|[2-9]\d)/.test(N));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
