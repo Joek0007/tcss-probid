@@ -1497,6 +1497,8 @@ function goPage(id, _wtLeaveOk) {
     _routeRevert();
     return; // don't navigate yet
   }
+  // r573: any other pop-up editor with unsaved changes asks first (js/unsaved.js)
+  if (typeof _unsavedGuardNav === 'function' && _unsavedGuardNav(function(){ goPage(id); })) { if (typeof _routeRevert === 'function') _routeRevert(); return; }
   // Warn on unsaved Work Order changes before navigating away (mirrors the quote guard above)
   var woModalEl = document.getElementById('modal-work-order');
   if (woModalEl && woModalEl.classList.contains('open') && typeof _woDirty !== 'undefined' && _woDirty) {

@@ -8332,13 +8332,14 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r546"></script>
+<script src="js/core.js?v=r573"></script>
 <script src="js/quotes.js?v=r561"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r528"></script>
 <script src="js/attention.js?v=r547"></script>
 <script src="js/quoterevisions.js?v=r540"></script>
-<script src="js/sites.js?v=r571"></script>
+<script src="js/sites.js?v=r572"></script>
+<script src="js/unsaved.js?v=r573"></script>
 <script src="js/leads.js?v=r557"></script>
 <script src="js/techleads.js?v=r399"></script>
 <script src="js/settingsave.js?v=r561"></script>
@@ -9447,7 +9448,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r571';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r573';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

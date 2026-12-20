@@ -7,6 +7,6 @@ t('not pinned → amber badge', ()=>{ const h=geoLocStatusText({}); assert.ok(/�
 t('tech line no doubled pin', ()=>assert.ok(!/📍 '\+geoLocStatusText/.test(W)));
 console.log(n+' passed');
 { const a=fs.readFileSync(__dirname+'/../js/sites.js','utf8');
-  assert.ok(/'\+geoBoxStyle\(_pinned\)\+'/.test(a) && /function geoLocTouched\(px\)\{[^\n]*geoBoxPaint\(px\); \}/.test(a) && /m\.innerHTML = geoLocStatusText\(v\); geoBoxPaint\(px\);/.test(a) && /geoBoxPaint\('wo-geo'\)/.test(W), 'outline green/amber painted on open, fill, typing/paste and save');
+  assert.ok(/'\+geoBoxStyle\(_pinned\)\+'/.test(a) && /function geoLocTouched\(px\)\{[^\n]*geoBoxPaint\(px\);/.test(a) && /m\.innerHTML = geoLocStatusText\(v\); geoBoxPaint\(px\);/.test(a) && /geoBoxPaint\('wo-geo'\)/.test(W), 'outline green/amber painted on open, fill, typing/paste and save');
   eval(grab('geoBoxStyle')); assert.ok(/#43a047/.test(geoBoxStyle(true)) && /#ffb300/.test(geoBoxStyle(false)));
   console.log('r570 outline: 2 checks passed'); }

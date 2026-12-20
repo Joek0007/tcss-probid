@@ -357,10 +357,18 @@ function geoLocBlockHTML(px, v){
       '<div><label style="font-size:11px;color:#78909c" title="How far from the pin still counts as on site">On-site range (ft)</label><input id="'+px+'-rad" type="number" min="50" max="5000" step="50" style="'+inp+'" placeholder="'+def+' (default)" value="'+e(v.radiusFt==null?'':v.radiusFt)+'"></div>'+
     '</div>'+
     '<div style="font-size:11px;color:#90a4ae;margin-top:3px">Big property? Raise the range (e.g. 1500) so the whole property counts as on site.</div>'+
-    '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><label style="font-size:11px;color:#78909c">Location check here</label>'+
-      '<select id="'+px+'-gf" style="padding:5px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">'+
-        ['required','optional','off'].map(function(k){ return '<option value="'+k+'"'+(k===gf?' selected':'')+'>'+({required:'Required',optional:'Optional (flag only)',off:'Off'})[k]+'</option>'; }).join('')+
-      '</select></div>'+
+    // r572 (Joe 12/19): the company setting (Settings → Field Operations: Off / Flag / Block) is in charge. A site only gets an
+    // exception when there's a problem there — one checkbox. The Required / Optional choice only matters under Block, so it
+    // only shows then.
+    ((typeof geoCfg==='function' && geoCfg().mode==='block')
+      ? '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><label style="font-size:11px;color:#78909c">Location check here</label>'+
+          '<select id="'+px+'-gf" style="padding:5px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">'+
+            ['required','optional','off'].map(function(k){ return '<option value="'+k+'"'+(k===gf?' selected':'')+'>'+({required:'Block when outside (company setting)',optional:'Only flag here',off:"Don't check here"})[k]+'</option>'; }).join('')+
+          '</select></div>'
+      : '<input type="hidden" id="'+px+'-gf" value="'+e(gf)+'">'+
+        '<label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#546e7a;cursor:pointer">'+
+          '<input type="checkbox" id="'+px+'-gfoff"'+(gf==='off'?' checked':'')+' onchange="var h=document.getElementById(\''+px+'-gf\'); if(h) h.value=this.checked?\'off\':\'required\';">'+
+          'Don\'t check location at this site <span style="color:#90a4ae;font-size:11px">(only if there\'s a problem here, e.g. no GPS signal)</span></label>')+
     '<input type="hidden" id="'+px+'-src" value="'+e(v.geoSource||'')+'"><input type="hidden" id="'+px+'-at" value="'+e(v.geoAt||'')+'">'+
     '<div id="'+px+'-geo-msg" style="font-size:12px;color:#546e7a;margin-top:8px">'+geoLocStatusText(v)+'</div>'+
   '</div>';
@@ -370,7 +378,7 @@ function geoSiteLinkedHTML(st, canEdit){
   var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x==null?'':x); };
   var def = (typeof geoCfg==='function') ? geoCfg().radiusFt : 500;
   var rng = (st.radiusFt!=null && st.radiusFt!=='') ? Number(st.radiusFt).toLocaleString()+' ft' : def.toLocaleString()+' ft (company default)';
-  var chk = ({optional:'Optional (flag only)', off:'Off'})[st.geofence] || 'Required';
+  var chk = st.geofence==='off' ? "location isn't checked at this site" : (st.geofence==='optional' ? 'only flagged here' : 'company setting');
   return '<div id="wo-geo-geo-box" style="margin-top:10px;padding:10px;border-radius:8px;'+geoBoxStyle(true)+'">'+
     '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">📍 Job site location (for clock-in checks)</div>'+
     '<div style="font-size:13px;color:#263238;margin-bottom:4px">Uses the saved job site <b>'+e(st.name||'')+'</b> — on-site range <b>'+e(rng)+'</b> · location check: '+e(chk)+'</div>'+
@@ -410,7 +418,10 @@ function geoBoxPaint(px){
       else if (pinned && !says) m.innerHTML = geoLocStatusText({ lat:la.value, lng:ln.value, geoSource:'manual' }).replace(/ · <a [\s\S]*$/, '')+' — press Save to keep it'; }
   } catch(e){}
 }
-function geoLocTouched(px){ var src=document.getElementById(px+'-src'); if (src) src.value='manual'; var at=document.getElementById(px+'-at'); if (at) at.value=new Date().toISOString(); geoBoxPaint(px); }
+// r572 (Joe 12/19): a spot filled by paste, from Google Maps, from the address or from the phone fires no "input" event, so the
+// work order didn't know it had an unsaved change — closing or leaving gave no warning and the spot was lost.
+function _geoMarkUnsaved(px){ try { if (px==='wo-geo' && typeof _woDirty!=='undefined') _woDirty = true; } catch(e){} }
+function geoLocTouched(px){ var src=document.getElementById(px+'-src'); if (src) src.value='manual'; var at=document.getElementById(px+'-at'); if (at) at.value=new Date().toISOString(); geoBoxPaint(px); _geoMarkUnsaved(px); }
 function geoLocFill(px, v){
   v = v || {};
   var set=function(id,val){ var el=document.getElementById(px+id); if (el) el.value = (val==null?'':val); };
@@ -643,7 +654,7 @@ async function geoLocateFromAddress(px){
   try {
     var d = await geocodeAddress(_geoAddrFromForm(px));
     var rad=(document.getElementById(px+'-rad')||{}).value, gf=(document.getElementById(px+'-gf')||{}).value;
-    geoLocFill(px, { lat:Math.round(d.lat*1e6)/1e6, lng:Math.round(d.lng*1e6)/1e6, radiusFt:rad, geofence:gf, geoSource:'address', geoAt:new Date().toISOString() });
+    geoLocFill(px, { lat:Math.round(d.lat*1e6)/1e6, lng:Math.round(d.lng*1e6)/1e6, radiusFt:rad, geofence:gf, geoSource:'address', geoAt:new Date().toISOString() }); _geoMarkUnsaved(px);
     if (msg && d.matched) msg.innerHTML += '<br>Matched: '+((typeof escHtml==='function')?escHtml(d.matched):d.matched)+(d.provider?' ('+d.provider+')':'');
     showToast('Located — save to keep it','success');
   } catch(err){ if (msg) msg.textContent = err.message; showToast(err.message,'error'); }
@@ -751,7 +762,7 @@ function geoUseMyLocation(px){
     var acc=Math.round(pos.coords.accuracy||0);
     if (acc > 100){ if (msg) msg.textContent='Location too rough (±'+acc+' m) — step outside or try again, or use the address.'; return; }
     var rad=(document.getElementById(px+'-rad')||{}).value, gf=(document.getElementById(px+'-gf')||{}).value;
-    geoLocFill(px, { lat:Math.round(pos.coords.latitude*1e6)/1e6, lng:Math.round(pos.coords.longitude*1e6)/1e6, radiusFt:rad, geofence:gf, geoSource:'pin', geoAt:new Date().toISOString() });
+    geoLocFill(px, { lat:Math.round(pos.coords.latitude*1e6)/1e6, lng:Math.round(pos.coords.longitude*1e6)/1e6, radiusFt:rad, geofence:gf, geoSource:'pin', geoAt:new Date().toISOString() }); _geoMarkUnsaved(px);
     showToast('Location taken (±'+acc+' m) — save to keep it','success');
   }, function(){ if (msg) msg.textContent='Location denied on this device — allow it, or use the address.'; }, {enableHighAccuracy:true,timeout:15000,maximumAge:0});
 }
