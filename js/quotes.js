@@ -769,7 +769,12 @@ function qqSetVal(id,val){ var el=document.getElementById(id); if(el) el.value =
 // previous quote's data in the form — causing customer/contact cross-contamination
 // when navigating from a customer profile to a new quote.
 // ── Draft resume banner after login ──────────────────────────────────────────
+// r594 (Joe 12/19): the "unfinished quote — Resume?" reminders are GONE (banner after sign-in, the "Recover draft" question
+// at start-up, and the browser copy behind them). It nagged over and over and never worked well. Leaving a quote now asks
+// Stay / Save and Close (r592). This start-up call only throws away a copy left by an older build, so nothing comes back.
 function _checkQQDraftOnLogin() {
+  try { localStorage.removeItem(QQ_DRAFT_KEY); } catch(e) {}
+  return;
   try {
     var raw = localStorage.getItem(QQ_DRAFT_KEY);
     if (!raw) return;
@@ -856,8 +861,8 @@ function setQQDirty(flag, note){
 // ── Auto-save stub ────────────────────────────────────────────────────────────
 // Persists the quote to the DB as soon as it has REAL scope (a line item or an
 // equipment row) together with a customer + job name. Customer + job name ALONE is
-// no longer enough: that intermediate state is already protected by the local draft
-// + resume banner (see saveQQDraft / _checkQQDraftOnLogin), so we no longer write an
+// no longer enough: that intermediate state is protected by the leave prompt (Stay / Save and Close, r592 — the local
+// draft + resume banner were removed in r594), so we no longer write an
 // empty $0 row that would be orphaned in the DB if the entry is later abandoned.
 var _autoSaveStubTimer = null;
 var _autoSaveStubDone = false; // reset by _resetAutoSaveStub() when the form is cleared
@@ -907,7 +912,7 @@ function _scheduleAutoSaveStub() {
     if (!cn.trim() || !jn.trim()) return; // not ready yet
     if (_qqCurrentId()) return; // r103: already has an ID (input OR remembered) — already saved, never re-stub
     // Require real scope before creating a DB row — a line item or an equipment row.
-    // Until then the local draft protects the work and we avoid orphan $0 quotes.
+    // Until then the leave prompt protects the work (r594: no local draft) and we avoid orphan $0 quotes.
     var hasItems = (typeof lineItems !== 'undefined' && lineItems && lineItems.length > 0);
     var hasEquip = (typeof equipmentRows !== 'undefined' && equipmentRows && equipmentRows.length > 0);
     if (!hasItems && !hasEquip) return; // nothing real yet — stay a local draft
@@ -941,7 +946,7 @@ function saveQQDraft(){
   // r412: only an UNSAVED quote has a draft. A save clears the draft, but a draft save scheduled just before it (350 ms
   // after the last keystroke) used to land afterwards → the next app start asked to "recover" an already-saved quote.
   if (typeof _qqDirty !== 'undefined' && !_qqDirty) return;
-  try{ localStorage.setItem(QQ_DRAFT_KEY, JSON.stringify(qqCollectDraft())); }catch(e){ console.warn('QQ draft save failed', e); }
+  return;   // r594: no browser copy of an unsaved quote any more (it only fed the "Resume?" reminders Joe removed)
 }
 function scheduleQQDraftSave(){
   if (_qqRestoreLock) return;
@@ -953,6 +958,7 @@ function clearQQDraft(){
   try{ localStorage.removeItem(QQ_DRAFT_KEY); }catch(e){}
 }
 function qqHasRecoverableDraft(){
+  return false;   // r594: never offer to "recover" a quote draft at start-up
   try{
     var raw = localStorage.getItem(QQ_DRAFT_KEY);
     if (!raw) return false;
