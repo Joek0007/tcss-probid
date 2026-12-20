@@ -7268,6 +7268,10 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-li
 /* r582: the hover wins over a row's own tint too (old quotes), so every row highlights the same way */
 .page table:has(> thead) > tbody > tr:hover{background:#d3e5fd!important}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover{background:#2b3a4f!important}
+/* r583 (Joe: a striped row did not turn blue under the mouse on Work Orders): the stripe rule ":nth-child(even of .x)" outranks a plain ":hover",
+   so the card-list hover must win outright, same as the table rows above */
+#wo-list-body > .wo-list-row:hover,#cust-tbl > .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover,#vendor-list-body > .ven-row:hover,#po-list-body > .po-row:hover,.page .contract-row:hover{background:#d3e5fd!important}
+body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode #cust-tbl > .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover,body.dark-mode #vendor-list-body > .ven-row:hover,body.dark-mode #po-list-body > .po-row:hover,body.dark-mode .page .contract-row:hover{background:#2b3a4f!important}
 .page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #1565c0}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #64b5f6}
 </style>
@@ -9504,7 +9508,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r582';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r583';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

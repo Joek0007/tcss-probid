@@ -24,3 +24,6 @@ const RP=fs.readFileSync(__dirname+'/../js/reports.js','utf8');
 assert.ok(/rowTip = 'Open '\+ageInfo\.days/.test(RP) && /title="'\+escHtml\(rowTip\)/.test(RP), 'quote row note');
 assert.ok(/tr:hover\{background:#d3e5fd!important\}/.test(H), 'hover beats age tint');
 console.log('r582: quote age key ok');
+// r583: card-list hover beats the stripe (nth-child(of) outranks :hover)
+assert.ok(/#wo-list-body > \.wo-list-row:hover,[^{]*\{background:#d3e5fd!important\}/.test(m[1]), 'card hover wins over stripe');
+console.log('r583: striped rows turn blue too');
