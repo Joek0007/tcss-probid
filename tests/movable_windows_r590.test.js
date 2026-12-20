@@ -21,3 +21,7 @@ assert.ok(/<div data-win-head="1"/.test(L), 'lead window title bar');
 assert.ok(/onclick="qqNavWarnSave\(\)" class="btn btn-primary"[^>]*>Save and Close/.test(H) && /async function qqNavWarnSave\(\)/.test(H) && !/auto-saved as a draft quote/.test(C), 'quote: Save and Close, no contradictory text');
 assert.ok(/onclick="woNavWarnSave\(\)" class="btn btn-primary"[^>]*>Save and Close/.test(H) && /onclick="woNavWarnStay\(\)"[^>]*>Stay on Work Order/.test(H), 'work order: Stay on Work Order / Save and Close');
 console.log('r592: lead window + two-choice prompts ok');
+// r593: work order ✕ uses the shared Stay / Save and Close prompt
+const WO=fs.readFileSync(__dirname+'/../js/workorders.js','utf8');
+assert.ok(/var ans = \(typeof window\._unsavedAsk === 'function'\) \? await window\._unsavedAsk\(\)/.test(WO) && !/okLabel:'Discard & Close'/.test(WO), 'WO close prompt = shared two-choice prompt');
+console.log('r593: WO close prompt ok');

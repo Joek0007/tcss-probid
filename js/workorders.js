@@ -1420,11 +1420,14 @@ async function woTryClose(){
     if (add) { await woNoteAdd(); if (_woNoteComposerText()) return; }
   }
   if (_woDirty){
-    var ok = (typeof showConfirm === 'function')
-      ? await showConfirm('You have unsaved changes on this work order.\n\nClose without saving them?',
-          { title:'Unsaved changes', okLabel:'Discard & Close', cancelLabel:'Keep Editing', danger:true })
-      : true;
-    if (!ok) return;            // Keep Editing — stay in the modal
+    // r592 (Joe): the same two choices as every other unsaved prompt — Stay / Save and Close (+ small "Close without saving")
+    var ans = (typeof window._unsavedAsk === 'function') ? await window._unsavedAsk()
+      : ((typeof showConfirm === 'function' && await showConfirm('You have unsaved changes on this work order.\n\nClose without saving them?', { title:'Unsaved changes', okLabel:'Close without saving', cancelLabel:'Stay', danger:true })) ? 'leave' : 'stay');
+    if (ans === 'stay') return;
+    if (ans === 'save') {
+      if (typeof saveWorkOrder === 'function') await saveWorkOrder();   // clears _woDirty on success
+      if (_woDirty) return;                                              // not saved (the reason is on screen) — stay
+    }
   }
   _woDirty = false;
   if (typeof closeModal === 'function') closeModal('modal-work-order');
