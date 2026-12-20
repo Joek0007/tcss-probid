@@ -17,7 +17,7 @@ ok('team activity counts only logged types, read through row security', /\.in\('
 const ctx = { console, Date, Number, Object, Math, _sb: null };
 vm.createContext(ctx);
 const pick = (n) => { const i = L.indexOf(n); return L.slice(i, L.indexOf('\n}\n', i) + 2); };
-vm.runInContext([pick('async function _ldTeamRows('), pick('function _ldTeamHTML('), pick('function _ldUSD(')].join('\n') +
+vm.runInContext([pick('async function _ldTeamRows('), pick('function _ldTeamHTML('), pick('function _ldUSD('), pick('function _ldWhyText(')].join('\n') + '\nfunction _ldRate(w, l){ return (w + l) ? Math.round(1000 * w / (w + l)) / 10 + "%" : "—"; }' +   // r613: team table uses these
   "\nvar _ld = { co: 'DCC', pipe: 'p1', leads: [] }; function _ldToday(){ return '2026-12-20'; } function _ldLocalDay(t){ return String(t||'').slice(0,10); }" +
   "\nfunction _ldPerson(id){ return { e: 'Eric', m: 'Manny' }[id] || ''; } function _ldcEsc(s){ return String(s); }", ctx);
 ctx._ld.leads = [

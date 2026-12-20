@@ -284,3 +284,4 @@ node tests/leads_team_r609.test.js || exit 1
 node tests/leads_story_fixes_r610.test.js || exit 1
 node tests/typeahead_click_access_order_r611.test.js || exit 1
 node tests/lead_window_inventory_mirror_r612.test.js || exit 1
+node tests/leads_convert_stage_alert_r613.test.js || exit 1

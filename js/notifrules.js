@@ -54,7 +54,8 @@
     {key:'comment', label:'gets an internal comment'},
     {key:'assigned',label:'is assigned to someone'},
     {key:'date',    label:'hits a date / goes overdue'},
-    {key:'urgent',  label:'is marked Urgent'}             // r426: work orders (trg_notif_wo_urgent)
+    {key:'urgent',  label:'is marked Urgent'},            // r426: work orders (trg_notif_wo_urgent)
+    {key:'stage',   label:'moves to another stage'}       // r613: leads (trg_lead_notify_stage) — Won and Lost are stages too
   ];
   var VARS = ['{number}','{module}','{status}','{old_status}','{customer}','{contact}','{address}','{phone}',
     '{assigned}','{rep}','{author}','{comment}','{amount}','{balance}','{due_date}','{date}','{job_name}','{priority}','{link}'];
@@ -306,6 +307,10 @@
     { name:'Lead assigned to you → assigned person', module:'lead', event:'updated', status:'',
       subject:'🎯 Lead assigned to you: {number}', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'Assigned salesperson', ch:{ bell:1, email:1 } } ] },
+    // r613 (Joe 12/20) — a lead moves stage (Won / Lost included): trg_lead_notify_stage. Seeded OFF; turn it on and tick whose leads.
+    { name:'Lead moved to a new stage → owners & managers', module:'lead', event:'stage', status:'', enabled:false,
+      subject:'🎯 {number} → {status}', body:'{comment}',
+      recipients:[ { cat:'role', id:'owner', label:'Owner', ch:{ bell:1 } }, { cat:'role', id:'manager', label:'Manager', ch:{ bell:1 } } ] },
     { name:'Lead update → referring tech', module:'lead', event:'status', status:'',
       subject:'💡 {number}', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'Referring tech', ch:{ bell:1 } } ] },
@@ -393,12 +398,12 @@
   // r464: bumped 13→14 so seeded tenants pick up the three quote-approval rules.
   // r499: bumped 14→15 so seeded tenants pick up the time-off + not-clocked-in office rules (also seeded by the r499 SQL).
   // r502: bumped 15→16 so seeded tenants pick up the still-clocked-in rule (also seeded by the r502 SQL).
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=18); }catch(e){ return false; } }
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=19); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 18;   // r609: + Lead assigned to you
+      DB.settings.notifDefaultsSeededV = 19;   // r613: + Lead moved to a new stage (off)
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();
@@ -438,7 +443,7 @@
         var d=NR_DEFAULTS[i];
         var exists=_rules.some(function(r){ return r.module===d.module && r.event===d.event && (r.status||'')===(d.status||''); });
         if(exists) continue;
-        _seedRows.push({ name:d.name, enabled:true, module:d.module, event:d.event, status:d.status||'',
+        _seedRows.push({ name:d.name, enabled:d.enabled!==false, module:d.module, event:d.event, status:d.status||'',
           conditions:[], recipients:(d.recipients||[]).map(function(x){ return x.extval==='@perm' ? Object.assign({}, x, { extval:_permDefaults(x.id) }) : x; }).concat(_legacyFor(d)), subject:d.subject, body:d.body, simple:true, urgent:!!d.urgent, digest:false,
           seed_key:'d:'+d.module+':'+d.event+':'+(d.status||''), created_by:_me(), updated_at:new Date().toISOString() });
       }
@@ -463,7 +468,31 @@
     if(e.key==='updated') return subj+' <b>is edited</b>';
     if(e.key==='assigned')return subj+' <b>is assigned</b>';
     if(e.key==='date')    return subj+' <b>hits a date / goes overdue</b>';
-    return subj;
+    if(e.key==='stage')   return subj+' <b>moves to another stage</b>'+ownersText(ru);
+    return subj+ownersText(ru);
+  }
+  // r613: a rule can be limited to records owned by / assigned to certain people (conditions.owners = login ids; empty = everyone).
+  // fn_notif_dispatch checks it against the record owner it is given (for leads: the assigned person).
+  function ruleOwners(ru){ var c=ru&&ru.conditions; return (c && !Array.isArray(c) && Array.isArray(c.owners)) ? c.owners : []; }
+  function _peopleList(){ var p=(typeof _CO_PEOPLE!=='undefined'&&_CO_PEOPLE)||[]; return p.filter(function(x){ return x&&x.id&&x.full_name; }).slice().sort(function(a,b){ return a.full_name.localeCompare(b.full_name); }); }
+  function _personName(id){ var p=_peopleList().filter(function(x){ return x.id===id; })[0]; return p?p.full_name:'(someone not loaded)'; }
+  function ownersText(ru){ var o=ruleOwners(ru); return o.length ? ' — only leads assigned to <b>'+esc(o.map(_personName).join(', '))+'</b>' : ''; }
+  window.nrToggleOwner=function(id,on){
+    var o=ruleOwners(editing).slice(), i=o.indexOf(id);
+    if(on&&i<0) o.push(id); if(!on&&i>=0) o.splice(i,1);
+    var c=(editing.conditions&&!Array.isArray(editing.conditions))?Object.assign({},editing.conditions):{};
+    if(o.length) c.owners=o; else delete c.owners;
+    editing.conditions=Object.keys(c).length?c:[];
+    updateSummary();
+  };
+  function ownersStep(ru){
+    if(ru.module!=='lead') return '';
+    var ppl=_peopleList(), o=ruleOwners(ru);
+    if(!ppl.length && typeof coLoadPeople==='function'){ try{ coLoadPeople().then(function(){ if(editing===ru) renderBuilder(); }); }catch(e){} }
+    return '<div class="nr-fld" style="margin-top:10px"><label>Only for leads assigned to <span style="font-weight:400;color:#90a4ae">(none ticked = everyone\'s leads)</span></label>'+
+      '<div id="nr-b-owners" style="display:flex;flex-wrap:wrap;gap:6px 14px;max-height:140px;overflow:auto;font-size:13px">'+
+      (ppl.length ? ppl.map(function(p){ return '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-owner="'+attr(p.id)+'"'+(o.indexOf(p.id)>=0?' checked':'')+' onchange="nrToggleOwner(this.getAttribute(\'data-owner\'),this.checked)" style="width:16px;height:16px;margin:0">'+esc(p.full_name)+'</label>'; }).join('')
+        : '<span style="color:#90a4ae">Loading people…</span>')+'</div></div>';
   }
   function channelsOf(ru){ var s={email:0,sms:0,bell:0}; (ru.recipients||[]).forEach(function(x){ if(x.ch.email)s.email=1; if(x.ch.sms)s.sms=1; if(x.ch.bell)s.bell=1; }); return s; }
 
@@ -632,7 +661,7 @@
       '<div class="nr-bbody">'+
         '<div class="nr-modetog"><button class="nr-mt'+(ru.simple?' on':'')+'" onclick="nrSetMode(true)">⚡ Simple</button><button class="nr-mt'+(ru.simple?'':' on')+'" onclick="nrSetMode(false)">⚙️ Advanced</button></div>'+
         '<div class="nr-step"><div class="nr-slbl"><span class="nr-n">1</span>When this happens</div>'+
-          '<div class="nr-row"><select id="nr-b-module">'+modOpts+'</select><select id="nr-b-event">'+evOpts+'</select>'+statusSel+'</div></div>'+
+          '<div class="nr-row"><select id="nr-b-module">'+modOpts+'</select><select id="nr-b-event">'+evOpts+'</select>'+statusSel+'</div>'+ownersStep(ru)+'</div>'+
         '<div class="nr-step"><div class="nr-slbl"><span class="nr-n">2</span>Notify these people</div>'+
           '<div id="nr-b-recips">'+(ru.recipients||[]).map(recipRow).join('')+'</div>'+
           '<button class="nr-addr" onclick="nrOpenPicker()">+ Add recipient</button></div>'+

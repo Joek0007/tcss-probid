@@ -873,6 +873,8 @@ function ldPickActType(b){
 }
 // Convert lead: save the lead first (a refused save stops), then the existing create path.
 async function ldConvert(id, kind){
+  // r613 (Joe 12/20, after a stray click made a customer): never convert on one click — say what will be made, then do it.
+  if (!(await _ldConfirmConvert(id, kind))) return;
   if (_ldCan('lead.edit')) { var ok = await ldSave(id, { keepOpen: true }); if (!ok) return; }
   if (kind === 'quote') return ldCreateQuote(id);
   if (kind === 'wo') return ldCreateWO(id);
@@ -1323,6 +1325,20 @@ function _ldAskCustomer(l, hits){
 // The customer step shared by all three actions. Returns { cust, contact } or null. A NEW customer goes through the normal
 // cloud save (_pushCustomerToCloud: _markConfirmed, the keep-deleted guards) with the LEAD's company and assigned person;
 // it must be confirmed by the cloud before anything links to it (the quote / work order / lead all reference it).
+// r613: the question asked before any convert. Reads the window's current company / contact (what Save is about to store).
+async function _ldConfirmConvert(id, kind){
+  var l = _ldOpenLead(id) || {}, g = function(i){ var e = document.getElementById(i); return e ? String(e.value || '').trim() : ''; };
+  var linked = l.customer_id ? _ldCustById(l.customer_id) : null;
+  var name = g('ld-f-company') || g('ld-f-contact') || g('ld-f-title') || _ldCustName(l) || 'this lead';
+  var next = kind === 'quote' ? 'a quote' : kind === 'wo' ? 'a work order' : '';
+  var msg, title, ok;
+  if (linked) { msg = 'Start ' + next + ' for ' + (linked.name || name) + '?'; title = 'Start ' + next; ok = 'Start ' + (kind === 'wo' ? 'work order' : 'quote'); }
+  else if (l.customer_id) { msg = 'Start ' + (next || 'this') + ' from this lead?'; title = 'Convert lead'; ok = 'Continue'; }
+  else { msg = 'Create customer ' + name + (next ? ' and start ' + next : '') + '?\n\nThe lead is saved first. If a customer with a similar name already exists you can pick it instead.';
+         title = 'Create customer'; ok = 'Create customer'; }
+  if (typeof showConfirm !== 'function') return true;
+  return !!(await showConfirm(msg, { title: title, okLabel: ok }));
+}
 async function _ldEnsureCustomer(l){
   if (!_ldCan('lead.edit')) { _ldcToast('You can view leads but not change them.', 'error'); return null; }
   if (typeof hasPermission === 'function' && !hasPermission('cust.edit') && !_ldCustById(l.customer_id)) { _ldcToast('Making a customer needs permission to add customers.', 'error'); return null; }
@@ -1515,7 +1531,7 @@ async function ldRunReport(fromForm){
 async function _ldTeamRows(r){
   var today = _ldToday();
   var mine = _ld.leads.filter(function(l){ return l.owner_co === _ld.co && (!_ld.pipe || l.pipeline_id === _ld.pipe) && (!r.person || l.assigned_to === r.person); });
-  var by = {}, row = function(id){ id = id || ''; return by[id] || (by[id] = { id: id, open: 0, est: 0, overdue: 0, noNext: 0, won: 0, lost: 0, acts: { call: 0, email: 0, text: 0, meeting: 0, note: 0 }, actTotal: 0, lastTouch: null }); };
+  var by = {}, row = function(id){ id = id || ''; return by[id] || (by[id] = { id: id, open: 0, est: 0, overdue: 0, noNext: 0, won: 0, lost: 0, why: {}, acts: { call: 0, email: 0, text: 0, meeting: 0, note: 0 }, actTotal: 0, lastTouch: null }); };
   mine.forEach(function(l){
     var x = row(l.assigned_to);
     if (l.status === 'open') {
@@ -1524,7 +1540,9 @@ async function _ldTeamRows(r){
       if (l.last_activity_at && (!x.lastTouch || l.last_activity_at < x.lastTouch)) x.lastTouch = l.last_activity_at;
     } else {
       var d = _ldLocalDay(l.stage_changed_at);
-      if (d >= r.from && d <= r.to) { if (l.status === 'won') x.won++; else if (l.status === 'lost') x.lost++; }
+      if (d >= r.from && d <= r.to) { if (l.status === 'won') x.won++; else if (l.status === 'lost') { x.lost++;
+        var rs = (_ld.reasons || []).find(function(z){ return z.id === l.lost_reason_id; }), k = rs ? (rs.label || rs.name || 'Other') : 'Not picked yet';   // r613
+        x.why[k] = (x.why[k] || 0) + 1; } }
     }
   });
   var ids = mine.map(function(l){ return l.id; });
@@ -1547,14 +1565,22 @@ function _ldTeamHTML(rows, r){
   return '<div style="margin-bottom:16px"><div style="font-size:12px;font-weight:800;color:#37474f;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Team follow-up</div>' +
     '<div style="font-size:11px;color:#90a4ae;margin-bottom:4px">Open leads right now; activity, won and lost in the period above. Click a name to see that person\'s leads.</div>' +
     '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;color:#37474f;background:#fff"><thead><tr>' +
-    ['Person', 'Open leads', 'Est. value', 'Overdue next steps', 'No next step', 'Oldest touch (open)', 'Calls', 'Emails', 'Texts', 'Meetings', 'Notes', 'Won', 'Lost'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    ['Person', 'Open leads', 'Est. value', 'Overdue next steps', 'No next step', 'Oldest touch (open)', 'Calls', 'Emails', 'Texts', 'Meetings', 'Notes', 'Won', 'Lost', 'Win rate', 'Lost because'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
     (rows.length ? rows.map(function(x){
       return '<tr><td style="' + td + '"><a href="javascript:void(0)" onclick="ldTeamPerson(\'' + x.id + '\')" style="font-weight:700;color:#1565c0">' + _ldcEsc(_ldPerson(x.id) || '(someone no longer active)') + '</a></td>' +
         '<td style="' + td + '">' + x.open + '</td><td style="' + td + '">' + _ldUSD(x.est) + '</td><td style="' + td + '">' + warn(x.overdue) + '</td><td style="' + td + '">' + warn(x.noNext) + '</td>' +
         '<td style="' + td + '">' + days(x.lastTouch) + '</td>' +
         ['call', 'email', 'text', 'meeting', 'note'].map(function(k){ return '<td style="' + td + '">' + (x.acts[k] || 0) + '</td>'; }).join('') +
-        '<td style="' + td + '">' + x.won + '</td><td style="' + td + '">' + x.lost + '</td></tr>';
-    }).join('') : '<tr><td style="' + td + ';color:#90a4ae" colspan="13">No leads here.</td></tr>') + '</tbody></table></div></div>';
+        '<td style="' + td + '">' + x.won + '</td><td style="' + td + '">' + x.lost + '</td>' +
+        '<td style="' + td + ';font-weight:700" title="won ÷ (won + lost), closed in the period">' + _ldRate(x.won, x.lost) + '</td>' +   // r613
+        '<td style="' + td + ';font-size:12px">' + _ldWhyText(x.why) + '</td></tr>';
+    }).join('') : '<tr><td style="' + td + ';color:#90a4ae" colspan="15">No leads here.</td></tr>') + '</tbody></table></div></div>';
+}
+// r613: "Price 4 · Timing 1" — most first; "Not picked yet" = lost automatically, reason still to pick
+function _ldWhyText(why){
+  var k = Object.keys(why || {}); if (!k.length) return '—';
+  return k.sort(function(a, b){ return why[b] - why[a] || a.localeCompare(b); })
+    .map(function(n){ return '<span style="white-space:nowrap' + (n === 'Not picked yet' ? ';color:#e65100' : '') + '">' + _ldcEsc(n) + ' ' + why[n] + '</span>'; }).join(' · ');
 }
 function ldTeamPerson(id){ _ld.person = id; _ld.status = 'open'; _ld.view = 'list'; _ld.drill = null; _ldDraw(); }
 function _ldUSD(n){ n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }); }
