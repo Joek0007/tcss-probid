@@ -9,3 +9,5 @@ assert.strictEqual((g.match(/<div\b/g)||[]).length,(g.match(/<\/div>/g)||[]).len
 console.log('r576: 4 passed');
 assert.ok(/class="wo-footer"/.test(H) && /#modal-work-order \.wo-footer \.btn,#modal-work-order \.wo-footer button\{height:38px/.test(H), 'r577 footer buttons one height');
 console.log('r577: footer ok');
+assert.ok(/\.wo-footer \.wo-clock-tag\{[^}]*border:1px dashed/.test(H) && /#wo-bill-own\{width:16px;height:16px/.test(H) && /\.wo-card > :last-child\{margin-bottom:0!important\}/.test(H), 'r585 clock tag framed, bill checkbox sized, no extra card bottom');
+console.log('r585: footer tag + job site card ok');

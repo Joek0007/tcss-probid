@@ -3211,17 +3211,19 @@ function _woClockRender(){
   // r441 (Joe + Dawn): ONE place to clock — the Time Clock front screen. The work order only says where he is.
   var st = _clockState.status || 'out';
   var here = (typeof _clockCurrentWOId==='function') && _clockCurrentWOId() === wo.id;
-  var note = function(t){ return '<span id="wo-clock-note" style="font-size:12px;font-weight:700;color:#1565c0">'+escHtml(t)+'</span>'; };
+  // r585 (Joe 12/19): the status is information only — a framed grey tag (not a button), to the RIGHT of the Time Clock button;
+  // it is about the person looking (their own clock), so it says "You…", not who else is on the job.
+  var note = function(t){ return '<span id="wo-clock-note" class="wo-clock-tag" title="Your own time clock right now (information only)">'+escHtml(t)+'</span>'; };
   var t;
-  if (st === 'out') t = 'Not clocked in';
-  else if (here && st === 'traveling') t = '🚗 Driving here since '+_woClockFmt(_clockState.travelOutStart);
-  else if (here && st === 'onsite') t = '📍 On site here since '+_woClockFmt(_clockState.onsiteStart);
+  if (st === 'out') t = 'You: not clocked in';
+  else if (here && st === 'traveling') t = '🚗 You: driving here since '+_woClockFmt(_clockState.travelOutStart);
+  else if (here && st === 'onsite') t = '📍 You: on site here since '+_woClockFmt(_clockState.onsiteStart);
   else if (here && (st === 'break' || st === 'lunch')) t = (st === 'lunch' ? '🍽 At lunch' : '⏸ On break')+' (this job)';
-  else if (st === 'returning') t = '🚗 Heading back to base';
-  else if (st === 'at_homebase') t = '🏠 At base';
-  else if (st === 'office') t = '🏢 Working at the office';
-  else t = 'On the clock at ' + (_clockState.jobName || 'another job');
-  box.innerHTML = note(t) + '<button class="btn btn-ghost btn-sm" onclick="closeModal(\'modal-work-order\');goPage(\'field\')">⏱ Go to Time Clock</button>';
+  else if (st === 'returning') t = '🚗 You: heading back to base';
+  else if (st === 'at_homebase') t = '🏠 You: at base';
+  else if (st === 'office') t = '🏢 You: working at the office';
+  else t = 'You: on the clock at ' + (_clockState.jobName || 'another job');
+  box.innerHTML = '<button class="btn btn-outline btn-sm" onclick="closeModal(\'modal-work-order\');goPage(\'field\')">⏱ Go to Time Clock</button>' + note(t);
 }
 async function woClockGo(){
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; }); if (!wo) return;
