@@ -374,11 +374,20 @@ function _updateConnPill(){
 // r20: keep the Time Clock page honest across devices — re-pull and reconcile the clock from the
 // cloud when this tab regains focus / reconnects, so a second device (or the office watching their
 // own clock) reflects the latest status without a hard refresh. Guarded inside restoreClockSession.
+// r598 (Joe 12/20): a phone left with ProBid open, whose day was ended on ANOTHER device (laptop, 9:10 PM), woke up hours
+// later still showing "clocked in" — the page came back from memory, and this check ran only on a window 'focus' event
+// (an iPhone home-screen app doesn't send one when it wakes) and only while the Time Clock page was showing. Pressing
+// End Day there would have re-ended the day at the wake time and overwritten the real day record. Now the clock is
+// checked against the server whenever the app comes back (focus, visibilitychange → visible, pageshow, back online),
+// on ANY page, at most once every 15 s. restoreClockSession({resync:true}) still never runs offline or while this
+// device has punches waiting to send, so it can't undo a punch made here.
+var _clockResyncAt = 0;
 function _refreshClockView(){
   try {
-    var fp = (typeof document!=='undefined') && document.getElementById('page-field');
-    var visible = fp && (fp.classList.contains('active') || fp.offsetParent!==null);
-    if (visible && typeof restoreClockSession==='function') restoreClockSession({resync:true});
+    if (typeof document!=='undefined' && document.visibilityState==='hidden') return;
+    if (typeof _currentUser==='undefined' || !_currentUser) return;
+    var t = Date.now(); if (t - _clockResyncAt < 15000) return; _clockResyncAt = t;
+    if (typeof restoreClockSession==='function') restoreClockSession({resync:true});
   } catch(e){}
 }
 
@@ -388,6 +397,9 @@ if (typeof window !== 'undefined'){
   window.addEventListener('offline', function(){ _updateConnPill(); });
   // Clicking back to the tab refreshes the live dashboard AND this device's clock immediately.
   window.addEventListener('focus',   function(){ if(typeof _refreshLiveViews==='function') _refreshLiveViews(); _refreshClockView(); });
+  // r598: an iPhone home-screen app (and a backgrounded tab) wakes with these, not 'focus'
+  try { document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='visible') _refreshClockView(); }); } catch(e){}
+  window.addEventListener('pageshow', function(){ _refreshClockView(); });
   if (typeof document!=='undefined') document.addEventListener('visibilitychange', function(){ if(!document.hidden){ if(typeof _refreshLiveViews==='function') _refreshLiveViews(); _refreshClockView(); } });
   setInterval(function(){ try { _updateConnPill(); } catch(e){} }, 3000); // keep the "N to sync" count honest as the queue drains
   setInterval(function(){ try { _refreshClockView(); } catch(e){} }, 20000); // light cross-device clock resync while the page is open
