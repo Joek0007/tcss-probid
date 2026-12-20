@@ -7191,7 +7191,8 @@ function _reconstructClockState(events){
 // r441: an Undo never deletes a punch — it adds a closing punch noted "UNDO:". Drop that punch AND the one it
 // undid (the latest earlier break_start / lunch_start / job_change / return_office / clock_out), so the day
 // replays as if the mistaken tap never happened (no 0-minute lunch that trips the lunch flag, no stray travel).
-  var _CLOCK_UNDO_PAIRS = { break_end:['break_start'], lunch_end:['lunch_start'], clock_in:['job_change','return_office','clock_out'] };
+  var _CLOCK_UNDO_PAIRS = { break_end:['break_start'], lunch_end:['lunch_start'], clock_in:['job_change','return_office','clock_out'],
+    office_start:['travel_start'], day_start:['travel_start','office_start'] };   // r603: Undo of Drive to this job / Work at the Office
   function _clockDropUndone(events){
   var out=[];
   (events||[]).forEach(function(e){

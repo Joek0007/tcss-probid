@@ -618,7 +618,7 @@ window._forgotClockOutCheck=_forgotClockOutCheck;
 // #2: shared travel core so travel can begin from the start-of-day base OR mid-day from the office.
 // A FIRST travel of the day opens the clock_session; a mid-day travel (session already open — e.g.
 // office→WO) UPDATES that same session instead of orphaning it with a new id.
-async function _beginTravel(jobId, jobName){
+async function _beginTravel(jobId, jobName, undoable){   // r603: undoable = from Drive to this job (5-minute Undo)
   try{ clearGeoAlert(); }catch(e){}   // r547: an earlier "you're N ft away" message no longer applies once they head off
   getGPS(async function(lat,lng,acc){
     var now=new Date();
@@ -641,6 +641,7 @@ async function _beginTravel(jobId, jobName){
     _clockState.todayEvents.push({type:'travel_start',time:now,lat:lat,lng:lng,label:'Started Travel',jobId:jobId,jobName:jobName});
     _ensureClockDayEntry();   // r43/#2: open or re-point the day's itemized timesheet line to this destination
     await logTimeEvent('travel_start',lat,lng,acc);
+    if (undoable) _clockArmUndo('travel','Driving to '+(function(n){ n=String(n||'the job'); return n.length>40 ? n.slice(0,38)+'…' : n; })(jobName));   // r603: only Drive to this job (it took the snapshot)
     updateClockUI();startClockTimer();
     if(_netIsDown() && _clockPending()>0){
       showToast('Travel started — saved on this device. No signal right now, so it will sync to the office automatically when you’re back online.','info',6000);
@@ -660,7 +661,8 @@ async function doStartTravel(){
   var jobName=jobSel&&jobSel.selectedIndex>0?jobSel.options[jobSel.selectedIndex].text:'General';
   if(!jobId || jobId==='office'){showToast('Please select a work order first','warning');if(jobSel)jobSel.style.borderColor='#c62828';return;}
   if(jobSel)jobSel.style.borderColor='';
-  _beginTravel(jobId, jobName);
+  _clockSnapForUndo();   // r603 (Joe 12/20): "Drive to this job" gets the same 5-minute Undo as Break / Lunch / Leave site
+  _beginTravel(jobId, jobName, true);
 }
 
 // #2 — WORK AT THE OFFICE (from start-of-day base): begin an office working leg with NO travel theater.
@@ -669,6 +671,7 @@ async function doStartTravel(){
 async function doWorkAtOffice(){
   if (!_clockTapOk('doWorkAtOffice')) return;   // r514: same button pressed again within 2 s
   if (typeof hasPermission==='function' && !hasPermission('time.clock')) { showToast('You do not have permission to clock in','error'); return; }
+  _clockSnapForUndo();   // r603: 5-minute Undo
   var now=new Date();
   // Open (or update) the clock_session so the office LIVE board sees an office worker, exactly like a
   // field tech — office-only days were previously invisible on the board without a session row.
@@ -688,6 +691,7 @@ async function doWorkAtOffice(){
   _clockState.todayEvents.push({type:'office_start',time:now,label:'Working at the Office',jobId:'office',jobName:'Office / General'});
   _ensureClockDayEntry();
   await logTimeEvent('office_start',_clockState.gpsLat,_clockState.gpsLng,_clockState.gpsAccuracy);
+  _clockArmUndo('office','Working at the office');   // r603
   updateClockUI(); startClockTimer();
   showToast('Working at the office — clock is running','success');
   scheduleEodReminder();
@@ -1476,7 +1480,10 @@ async function undoClockAction(){
   _clockUndoBusy=true;
   try {
     var c=_clockState, s=u.snap, now=new Date();
-    var endType = u.kind==='break' ? 'break_end' : (u.kind==='lunch' ? 'lunch_end' : 'clock_in');
+    // r603: Drive to this job / Work at the Office close with the punch of the place they came from — back at the office
+    // (office_start) or still at base (day_start). The day replay drops the pair (_CLOCK_UNDO_PAIRS), as for the others.
+    var endType = u.kind==='break' ? 'break_end' : (u.kind==='lunch' ? 'lunch_end'
+                : (u.kind==='travel' || u.kind==='office') ? (s.status==='office' ? 'office_start' : 'day_start') : 'clock_in');
     // put the clock back first, so the closing punch carries the job he is back at
     c.status=s.status; c.jobId=s.jobId; c.jobName=s.jobName; c.onsiteStart=s.onsiteStart; c.onsiteMins=s.onsiteMins;
     c.travelOutStart=s.travelOutStart; c.travelBackStart=s.travelBackStart; c.returnTo=s.returnTo; c.onsiteBreakBase=s.onsiteBreakBase;
@@ -1485,6 +1492,10 @@ async function undoClockAction(){
     await logTimeEvent(endType, null, null, null, 'UNDO: '+u.label+' by mistake');
     var sessPatch = { status: (c.status==='onsite'||c.status==='office') ? 'clocked_in' : c.status };
     if (u.kind==='leave') { sessPatch.job_id=c.jobId; sessPatch.job_name=c.jobName; }
+    if (u.kind==='travel' || u.kind==='office') {   // r603: back where they were — at base keeps the session's status as is
+      sessPatch = { job_id: c.jobId || null, job_name: c.jobName || null };
+      if (c.status==='office') sessPatch.status='clocked_in';
+    }
     if (c.sessionId) await _clockSubmit({ kind:'session_update', id:c.sessionId, patch:sessPatch });
     c.todayEvents = (c.todayEvents||[]).slice(0, s.evCount);   // the undone punch drops off today's list
     _clockUndo=null;
@@ -1536,7 +1547,7 @@ function _clockJobCardsHtml(jobs, onPick, selectedId, boxId){
   }).join('')+'</div>'+more;
 }
 function _clockCardMore(el){
-  var card = el && el.closest ? el.closest('.clock-jobcard') : null; if (!card) return;
+  var card = el && el.closest ? el.closest('.clock-jobcard, .fj-row') : null; if (!card) return;   // r602: My Assigned Jobs rows too
   var open = card.classList.toggle('cj-open');
   el.textContent = open ? 'less' : 'more';
 }
@@ -1969,7 +1980,12 @@ function renderFieldPage(){
     if(!active.length){myJobsEl.innerHTML='<div style="color:#90a4ae;font-size:13px">No active jobs assigned.</div>';}
     else{myJobsEl.innerHTML=active.map(function(j){
       var ha=!!jobSiteAnchor(j);   // GPS step 1
-      return '<div onclick="openWOForTech(\''+escHtml(j.id)+'\')" title="Open this work order to enter its Field Log" style="display:flex;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid #f5f5f5;cursor:pointer;border-radius:8px"><div><div style="font-weight:700;font-size:13px">'+_fieldJobTitleHtml(j)+'</div><div style="font-size:11px;color:#90a4ae">'+escHtml(j.customer||'')+(j.address?' · '+escHtml(j.address):'')+' · '+(ha?'<span style="color:#2e7d32">📍 Location set</span>':'<span style="color:#90a4ae">No job location yet</span>')+'</div></div><div style="display:flex;align-items:center;gap:8px"><span class="status-badge '+(j.status==='In Progress'?'s-inprogress':'s-pending')+'" style="font-size:10px">'+escHtml(j.status)+'</span><span style="color:#90a4ae;font-size:18px;font-weight:700">›</span></div></div>';}).join('');}
+      // r602 (Joe 12/20): the same short look as the pick-a-job cards (r601) — a huge work order (the Itron site walk,
+      // ~17,700 characters from Word) filled the whole list before Start Day. Title 2 lines, customer/address 1 line,
+      // the location status on its own line so it's never cut off, "more" opens the rest without opening the work order.
+      var _long = (_fieldJobLabel(j).length + String((j.customer||'')+(j.address?' · '+j.address:'')).length) > 90;
+      return '<div class="fj-row" onclick="openWOForTech(\''+escHtml(j.id)+'\')" title="Open this work order to enter its Field Log" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 4px;border-bottom:1px solid #f5f5f5;cursor:pointer;border-radius:8px"><div style="min-width:0;flex:1"><div class="cj-title" style="font-weight:700;font-size:13px">'+_fieldJobTitleHtml(j)+'</div><div class="cj-sub" style="font-size:11px;color:#90a4ae">'+escHtml(j.customer||'')+(j.address?' · '+escHtml(j.address):'')+'</div><div style="font-size:11px">'+(ha?'<span style="color:#2e7d32">📍 Location set</span>':'<span style="color:#90a4ae">No job location yet</span>')+'</div>'+
+        (_long ? '<span class="cj-more" role="button" tabindex="0" onclick="event.stopPropagation();_clockCardMore(this)" style="font-size:12px;font-weight:700;color:#1565c0;text-decoration:underline">more</span>' : '')+'</div><div style="display:flex;align-items:center;gap:8px"><span class="status-badge '+(j.status==='In Progress'?'s-inprogress':'s-pending')+'" style="font-size:10px">'+escHtml(j.status)+'</span><span style="color:#90a4ae;font-size:18px;font-weight:700">›</span></div></div>';}).join('');}
   }
 
   try{ renderFieldTimeOffList(); }catch(e){}   // r500: one function, also called right after a request is sent
@@ -4817,7 +4833,8 @@ function geoOpenFlags(name, from, to){
     var d = geoEventDate(ev);
     if (from && d < from) return false; if (to && d > to) return false;
     if (nl && _crNameL(ev.user_name)!==nl) return false;
-    if (/^Approved outside geofence by /.test(String(ev.note||''))) return false;   // r547: the office already approved this punch through "Ask the office" — nothing left to review
+    if (/^Approved outside geofence by /.test(String(ev.note||''))) return false;
+    if (/^UNDO: |^Started by mistake/.test(String(ev.note||''))) return false;   // r603: an Undo punch carries no location on purpose — nothing to review   // r547: the office already approved this punch through "Ask the office" — nothing left to review
     return !_geoReviewed(ev.id) && !_geoDayClosed(ev.user_name, d);
   });
 }

@@ -40,7 +40,7 @@ okTrue('teeth: a described WO and a bare-number WO now both lead with WO#',
   _fieldJobLabel(withDesc).startsWith('WO-1005') && _fieldJobLabel(noDesc).startsWith('WO-1474'));
 
 // the list + all three pickers use the shared helpers (no drift)
-ok('job list uses _fieldJobTitleHtml', /field-my-jobs[\s\S]{0,600}_fieldJobTitleHtml\(j\)/.test(src), true);
+ok('job list uses _fieldJobTitleHtml', /field-my-jobs[\s\S]{0,1500}_fieldJobTitleHtml\(j\)/.test(src), true);
 ok('clock-in picker uses _fieldJobLabel', /opt\.textContent=_fieldJobLabel\(j\)/.test(src), true);
 ok('next-job + office pickers use _fieldJobLabel', (src.match(/_fieldJobLabel\(j\)\+\(j\.customer/g)||[]).length >= 2, true);
 
