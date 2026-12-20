@@ -2313,6 +2313,7 @@ async function _syncAllFromCloudImpl(silent) {
         try { var _iaById = {}; cloudQuotes.forEach(function(c){ if (c && c.id) _iaById[c.id] = c.ia; });
               (DB.quotes||[]).forEach(function(lq){ if (lq && lq.id && _iaById[lq.id] !== undefined) lq.ia = _iaById[lq.id]; });
               if (typeof qaRenderBar === 'function' && document.getElementById('qa-bar')) qaRenderBar();
+              if (typeof _qqRefreshStatusUI === 'function' && document.getElementById('qa-bar')) setTimeout(_qqRefreshStatusUI, 400);   // r610: an approval that arrives redraws the stage card too
               if (typeof qaRenderWaitingOnMe === 'function') qaRenderWaitingOnMe(); } catch(_){}   // r470: the Waiting-on-me card follows each download
         // Clear any stale QQ draft — cloud is now the source of truth. But NOT during a
         // silent background sync: that would wipe an in-progress quote the user is writing.

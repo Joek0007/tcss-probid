@@ -38,9 +38,9 @@ ok(/_gw\._qqReadDepth = \(_gw\._qqReadDepth \|\| 0\) \+ 1;\s*\n\s*try \{ totals 
   let scheduled = 0; const w = { _qqReadDepth: 0 };
   const c = { window: w, qaRenderBar(){}, qrRenderChipSoon(){ scheduled++; }, clearTimeout(){}, setTimeout(){ scheduled++; } };
   vm.createContext(c);
-  vm.runInContext("function run(read){ if (read) window._qqReadDepth++; try {" + ct.slice(ct.indexOf("if (!(typeof window"), ct.indexOf("// r466\n  }") + 12) + " } finally { if (read) window._qqReadDepth--; } }", c);
+  vm.runInContext("function run(read){ if (read) window._qqReadDepth++; try {" + ct.slice(ct.indexOf("if (!(typeof window"), (ct.indexOf("// r610\n  }") >= 0 ? ct.indexOf("// r610\n  }") + 12 : ct.indexOf("// r466\n  }") + 12)) + " } finally { if (read) window._qqReadDepth--; } }", c);
   vm.runInContext('run(true)', c); const afterRead = scheduled; vm.runInContext('run(false)', c);
-  ok(afterRead === 0 && scheduled === 2, 'a read schedules nothing; a real change schedules the bar and the chip');
+  ok(afterRead === 0 && scheduled >= 2, 'a read schedules nothing; a real change schedules the bar and the chip (r610: + the status redraw)');
 }
 
 // r542 (Joe 12/18 2 AM): the last Work Performed line was clipped; the footer wrapped with a hanging indent

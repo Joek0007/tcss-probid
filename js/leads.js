@@ -505,6 +505,25 @@ async function ldApplyNav(force){
   if (typeof tlkApplyNav === 'function') tlkApplyNav(force);   // r398: 💡 My Leads follows the same switch + the tech-leads person
 }
 
+// r610 (story run 12/20): a manager's board went stale while the estimator moved the lead (Quoted, Won) — it only
+// refreshed on ↻. Now the open Leads page re-reads quietly when the tab comes back into view and every 2 minutes, never
+// while a lead window is open, a card is being dragged, or the Reports view is showing (that one runs on demand).
+var _ldAutoAt = 0;
+async function _ldQuietRefresh(){
+  var pg = document.getElementById('leads-body');
+  if (!pg || !pg.offsetParent || !_ld.loaded || document.hidden) return;
+  if (document.getElementById('modal-ld') || _ld.dragId || _ld.view === 'reports') return;
+  if (Date.now() - _ldAutoAt < 20000) return;
+  _ldAutoAt = Date.now();
+  var keep = { co: _ld.co, pipe: _ld.pipe, person: _ld.person };
+  var ok = await ldLoad(); if (!ok) return;
+  _ld.co = keep.co; _ld.pipe = keep.pipe; _ld.person = keep.person;
+  if (!document.getElementById('modal-ld') && _ld.view !== 'reports') { if (_ld.status === 'trash') return; _ldRedrawView(); }
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) _ldQuietRefresh(); });
+  setInterval(_ldQuietRefresh, 120000);
+}
 async function renderLeadsPage(){
   var el = document.getElementById('leads-body'); if (!el) return;
   el.innerHTML = '<div style="color:#90a4ae;font-size:13px;padding:20px">Loading leads…</div>';
@@ -593,7 +612,7 @@ function ldSetStatus(s){ _ld.status = s; if (s === 'trash') { _ldLoadTrash(); re
 function ldSearch(q){ _ld.q = q || ''; _ldRedrawView(); }
 
 function _ldCardHTML(l){
-  var today = _ldToday(), due = l.next_action_date, overdue = due && due < today && l.status === 'open';
+  var today = _ldToday(), due = l.status === 'open' ? l.next_action_date : null, overdue = due && due < today;   // r610: a closed lead shows no next step
   return '<div class="ld-card" draggable="' + (_ldCan('lead.edit') ? 'true' : 'false') + '" ondragstart="ldDragStart(event,\'' + l.id + '\')" onclick="ldOpen(\'' + l.id + '\')" ' +
     'style="background:#fff;border:1px solid #e0e7ef;border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04)">' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="font-weight:700;font-size:13px;color:#263238;min-width:0">' + _ldcEsc(l.title || l.company_name || '(untitled)') + '</div>' +
@@ -806,7 +825,7 @@ function ldOpen(id, stageId){
       '<div data-win-head="1" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +   // r592: title bar for moving / ▢ (js/windows.js)
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">' +
           '<h3 style="margin:0;font-size:22px;color:#1f2933">' + (l ? _ldcEsc(l.title || l.company_name || 'Lead') : 'New lead') + '</h3>' +
-          (asgName ? '<span style="display:inline-flex;align-items:center;gap:7px;background:#eef2f7;border:1px solid #d5dde8;padding:4px 11px 4px 5px;border-radius:999px;font-size:13px;color:#334155"><span aria-hidden="true" style="width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(asgName)) + '</span>Assigned to <b>' + _ldcEsc(asgName) + '</b></span>' : '') +
+          (asgName ? '<span id="ld-asg-chip" style="display:inline-flex;align-items:center;gap:7px;background:#eef2f7;border:1px solid #d5dde8;padding:4px 11px 4px 5px;border-radius:999px;font-size:13px;color:#334155"><span aria-hidden="true" style="width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(asgName)) + '</span>Assigned to <b>' + _ldcEsc(asgName) + '</b></span>' : '') +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
           (l ? '<div role="group" aria-label="Share this lead" style="display:flex;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden">' +
@@ -936,6 +955,11 @@ async function ldSave(id, opts){
     }
     _ldRedrawView();   // r608 (Joe 12/20): Save keeps the lead open; ✕ closes it
     var h = document.querySelector('#modal-ld [data-win-head] h3'); if (h) h.textContent = saved.title || saved.company_name || 'Lead';
+    // r610 (story run 12/20): after a Save the open window shows what was saved — who it's assigned to and the timeline
+    // (stage change, reassignment) — not only after reopening it.
+    var chip = document.getElementById('ld-asg-chip'), nm = _ldPerson(saved.assigned_to);
+    if (chip && nm) { var ini = chip.querySelector('span'), b = chip.querySelector('b'); if (ini) ini.textContent = _ldInitials(nm); if (b) b.textContent = nm; }
+    if (document.getElementById('ld-acts')) { try { await ldLoadActivities(l.id); } catch(e){} }
     return true;
   } finally { var b = document.getElementById('ld-f-save'); if (b) b.disabled = false; }
 }
@@ -1384,6 +1408,7 @@ async function ldCreateQuote(id){
     }
     var jn = document.getElementById('qq-jn'); if (jn && l.title) jn.value = l.title;
     var lid = document.getElementById('qq-lead-id'); if (lid) lid.value = l.id;   // carried by getQData → links on SAVE only
+    if (typeof _qqRefreshStatusUI === 'function') _qqRefreshStatusUI();   // r610: the checks + stage card read the filled boxes
     _ldcToast('Quote started from the lead — it links to the lead when you save it.');
   }, 250);
 }

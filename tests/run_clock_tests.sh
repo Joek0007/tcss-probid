@@ -281,3 +281,4 @@ node tests/office_time_on_wo_r605.test.js || exit 1
 node tests/nav_stars_visible_r607.test.js || exit 1
 node tests/leads_structure_r608.test.js || exit 1
 node tests/leads_team_r609.test.js || exit 1
+node tests/leads_story_fixes_r610.test.js || exit 1

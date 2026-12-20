@@ -554,6 +554,16 @@ function qLineLabor(item, stdRate){
 // =============================================
 // STAGE 1: calcTotals() — MARGIN-BASED ENGINE
 // =============================================
+// r610 (story run 12/20): the readiness checks and the Stage card only redrew on typing in some boxes and on save — a quote
+// filled from a lead said "Customer Required / Job Name Required" with both filled, and an open quote kept "Draft · not
+// ready" (no Send button) after a line was added or the approval arrived. Every real change (calcTotals, not a read) now
+// redraws both 300 ms later. The busy flag stops the redraw's own calcTotals from scheduling another one (r541's loop).
+function _qqRefreshStatusUI(){
+  if (!document.getElementById('qq-stage4-status') && !document.getElementById('qq-check-customer')) return;
+  window._qqStatusBusy = true;
+  try { if (typeof updateQQStage3UI === 'function') updateQQStage3UI(); if (typeof qqStage4Init === 'function') qqStage4Init(); }
+  catch(e){} finally { window._qqStatusBusy = false; }
+}
 function calcTotals() {
   // STEP 1: Aggregate raw costs from line items
   let totalMaterialCost = 0;
@@ -640,6 +650,7 @@ function calcTotals() {
   if (!(typeof window !== 'undefined' && window._qqReadDepth > 0)) {
     try { if (typeof qaRenderBar === 'function') { clearTimeout(window._qaBarT); window._qaBarT = setTimeout(qaRenderBar, 250); } } catch(_){}   // r464
     try { if (typeof qrRenderChipSoon === 'function') qrRenderChipSoon(); } catch(_){}   // r466
+    try { if (!window._qqStatusBusy) { clearTimeout(window._qqStatusT); window._qqStatusT = setTimeout(_qqRefreshStatusUI, 300); } } catch(_){}   // r610
   }
   try { var _lrn = document.getElementById('ps-ls-rate'); if (_lrn) _lrn.textContent = laborRateNote(laborSell, totalLaborHours, getLaborRate()); } catch(_){}   // r463
   setEl('ps-tc', fmt(totalCost));
