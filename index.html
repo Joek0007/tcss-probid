@@ -7240,6 +7240,18 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
 
 
 
+<style id="list-rows-css">
+/* r578 (Joe 12/19): ONE list look on every page ("same designer, not seven cars"). Every data table on a page
+   (has a header row) and the card-style lists (work orders, customers, contacts, invoices) get the same: a clear line,
+   a light stripe on every other row, a hover tint. Rows with their own warning tint keep it: inline background wins.
+   New list page? Add its row selector here — do not style rows one-off. */
+.page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,#cust-tbl > .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child){border-bottom:1px solid #e3e8ef!important}
+.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),#cust-tbl > .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child){background:#f6f8fb}
+.page table:has(> thead) > tbody > tr:hover,#wo-list-body > .wo-list-row:hover,#cust-tbl > .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover{background:#eaf2fc}
+body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode #cust-tbl > .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child){border-bottom-color:#333!important}
+body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode #cust-tbl > .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child){background:#232323}
+body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode #cust-tbl > .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover{background:#2b3440}
+</style>
 <style id="wo-cards-css">
 /* r576 (Joe 12/19, mockup option A): work order sections as cards on a light grey ground — same layout, clearer edges */
 #modal-work-order .wo-cards .wo-card{background:#fff;border:1px solid #cfd8e3;border-radius:10px;padding:12px 14px;margin-bottom:14px;box-shadow:0 1px 2px rgba(16,24,40,.06)}
@@ -9473,7 +9485,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r577';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r578';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
