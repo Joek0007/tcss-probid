@@ -3,7 +3,7 @@ const assert=require('assert'),fs=require('fs'),vm=require('vm');
 const F=fs.readFileSync(__dirname+'/../js/field.js','utf8'), W=fs.readFileSync(__dirname+'/../js/worktracking.js','utf8');
 let n=0; const ok=(c,m)=>{assert.ok(c,m); n++;};
 ok(/_clockSnapForUndo\(\);[^\n]*\n\s*_beginTravel\(jobId, jobName, true\);/.test(F) && /if \(undoable\) _clockArmUndo\('travel'/.test(F), 'Drive to this job: snapshot + Undo (only from that button)');
-ok(/async function doWorkAtOffice\(\)\{[\s\S]{0,400}_clockSnapForUndo\(\);[\s\S]{0,2200}_clockArmUndo\('office','Working at the office'\)/.test(F), 'Work at the Office: snapshot + Undo');
+ok(/async function doWorkAtOffice\(\)\{[\s\S]{0,400}_clockSnapForUndo\(\);[\s\S]{0,4000}_clockArmUndo\('office',/.test(F), 'Work at the Office: snapshot + Undo');
 ok(/\(u\.kind==='travel' \|\| u\.kind==='office'\) \? \(s\.status==='office' \? 'office_start' : 'day_start'\)/.test(F), 'Undo closes with the punch of where they came from');
 ok(/office_start:\['travel_start'\], day_start:\['travel_start','office_start'\]/.test(W), 'day replay drops the undone pair');
 ok(/\/\^UNDO: \|\^Started by mistake\/\.test/.test(F), 'Undo / started-by-mistake punches never land on the location review list');

@@ -418,7 +418,7 @@ if (typeof window !== 'undefined'){
 }
 
 // Record a clock event. Offline → it queues and syncs later (never silently dropped).
-function logTimeEvent(type,lat,lng,acc,note,atIso,base){   // r502: atIso = the moment it happened (a forgotten clock-out's given time)
+function logTimeEvent(type,lat,lng,acc,note,atIso,base,job){   // r502: atIso = the moment it happened (a forgotten clock-out's given time); r605: job {id,name} overrides the clock's job
   // GPS step 4: a start / end-of-day punch says what it is measured against — the person's hotel point while out of town
   // (base_kind 'hotel' + the point), or 'site_only' for someone whose pay starts at the job site (judged against the job).
   if (base === undefined && (type==='day_start' || type==='day_end')) base = _clockEventBase();
@@ -427,7 +427,7 @@ function logTimeEvent(type,lat,lng,acc,note,atIso,base){   // r502: atIso = the 
     session_id:_clockState.sessionId,
     user_id:_currentUser?_currentUser.id:null,
     user_name:_currentUser?_currentUser.full_name:'Unknown',
-    job_id:_clockState.jobId, job_name:_clockState.jobName,
+    job_id:(job&&job.id)||_clockState.jobId, job_name:(job&&job.name)||_clockState.jobName,
     event_type:type, lat:lat, lng:lng, accuracy:acc,
     timestamp:atIso||new Date().toISOString(), note:note||''
   };
@@ -682,28 +682,34 @@ async function doWorkAtOffice(){
   if (!_clockTapOk('doWorkAtOffice')) return;   // r514: same button pressed again within 2 s
   if (typeof hasPermission==='function' && !hasPermission('time.clock')) { showToast('You do not have permission to clock in','error'); return; }
   _clockSnapForUndo();   // r603: 5-minute Undo
+  // r605 (Joe 12/20): a work order picked first = shop / prep time for that job, billed to it — the punch, the day's time
+  // block and the timesheet line carry the WO; the pay category stays office. Nothing picked = plain Office / General.
+  var _pid = window._clockPickedJobId || ((document.getElementById('clock-job-select')||{}).value) || '';
+  var _pj = (_pid && _pid!=='office') ? (_getMyAssignedJobs().find(function(x){ return x.id===_pid; }) || null) : null;
+  var _oj = _pj ? { id:_pj.id, name:_fieldJobLabel(_pj) } : null;
   var now=new Date();
   // Open (or update) the clock_session so the office LIVE board sees an office worker, exactly like a
   // field tech — office-only days were previously invisible on the board without a session row.
   if (!_clockState.sessionId){
     var sessionId=_clockNewId();
     var session={id:sessionId,user_id:_currentUser?_currentUser.id:null,user_name:_currentUser?_currentUser.full_name:'Unknown',
-      job_id:'office',job_name:'Office / General',status:'clocked_in',clock_in_at:(_clockState.dayStart||now).toISOString(),
+      job_id:_oj?_oj.id:'office',job_name:_oj?('At the office — '+_oj.name):'Office / General',status:'clocked_in',clock_in_at:(_clockState.dayStart||now).toISOString(),
       clock_in_lat:_clockState.gpsLat,clock_in_lng:_clockState.gpsLng,date:dateStr(now)};
     await _clockSubmit({kind:'session_upsert', row:session});
     _clockState.sessionId=sessionId;
   } else {
-    await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{job_id:'office',job_name:'Office / General',status:'clocked_in'}});
+    await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{job_id:_oj?_oj.id:'office',job_name:_oj?('At the office — '+_oj.name):'Office / General',status:'clocked_in'}});
   }
   _clockState.status='office'; onClockStateChange('office');
   _clockState.jobId='office'; _clockState.jobName='Office / General';
+  _clockState.officeJobId=_oj?_oj.id:null; _clockState.officeJobName=_oj?_oj.name:null;   // r605
   _clockState.dayStart=_clockState.dayStart||now;
-  _clockState.todayEvents.push({type:'office_start',time:now,label:'Working at the Office',jobId:'office',jobName:'Office / General'});
+  _clockState.todayEvents.push({type:'office_start',time:now,label:_oj?('At the office — '+_oj.name):'Working at the Office',jobId:_oj?_oj.id:'office',jobName:_oj?_oj.name:'Office / General',atOffice:true});
   _ensureClockDayEntry();
-  await logTimeEvent('office_start',_clockState.gpsLat,_clockState.gpsLng,_clockState.gpsAccuracy);
-  _clockArmUndo('office','Working at the office');   // r603
+  await logTimeEvent('office_start',_clockState.gpsLat,_clockState.gpsLng,_clockState.gpsAccuracy,'',undefined,undefined,_oj);
+  _clockArmUndo('office', _oj ? ('Working at the office — '+_clockShortJob(_oj.name,32)) : 'Working at the office');   // r603 / r605
   updateClockUI(); startClockTimer();
-  showToast('Working at the office — clock is running','success');
+  showToast(_oj ? ('Working at the office on '+_clockShortJob(_oj.name,40)+' — billed to that job') : 'Working at the office — clock is running','success');
   scheduleEodReminder();
 }
 
@@ -973,6 +979,8 @@ function _splitClockDay(t0, endTime, st, LONG_DAY_MINS){
 // Legacy-matching semantics: onsite/office INCLUDE any paid break taken there (break ALSO reported
 // separately, informational); lunch is unpaid and excluded from paidMins.
 var _OFFICE_DEST = 'office';
+// r605: a work order's label cut to fit a status line / Undo bar (the Itron WO description is ~17,700 characters)
+function _clockShortJob(n, max){ n=String(n||''); max=max||40; return n.length>max ? n.slice(0,max-2)+'…' : n; }
 function _buildDaySegments(events){
   function ms(x){ return x==null?null:(x instanceof Date?x.getTime():(typeof x==='number'?x:new Date(x).getTime())); }
   var evs = (events||[])
@@ -984,17 +992,20 @@ function _buildDaySegments(events){
   // Forward-state set BY each event (holds until the next event).
   function applyEvent(cur, e){
     switch(e.type){
-      case 'day_start':
-      case 'office_start':  return { dest:_OFFICE_DEST, destLabel:'Office / General', phase:'office' };
+      case 'day_start':     return { dest:_OFFICE_DEST, destLabel:'Office / General', phase:'office', atOffice:true };
+      // r605: office time picked against a work order is that job's time block (billed to it), still office minutes
+      case 'office_start':  return (e.jobId && e.jobId!==_OFFICE_DEST)
+                              ? { dest:e.jobId, destLabel:e.jobName||'', phase:'office', atOffice:true }
+                              : { dest:_OFFICE_DEST, destLabel:'Office / General', phase:'office', atOffice:true };
       case 'travel_start':  return { dest:e.jobId||cur.dest, destLabel:e.jobName||cur.destLabel, phase:'travel' };
       case 'clock_in':      return { dest:e.jobId||cur.dest, destLabel:e.jobName||cur.destLabel, phase:'onsite' };
       case 'job_change':    return { dest:e.jobId||cur.dest, destLabel:e.jobName||cur.destLabel, phase:'travel' };
       case 'clock_out':
       case 'return_office': return { dest:cur.dest, destLabel:cur.destLabel, phase:'travel' };  // departing this WO
-      case 'break_start':   return { dest:cur.dest, destLabel:cur.destLabel, phase:'break' };
-      case 'break_end':     return { dest:cur.dest, destLabel:cur.destLabel, phase:(cur.dest===_OFFICE_DEST?'office':'onsite') };
-      case 'lunch_start':   return { dest:cur.dest, destLabel:cur.destLabel, phase:'lunch' };
-      case 'lunch_end':     return { dest:cur.dest, destLabel:cur.destLabel, phase:(cur.dest===_OFFICE_DEST?'office':'onsite') };
+      case 'break_start':   return { dest:cur.dest, destLabel:cur.destLabel, phase:'break', atOffice:cur.atOffice };
+      case 'break_end':     return { dest:cur.dest, destLabel:cur.destLabel, phase:((cur.atOffice||cur.dest===_OFFICE_DEST)?'office':'onsite'), atOffice:cur.atOffice };
+      case 'lunch_start':   return { dest:cur.dest, destLabel:cur.destLabel, phase:'lunch', atOffice:cur.atOffice };
+      case 'lunch_end':     return { dest:cur.dest, destLabel:cur.destLabel, phase:((cur.atOffice||cur.dest===_OFFICE_DEST)?'office':'onsite'), atOffice:cur.atOffice };
       case 'day_end':       return { dest:cur.dest, destLabel:cur.destLabel, phase:'ended' };
       default:              return cur;
     }
@@ -1015,12 +1026,12 @@ function _buildDaySegments(events){
     delete seg._officeMs; delete seg._travelMs; delete seg._onsiteMs; delete seg._breakMs; delete seg._lunchMs;
     return seg;
   }
-  function accrue(seg, phase, dest, durMs){
+  function accrue(seg, phase, dest, durMs, atOffice){
     if (durMs<=0) return;
     if (phase==='office')      seg._officeMs += durMs;
     else if (phase==='travel') seg._travelMs += durMs;
     else if (phase==='onsite') seg._onsiteMs += durMs;
-    else if (phase==='break'){ (dest===_OFFICE_DEST?seg._officeMs+=durMs:seg._onsiteMs+=durMs); seg._breakMs += durMs; }
+    else if (phase==='break'){ ((atOffice||dest===_OFFICE_DEST)?seg._officeMs+=durMs:seg._onsiteMs+=durMs); seg._breakMs += durMs; }
     else if (phase==='lunch')  seg._lunchMs += durMs;
   }
   var segs=[], cur={dest:null,destLabel:null,phase:null}, seg=null;
@@ -1034,7 +1045,7 @@ function _buildDaySegments(events){
       seg.woLabel = cur.destLabel;
     }
     var nextT = (i+1<evs.length) ? evs[i+1].t : evs[i].t;
-    accrue(seg, cur.phase, cur.dest, Math.max(0, nextT-evs[i].t));
+    accrue(seg, cur.phase, cur.dest, Math.max(0, nextT-evs[i].t), cur.atOffice);
     seg.endMs = nextT;
   }
   if (seg){ closeSeg(seg, seg.endMs); segs.push(seg); }
@@ -1472,7 +1483,8 @@ function _clockSnapForUndo(){
   var c=_clockState;
   _clockUndoSnap = { status:c.status, jobId:c.jobId, jobName:c.jobName, onsiteStart:c.onsiteStart, onsiteMins:c.onsiteMins,
     travelOutStart:c.travelOutStart, travelBackStart:c.travelBackStart, returnTo:c.returnTo, onsiteBreakBase:c.onsiteBreakBase,
-    resumeStatus:c.resumeStatus, breakStart:c.breakStart, lunchStart:c.lunchStart, evCount:(c.todayEvents||[]).length };
+    resumeStatus:c.resumeStatus, breakStart:c.breakStart, lunchStart:c.lunchStart, evCount:(c.todayEvents||[]).length,
+    officeJobId:c.officeJobId||null, officeJobName:c.officeJobName||null };   // r605
 }
 function _clockArmUndo(kind, label){
   if (!_clockUndoSnap) return;
@@ -1498,6 +1510,7 @@ async function undoClockAction(){
     c.status=s.status; c.jobId=s.jobId; c.jobName=s.jobName; c.onsiteStart=s.onsiteStart; c.onsiteMins=s.onsiteMins;
     c.travelOutStart=s.travelOutStart; c.travelBackStart=s.travelBackStart; c.returnTo=s.returnTo; c.onsiteBreakBase=s.onsiteBreakBase;
     c.resumeStatus=s.resumeStatus; c.breakStart=s.breakStart; c.lunchStart=s.lunchStart;
+    c.officeJobId=s.officeJobId||null; c.officeJobName=s.officeJobName||null;   // r605
     if (typeof onClockStateChange==='function') onClockStateChange(c.status);
     await logTimeEvent(endType, null, null, null, 'UNDO: '+u.label+' by mistake');
     var sessPatch = { status: (c.status==='onsite'||c.status==='office') ? 'clocked_in' : c.status };
@@ -1609,7 +1622,7 @@ function updateClockUI(){
   var statusMap={
     out:         {cls:'out',   text:'Not Started'},
     at_homebase: {cls:'in',   text:'🏠 At Base — Office or a Work Order?'},
-    office:      {cls:'in',   text:'🏢 Working at the Office'},
+    office:      {cls:'in',   text:'🏢 Working at the Office'+(_clockState.officeJobId?' — '+_clockShortJob(_clockState.officeJobName,40):'')},   // r605
     traveling:   {cls:'in',   text:'🚗 Traveling to '+(_clockState.jobName||'Job')},
     onsite:      {cls:'in',   text:'🔧 On Site — '+(_clockState.jobName||'')},
     break:       {cls:'break',text:'⏸ On Break'},
@@ -4337,6 +4350,8 @@ function _tryBrowserNotification(title, body) {
 // ── Hook into clock state changes ────────────────────────────────────────────
 // Call this whenever _clockState.status changes
 function onClockStateChange(newStatus) {
+  // r605: the "office time on a work order" ends when they leave the office (travel, site, end of day) — a break or lunch keeps it
+  if (newStatus!=='office' && newStatus!=='break' && newStatus!=='lunch' && typeof _clockState!=='undefined'){ _clockState.officeJobId=null; _clockState.officeJobName=null; }
   switch(newStatus) {
     case 'traveling':
       _locMonitor.arrivalShown = false;

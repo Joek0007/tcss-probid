@@ -7250,7 +7250,7 @@ function _reconstructClockState(events){
         }
         break;
       case 'travel_start':
-        _newShift();
+        _newShift(); s.officeJobId=null; s.officeJobName=null;   // r605
         s.status='traveling'; if(e.session_id) s.sessionId=e.session_id;
         s.dayStart=t; s.travelOutStart=t; s.jobId=e.job_id||s.jobId; s.jobName=e.job_name||s.jobName;
         s.todayEvents.push({type:'travel_start', time:t, label:'Started Travel', jobId:s.jobId, jobName:s.jobName}); break;
@@ -7269,6 +7269,7 @@ function _reconstructClockState(events){
         s.onsiteMins += mins(s.onsiteStart, t); s.onsiteStart=null; s.travelBackStart=t; s.status='returning'; s.returnTo='office';
         s.todayEvents.push({type:'return_office', time:t, label:'Returning to the office', flagged:_geoEvFlag(e)}); break;
       case 'job_change':
+        s.officeJobId=null; s.officeJobName=null;   // r605
         s.onsiteMins += mins(s.onsiteStart||t, t); s.jobId=e.job_id||s.jobId; s.jobName=e.job_name||s.jobName;
         s.status='traveling'; s.travelOutStart=t; s.onsiteStart=null;
         s.todayEvents.push({type:'job_change', time:t, label:'Traveling to next job', jobId:s.jobId, jobName:s.jobName}); break;
@@ -7277,7 +7278,10 @@ function _reconstructClockState(events){
         _newShift();
         if (s.travelBackStart){ s.travelBackMins += mins(s.travelBackStart, t); s.travelBackStart=null; } // close the return trip
         s.status='office'; s.jobId='office'; s.jobName='Office / General'; s.onsiteStart=null; s.travelOutStart=null;
-        s.todayEvents.push({type:'office_start', time:t, label:'At the Office', jobId:'office', jobName:'Office / General', flagged:_geoEvFlag(e)}); break;
+        // r605: office time picked against a work order — keep the WO (the day's time block is that job's), status stays office
+        var _ow = (e.job_id && e.job_id!=='office') ? e.job_id : null;
+        s.officeJobId=_ow; s.officeJobName=_ow ? (e.job_name||'') : null;
+        s.todayEvents.push({type:'office_start', time:t, label:_ow?('At the office — '+(e.job_name||'')):'At the Office', jobId:_ow||'office', jobName:_ow?(e.job_name||''):'Office / General', atOffice:true, flagged:_geoEvFlag(e)}); break;
       case 'break_start':
         s.breakStart=t; s.resumeStatus=(s.status==='office'?'office':'onsite'); s.status='break'; s.todayEvents.push({type:'break_start', time:t, label:'Break Started'}); break;
       case 'break_end':
@@ -7289,6 +7293,7 @@ function _reconstructClockState(events){
         s.lunchMins += mins(s.lunchStart, t); s.lunchCount+=1; s.lunchStart=null; s.status=(s.jobId==='office'?'office':'onsite');
         s.todayEvents.push({type:'lunch_end', time:t, label:'Back from Lunch'}); break;
       case 'day_end':
+        s.officeJobId=null; s.officeJobName=null;   // r605
         s.status='out'; s.dayEnded=true; s.todayEvents.push({type:'day_end', time:t, label:'Day Complete'}); break;
     }
   });
@@ -7401,6 +7406,8 @@ async function restoreClockSession(opts){
     // AFTER a mid-day refresh; also restore the return destination so the "arrived" action is correct.
     _clockState.todayEvents    = (st.todayEvents||[]).map(function(e){ return {type:e.type,time:new Date(e.time),label:e.label,jobId:e.jobId,jobName:e.jobName}; });
     _clockState.returnTo       = st.returnTo || 'base';
+    _clockState.officeJobId    = st.officeJobId || null;   // r605: office time on a work order survives a reload
+    _clockState.officeJobName  = st.officeJobName || null;
     // 5) Ensure the marker for the CURRENT running state exists so the live timer is accurate
     var ciD = sess&&sess.clock_in_at?new Date(sess.clock_in_at):now;
     if (status==='onsite'    && !_clockState.onsiteStart)     _clockState.onsiteStart=ciD;
