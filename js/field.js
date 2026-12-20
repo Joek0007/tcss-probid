@@ -1027,12 +1027,37 @@ function _buildDaySegments(events){
   return segs;
 }
 
+// r598: has the shift this device thinks is running already been closed on the server (ended on another device)?
+// Returns the Date it ended, or null (still open, unknown, offline, slow answer, or punches still waiting to send here).
+async function _clockShiftEndedElsewhere(){
+  try {
+    if (typeof _sb==='undefined' || !_sb || !_clockState.sessionId) return null;
+    if (typeof navigator!=='undefined' && navigator.onLine===false) return null;
+    if (typeof _clockPending==='function' && _clockPending()>0) return null;
+    var q = _sb.from('clock_sessions').select('clock_out_at').eq('id', _clockState.sessionId).maybeSingle();
+    var r = await Promise.race([q, new Promise(function(res){ setTimeout(function(){ res(null); }, 3000); })]);
+    if (r && !r.error && r.data && r.data.clock_out_at) return new Date(r.data.clock_out_at);
+  } catch(e){}
+  return null;
+}
 var _arriveBackBusy=false;   // r322: one end-of-day at a time (a double tap wrote the same shift twice)
 async function _doArriveBackActual(opts){
   var _site = (opts && typeof opts==='object' && opts.siteOut) ? opts.siteOut : null;   // GPS step 4: a site-only clock-out — location already taken and checked
   opts = (opts && typeof opts==='object' && opts.endAt) ? opts : null;   // r502: {endAt, forgot} = a forgotten clock-out ended at the time the person gave
   if (_arriveBackBusy || _clockState.status==='out') return;
   _arriveBackBusy=true;
+  // r598: second guard — before ending the day, ask the server whether this shift was already ended on another device
+  // (a phone left open for hours). If it was, nothing is sent: the screen is brought up to date instead. Waits at most
+  // 3 s, and only when online — a weak signal never blocks End Day (the wake check in _refreshClockView covers the rest).
+  if (!opts && !_site) {
+    var _endedAt = await _clockShiftEndedElsewhere();
+    if (_endedAt) {
+      _arriveBackBusy=false;
+      try { showToast('Your day was already ended at '+_endedAt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+' on another device — nothing changed.','info',7000); } catch(e){}
+      if (typeof restoreClockSession==='function') { _clockResyncAt=0; restoreClockSession({resync:true}); }
+      return;
+    }
+  }
   var _gps = _site ? function(cb){ cb(_site.lat, _site.lng, _site.acc); } : opts ? function(cb){ cb(null,null,null); } : getGPS;   // the person isn't where they left — no location for a past moment
   _gps(async function(lat,lng,acc){
    try {

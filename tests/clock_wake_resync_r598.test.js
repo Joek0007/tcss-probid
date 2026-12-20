@@ -13,4 +13,6 @@ c.document.visibilityState='hidden'; c._clockResyncAt=0; c._refreshClockView(); 
 c.document.visibilityState='visible'; c._currentUser=null; c._refreshClockView(); ok(calls.length===1, 'not before sign-in');
 const W=fs.readFileSync(__dirname+'/../js/worktracking.js','utf8');
 ok(/if \(typeof navigator!=='undefined' && navigator\.onLine===false\) return;\s*if \(typeof _clockPending==='function' && _clockPending\(\)>0\) return;/.test(W), 'resync still never runs offline or with punches waiting');
+ok(/var _endedAt = await _clockShiftEndedElsewhere\(\);\s*if \(_endedAt\) \{/.test(F) && /already ended at '\+/.test(F), 'End Day asks the server first and sends nothing if the shift was already ended');
+ok(/setTimeout\(function\(\)\{ res\(null\); \}, 3000\)/.test(F) && /_clockPending\(\)>0\) return null;/.test(F), 'the End Day check waits at most 3 s and is skipped offline / with punches waiting');
 console.log('r598 clock wake resync: '+n+' passed');
