@@ -2403,12 +2403,14 @@ function initMenuChrome() {
 // everyone. Same visibility rule as the Favorites menu group (a side-menu item hidden by role / module switch / the person
 // is never surfaced) + the page-access check that blocks navigation. No usable favorites → the role's default bar.
 var MOB_NAV_MAX = 4;
-function _mobFavPages(){
+function _mobFavPages(max, skipPage){
   var eff = (typeof _effPrefs === 'function' && _uiPrefsLoaded) ? _effPrefs() : null;
   var fav = (eff && eff.favorites) || [], out = [];
   var sidebar = document.getElementById('sidebar');
-  for (var i = 0; i < fav.length && out.length < MOB_NAV_MAX; i++) {
+  var lim = (typeof max === 'number') ? max : MOB_NAV_MAX;
+  for (var i = 0; i < fav.length && out.length < lim; i++) {
     var page = fav[i];
+    if (skipPage && page === skipPage) continue;   // r600: the pinned Clock isn't repeated
     var src = sidebar ? Array.prototype.find.call(sidebar.querySelectorAll('.nav-item[data-page="' + page + '"]'), function(el){ return !el.closest('#nav-fav-items'); }) : null;
     if (!src || src.style.display === 'none') continue;
     if (typeof _canAccessPage === 'function' && !_canAccessPage(page)) continue;
@@ -2418,13 +2420,31 @@ function _mobFavPages(){
   }
   return out;
 }
+// r600: the Clock button for the bottom bar, or null when this person shouldn't get one pinned
+function _mobClockPinned(){
+  try {
+    if (typeof _canAccessPage === 'function' && !_canAccessPage('field')) return null;
+    var sidebar = document.getElementById('sidebar');
+    var src = sidebar ? Array.prototype.find.call(sidebar.querySelectorAll('.nav-item[data-page="field"]'), function(el){ return !el.closest('#nav-fav-items'); }) : null;
+    if (sidebar && (!src || src.style.display === 'none')) return null;
+    var me = (typeof _currentUser !== 'undefined' && _currentUser && (_currentUser.full_name || _currentUser.name)) || '';
+    var nc = ((typeof payrollCfg === 'function' && payrollCfg().noClock) || []).map(function(n){ return String(n).trim().toLowerCase(); });
+    if (me && nc.indexOf(String(me).trim().toLowerCase()) >= 0) return null;
+    return { page: 'field', icon: '⏱', label: 'Clock' };
+  } catch(e){ return null; }
+}
 function renderMobileNav(){
   var nav = document.getElementById('mobile-nav'); if (!nav) return;
   Array.prototype.forEach.call(nav.querySelectorAll('.mob-fav'), function(el){ el.remove(); });
-  var favs = _mobFavPages(), more = document.getElementById('mob-more');
+  // r600 (Joe 12/20): the Time Clock always has a button on the bottom bar for anyone who uses the clock — favorites
+  // fill the other spots. Before, once someone picked favorites the bar showed only those, and the clock had to be
+  // found in the side menu. Not pinned for people who can't open the Time Clock or are set to "Doesn't use the time clock".
+  var clockPin = _mobClockPinned();
+  var favs = clockPin ? _mobFavPages(MOB_NAV_MAX - 1, 'field') : _mobFavPages(), more = document.getElementById('mob-more');
   var isTech = (typeof _activeRole !== 'undefined' && _activeRole === 'helper_tech');   // role default only (pre-r388 behaviour)
   Array.prototype.forEach.call(nav.querySelectorAll('.mob-role-default'), function(el){ el.style.display = (!favs.length && !isTech) ? '' : 'none'; });
   Array.prototype.forEach.call(nav.querySelectorAll('.mob-role-tech'), function(el){ el.style.display = (!favs.length && isTech) ? '' : 'none'; });
+  if (clockPin && favs.length) favs.unshift(clockPin);   // no favorites → the role default bar, which already has Clock
   favs.forEach(function(f){
     var d = document.createElement('div');
     d.className = 'mob-nav-item mob-fav'; d.id = 'mobf-' + f.page;

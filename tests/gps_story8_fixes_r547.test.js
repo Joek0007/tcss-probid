@@ -54,7 +54,7 @@ ok(/_clockSealedTodayStop\(\)\) return;/.test(grab(F, 'doSiteClockIn', 'async fu
 ok(/🕘 \{number\} — clock request to approve/.test(N) && !/forgot to clock — approve\?/.test(N), 'clock-request bell subject fits both kinds');
 
 // 8) build bumped
-ok(/var SHELL_VERSION = 'r5\d\d'/.test(SW) && /APP_BUILD = 'v9 · r5\d\d'/.test(H), 'build number set');
+ok(/var SHELL_VERSION = 'r[5-9]\d\d'/.test(SW) && /APP_BUILD = 'v9 · r[5-9]\d\d'/.test(H), 'build number set');
 ['attention','sites','field','notifrules'].forEach(f => ok(new RegExp('js/' + f + '\\.js\\?v=r5\\d\\d"').test(H), f + '.js cache token bumped'));
 
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

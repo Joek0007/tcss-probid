@@ -66,7 +66,9 @@ ok('labels are shown in full (no first-word cut that made two buttons read "Work
 ok('the side menu uses the same check as opening a page (per-person grants and denies count)', /perms\[page\] = \(typeof hasPermission === 'function'\) \? hasPermission\(key\)/.test(auth));
 effFavs = []; ok('no favorites → empty (the role default bar shows)', _mobFavPages().length === 0);
 
-var names = ['_mobFavPages', 'renderMobileNav'];
+ok('r600: with a pinned Clock the favorites fill 3 spots and Time Clock is not repeated', (function(){ effFavs=['tools','field','worktracking','catalog','tools']; var g=_mobFavPages(3,'field'); return g.map(x=>x.page).join()==='tools,worktracking,catalog'; })());
+ok('r600: Clock pinned first on the bar for clock users (not for no-access / "doesn\'t use the clock")', /var clockPin = _mobClockPinned\(\);/.test(core) && /if \(clockPin && favs\.length\) favs\.unshift\(clockPin\);/.test(core) && /payrollCfg\(\)\.noClock/.test(core));
+var names = ['_mobFavPages', 'renderMobileNav', '_mobClockPinned'];
 var all = fs.readdirSync(__dirname + '/../js').filter(f => f.endsWith('.js')).map(f => R('js/' + f)).join('\n') + html;
 ok('new global functions declared exactly once (rule 69)', names.every(nm => (all.match(new RegExp('function ' + nm + '\\(', 'g')) || []).length === 1));
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
