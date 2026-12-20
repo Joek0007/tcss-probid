@@ -802,10 +802,10 @@ function renderRecurring() {
       row.className = 'rc-list-row';
       row.dataset.rcid = c.id;
       row.draggable = _msCan('ms.edit');   // r421: reordering is an edit
-      row.style.cssText = 'display:grid;grid-template-columns:24px 80px 1fr 120px 90px 110px 110px 110px 90px 80px 24px;padding:10px 16px;border-bottom:1px solid #f0f4f8;align-items:center;cursor:pointer;background:'+(dnb?'#fffde7':'');
-
-      row.onmouseover = function(){ this.style.background='#f0f4ff'; };
-      row.onmouseout  = function(){ this.style.background=dnb?'#fffde7':''; };
+      row.style.cssText = 'display:grid;grid-template-columns:24px 80px 1fr 120px 90px 110px 110px 110px 90px 80px 24px;padding:10px 16px;border-bottom:1px solid #f0f4f8;align-items:center;cursor:pointer';
+      // r584 (Joe 12/19: every row was pale yellow): the whole-row yellow for "do not bill" is gone (on prod every contract is
+      // do-not-bill, so it marked everything) — the row keeps its 🚫 and "Skip"; line/stripe/hover come from list-rows-css.
+      if (dnb) row.title = 'Not billed by ProBid (Do not bill is ticked)';
       row.onclick     = function(){ openRCDetail(c.id); };
       row.ondragstart = function(e){ rcDragStart(e,c.id); };
       row.ondragover  = function(e){ rcDragOver(e); };
