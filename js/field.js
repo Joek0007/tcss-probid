@@ -33,18 +33,31 @@ function geoDistanceFt(lat1,lng1,lat2,lng2) {
   return Math.round(R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a)));
 }
 
+// r596: a punch reuses a reading ProBid itself took in the last 60 s (Start Day → Work at the Office a few seconds apart
+// used to ask the phone twice — on Safari's "Ask" setting that is two questions). Only getGPS fills this; it is never
+// filled by the background checks.
+var _geoLastFix = null;   // { lat, lng, acc, t }
+var GEO_REUSE_MS = 60000;
 function getGPS(callback) {
   var badge=document.getElementById('gps-badge');
+  if (_geoLastFix && (Date.now() - _geoLastFix.t) < GEO_REUSE_MS) {
+    var f=_geoLastFix; _clockState.gpsLat=f.lat;_clockState.gpsLng=f.lng;_clockState.gpsAccuracy=f.acc;
+    if(badge){badge.className='gps-badge locked';badge.textContent='📍 GPS ±'+f.acc+'m';}
+    callback(f.lat,f.lng,f.acc); return;
+  }
   if (badge){badge.className='gps-badge acquiring';badge.textContent='📍 Getting GPS...';}
   if (!navigator.geolocation){if(badge){badge.className='gps-badge failed';badge.textContent='❌ GPS unavailable';}callback(null,null,null);return;}
   navigator.geolocation.getCurrentPosition(
     function(pos){
       var lat=pos.coords.latitude,lng=pos.coords.longitude,acc=Math.round(pos.coords.accuracy);
       _clockState.gpsLat=lat;_clockState.gpsLng=lng;_clockState.gpsAccuracy=acc;
+      _geoLastFix={lat:lat,lng:lng,acc:acc,t:Date.now()};
       if(badge){badge.className='gps-badge locked';badge.textContent='📍 GPS ±'+acc+'m';}
       callback(lat,lng,acc);
+      if (typeof geoPermAfterPunch==='function') geoPermAfterPunch(true);    // r596: still on "Ask"? show the once-a-day guide
     },
-    function(){if(badge){badge.className='gps-badge failed';badge.textContent='❌ GPS denied';}callback(null,null,null);},
+    function(){if(badge){badge.className='gps-badge failed';badge.textContent='❌ GPS denied';}callback(null,null,null);
+      if (typeof geoPermAfterPunch==='function') geoPermAfterPunch(false);},
     {enableHighAccuracy:true,timeout:10000,maximumAge:30000}
   );
 }
@@ -1925,7 +1938,19 @@ function renderFieldPage(){
   if(_clockState.status!=='out'&&!_clockState.timerInterval) startClockTimer();
   updateClockUI();
   _renderFieldLogsDue();   // "Field Logs Due Today" nudge (async, best-effort)
-  getGPS(function(){});
+  // r596: warm the GPS on opening the Time Clock only when the phone won't ask (on Safari's "Ask" it popped the question
+  // just for opening the page). The punch itself still asks.
+  if (typeof geoMayAskQuietly!=='function' || geoMayAskQuietly()) _geoWarm();
+}
+function _geoWarm(){
+  var badge=document.getElementById('gps-badge');
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var acc=Math.round(pos.coords.accuracy);
+    _clockState.gpsLat=pos.coords.latitude;_clockState.gpsLng=pos.coords.longitude;_clockState.gpsAccuracy=acc;
+    if(badge){badge.className='gps-badge locked';badge.textContent='📍 GPS ±'+acc+'m';}
+  }, function(){ if(badge){badge.className='gps-badge failed';badge.textContent='❌ GPS denied';} },
+  {enableHighAccuracy:true,timeout:10000,maximumAge:30000});
 }
 
 // GEOFENCE SETTINGS
@@ -3953,6 +3978,8 @@ function stopLocationMonitoring() {
 
 function _runLocationCheck() {
   if (!navigator.geolocation) return;
+  if (typeof geoMayAskQuietly==='function' && !geoMayAskQuietly()) return;   // r596: no surprise question every 3–4 min on "Ask"
+
   navigator.geolocation.getCurrentPosition(
     function(pos) {
       var lat = pos.coords.latitude;

@@ -549,6 +549,7 @@ function startMorningDetection() {
       : (DB.settings && DB.settings.officeGpsLat ? {lat:DB.settings.officeGpsLat, lng:DB.settings.officeGpsLng} : null);
     if (!baseAnchor || baseAnchor.lat==null) return;
     if (!navigator.geolocation) return;
+    if (typeof geoMayAskQuietly==='function' && !geoMayAskQuietly()) return;   // r596: off the clock + on "Ask" = no question every 2 min
     navigator.geolocation.getCurrentPosition(function(pos){
       var lat=pos.coords.latitude, lng=pos.coords.longitude;
       var dist = geoDistanceFt(lat,lng,baseAnchor.lat,baseAnchor.lng);

@@ -272,3 +272,4 @@ node tests/list_rows_r578.test.js || exit 1
 node tests/pdf_spacer_no_strip_r587.test.js || exit 1
 node tests/movable_windows_r590.test.js || exit 1
 node tests/no_quote_resume_r594.test.js || exit 1
+node tests/geo_fewer_asks_r596.test.js || exit 1
