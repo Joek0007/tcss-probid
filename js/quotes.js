@@ -1989,7 +1989,7 @@ function _pdfPaginate(root, pageH, opts){
       }
       if (!push || top >= pageEnd - 0.5) continue;
       var gap = Math.ceil(pageEnd - top) + 1, sp;
-      if (el.tagName === 'TR') { sp = document.createElement('tr'); sp.innerHTML = '<td colspan="99" style="height:'+gap+'px;padding:0;border:0;background:transparent"></td>'; }
+      if (el.tagName === 'TR') { sp = document.createElement('tr'); sp.innerHTML = '<td colspan="99" style="height:'+gap+'px;padding:0;border:0;border-left:hidden;border-right:hidden;background:transparent"></td>'; }   // r587: "hidden" stops the table's own side borders running through the gap (the thin strip above repeated titles on pages 2+)
       else { sp = document.createElement('div'); sp.style.cssText = 'height:'+gap+'px;margin:0;padding:0;border:0'; }
       sp.setAttribute('data-pb-spacer','1');
       el.parentNode.insertBefore(sp, _cp || el);

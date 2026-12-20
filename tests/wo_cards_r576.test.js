@@ -11,3 +11,5 @@ assert.ok(/class="wo-footer"/.test(H) && /#modal-work-order \.wo-footer \.btn,#m
 console.log('r577: footer ok');
 assert.ok(/#wo-bill-own\{width:16px;height:16px/.test(H) && /\.wo-card > :last-child\{margin-bottom:0!important\}/.test(H), 'r585 bill checkbox sized, no extra card bottom');
 console.log('r585: footer tag + job site card ok');
+assert.ok(/id="wo-topbar-css"/.test(H) && /class="wo-sb-right"/.test(H) && /class="wo-sb-sp"/.test(H) && /\.wo-status-bar\{display:grid!important;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/.test(H), 'r588 top bar 3-column grid');
+console.log('r588: top bar grid ok');
