@@ -7,3 +7,5 @@ assert.ok(/class="wo-main-grid wo-cards"/.test(seg) && /#modal-work-order \.wo-c
 const g=seg.slice(seg.indexOf('class="wo-main-grid')-5).replace(/<!--[\s\S]*?-->/g,'');
 assert.strictEqual((g.match(/<div\b/g)||[]).length,(g.match(/<\/div>/g)||[]).length,'main grid balanced');
 console.log('r576: 4 passed');
+assert.ok(/class="wo-footer"/.test(H) && /#modal-work-order \.wo-footer \.btn,#modal-work-order \.wo-footer button\{height:38px/.test(H), 'r577 footer buttons one height');
+console.log('r577: footer ok');

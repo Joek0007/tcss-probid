@@ -7251,6 +7251,9 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
 #modal-work-order .wo-cards .wo-card textarea{border-color:#b0bec5}
 #modal-work-order .wo-cards #wo-description-wrap,#modal-work-order .wo-cards #wo-work-performed-wrap{border-color:#b0bec5}
 #modal-work-order .wo-status-bar input,#modal-work-order .wo-status-bar select{border-color:#b0bec5}
+/* r577 (Joe 12/19): the footer buttons were different heights (btn vs btn-sm, the clock box) — one height, one size */
+#modal-work-order .wo-footer .btn,#modal-work-order .wo-footer button{height:38px;min-height:38px;padding:0 14px;font-size:13px;line-height:1;display:inline-flex;align-items:center;gap:6px;border-radius:8px;box-sizing:border-box;white-space:nowrap}
+#modal-work-order .wo-footer #wo-clock-box{min-height:38px}
 </style>
 <div class="modal-overlay" id="modal-work-order" data-no-backdrop-close="1" style="align-items:flex-start;padding:20px 0;overflow:hidden">
   <div class="modal-box" style="max-width:1800px;width:97%;margin:0 auto;display:flex;flex-direction:column;max-height:var(--modal-maxh, calc(100vh - 40px));overflow:hidden">
@@ -7566,7 +7569,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
       </div>
 
       <!-- Footer -->
-      <div style="padding:16px;border-top:1px solid #e0e7ef;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#f8f9fa">
+      <div class="wo-footer" style="padding:16px;border-top:1px solid #e0e7ef;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#f8f9fa">
         <button class="btn btn-outline" onclick="printWorkOrder(_woCurrentId)" id="wo-btn-print" style="display:none">🖨 Print</button>
         <button data-save-main class="btn btn-primary" onclick="saveWorkOrder()">💾 Save Work Order</button>
         <button class="btn btn-outline" id="wo-btn-invoice" onclick="createWOInvoice()" style="display:none">🧾 Create Invoice</button>
@@ -9470,7 +9473,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r576';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r577';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
