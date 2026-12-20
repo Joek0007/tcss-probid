@@ -17,6 +17,7 @@ function geoPermRefresh(){
       return navigator.permissions.query({ name: 'geolocation' }).then(function(st){
         _geoPerm.state = st.state || 'unknown';
         try { st.onchange = function(){ _geoPerm.state = st.state || 'unknown'; }; } catch(e){}
+        geoPermBadge();
         return _geoPerm.state;
       }).catch(function(){ return _geoPerm.state; });
     }
@@ -69,7 +70,7 @@ function geoPermShowHelp(blocked){
     steps = '<li>Click the icon to the left of the web address → <b>Location</b> → <b>Allow</b> for <b>'+site+'</b>.</li>';
   }
   var why = blocked
-    ? 'ProBid couldn\'t read your location, so your punch went in without one and the office may have to check it.'
+    ? 'Location is off for ProBid, so your punches go in without one and the office may have to check them.'
     : 'Your phone is set to <b>Ask</b>, so it asks every time ProBid checks where you are. Set it to <b>Allow</b> once and the question stops.';
   var html =
     '<div class="modal-overlay open" id="geo-help-modal" style="display:flex;z-index:9000">'+
@@ -89,6 +90,15 @@ function geoPermShowHelp(blocked){
     '</div>';
   document.body.insertAdjacentHTML('beforeend', html);
 }
+// r597: the Time Clock badge says what the phone will do when ProBid hasn't read a location yet (it used to sit on
+// "GPS..." forever once the page stopped asking on its own). A real reading still replaces it ("📍 GPS ±12m").
+function geoPermBadge(){
+  var b = document.getElementById('gps-badge'); if (!b) return;
+  if (/GPS ±/.test(b.textContent)) return;
+  if (_geoPerm.state === 'denied') { b.className='gps-badge failed'; b.textContent='❌ Location blocked — tap for help'; }
+  else if (_geoPerm.state === 'prompt') { b.className='gps-badge acquiring'; b.textContent='📍 Location asks each time — tap'; }
+}
+function geoPermOpenFromBadge(){ geoPermShowHelp(_geoPerm.state === 'denied' || /failed/.test((document.getElementById('gps-badge')||{}).className||'')); }
 function geoPermCloseHelp(){ var m = document.getElementById('geo-help-modal'); if (m) m.remove(); }
 function geoPermHelpOff(){ try { localStorage.setItem(_geoHelpKey('pb_geo_help_off'), '1'); } catch(e){} geoPermCloseHelp(); }
 

@@ -1941,6 +1941,7 @@ function renderFieldPage(){
   // r596: warm the GPS on opening the Time Clock only when the phone won't ask (on Safari's "Ask" it popped the question
   // just for opening the page). The punch itself still asks.
   if (typeof geoMayAskQuietly!=='function' || geoMayAskQuietly()) _geoWarm();
+  else if (typeof geoPermBadge==='function') geoPermBadge();   // r597: say what's going on instead of a stuck "GPS..."
 }
 function _geoWarm(){
   var badge=document.getElementById('gps-badge');
