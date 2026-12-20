@@ -39,25 +39,18 @@ function run(state, opts){
 }
 (async () => {
   // r441 (Joe + Dawn): one place to clock — the work order only says where he is, plus "Go to Time Clock".
-  let r = run({ status: 'out' }, {});
-  ok('clocked out → "Not clocked in" + Go to Time Clock, no clock buttons', /not clocked in/i.test(r.html) && /Go to Time Clock/.test(r.html) && !/woClock(Go|Arrive|Leave)\(/.test(r.html), r.html);
-  r = run({ status: 'traveling', jobId: 'wo-1', travelOutStart: new Date() }, {});
-  ok('driving to THIS job → says so, no Arrive button here', /driving here since/i.test(r.html) && !/Arrived on site/.test(r.html));
-  r = run({ status: 'onsite', jobId: 'wo-1', onsiteStart: new Date() }, {});
-  ok('on site at THIS job → "On site here since…", no Leave button here', /on site here since/i.test(r.html) && !/Leave site/.test(r.html));
-  r = run({ status: 'onsite', jobId: 'wo-2', jobName: 'WO-8 job' }, {});
-  ok('on the clock for ANOTHER job → says which', /on the clock at WO-8 job/i.test(r.html));
-  r = run({ status: 'returning', jobId: 'wo-1' }, {});
-  ok('after Leave site → "Heading back to base" (r440 said "switch jobs")', /heading back to base/i.test(r.html) && !/switch jobs/.test(r.html));
+  // r586 (Joe): the status words are dropped — every state shows only the Go to Time Clock button
+  let r;
+  for (const st of [{ status:'out' }, { status:'traveling', jobId:'wo-1', travelOutStart:new Date() }, { status:'onsite', jobId:'wo-1', onsiteStart:new Date() }, { status:'onsite', jobId:'wo-2', jobName:'WO-8 job' }, { status:'returning', jobId:'wo-1' }]) {
+    r = run(st, {});
+    ok('r586 '+st.status+(st.jobId?'/'+st.jobId:'')+' → only the button, no status words, no clock buttons', /Go to Time Clock/.test(r.html) && !/wo-clock-note|clocked in|since|on the clock|base/i.test(r.html.replace('Go to Time Clock','')) && !/woClock(Go|Arrive|Leave)\(/.test(r.html), r.html);
+  }
   ok('every state offers the Time Clock page', /goPage\('field'\)/.test(run({ status: 'out' }, {}).html));
   ok('closed work order → nothing', run({ status: 'out' }, { locked: true }).html === '');
   ok('no "Clock In / Out" permission → nothing', run({ status: 'out' }, { noClock: true }).html === '');
   ok('Start Day can carry the job to travel to (and ignores an onclick event)', /async function doStartDay\(afterJob(, startAt)?\)/.test(field) && /if \(afterJob && \(typeof afterJob !== 'object' \|\| !afterJob\.id\)\) afterJob = null;/.test(field) && /if \(afterJob && typeof _beginTravel === 'function'\) _beginTravel\(afterJob\.id, afterJob\.name\);/.test(field));
   ok('the open work order follows every clock change', /function updateClockUI\(\)\{\s*try \{ if \(typeof _woClockRender === 'function'\) _woClockRender\(\); \}/.test(field) && /_woClockRender\(\);   \/\/ r440/.test(wo));
 
-  // r585: Time Clock button first, then the framed information tag
-  r = run({ status: 'out' }, {});
-  ok('r585: button before the status tag; tag is not a button', r.html.indexOf('Go to Time Clock') < r.html.indexOf('wo-clock-tag') && /<span id="wo-clock-note" class="wo-clock-tag"/.test(r.html));
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();
