@@ -100,6 +100,32 @@
       });
     } });
 
+  // ---- 5. r608 (Joe 12/20): lead follow-ups — MY open leads whose next step is due today or overdue ----
+  var _ldDue = null, _ldDueAt = 0, _ldDueBusy = false;
+  function _fetchLeadDue(){
+    if (_ldDueBusy || Date.now() - _ldDueAt < 60000 || typeof _sb === 'undefined' || !_sb || typeof _currentUser === 'undefined' || !_currentUser) return;
+    _ldDueBusy = true; _ldDueAt = Date.now();
+    var today = (typeof getTodayISO === 'function') ? getTodayISO() : new Date().toISOString().slice(0,10);
+    _sb.from('leads').select('id,title,company_name,contact_name,contact_phone,next_action_date,next_action_time,next_action_note')
+      .eq('assigned_to', _currentUser.id).eq('status', 'open').is('deleted_at', null).lte('next_action_date', today)
+      .order('next_action_date', { ascending: true }).limit(50)
+      .then(function(res){ _ldDueBusy = false; if (res && !res.error && Array.isArray(res.data)) { _ldDue = res.data; attnRender(true); } }, function(){ _ldDueBusy = false; });
+  }
+  if (typeof window !== 'undefined') window.attnLeadsChanged = function(){ _ldDueAt = 0; };   // a lead save makes the next dashboard draw re-read
+  attnRegister({ key:'leaddue', title:'Lead follow-ups due', visible:function(){ return _can('page.leads'); },
+    items:function(){
+      _fetchLeadDue();
+      var today = (typeof getTodayISO === 'function') ? getTodayISO() : new Date().toISOString().slice(0,10);
+      return (_ldDue || []).map(function(l){
+        var late = l.next_action_date < today;
+        var t = ''; if (l.next_action_time) { var p = String(l.next_action_time).split(':'), h = +p[0]; t = ' ' + ((h % 12) || 12) + ':' + (p[1] || '00') + (h < 12 ? ' AM' : ' PM'); }
+        return { title:l.title || l.company_name || 'Lead', tone: late ? 'returned' : '', btn:'Open',
+          sub:(late ? 'OVERDUE — was due ' + _day(l.next_action_date) : 'Due today' + t) + (l.next_action_note ? ' — ' + l.next_action_note : '') +
+              ((l.contact_name || l.contact_phone) ? ' · ' + [l.contact_name, l.contact_phone].filter(Boolean).join(' ') : ''),
+          open:function(){ try{ goPage('leads'); }catch(e){} setTimeout(function(){ if (typeof ldOpenFromNotif === 'function') ldOpenFromNotif(l.id); }, 400); } };
+      });
+    } });
+
   function attnItems(){
     var groups = [];
     SOURCES.forEach(function(s){

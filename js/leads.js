@@ -548,7 +548,7 @@ function _ldFiltered(){
     if (l.owner_co !== _ld.co || l.pipeline_id !== _ld.pipe) return false;
     if (_ld.drill && !_ld.drill.test(l)) return false;   // r386: a report row's leads
     if (!q) return true;
-    return [l.title, l.company_name, l.contact_name, l.contact_email, l.contact_phone, l.service_interest, _ldPerson(l.assigned_to)]
+    return [l.title, l.description, l.company_name, l.contact_name, l.contact_email, l.contact_phone, l.service_interest, l.site_address, _ldPerson(l.assigned_to)]
       .some(function(v){ return v && String(v).toLowerCase().indexOf(q) >= 0; });
   });
 }
@@ -564,7 +564,7 @@ function _ldDraw(){
         ps.map(function(p){ return '<option value="' + p.id + '"' + (p.id === _ld.pipe ? ' selected' : '') + '>' + _ldcEsc(p.label) + '</option>'; }).join('') + '</select></label>' : '') +
     '<div style="display:inline-flex;border:1px solid #cfd8dc;border-radius:6px;overflow:hidden">' +
       ['board', 'list', 'reports'].map(function(v){ return '<button class="btn btn-sm" style="border:none;border-radius:0;' + (_ld.view === v ? 'background:#1565c0;color:#fff' : 'background:#fff;color:#455a64') + '" onclick="ldSetView(\'' + v + '\')">' + (v === 'board' ? '▦ Board' : v === 'list' ? '☰ List' : '📊 Reports') + '</button>'; }).join('') + '</div>' +
-    (_ld.view === 'list' ? '<select onchange="ldSetStatus(this.value)" style="' + sel + '">' + [['open', 'Open'], ['won', 'Won'], ['lost', 'Lost'], ['all', 'All']].map(function(s){ return '<option value="' + s[0] + '"' + (_ld.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' : '') +
+    (_ld.view === 'list' ? '<select onchange="ldSetStatus(this.value)" style="' + sel + '">' + [['open', 'Open'], ['won', 'Won'], ['lost', 'Lost'], ['all', 'All']].concat(_ldCan('lead.delete') ? [['trash', '🗑 Trash']] : []).map(function(s){ return '<option value="' + s[0] + '"' + (_ld.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' : '') +
     (_ld.view === 'list' && _ld.drill ? '<span style="font-size:12px;background:#e3f2fd;color:#1565c0;border-radius:12px;padding:3px 10px">' + _ldcEsc(_ld.drill.label) + ' <a href="javascript:void(0)" onclick="ldClearDrill()" style="color:#c62828;text-decoration:none;font-weight:700">✕</a></span>' : '') +   // r386: from a report row
     (_ld.view !== 'reports' ? '<input id="ld-q" placeholder="Search leads…" value="' + _ldcEsc(_ld.q) + '" oninput="ldSearch(this.value)" style="' + sel + ';min-width:200px">' : '') +
     '<button class="btn btn-outline btn-sm" onclick="renderLeadsPage()" title="Reload from the server">↻</button>' +
@@ -578,29 +578,34 @@ function _ldRedrawView(){ var v = document.getElementById('ld-view'); if (!v) re
 function ldSetCo(c){ _ld.co = c; _ld.drill = null; var ps = _ldPipes(c); _ld.pipe = ps.length ? ps[0].id : null; _ldDraw(); }
 function ldSetPipe(p){ _ld.pipe = p; _ld.drill = null; _ldDraw(); }
 function ldSetView(v){ _ld.view = v; _ld.drill = null; _ldDraw(); }   // r386: a report drill-down ends when the view changes
-function ldSetStatus(s){ _ld.status = s; _ldRedrawView(); }
+function ldSetStatus(s){ _ld.status = s; if (s === 'trash') { _ldLoadTrash(); return; } _ldRedrawView(); }
 function ldSearch(q){ _ld.q = q || ''; _ldRedrawView(); }
 
 function _ldCardHTML(l){
   var today = _ldToday(), due = l.next_action_date, overdue = due && due < today && l.status === 'open';
   return '<div class="ld-card" draggable="' + (_ldCan('lead.edit') ? 'true' : 'false') + '" ondragstart="ldDragStart(event,\'' + l.id + '\')" onclick="ldOpen(\'' + l.id + '\')" ' +
     'style="background:#fff;border:1px solid #e0e7ef;border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04)">' +
-    '<div style="font-weight:700;font-size:13px;color:#263238">' + _ldcEsc(l.title || l.company_name || '(untitled)') + '</div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="font-weight:700;font-size:13px;color:#263238;min-width:0">' + _ldcEsc(l.title || l.company_name || '(untitled)') + '</div>' +
+      (_ldCan('lead.delete') ? '<button type="button" class="ld-card-trash" title="Trash — junk, no reason needed (Undo, or restore from Trash)" aria-label="Trash this lead" onclick="event.stopPropagation();ldTrash(\'' + l.id + '\')" style="flex:0 0 auto;border:0;background:transparent;cursor:pointer;font-size:14px;line-height:1;padding:2px;opacity:.55">🗑</button>' : '') + '</div>' +
+    (l.description ? '<div style="font-size:12px;color:#455a64;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + _ldcEsc(l.description) + '</div>' : '') +
     (l.company_name && l.title ? '<div style="font-size:12px;color:#546e7a">' + _ldcEsc(l.company_name) + '</div>' : '') +
     (l.contact_name ? '<div style="font-size:12px;color:#78909c">👤 ' + _ldcEsc(l.contact_name) + '</div>' : '') +
     '<div style="display:flex;justify-content:space-between;gap:6px;margin-top:4px;font-size:11px;color:#607d8b">' +
       '<span>' + _ldcEsc(_ldMoney(l.est_value)) + '</span><span title="Assigned to">' + _ldcEsc(_ldPerson(l.assigned_to)) + '</span></div>' +
     (due ? '<div style="font-size:11px;margin-top:3px;color:' + (overdue ? '#c62828;font-weight:700' : '#5e35b1') + '">⏰ ' + _ldcEsc(_ldDateLbl(due)) + (l.next_action_time ? ' ' + _ldTimeLbl(l.next_action_time) : '') + (l.next_action_note ? ' — ' + _ldcEsc(l.next_action_note) : '') + '</div>' : '') +
+    (!due && l.status === 'open' ? '<div style="font-size:11px;margin-top:3px;color:#e65100;font-weight:700">⚠ No next step</div>' : '') +   // r608: nothing scheduled = easy to forget
     (_ldLinks(l).length ? '<div style="margin-top:3px">' + _ldLinksHTML(l, true) + '</div>' : '') +   // r384: where the work went
     (_ldNeedsReason(l) ? '<div style="margin-top:4px"><a href="javascript:void(0)" onclick="event.stopPropagation();ldPickLostReason(\'' + l.id + '\')" style="font-size:11px;font-weight:700;color:#e65100">⚠ Why lost? Pick a reason</a>' + (l.lost_note ? '<div style="font-size:11px;color:#8d6e63">' + _ldcEsc(l.lost_note) + '</div>' : '') + '</div>' : '') +
   '</div>';
 }
 
+var _LD_CLOSED_DAYS = 30;
+function _ldRecentClose(l){ var t = Date.parse(l.stage_changed_at || l.updated_at || ''); return !isFinite(t) || (Date.now() - t) <= _LD_CLOSED_DAYS * 86400000; }
 function _ldBoardHTML(){
   var st = _ldStagesOf(_ld.pipe), rows = _ldFiltered();
   var canNew = _ldCan('lead.edit');
   return '<div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;align-items:flex-start">' + st.map(function(s){
-    var items = rows.filter(function(l){ return l.stage_id === s.id; });
+    var items = rows.filter(function(l){ return l.stage_id === s.id && (s.kind === 'open' || _ldRecentClose(l)); });   // r608: closed columns = last 30 days
     var sum = items.reduce(function(a, l){ return a + (Number(l.est_value) || 0); }, 0);
     var tint = s.kind === 'won' ? '#e8f5e9' : (s.kind === 'lost' ? '#fbe9e7' : '#f5f7fa');
     return '<div class="ld-col" ondragover="event.preventDefault()" ondrop="ldDrop(event,\'' + s.id + '\')" style="flex:0 0 240px;background:' + tint + ';border-radius:8px;padding:8px;min-height:120px">' +
@@ -610,10 +615,12 @@ function _ldBoardHTML(){
       (canNew && s.kind === 'open' ? '<button class="btn btn-ghost btn-sm" style="width:100%;font-size:12px" onclick="ldOpen(null,\'' + s.id + '\')">+ Add lead</button>' : '') +
     '</div>';
   }).join('') + '</div>' +
+  '<div style="font-size:11px;color:#90a4ae">Won and Lost columns show the last ' + _LD_CLOSED_DAYS + ' days. Older ones are in ☰ List.</div>' +
   (_ldCan('lead.edit') ? '<div style="font-size:11px;color:#90a4ae">Drag a card to another column to move it. On a phone, open the lead and change its Stage.</div>' : '');
 }
 
 function _ldListHTML(){
+  if (_ld.status === 'trash') return _ldTrashHTML();
   var rows = _ldFiltered().filter(function(l){ return _ld.status === 'all' || l.status === _ld.status; });
   rows.sort(function(a, b){ var x = a.next_action_date || '9999', y = b.next_action_date || '9999'; return x < y ? -1 : x > y ? 1 : (b.updated_at || '').localeCompare(a.updated_at || ''); });
   if (!rows.length) return '<div style="padding:20px;color:#90a4ae;font-size:13px">No leads here.</div>';
@@ -681,6 +688,7 @@ async function ldMoveStage(id, stageId){
 // One write path: update, read back the row, report a refused write honestly, refresh the local copy.
 async function _ldUpdate(id, patch){
   var r = await _sb.from('leads').update(patch).eq('id', id).select('*');
+  if (typeof attnLeadsChanged === 'function') attnLeadsChanged();
   if (r.error) { _ldcToast('Not saved: ' + (r.error.message || 'error'), 'error'); return null; }
   if (!r.data || !r.data.length) { _ldcToast('Not saved — you may not have permission to change this lead.', 'error'); return null; }
   var row = r.data[0], i = _ld.leads.findIndex(function(x){ return x.id === id; });
@@ -725,7 +733,7 @@ function ldOpen(id, stageId){
   var canEdit = _ldCan('lead.edit'), canReassign = _ldCan('lead.reassign'), canDelete = _ldCan('lead.delete');
   var co = l ? l.owner_co : _ld.co, pipe = l ? l.pipeline_id : _ld.pipe;
   var st0 = stageId || (l ? l.stage_id : (_ldStagesOf(pipe).find(function(s){ return s.kind === 'open'; }) || {}).id);
-  var v = l || { title: '', company_name: '', contact_name: '', contact_email: '', contact_phone: '', site_address: '', service_interest: '',
+  var v = l || { title: '', description: '', site_street: '', site_city: '', site_state: '', site_zip: '', company_name: '', contact_name: '', contact_email: '', contact_phone: '', site_address: '', service_interest: '',
                  est_value: '', probability: '', priority: '', expected_close: '', next_action_date: '', next_action_time: '', next_action_note: '',
                  source_id: '', assigned_to: (typeof _currentUser !== 'undefined' && _currentUser) ? _currentUser.id : null };
   var old = document.getElementById('modal-ld'); if (old) old.remove();
@@ -739,10 +747,13 @@ function ldOpen(id, stageId){
   var who =
     (!l && _ld.cos.length > 1 ? '<div style="margin-bottom:10px"><label for="ld-f-co" style="' + lab + '">Company</label><select id="ld-f-co" onchange="ldFormCo(this.value)" style="' + inp + '">' + _ld.cos.map(function(c){ return '<option value="' + _ldcEsc(c) + '"' + (c === co ? ' selected' : '') + '>' + _ldcEsc(coShortName(c)) + '</option>'; }).join('') + '</select></div>'
       : '<input type="hidden" id="ld-f-co" value="' + _ldcEsc(co) + '">') +
-    '<div style="margin-bottom:10px">' + f('Lead / project name', 'ld-f-title', v.title) + '</div>' +
+    '<div style="margin-bottom:10px">' + f('Lead / project name', 'ld-f-title', v.title, 'text', ' placeholder="Short name — e.g. Itron Raleigh, 2 conference rooms"') + '</div>' +
+    '<div style="margin-bottom:10px"><label for="ld-f-desc" style="' + lab + '">Job description</label><textarea id="ld-f-desc" rows="3" placeholder="What the job is — scope, rooms, counts, anything the customer asked for" style="' + inp + ';height:auto;min-height:72px;padding:9px 11px;resize:vertical;line-height:1.4"' + dis + '>' + _ldcEsc(v.description || '') + '</textarea></div>' +
     grid(2, f('Prospect company', 'ld-f-company', v.company_name) + f('Contact name', 'ld-f-contact', v.contact_name) +
             f('Email', 'ld-f-email', v.contact_email, 'email') + f('Phone', 'ld-f-phone', v.contact_phone, 'tel')) +
-    f('Site address', 'ld-f-site', v.site_address);
+    '<div style="margin-bottom:10px">' + f('Site address — street', 'ld-f-street', _ldSite(v).street) + '</div>' +
+    '<div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.2fr);gap:10px 12px">' +
+      f('City', 'ld-f-city', _ldSite(v).city) + f('State', 'ld-f-state', _ldSite(v).state, 'text', ' maxlength="2" autocapitalize="characters" oninput="this.value=this.value.toUpperCase()"') + f('ZIP', 'ld-f-zip', _ldSite(v).zip, 'text', ' inputmode="numeric" maxlength="10"') + '</div>';
   var deal =
     grid(3, '<div><label for="ld-f-source" style="' + lab + '">Source</label><select id="ld-f-source" style="' + inp + '"' + dis + '></select></div>' +
             '<div style="grid-column:span 2">' + f('Service interest', 'ld-f-service', v.service_interest).slice(5)) +
@@ -791,6 +802,7 @@ function ldOpen(id, stageId){
             '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPrint(\'' + l.id + '\')">Print</button>' +
             '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPdf(\'' + l.id + '\')">Save PDF</button>' +
             (_ldCan('lead.edit') ? '<button type="button" style="' + hb + '" onclick="ldSheetEmail(\'' + l.id + '\')">Email</button>' : '') + '</div>' : '') +
+          (l && canDelete ? '<button type="button" class="btn btn-outline" id="ld-f-trash" style="color:#c62828;border-color:#ef9a9a" title="Junk — no reason needed. Undo, or restore from ☰ List → 🗑 Trash" onclick="ldTrash(\'' + l.id + '\')">🗑 Trash</button>' : '') +
           (canEdit ? '<button data-save-main class="btn btn-primary" id="ld-f-save" onclick="ldSave(' + (l ? '\'' + l.id + '\'' : 'null') + ')">Save</button>' : '') +
           '<button class="btn-icon" aria-label="Close" onclick="ldClose()">✕</button>' +
         '</div></div>' +
@@ -805,7 +817,6 @@ function ldOpen(id, stageId){
       (l && _ldLinks(l).length ? '<div style="margin-bottom:12px"><div style="' + lab + '">Linked</div>' + _ldLinksHTML(l, false) + '</div>' : '') +
       (l && _ldNeedsReason(l) ? '<div style="margin-bottom:12px;font-size:13px;font-weight:700;color:#e65100">⚠ Lost automatically' + (l.lost_note ? ' (' + _ldcEsc(l.lost_note) + ')' : '') + ' — pick why it was lost in The deal.</div>' : '') +
       conv +
-      (l && canDelete ? '<button class="btn btn-outline btn-sm" style="color:#c62828;border-color:#ef9a9a" onclick="ldDelete(\'' + l.id + '\')">Delete lead</button>' : '') +
     '</div>' +
     '<div>' + act + '</div></div>' +
     '</div></div>';
@@ -872,13 +883,16 @@ async function ldSave(id, opts){
   var num = function(x, lo, hi){ if (x === '' || x == null) return null; var n = Number(x); if (!isFinite(n)) return null; if (lo != null && n < lo) n = lo; if (hi != null && n > hi) n = hi; return n; };
   var row = {
     title: title, company_name: company || null, contact_name: g('ld-f-contact').trim() || null, contact_email: g('ld-f-email').trim() || null,
-    contact_phone: g('ld-f-phone').trim() || null, site_address: g('ld-f-site').trim() || null, source_id: g('ld-f-source') || null,
+    contact_phone: g('ld-f-phone').trim() || null, description: g('ld-f-desc').trim() || null,
+    site_street: g('ld-f-street').trim() || null, site_city: g('ld-f-city').trim() || null, site_state: g('ld-f-state').trim().toUpperCase() || null, site_zip: g('ld-f-zip').trim() || null,
+    source_id: g('ld-f-source') || null,
     service_interest: g('ld-f-service').trim() || null, est_value: num(g('ld-f-value'), 0), probability: num(g('ld-f-prob'), 0, 100),
     expected_close: g('ld-f-close') || null, pipeline_id: stage.pipeline_id, stage_id: stage.id,
     lost_reason_id: stage.kind === 'lost' ? g('ld-f-lost') : null, lost_note: stage.kind === 'lost' ? (g('ld-f-lostnote').trim() || null) : null,
     next_action_date: g('ld-f-nadate') || null, next_action_time: g('ld-f-nadate') ? (g('ld-f-natime') || null) : null, next_action_note: g('ld-f-nanote').trim() || null
   };
   if (row.probability != null) row.probability = Math.round(row.probability);
+  row.site_address = _ldJoinSite(row);   // r608: the one-line copy (sheet, reminders, older code) is rebuilt from the parts
   var asgEl = document.getElementById('ld-f-asg');
   var wantAsg = asgEl ? asgEl.value : null;
   var btn = document.getElementById('ld-f-save'); if (btn) btn.disabled = true;
@@ -894,9 +908,11 @@ async function ldSave(id, opts){
       var r = await _sb.from('leads').insert(row).select('*');
       if (r.error) { _ldcToast(r.error.code === '42501' ? 'Not saved — you can only create leads assigned to yourself in your own companies.' : ('Not saved: ' + (r.error.message || 'error')), 'error'); return; }
       if (!r.data || !r.data.length) { _ldcToast('Not saved — you may not have permission to create leads.', 'error'); return; }
-      _ld.leads.unshift(r.data[0]);
+      _ld.leads.unshift(r.data[0]); var newId = r.data[0].id; if (typeof attnLeadsChanged === 'function') attnLeadsChanged();
       if (typeof auditLog === 'function') auditLog('lead_created', 'lead', r.data[0].id, { new: { title: title || company, company: co }, note: 'Lead "' + (title || company) + '" created (' + coShortName(co) + ')' });
       _ldcToast('Lead saved');
+      _ldRedrawView(); ldOpen(newId);   // r608 (Joe): Save keeps the lead open — now as the saved lead, with Log activity + timeline
+      return true;
     } else {
       if (wantAsg && wantAsg !== l.assigned_to) row.assigned_to = wantAsg;
       var saved = await _ldUpdate(l.id, row); if (!saved) return false;
@@ -907,21 +923,79 @@ async function ldSave(id, opts){
       }
       if ((saved.assigned_to === row.assigned_to || !row.assigned_to) && !opts.keepOpen) _ldcToast('Lead saved');
     }
-    if (!opts.keepOpen) ldClose(); _ldRedrawView();
+    _ldRedrawView();   // r608 (Joe 12/20): Save keeps the lead open; ✕ closes it
+    var h = document.querySelector('#modal-ld [data-win-head] h3'); if (h) h.textContent = saved.title || saved.company_name || 'Lead';
     return true;
   } finally { var b = document.getElementById('ld-f-save'); if (b) b.disabled = false; }
 }
 
-async function ldDelete(id){
+// r608 (Joe 12/20): one-tap Trash for junk — no lost reason, out of the reports. It is the soft delete the Recycle Bin
+// already restores (needs lead.delete, guarded in the database). A 10-second Undo bar, and ☰ List → 🗑 Trash to restore later.
+function ldDelete(id){ return ldTrash(id); }
+async function ldTrash(id){
   var l = _ld.leads.find(function(x){ return x.id === id; }); if (!l) return;
-  var ok = await showConfirm('Delete the lead "' + (l.title || l.company_name || '') + '"?\nIt disappears from the board and lists. Its history is kept.', { title: 'Delete lead', okLabel: 'Delete', danger: true });
-  if (!ok) return;
+  if (!_ldCan('lead.delete')) { _ldcToast('Trashing leads needs the delete-leads permission.', 'error'); return; }
   var r = await _sb.from('leads').update({ deleted_at: new Date().toISOString() }).eq('id', id).select('id,deleted_at');
-  if (r.error || !r.data || !r.data.length || !r.data[0].deleted_at) { _ldcToast('Not deleted — you may not have permission to delete leads.', 'error'); return; }
-  _ld.leads = _ld.leads.filter(function(x){ return x.id !== id; });
-  if (typeof auditLog === 'function') auditLog('lead_deleted', 'lead', id, { old: { title: l.title || l.company_name }, note: 'Lead "' + (l.title || l.company_name) + '" deleted (' + coShortName(l.owner_co) + ')' });
-  _ldcToast('Lead deleted');
-  ldClose(); _ldRedrawView();
+  if (r.error || !r.data || !r.data.length || !r.data[0].deleted_at) { _ldcToast('Not trashed — you may not have permission to delete leads.', 'error'); return; }
+  _ld.leads = _ld.leads.filter(function(x){ return x.id !== id; }); if (typeof attnLeadsChanged === 'function') attnLeadsChanged();
+  var name = l.title || l.company_name || 'Lead';
+  if (typeof auditLog === 'function') auditLog('lead_deleted', 'lead', id, { old: { title: name }, note: 'Lead "' + name + '" trashed (' + coShortName(l.owner_co) + ')' });
+  var m = document.getElementById('modal-ld'); if (m && document.getElementById('ld-f-trash') && m.innerHTML.indexOf("ldTrash('" + id + "')") >= 0) ldClose();
+  _ldRedrawView();
+  _ldUndoBar('🗑 "' + name + '" moved to Trash', function(){ return ldRestore(id); });
+}
+async function ldRestore(id){
+  var r = await _sb.from('leads').update({ deleted_at: null }).eq('id', id).select('*');
+  if (r.error || !r.data || !r.data.length || r.data[0].deleted_at) { _ldcToast('Not restored — you may not have permission to delete or restore leads.', 'error'); return false; }
+  var row = r.data[0]; if (typeof attnLeadsChanged === 'function') attnLeadsChanged();
+  _ld.leads = _ld.leads.filter(function(x){ return x.id !== id; }); _ld.leads.unshift(row);
+  if (_ld.trash) _ld.trash = _ld.trash.filter(function(x){ return x.id !== id; });
+  if (typeof auditLog === 'function') auditLog('lead_restored', 'lead', id, { new: { title: row.title || row.company_name }, note: 'Lead "' + (row.title || row.company_name) + '" restored from Trash' });
+  _ldcToast('Lead restored'); _ldRedrawView();
+  return true;
+}
+function _ldUndoBar(msg, undo){
+  try { _ldUndoBarDraw(msg, undo); } catch(e){ _ldcToast(msg); }   // the bar is a convenience — Trash still has Restore
+}
+function _ldUndoBarDraw(msg, undo){
+  var old = document.getElementById('ld-undo'); if (old) old.remove();
+  var b = document.createElement('div'); b.id = 'ld-undo'; b.setAttribute('role', 'status');
+  b.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:14000;background:#263238;color:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:14px;align-items:center;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:92vw';
+  b.innerHTML = '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _ldcEsc(msg) + '</span><button type="button" style="border:0;background:#ffb74d;color:#3e2200;font-weight:800;border-radius:6px;padding:6px 12px;cursor:pointer">UNDO</button>';
+  document.body.appendChild(b);
+  var t = setTimeout(function(){ b.remove(); }, 10000);
+  b.querySelector('button').onclick = async function(){ clearTimeout(t); b.remove(); await undo(); };
+}
+async function _ldLoadTrash(){
+  var v = document.getElementById('ld-view'); if (v) v.innerHTML = '<div style="padding:20px;color:#90a4ae;font-size:13px">Loading Trash…</div>';
+  var r = await _sb.from('leads').select('*').eq('owner_co', _ld.co).not('deleted_at', 'is', null).order('deleted_at', { ascending: false }).limit(500);
+  _ld.trash = (r.error ? [] : (r.data || [])).filter(function(l){ return !_ld.pipe || l.pipeline_id === _ld.pipe; });
+  if (r.error) _ldcToast('Could not load Trash: ' + (r.error.message || 'error'), 'error');
+  _ldRedrawView();
+}
+function _ldTrashHTML(){
+  var rows = _ld.trash || [];
+  if (!rows.length) return '<div style="padding:20px;color:#90a4ae;font-size:13px">Trash is empty.</div>';
+  var th = 'padding:6px 8px;text-align:left;font-size:11px;color:#546e7a;text-transform:uppercase;background:#f0f4f8';
+  return '<div style="font-size:12px;color:#78909c;margin-bottom:6px">Trashed leads stay out of the board, reminders and reports. Restore puts one back where it was.</div>' +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>' +
+    ['Lead', 'Contact', 'Trashed', ''].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    rows.map(function(l){
+      return '<tr style="border-bottom:1px solid #f0f4f8"><td style="padding:6px 8px"><strong>' + _ldcEsc(l.title || l.company_name || '(untitled)') + '</strong>' + (l.company_name && l.title ? '<div style="font-size:11px;color:#78909c">' + _ldcEsc(l.company_name) + '</div>' : '') + '</td>' +
+        '<td style="padding:6px 8px">' + _ldcEsc(l.contact_name || '') + '</td>' +
+        '<td style="padding:6px 8px;white-space:nowrap">' + _ldcEsc(_ldLocalDay(l.deleted_at)) + (l.deleted_by ? ' · ' + _ldcEsc(_ldPerson(l.deleted_by)) : '') + '</td>' +
+        '<td style="padding:6px 8px;text-align:right"><button class="btn btn-outline btn-sm" onclick="ldRestore(\'' + l.id + '\')">↩ Restore</button></td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+// r608: the site address in parts (street / city / state / zip). Leads saved before r608 have only the one-line copy.
+function _ldSite(l){
+  l = l || {};
+  if (l.site_street || l.site_city || l.site_state || l.site_zip) return { street: l.site_street || '', city: l.site_city || '', state: l.site_state || '', zip: l.site_zip || '' };
+  return _ldSplitAddr(l.site_address) || { street: '', city: '', state: '', zip: '' };
+}
+function _ldJoinSite(x){
+  var cs = [x.site_city, [x.site_state, x.site_zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return [x.site_street, cs].filter(Boolean).join(', ') || null;
 }
 
 // ── activity timeline ──
@@ -956,6 +1030,33 @@ async function ldAddActivity(leadId){
   document.getElementById('ld-a-body').value = '';
   var l = _ld.leads.find(function(x){ return x.id === leadId; }); if (l) l.last_activity_at = new Date().toISOString();
   ldLoadActivities(leadId);
+  if (l && l.status === 'open') _ldAskNextStep(leadId);   // r608: a call just happened — what's next?
+}
+// r608 (Joe 12/20): after a call / note, offer the next step right there. A quick pick fills Next step and saves the lead.
+function _ldAskNextStep(leadId){
+  var old = document.getElementById('ld-nextq'); if (old) old.remove();
+  var add = document.querySelector('#modal-ld button[onclick^="ldAddActivity"]'); if (!add) return;
+  var box = document.createElement('div'); box.id = 'ld-nextq';
+  box.style.cssText = 'margin-top:10px;background:#1c4677;border-radius:8px;padding:10px;font-size:13px;color:#fff';
+  var day = function(n){ var d = new Date(); d.setDate(d.getDate() + n); while (n > 0 && (d.getDay() === 0 || d.getDay() === 6)) d.setDate(d.getDate() + 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  var picks = [['Tomorrow', day(1)], ['In 3 days', day(3)], ['Next week', day(7)]];
+  var pb = 'height:32px;padding:0 12px;border:0;border-radius:6px;background:#fff;color:#0f2f57;font-weight:700;cursor:pointer';
+  box.innerHTML = '<div style="font-weight:700;margin-bottom:6px">Next step?</div>' +
+    '<input id="ld-nextq-note" aria-label="What to do next" placeholder="What to do — e.g. call back, send quote" style="width:100%;box-sizing:border-box;height:34px;border:0;border-radius:6px;padding:0 9px;font-size:13px;margin-bottom:8px">' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap">' + picks.map(function(p){ return '<button type="button" data-d="' + p[1] + '" style="' + pb + '">' + p[0] + '</button>'; }).join('') +
+    '<button type="button" data-pick="1" style="' + pb + '">Pick a date…</button><button type="button" data-skip="1" style="' + pb + ';background:transparent;color:#c7d6ea;border:1px solid #4d6c94">Not now</button></div>';
+  add.closest('div').parentNode.appendChild(box);
+  var cur = document.getElementById('ld-f-nanote'); if (cur && cur.value) document.getElementById('ld-nextq-note').value = cur.value;
+  Array.prototype.forEach.call(box.querySelectorAll('button'), function(b){ b.onclick = async function(){
+    if (b.getAttribute('data-skip')) { box.remove(); return; }
+    var note = document.getElementById('ld-nextq-note').value.trim();
+    if (note) { var n = document.getElementById('ld-f-nanote'); if (n) n.value = note; }
+    if (b.getAttribute('data-pick')) { box.remove(); var dt = document.getElementById('ld-f-nadate'); if (dt) { dt.scrollIntoView({ block: 'center' }); dt.focus(); try { dt.showPicker(); } catch(e){} } return; }
+    var d = document.getElementById('ld-f-nadate'); if (d) d.value = b.getAttribute('data-d');
+    var ok = await ldSave(leadId, { keepOpen: true });
+    if (ok) { box.remove(); _ldcToast('Next step set for ' + _ldDateLbl(b.getAttribute('data-d'))); }
+  }; });
 }
 
 // ============================================================
@@ -990,12 +1091,13 @@ function _ldSheetHTML(l, acts){
     '<div data-pb-keep style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px">' +
       '<div style="background:#f4f7fb;border-radius:10px;padding:12px 14px">' + h2('Who', '#1565c0') +
         '<div style="line-height:1.7"><b>' + dash(l.company_name) + '</b><br>' + dash(l.contact_name) + '<br>' + dash(l.contact_email) + '<br>' + dash(l.contact_phone) +
-        '<br><span style="color:#64748b">Site address: </span>' + dash(l.site_address) + '</div></div>' +
+        '<br><span style="color:#64748b">Site address: </span>' + dash(_ldJoinSite({ site_street: _ldSite(l).street, site_city: _ldSite(l).city, site_state: _ldSite(l).state, site_zip: _ldSite(l).zip })) + '</div></div>' +
       '<div style="background:#fff8ec;border-radius:10px;padding:12px 14px">' + h2('The deal', '#a15c00') +
         '<div style="display:grid;grid-template-columns:110px 1fr;row-gap:3px">' +
           row('Source', dash(_ldLabel(_ld.sources, l.source_id))) + row('Interest', dash(l.service_interest)) + row('Est. value', _ldMoney(l.est_value) || '—') +
           row('Chance to win', l.probability != null && l.probability !== '' ? e(l.probability) + '%' : '—') + row('Expected close', l.expected_close ? e(_ldDateLbl(l.expected_close)) : '—') +
           row('Pipeline', dash(_ldLabel(_ld.pipes, l.pipeline_id))) + '</div></div></div>' +
+    (l.description ? '<div data-pb-keep style="background:#f4f7fb;border-radius:10px;padding:12px 14px;margin-top:14px">' + h2('Job description', '#1565c0') + '<div style="white-space:pre-wrap">' + e(l.description) + '</div></div>' : '') +
     '<div data-pb-keep style="background:#f5f0fb;border-radius:10px;padding:12px 14px;margin-top:14px">' + h2('Next step', '#6a3fb5') + '<div>' + na + '</div></div>' +
     '<hr style="width:85%;margin:16px auto;border:0;border-top:2px solid #cbd5e1">' +
     h2('Timeline', '#0f2f57') +
@@ -1263,8 +1365,8 @@ async function ldCreateQuote(id){
     }
     if (typeof selectCustomer === 'function') selectCustomer(r.cust.id);
     if (r.contact && typeof selectContact === 'function') selectContact(r.contact.id);
-    var site = _ldSplitAddr(l.site_address);
-    if (site) {
+    var site = _ldSite(l);
+    if (site.street || site.city) {
       [['qq-ad', site.street], ['qq-city', site.city], ['qq-state', site.state], ['qq-zip', site.zip]].forEach(function(x){ var e = document.getElementById(x[0]); if (e) e.value = x[1]; });
       if (typeof _qqSiteSetAuto === 'function') _qqSiteSetAuto(false);   // the lead's site is a typed site — a later pick won't overwrite it
       var sid = document.getElementById('qq-site-id'); if (sid) sid.value = '';
@@ -1280,9 +1382,10 @@ async function ldCreateWO(id){
   if (typeof hasPermission === 'function' && !hasPermission('wo.create')) { _ldcToast('Creating work orders needs work-order permission.', 'error'); return; }
   var r = await _ldEnsureCustomer(l); if (!r) return;
   ldClose();
-  var req = [l.service_interest, l.next_action_note].filter(function(x){ return x && String(x).trim(); }).join(' — ');
+  var req = l.description && String(l.description).trim() ? String(l.description).trim()   // r608: the job description is the work-order request
+          : [l.service_interest, l.next_action_note].filter(function(x){ return x && String(x).trim(); }).join(' — ');
   if (typeof openNewWOForCustomer === 'function') openNewWOForCustomer(r.cust.id, r.cust.name, {
-    leadId: l.id, contactId: r.contact ? r.contact.id : null, site: _ldSplitAddr(l.site_address), description: req || l.title || ''
+    leadId: l.id, contactId: r.contact ? r.contact.id : null, site: (function(x){ return (x.street || x.city) ? x : null; })(_ldSite(l)), description: req || l.title || ''
   });
 }
 
