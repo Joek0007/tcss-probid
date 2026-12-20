@@ -7419,7 +7419,9 @@ function openUserPermsEditor(uid){
     (groups[p.group]=groups[p.group]||[]).push(p);
   });
   var body='';
-  Object.keys(groups).forEach(function(g){
+  // r611 (Joe 12/20): Page Access first — which pages a person can open is the first thing you set for them.
+  var _gOrder = Object.keys(groups).sort(function(a,b){ return (a==='Page Access'?0:1) - (b==='Page Access'?0:1); });
+  _gOrder.forEach(function(g){
     body += '<div style="font-size:11px;font-weight:800;color:#1565c0;text-transform:uppercase;letter-spacing:.4px;margin:14px 0 6px">'+escHtml(g)+'</div>';
     groups[g].forEach(function(p){
       var roleDef = !!(matrix[p.key] && matrix[p.key][u.role]);
@@ -8161,7 +8163,15 @@ function qqTypeaheadRender(){
       + '</div>';
   }).join('');
 }
-function qqTaHover(i){ _qqTaIdx = i; qqTypeaheadRender(); }
+// r611 (live story run 12/20, measured: 10 re-draws a second with the mouse resting on one row): hovering re-drew the whole
+// list, the row under the pointer was replaced, that fired another hover… — so a MOUSE CLICK on a result never added the line
+// (only Enter did). Hover now only moves the highlight in place.
+function qqTaHover(i){
+  if (_qqTaIdx === i) return;
+  _qqTaIdx = i;
+  var rows = document.querySelectorAll('#qq-ta-results [data-taidx]');
+  Array.prototype.forEach.call(rows, function(el){ el.style.background = (+el.getAttribute('data-taidx') === i) ? '#eef6ff' : ''; });
+}
 function qqTypeaheadAdd(i){
   var c = _qqTaMatches[i]; if (!c) return;
   addCatToQQ(c.id, true);   // skipNav: carries vendor/msrp/priceMode, applies deal-reg discount, stays in place
