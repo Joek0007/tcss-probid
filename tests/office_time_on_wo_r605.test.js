@@ -27,4 +27,5 @@ ok(st.officeJobId===null, 'leaving for a job clears it');
 ok(/window\._clockPickedJobId \|\| \(\(document\.getElementById\('clock-job-select'\)\|\|\{\}\)\.value\)/.test(F) && /logTimeEvent\('office_start',[^\n]*,_oj\);/.test(F), 'Work at the Office reads the picked job and stamps the punch with it');
 ok(/'🏢 Working at the Office'\+\(_clockState\.officeJobId\?/.test(F) && /_clockArmUndo\('office', _oj \?/.test(F), 'screen + Undo bar name the work order');
 ok(/officeJobId:c\.officeJobId\|\|null/.test(F) && /c\.officeJobId=s\.officeJobId\|\|null/.test(F), 'Undo puts it back');
+ok(/logTimeEvent = async function\(\)\{[\s\S]{0,400}return _origLogTimeEvent\.apply\(this, arguments\);/.test(W), 'the offline wrapper passes every argument (the work order was dropped there — found live)');
 console.log('r605 office time on a WO: '+n+' passed');

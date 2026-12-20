@@ -6358,10 +6358,10 @@ async function flushOfflineQueue() {
 // would capture this wrapper itself -> infinite recursion on every online event.
 // The assignment form captures field.js's version first, then replaces the global.
 var _origLogTimeEvent = logTimeEvent;
-logTimeEvent = async function(type,lat,lng,acc,note,atIso){   // r503: pass the moment through (a forgotten clock-out's given time — r502 live check found it dropped here)
+logTimeEvent = async function(){   // r605: pass EVERY argument through (r503 added atIso by hand; r605's job argument was dropped here — found live)
   // r513: one queue only — field.js's clock queue already keeps punches with no signal (and keeps the session link).
   // The old second queue (below) only drains what phones already hold; it counted a refused save as sent.
-  return _origLogTimeEvent(type,lat,lng,acc,note,atIso);
+  return _origLogTimeEvent.apply(this, arguments);
 };
 
 // ============================================================
