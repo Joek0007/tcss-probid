@@ -750,6 +750,7 @@ async function nextQNum() {
 // STAGE 3: QUICK QUOTE GUARDRAILS + DRAFT SAFETY
 // =============================================
 const QQ_DRAFT_KEY = 'tcss_probid_stage3_qq_draft_v1';
+try { localStorage.removeItem(QQ_DRAFT_KEY); } catch(e) {}   // r595: throw away any copy an older build left — on EVERY start, not just a fresh sign-in
 let _qqDirty = false;
 let _qqRestoreLock = false;
 let _qqDraftTimer = null;
