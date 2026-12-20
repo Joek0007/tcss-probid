@@ -1985,7 +1985,14 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   renderWorkOrders();
   showToast('Work Order '+woNum+' saved ✓','success');
   // r567: the location box shows what is now saved (it kept saying "pasted — save to keep it" after the save)
-  try { var _gm=document.getElementById('wo-geo-geo-msg'); if (_gm && typeof geoLocStatusText==='function') _gm.innerHTML = geoLocStatusText({ lat:data.siteLat, lng:data.siteLng, geoSource:data.siteGeoSource, geoAt:data.siteGeoAt }); if (typeof geoBoxPaint==='function') geoBoxPaint('wo-geo'); if (typeof woPinnedSite==='function' && woPinnedSite(data) && typeof woGeoRender==='function') woGeoRender(data); } catch(_g){}
+  try { var _gm=document.getElementById('wo-geo-geo-msg'); if (_gm && typeof geoLocStatusText==='function') _gm.innerHTML = geoLocStatusText({ lat:data.siteLat, lng:data.siteLng, geoSource:data.siteGeoSource, geoAt:data.siteGeoAt }); if (typeof geoBoxPaint==='function') geoBoxPaint('wo-geo'); if (typeof woPinnedSite==='function' && woPinnedSite(data) && typeof woGeoRender==='function') woGeoRender(data);
+  // r574: first pin at an address this customer has no saved site for → the site is made from it (after the WO reached the cloud)
+  try { if (typeof woAutoSiteFromPin==='function' && !data.siteId && data.siteLat!=null && data.siteLat!=='') setTimeout(function(){ woAutoSiteFromPin(Object.assign({}, data, { id:id })).then(function(st){
+    if (!st) return;
+    var cur=(DB.workOrders||[]).find(function(x){ return x.id===id; }); if (cur) cur.siteId = st.id;
+    try { var hid=document.getElementById('wo-site-id'); if (hid && typeof _woCurrentId!=='undefined' && _woCurrentId===id) { hid.value=st.id; if (typeof woSitesRefresh==='function') woSitesRefresh(); if (typeof woGeoRender==='function') woGeoRender(cur||Object.assign({}, data, { siteId:st.id })); } } catch(e){}
+    showToast('Saved as a job site for this customer: '+st.name+(st._linkedWOs>1 ? ' — '+st._linkedWOs+' open work orders there use it' : '')+'. Set a bigger range on the site if the property is large.', 'success', 7000);
+  }); }, isNew ? 2500 : 300); } catch(e){} } catch(_g){}
   // r447: a note typed in the composer but not added yet goes in with the save (a new WO waits for its row to reach the cloud)
   try { if (typeof _woNoteComposerText==='function' && _woNoteComposerText()) setTimeout(function(){ woNoteAdd(id, { quiet: true }); }, isNew ? 2500 : 0); } catch(e){}
   document.getElementById('wo-modal-num').textContent=woNum;

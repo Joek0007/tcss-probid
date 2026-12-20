@@ -363,12 +363,14 @@ function geoLocBlockHTML(px, v){
     ((typeof geoCfg==='function' && geoCfg().mode==='block')
       ? '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><label style="font-size:11px;color:#78909c">Location check here</label>'+
           '<select id="'+px+'-gf" style="padding:5px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">'+
-            ['required','optional','off'].map(function(k){ return '<option value="'+k+'"'+(k===gf?' selected':'')+'>'+({required:'Block when outside (company setting)',optional:'Only flag here',off:"Don't check here"})[k]+'</option>'; }).join('')+
+            ['required','optional','off'].map(function(k){ return '<option value="'+k+'"'+(k===gf?' selected':'')+'>'+({required:'Block when outside (company setting)',optional:'Only flag here',off:"Don't check GPS location here"})[k]+'</option>'; }).join('')+
           '</select></div>'
       : '<input type="hidden" id="'+px+'-gf" value="'+e(gf)+'">'+
-        '<label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#546e7a;cursor:pointer">'+
-          '<input type="checkbox" id="'+px+'-gfoff"'+(gf==='off'?' checked':'')+' onchange="var h=document.getElementById(\''+px+'-gf\'); if(h) h.value=this.checked?\'off\':\'required\';">'+
-          'Don\'t check location at this site <span style="color:#90a4ae;font-size:11px">(only if there\'s a problem here, e.g. no GPS signal)</span></label>')+
+        // r574: inline sizes (a global label/input style drew it as a big box squeezing the words); Joe's wording
+        '<div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#546e7a;flex-wrap:wrap">'+
+          '<input type="checkbox" id="'+px+'-gfoff"'+(gf==='off'?' checked':'')+' style="width:16px;height:16px;min-width:16px;margin:0;padding:0;flex:0 0 auto;cursor:pointer" onchange="var h=document.getElementById(\''+px+'-gf\'); if(h) h.value=this.checked?\'off\':\'required\';">'+
+          '<label for="'+px+'-gfoff" style="display:inline;margin:0;font-size:12px;font-weight:600;color:#546e7a;cursor:pointer;width:auto">Don\'t check GPS location at this site</label>'+
+          '<span style="color:#90a4ae;font-size:11px">— only if there\'s a problem here, e.g. no GPS signal</span></div>')+
     '<input type="hidden" id="'+px+'-src" value="'+e(v.geoSource||'')+'"><input type="hidden" id="'+px+'-at" value="'+e(v.geoAt||'')+'">'+
     '<div id="'+px+'-geo-msg" style="font-size:12px;color:#546e7a;margin-top:8px">'+geoLocStatusText(v)+'</div>'+
   '</div>';
@@ -378,7 +380,7 @@ function geoSiteLinkedHTML(st, canEdit){
   var e = (typeof escHtml==='function') ? escHtml : function(x){ return String(x==null?'':x); };
   var def = (typeof geoCfg==='function') ? geoCfg().radiusFt : 500;
   var rng = (st.radiusFt!=null && st.radiusFt!=='') ? Number(st.radiusFt).toLocaleString()+' ft' : def.toLocaleString()+' ft (company default)';
-  var chk = st.geofence==='off' ? "location isn't checked at this site" : (st.geofence==='optional' ? 'only flagged here' : 'company setting');
+  var chk = st.geofence==='off' ? "GPS location isn't checked at this site" : (st.geofence==='optional' ? 'only flagged here' : 'company setting');
   return '<div id="wo-geo-geo-box" style="margin-top:10px;padding:10px;border-radius:8px;'+geoBoxStyle(true)+'">'+
     '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">📍 Job site location (for clock-in checks)</div>'+
     '<div style="font-size:13px;color:#263238;margin-bottom:4px">Uses the saved job site <b>'+e(st.name||'')+'</b> — on-site range <b>'+e(rng)+'</b> · location check: '+e(chk)+'</div>'+
@@ -539,6 +541,25 @@ function siteForWO(wo){
 function woPinnedSite(wo){
   var st = (wo && wo.siteId && typeof siteById==='function') ? siteById(wo.siteId) : null;
   return (st && st.lat!=null && st.lat!=='' && st.lng!=null && st.lng!=='') ? st : null;
+}
+// r574 (Joe 12/19: "that should be an automated thing … otherwise I'll be teaching it every single time"): the first time a work
+// order is saved with a pin and its customer has no saved site at that address, the site is made from it — pin, range and check
+// go with it — and this work order plus the customer's other open ones at that address are linked. Moving the pin later is done
+// once, on the site (the work order shows the site's pin with "Change pin or range on the site").
+async function woAutoSiteFromPin(wo){
+  try {
+    if (!wo || !wo.id || wo.siteId || !wo.customerId) return null;
+    if (wo.siteLat==null || wo.siteLat==='' || wo.siteLng==null || wo.siteLng==='') return null;
+    if (!String(wo.siteAddr||'').trim()) return null;
+    if (typeof hasPermission==='function' && !(hasPermission('cust.edit') || hasPermission('wo.edit'))) return null;
+    if (typeof _writesBlocked==='function' && _writesBlocked()) return null;
+    if (siteForWO(wo)) return null;                                    // already has one (linking happens on save)
+    var name = [String(wo.siteAddr||'').trim(), String(wo.siteCity||'').trim()].filter(Boolean).join(', ');
+    var site = await sitesSave({ customerId:wo.customerId, name:name, street:wo.siteAddr||'', city:wo.siteCity||'', state:String(wo.siteState||'').toUpperCase(), zip:wo.siteZip||'',
+      active:true, dismissed:false, lat:Number(wo.siteLat), lng:Number(wo.siteLng), radiusFt:(wo.siteRadiusFt===''||wo.siteRadiusFt==null)?null:parseInt(wo.siteRadiusFt,10),
+      geofence:wo.siteGeofence||'required', geoSource:wo.siteGeoSource||'manual', geoAt:wo.siteGeoAt||new Date().toISOString() });
+    return site;   // sitesSave links this WO and the other open ones at the address
+  } catch(e){ console.warn('[sites] auto site from pin', e); return null; }
 }
 // after a site is saved: link this customer's open, unlinked work orders at the same address (site_id only, only where empty)
 async function siteLinkMatchingWOs(site){

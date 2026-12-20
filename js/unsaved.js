@@ -156,7 +156,14 @@
     if (document.getElementById('app-confirm-modal') || document.getElementById('unsaved-guard-modal')) return;
     var ov = overlayOf(document.activeElement); if (!ov || !isDirty(ov)) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    ask().then(function(v){ if (v === 'save') saveThen(ov); });
+    ask().then(function(v){
+      if (v === 'save') saveThen(ov);
+      else if (v === 'leave') {   // r574: Escape → Leave closes the editor (live check: it stayed open)
+        var s = stateOf(ov); s.snap = null;
+        var d = Array.prototype.find.call(ov.querySelectorAll('button,.btn,.btn-icon,[onclick]'), function(b){ return isDismiss(b, ov) && b.offsetParent !== null; });
+        bypass = true; try { if (d) d.click(); else if (ov.id && typeof closeModal === 'function') closeModal(ov.id); else ov.remove(); } finally { bypass = false; }
+      }
+    });
   }, true);
 
   function openDirty(){ return Array.prototype.filter.call(document.querySelectorAll('.modal-overlay'), function(ov){ return isDirty(ov); }); }

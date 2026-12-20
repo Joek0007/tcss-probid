@@ -265,3 +265,4 @@ node tests/geo_pinned_badge_r570.test.js
 node tests/site_pin_range_r571.test.js
 node tests/geo_site_check_checkbox_r572.test.js
 node tests/unsaved_guard_r573.test.js
+node tests/auto_site_from_pin_r574.test.js

@@ -6,7 +6,7 @@ global.document={getElementById:()=>null};
 eval(grab('geoBoxStyle')+grab('geoLocStatusText')+grab('geoLocBlockHTML'));
 global.geoCfg=()=>({mode:'flag',radiusFt:500});
 let h=geoLocBlockHTML('se',{geofence:'required'});
-t('Flag: checkbox, no 3-way select', ()=>assert.ok(/id="se-gfoff"/.test(h) && /type="hidden" id="se-gf" value="required"/.test(h) && !/<select id="se-gf"/.test(h) && /Don't check location at this site/.test(h)));
+t('Flag: checkbox, no 3-way select', ()=>assert.ok(/id="se-gfoff"/.test(h) && /type="hidden" id="se-gf" value="required"/.test(h) && !/<select id="se-gf"/.test(h) && /Don't check GPS location at this site/.test(h)));
 h=geoLocBlockHTML('se',{geofence:'off'});
 t('an off site shows the box ticked', ()=>assert.ok(/id="se-gfoff" checked/.test(h) && /value="off"/.test(h)));
 t('ticking sets off, unticking back to company setting', ()=>assert.ok(/h\.value=this\.checked\?\\?'off\\?':\\?'required\\?'/.test(S)));
