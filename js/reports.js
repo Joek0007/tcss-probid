@@ -777,11 +777,13 @@ function renderQuotes() {
     var ageInfo = getQuoteAgeInfo(q);
     var ageColor = quoteAgeColor(ageInfo.days, q.status);
     var isClosed = q.status==='approved' || q.status==='declined';
-    var rowStyle = '';
+    var rowStyle = '', rowTip = '';
     if (!isClosed && ageInfo.days!=null && ageInfo.days>=7) {
       rowStyle = 'border-left:4px solid '+ageColor+';';
       if (ageInfo.days>=30) rowStyle += 'background:#fff5f5;';
       else if (ageInfo.days>=14) rowStyle += 'background:#fff9f2;';
+      // r582: say what the colour means when the mouse is on the row
+      rowTip = 'Open '+ageInfo.days+' days '+ageInfo.basis+(ageInfo.days>=30?' — follow up':'');
     }
     var ageCell = (ageInfo.days==null)
       ? '<td style="color:#b0bec5">—</td>'
@@ -797,7 +799,7 @@ function renderQuotes() {
     var custCell = _cust
       ? '<td><span class="cust-link" onclick="event.stopPropagation();openCustomerProfile(\''+_cust.id+'\')" title="Open customer profile">'+escHtml(q.cn||'')+'</span></td>'
       : '<td>'+escHtml(q.cn||'')+'</td>';
-    return '<tr'+(rowStyle?' style="'+rowStyle+'"':'')+'>'+
+    return '<tr'+(rowStyle?' style="'+rowStyle+'"':'')+(rowTip?' title="'+escHtml(rowTip)+'"':'')+'>'+
       '<td style="font-weight:700;color:#1565c0">'+escHtml(q.num||'')+(q.brand==='DCC'?' <span title="Issued under DCC" style="font-size:9px;font-weight:800;color:#6a1b9a;background:#f3e5f5;padding:1px 5px;border-radius:10px;vertical-align:middle">DCC</span>':'')+'</td>'+
       custCell+
       '<td>'+escHtml(q.jn||'')+'</td>'+

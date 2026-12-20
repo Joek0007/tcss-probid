@@ -18,3 +18,9 @@ const WO=fs.readFileSync(__dirname+'/../js/workorders.js','utf8');
 assert.ok(!/row\.style\.background = '#f0f4ff'/.test(WO), 'WO list hover not set by script');
 assert.ok(/tr:hover > td\{background:transparent\}/.test(m[1]), 'cells transparent on hover');
 console.log('r581: one hover ok');
+// r582: quote age key + row note; hover wins over the age tint
+assert.ok(/id="q-age-key"/.test(H) && /30\+ days — follow up/.test(H), 'quote age key');
+const RP=fs.readFileSync(__dirname+'/../js/reports.js','utf8');
+assert.ok(/rowTip = 'Open '\+ageInfo\.days/.test(RP) && /title="'\+escHtml\(rowTip\)/.test(RP), 'quote row note');
+assert.ok(/tr:hover\{background:#d3e5fd!important\}/.test(H), 'hover beats age tint');
+console.log('r582: quote age key ok');
