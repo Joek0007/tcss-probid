@@ -1,0 +1,13 @@
+// r590: every pop-up window moves by its title bar, fills the screen (▢ / double-click), and a backdrop click doesn't close it
+const assert=require('assert'),fs=require('fs');
+const W=fs.readFileSync(__dirname+'/../js/windows.js','utf8'), H=fs.readFileSync(__dirname+'/../index.html','utf8');
+new Function(W);
+assert.ok(/classList\.contains\('modal-overlay'\)\) \{ e\.stopImmediatePropagation\(\); e\.preventDefault\(\); \}/.test(W) && /\}, true\);/.test(W), 'backdrop click stopped in capture phase');
+assert.ok(H.indexOf('js/windows.js?v=') > 0 && H.indexOf('js/windows.js?v=') < H.indexOf('js/unsaved.js?v='), 'windows.js loads before unsaved.js');
+assert.ok(/'\.modal-head, \.modal-header'/.test(W) && /'\.modal-box, \.modal'/.test(W), 'title bars + windows covered');
+assert.ok(/var lo = Math\.min\(0, vw - w\), hi = Math\.max\(0, vw - w\);/.test(W), 'moved window keeps its full width on screen');
+assert.ok(/\/ z/.test(W), 'drag math divides by Text Size zoom');
+assert.ok(/win-max-btn/.test(W) && /addEventListener\('dblclick'/.test(W), 'maximize button + double-click');
+assert.ok(/querySelectorAll\('\[data-win-css\]'\), reset\)/.test(W), 'closing resets position/size');
+assert.ok(/id="windows-css"/.test(H) && /\.modal-overlay\.win-moved-ov\{background:rgba\(0,0,0,\.12\)!important\}/.test(H) && /\.modal-overlay \.win-max\{position:fixed!important/.test(H), 'styles');
+console.log('r590: movable windows ok');
