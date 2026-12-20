@@ -4607,7 +4607,7 @@ function renderInvoicesPage() {
     var statusCol = isVoid?'#78909c':isPaid?'#2e7d32':isPartial?'#1565c0':isOverdue?'#c62828':'#e65100';
     var statusLbl = isVoid?'⊘ Void':isPaid?'✓ Paid':isPartial?('⬛ Partial ($'+balance.toLocaleString('en-US',{minimumFractionDigits:2})+' due)'):isOverdue?'⚠ Overdue':'Unpaid';
 
-    return '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr 300px;gap:12px;padding:12px 14px;border-bottom:1px solid #f0f0f0;align-items:center;cursor:pointer" onclick="reprintInvoice(\''+inv.id+'\')" onmouseover="this.style.background=\'#f0f4ff\'" onmouseout="this.style.background=\'\'">'+
+    return '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr 300px;gap:12px;padding:12px 14px;border-bottom:1px solid #f0f0f0;align-items:center;cursor:pointer" onclick="reprintInvoice(\''+inv.id+'\')">'+
       '<div>'+
         '<div style="font-weight:700;font-size:13px;color:#1565c0">'+escHtml(inv.num||'')+
           (inv.brand==='DCC' && _dccOn ? ' <span style="background:#f3e5f5;color:#6a1b9a;border-radius:4px;padding:0 5px;font-size:10px;font-weight:700">DCC</span>' : '')+'</div>'+   // r523
@@ -7884,7 +7884,7 @@ function renderCatalog() {
       var lhCell = _pumActive
         ? '<input type="number" data-pumid="'+item.id+'" data-pumfield="lh" value="'+(item.lh||0)+'" min="0" step="0.25" style="width:60px;text-align:right" title="Labor hours">'
         : ((item.lh||0)+' hr');
-      return '<tr data-catid="'+item.id+'" onmouseover="this.style.background=\'#f6fafe\'" onmouseout="this.style.background=\'\'" style="border-bottom:1px solid #f0f4f8">'
+      return '<tr data-catid="'+item.id+'" style="border-bottom:1px solid #f0f4f8">'
         + '<td style="padding:7px 10px;white-space:nowrap">'+vendCell+'</td>'
         + '<td style="padding:7px 10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#1565c0;white-space:nowrap">'+escHtml(_part)+'</td>'
         + '<td style="padding:7px 10px;font-size:13px;color:#263238">'+escHtml(_dispName)+'</td>'

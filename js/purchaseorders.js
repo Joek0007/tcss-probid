@@ -41,7 +41,7 @@ function renderVendors() {
 
   list = lsApply('vendors', list, _venSortVal);
   var rows = list.map(function(v){
-    return '<div style="display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr 1fr auto;gap:8px;padding:12px 16px;border-bottom:1px solid #f5f7fa;align-items:center" onmouseover="this.style.background=\'#f8f9fa\'" onmouseout="this.style.background=\'\'">'+
+    return '<div class="ven-row" style="display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr 1fr auto;gap:8px;padding:12px 16px;border-bottom:1px solid #f5f7fa;align-items:center">'+
       '<div>'+
         '<div style="font-weight:700;font-size:13px">'+escHtml(v.name||'')+'</div>'+
         (v.email?'<div style="font-size:11px;color:#546e7a">'+escHtml(v.email)+'</div>':'')+
@@ -247,7 +247,7 @@ function renderPOList() {
   list = lsApply('purchaseorders', list, _poSortVal);
   var rows=list.map(function(po){
     var sc=statusColors[po.status]||{bg:'#f5f5f5',color:'#546e7a'};
-    return '<div style="display:grid;grid-template-columns:'+GRID+';gap:8px;padding:12px 16px;border-bottom:1px solid #f5f7fa;align-items:center" onmouseover="this.style.background=\'#f8f9fa\'" onmouseout="this.style.background=\'\'">'+
+    return '<div class="po-row" style="display:grid;grid-template-columns:'+GRID+';gap:8px;padding:12px 16px;border-bottom:1px solid #f5f7fa;align-items:center">'+
       '<div onclick="openPO(\''+po.id+'\')" title="Open this PO" style="font-weight:700;color:#1565c0;font-size:13px;cursor:pointer;text-decoration:underline">'+escHtml(po.poNumber||'')+'</div>'+
       '<div>'+
         '<div style="font-weight:600;font-size:13px">'+escHtml(po.vendorName||'—')+'</div>'+

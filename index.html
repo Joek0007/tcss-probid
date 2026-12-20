@@ -7241,16 +7241,17 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
 
 
 <style id="list-rows-css">
-/* r578 (Joe 12/19): ONE list look on every page ("same designer, not seven cars"). Every data table on a page
-   (has a header row) and the card-style lists (work orders, customers, contacts, invoices) get the same: a clear line,
-   a light stripe on every other row, a hover tint. Rows with their own warning tint keep it: inline background wins.
-   New list page? Add its row selector here — do not style rows one-off. */
-.page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,#cust-tbl > .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child){border-bottom:1px solid #e3e8ef!important}
-.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),#cust-tbl > .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child){background:#f6f8fb}
-.page table:has(> thead) > tbody > tr:hover,#wo-list-body > .wo-list-row:hover,#cust-tbl > .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover{background:#eaf2fc}
-body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode #cust-tbl > .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child){border-bottom-color:#333!important}
-body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode #cust-tbl > .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child){background:#232323}
-body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode #cust-tbl > .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover{background:#2b3440}
+/* r578/r579 (Joe 12/19; r580 darker — "the line is so pale I don't even see it"): ONE list look on every page ("same designer, not seven cars" — cohesion). Every data table on a
+   page (has a header row: Quotes, Team, Catalog, Leads list, Tools, Inventory…) and the card-style lists (work orders,
+   customers, contacts, invoices, vendors, purchase orders, contracts) get the same: a clear line, a light stripe on
+   every other row, a hover tint. Rows with their own warning tint keep it: inline background wins.
+   New list page? Add its row selector here — never style rows one-off (no inline onmouseover backgrounds). */
+.page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,#cust-tbl > .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child),#vendor-list-body > .ven-row,#po-list-body > .po-row,.page .contract-row{border-bottom:1px solid #c5cfdb!important}
+.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),#cust-tbl > .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child),#vendor-list-body > .ven-row:nth-child(even of .ven-row),#po-list-body > .po-row:nth-child(even of .po-row),.page .contract-row:nth-child(even of .contract-row){background:#eef2f7}
+.page table:has(> thead) > tbody > tr:hover,#wo-list-body > .wo-list-row:hover,#cust-tbl > .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover,#vendor-list-body > .ven-row:hover,#po-list-body > .po-row:hover,.page .contract-row:hover{background:#dbe9fb}
+body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode #cust-tbl > .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child),body.dark-mode #vendor-list-body > .ven-row,body.dark-mode #po-list-body > .po-row,body.dark-mode .page .contract-row{border-bottom-color:#333!important}
+body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode #cust-tbl > .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child),body.dark-mode #vendor-list-body > .ven-row:nth-child(even of .ven-row),body.dark-mode #po-list-body > .po-row:nth-child(even of .po-row),body.dark-mode .page .contract-row:nth-child(even of .contract-row){background:#232323}
+body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode #cust-tbl > .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover,body.dark-mode #vendor-list-body > .ven-row:hover,body.dark-mode #po-list-body > .po-row:hover,body.dark-mode .page .contract-row:hover{background:#2b3440}
 </style>
 <style id="wo-cards-css">
 /* r576 (Joe 12/19, mockup option A): work order sections as cards on a light grey ground — same layout, clearer edges */
@@ -8370,7 +8371,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-li
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r573"></script>
-<script src="js/quotes.js?v=r561"></script>
+<script src="js/quotes.js?v=r579"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r528"></script>
 <script src="js/attention.js?v=r547"></script>
@@ -8399,7 +8400,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-li
 <script src="js/workorders.js?v=r575"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
-<script src="js/purchaseorders.js?v=r561"></script>
+<script src="js/purchaseorders.js?v=r579"></script>
 <script src="js/rfq.js?v=r561"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r561"></script>
@@ -8409,7 +8410,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-li
 <script src="js/notifrules.js?v=r547"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=r382"></script>
-<script src="js/contracts.js?v=r561"></script>
+<script src="js/contracts.js?v=r579"></script>
   <script src="js/recurring.js?v=r561"></script>
   <script src="js/equipment.js?v=r561"></script>
   <script src="js/voip.js?v=r297"></script>
@@ -9485,7 +9486,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r578';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r580';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-16';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

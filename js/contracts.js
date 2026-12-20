@@ -168,7 +168,7 @@ function renderContracts() {
     var isExpiringSoon = c.dateExpires && !['expired','voided'].includes(c.status) &&
       (new Date(c.dateExpires) - Date.now()) < 30*24*3600*1000;
 
-    return '<div class="contract-row" data-cid="'+escHtml(c.id)+'" style="display:grid;grid-template-columns:'+cols+';padding:11px 16px;border-bottom:1px solid #f0f4f8;align-items:center;cursor:pointer;transition:background .1s" onmouseover="this.style.background=\'#f0f4ff\'" onmouseout="this.style.background=\'\'" onclick="openContractModal(\''+escHtml(c.id)+'\')">'
+    return '<div class="contract-row" data-cid="'+escHtml(c.id)+'" style="display:grid;grid-template-columns:'+cols+';padding:11px 16px;border-bottom:1px solid #f0f4f8;align-items:center;cursor:pointer;transition:background .1s" onclick="openContractModal(\''+escHtml(c.id)+'\')">'
       +'<div style="font-weight:700;color:#1565c0;font-size:12px">'+escHtml(c.number||'—')+'</div>'
       +'<div style="overflow:hidden;min-width:0"><span style="background:'+ct.color+'22;color:'+ct.color+';padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;white-space:nowrap;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle">'+ct.icon+' '+escHtml(ct.label)+'</span></div>'
       +'<div style="font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHtml(c.client||'—')+'</div>'
