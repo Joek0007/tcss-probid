@@ -1977,7 +1977,10 @@ function _pdfPaginate(root, pageH, opts){
       // r455: a whole kept section is only moved when it is short — a tall one is left to split between its own blocks
       if (el.classList && el.classList.contains('pb-section') && h > pageH * _PB_SECTION_MAX) continue;
       var pageEnd = (Math.floor(top / pageH) + 1) * pageH;
-      var push = bot > pageEnd + 0.5;
+      // r589 (measured on a 60-line invoice): the browser's own drawing of the PDF copy runs ~1% taller than the copy measured
+      // here (r588 drawing: the last row of page 1 ended 2.5 px PAST the page line though it measured 6 px before it), so its
+      // bottom border and side lines showed above the repeated column titles. A row must end before the page line by that much.
+      var push = bot > pageEnd - (pageEnd * 0.015 + 3);   // 1.5% of the way down + 3 px
       if (!push && HEADS && el.matches && el.matches(HEADS)) {
         for (var j = i + 1; j < els.length; j++) {                         // the next block that isn't inside the heading
           if (el.contains(els[j])) continue;
