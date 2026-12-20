@@ -463,9 +463,18 @@ async function doStartDay(afterJob, startAt) {   // r440: afterJob {id,name} = "
   getGPS(async function(lat, lng, acc) {
     var _gate = null;
     if (!lat || !lng) {
-      showToast('GPS required to start your day. Enable location and try again.', 'error', 4000);
-      return;
+      // r604 (Joe 12/20): Start Day follows the same location rule as every other punch. It used to refuse outright
+      // ("GPS required…") even in Flag mode with "no location = allow", so a tech with location off couldn't start his day at
+      // all (working off the clock) while every other punch went through flagged. Now: Flag mode → it goes through and the
+      // server flags it "no location" for the office; Block mode → follows Settings (allow + flag, or stop with Ask the office).
+      var _nbp = clockBasePoint();
+      _gate = _geoGate('start', null, null, null, null, (_nbp && _nbp.kind==='hotel') ? 'hotel' : 'office');
+      if (!_gate.go) return;
+      _gate = await _geoGateClaimed(_gate);
+      if (!_gate.go) return;
+      showGeoAlert('⚠️ Your location is off — your day started, and the office will see it had no location.');
     }
+    else {
     // Check if at the base (soft mode — warn but allow; hard mode — block). GPS step 4: out of town the base is the
     // person's hotel point (none yet → not checked here; the server records "no point"), not the office.
     var _bp = clockBasePoint(), officeAnchor = (_bp && _bp.lat!=null) ? _bp : null;
@@ -482,6 +491,7 @@ async function doStartDay(afterJob, startAt) {   // r440: afterJob {id,name} = "
         else { showGeoAlert('⚠️ You appear to be '+dist+' ft from '+officeAnchor.label+'. Proceeding — flagged for review.'); }
       } else { clearGeoAlert(); }
     }
+    }   // r604: end of "has a location"
     var now = (_gate && _gate.at) || startAt || new Date();
     _clockState.status = 'at_homebase';
     _clockState.dayStart = now;

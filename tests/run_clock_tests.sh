@@ -276,3 +276,4 @@ node tests/geo_fewer_asks_r596.test.js || exit 1
 node tests/clock_wake_resync_r598.test.js || exit 1
 node tests/clock_jobcard_short_r601.test.js || exit 1
 node tests/clock_undo_travel_office_r603.test.js || exit 1
+node tests/start_day_no_location_r604.test.js || exit 1
