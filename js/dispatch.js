@@ -1523,7 +1523,12 @@ var PERM_DEFS = [
   {key:'settings.team',   label:'Manage Team / Users',         group:'Settings',       fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'settings.margin', label:'Set Margin Floors',           group:'Settings',       fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'settings.catalog',label:'Edit Price Catalog',          group:'Settings',       fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},   // r422: Joe 2026-12-07 — owner + manager by default; the database enforces this switch
-  {key:'settings.company',label:'Company Settings',            group:'Settings',       fixed:true,  defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  // r619 (Joe 12/21): owners change everything; Company Settings (default owner + manager) = every settings tab except
+  // Time & Payroll and Roles; Payroll Settings (default owner + back office) = the Time & Payroll tab only; Roles &
+  // Permissions = owner only by default. The database enforces the same keys (guard_company_settings_permissions).
+  {key:'settings.company',label:'Company Settings (all but payroll)', group:'Settings', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'settings.payroll',label:'Payroll Settings (Time & Payroll)',   group:'Settings', fixed:false, defaults:{owner:1,manager:0,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'settings.roles',  label:'Roles & Permissions',                group:'Settings', fixed:true,  defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'notifications.manage',label:'Manage Notification Rules',group:'Settings',       fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'docs.view',         label:'View WO Documents',          group:'Documents',      fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,project_manager:1,helper_tech:1,subcontractor:1}},
   {key:'docs.upload',       label:'Upload Office Documents',     group:'Documents',      fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,project_manager:1,helper_tech:0,subcontractor:0}},
@@ -1566,7 +1571,7 @@ var PERM_DEFS = [
   {key:'page.timeclock',   label:'Time Clock Page',       group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:1}},
   {key:'page.timesheet',   label:'Timesheets Page',       group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'page.worktracking',label:'Work Tracking Page',    group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:1}},
-  {key:'page.settings',    label:'Settings Page',         group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'page.settings',    label:'Settings Page',         group:'Page Access', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   // AZ-5: the nav map referenced these two but they were missing from PERM_DEFS, so
   // the Contracts and Managed Services pages were hidden from every non-owner role
   // and could not be granted. Add them with office-role defaults.
@@ -1833,7 +1838,12 @@ function exportPermissionsDoc() {
 // Settings page (page.settings). Tabs not listed here are governed only by page
 // access. Company + Roles/Permissions are company-admin functions (owner-only by
 // default, customizable per tenant); Quoting margin floors need settings.margin.
-var _MS_TAB_PERM = { company:'settings.company', roles:'settings.company', security:'settings.company', quoting:'settings.margin', purchaseorders:'po.review_slips', leads:'leads.config' };   // r380: + Leads
+// r619: every tab needs a permission (an unlisted tab used to be open to anyone who could open Settings). Time & Payroll =
+// settings.payroll; Roles = settings.roles; the rest = settings.company, except margin floors and leads which keep theirs.
+// Purchase Orders settings moved from po.review_slips to settings.company: the database only lets Company Settings change them.
+var _MS_TAB_PERM = { company:'settings.company', workorders:'settings.company', purchaseorders:'settings.company', roles:'settings.roles',
+  security:'settings.company', quoting:'settings.margin', managedservices:'settings.company', defaults:'settings.company',
+  time:'settings.payroll', inventory:'settings.company', integrations:'settings.company', notifications:'settings.company', leads:'leads.config' };
 
 // Hide settings sub-tab buttons the current user can't use, and return the first
 // tab they ARE allowed to open (so we never land them on a forbidden default).
@@ -1846,6 +1856,8 @@ function _applyMsTabPerms() {
     b.style.display = ok ? '' : 'none';
     if (ok && !first) first = t;
   });
+  // r619: the Save Settings buttons only for people who can change at least one tab
+  try { var _any = !!first; ['settings-save-top','settings-save-bottom'].forEach(function(id){ var e = document.getElementById(id); if (!e) return; if (e.dataset.pbDisp === undefined) e.dataset.pbDisp = e.style.display || ''; e.style.display = _any ? e.dataset.pbDisp : 'none'; }); } catch(e){}
   return first || 'company';
 }
 

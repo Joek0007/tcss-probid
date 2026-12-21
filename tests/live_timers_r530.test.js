@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path');
 const A = fs.readFileSync(path.join(__dirname, '..', 'js', 'auth.js'), 'utf8');
 const WO = fs.readFileSync(path.join(__dirname, '..', 'js', 'workorders.js'), 'utf8');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ ' + m); } };
-const lp = (function(){ const i = A.indexOf('async function loadCurrentUserProfile'); return A.slice(i, i + 9000); })();
+const lp = (function(){ const i = A.indexOf('async function loadCurrentUserProfile'); const j = A.indexOf('\nfunction _showPendingApprovalScreen', i); return A.slice(i, j > i ? j : i + 12000); })();
 ok((lp.match(/_startLiveTimers\(\)/g) || []).length >= 2, 'profile load (online + offline cache) starts the timers');
 const fsrc = A.slice(A.indexOf('function _startLiveTimers(){'), A.indexOf('function startNotifPoll() {'));
 let polls = 0, autos = 0;

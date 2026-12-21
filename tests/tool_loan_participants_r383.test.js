@@ -52,7 +52,7 @@ function loan(o){ return Object.assign({ id:'L1', type:'offer', offeredBy:'Lisa 
   ok('Picked Up button only when _tlCanMove', /l\.status === 'accepted' && _tlCanMove\(l\)/.test(tools));
   ok('Returned button only when _tlCanMove', /l\.status === 'active' && _tlCanMove\(l\)/.test(tools));
   ok('card shows who did each step', /var who = _tlWho\(l\);\s*[^\n]*\n\s*if \(who\) meta\.push\(escHtml\(who\)\);/.test(tools));
-  ok('signed-in email is put on _currentUser (profiles has no email column)', /if \(email && !_currentUser\.email\) _currentUser\.email = String\(email\)\.trim\(\)\.toLowerCase\(\);/.test(auth));
+  ok('signed-in email is put on _currentUser (profiles has no email column)', /if \(email && !_currentUser\.email( && !window\.__PB_VIEW_AS)?\) _currentUser\.email = String\(email\)\.trim\(\)\.toLowerCase\(\);/.test(auth));
   ok('offline profile cache keeps that email', /probid_profileCache', JSON\.stringify\(\{ uid: uid, profile: _currentUser,/.test(auth));
   console.log('  ' + pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);

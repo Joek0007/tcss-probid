@@ -41,7 +41,7 @@ const freeLocks={ request(name, opts, cb){ return Promise.resolve().then(cb); } 
   // 5. no lock support → runs directly
   m=load(undefined); ok('no lock support → runs directly', (await m._pbAuthLock('n',-1,async()=>8))===8);
   // 5. wired into the client + watchdog + report
-  ok('client is created with the wrapper', /createClient\(SUPABASE_URL, SUPABASE_KEY, \{ auth: \{ lock: _pbAuthLock \} \}\)/.test(A));
+  ok('client is created with the wrapper', (/createClient\(SUPABASE_URL, SUPABASE_KEY, \{ auth: \{ lock: _pbAuthLock \} \}\)/.test(A) || (/var _sbOpts = \{ auth: \{ lock: _pbAuthLock \} \};/.test(A) && /createClient\(SUPABASE_URL, SUPABASE_KEY, _sbOpts\)/.test(A))));
   ok('watchdog starts with the client', /_bootWatchdog\(\);/.test(A.slice(b, b+600)));
   ok('stuck start is reported once identified', /setTimeout\(_bootReportStuck, 5000\)/.test(A));
   ok('watchdog ignores the login screen', /getElementById\('modal-auth'\)/.test(src));

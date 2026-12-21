@@ -426,7 +426,9 @@ function _pyHrs(m){ return ((m||0)/60).toFixed(2); }
 function _pyFmtDate(s){ try { return (typeof formatDate==='function') ? formatDate(s) : s; } catch(e){ return s; } }
 function _pyCanEdit(){
   if (typeof _currentUser!=='undefined' && _currentUser && _currentUser.role==='owner') return true;
-  return (typeof _canViewPay==='function') ? _canViewPay() : false;
+  // r619 (Joe 12/21): changing payroll settings is its own permission, "Payroll Settings" (default owner + back office),
+  // the same key the database checks. Before r619 it followed "can see pay".
+  return (typeof hasPermission==='function') ? hasPermission('settings.payroll') : false;
 }
 // In-app prompt (styled like showConfirm) — never the native prompt(), which freezes the page.
 function _pyAskText(title, message, placeholder){
@@ -640,7 +642,7 @@ function mtsAddHoliday(){ _mtsHolidays.push({ id:'h-'+Date.now(), name:'New holi
 async function mtsRemoveHoliday(i){ if(!(await _pyConfirm('Remove "'+(_mtsHolidays[i]&&_mtsHolidays[i].name)+'" from the holiday list? (Takes effect when you save.)',{title:'Remove holiday',okLabel:'Remove',danger:true}))) return; _mtsHolidays.splice(i,1);
   var body=document.getElementById('mts-hol-body'); if(body) body.innerHTML=_mtsHolidays.map(function(x,ix){ return _mtsHolRowHTML(x,ix,false); }).join(''); }
 function saveMsTimeSettings(){
-  if (!_pyCanEdit()){ showToast('Only the owner or someone allowed to see pay can change payroll settings','error'); return; }
+  if (!_pyCanEdit()){ showToast('You need the Payroll Settings permission to change these','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open on another device — reload before saving.','error'); return; }
   var next=_mtsCollect();
   if (!next.workdays.length){ showToast('Pick at least one scheduled workday','error'); return; }

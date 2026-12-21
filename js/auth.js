@@ -280,7 +280,11 @@ function _bootReportStuck(){
 function initSupabase() {
   try {
     _bootMark('init');
-    _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { lock: _pbAuthLock } });
+    // r619: a View As tab asks the database to answer as that person (owners only, read-only — fn_view_as_pre_request).
+    var _sbOpts = { auth: { lock: _pbAuthLock } };
+    if (window.__PB_VIEW_AS) _sbOpts.global = { headers: { 'x-probid-view-as': window.__PB_VIEW_AS } };
+    _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, _sbOpts);
+    if (window.__PB_VIEW_AS) _viewAsLockClient(_sb);
     _bootWatchdog();
     _installWriteGate(_sb);   // r36: gate the client once so every write app-wide honors the version gate
     return true;
@@ -1519,8 +1523,22 @@ async function loadCurrentUserProfile() {
   if (!_sb) { console.warn('[Profile] No Supabase client'); return; }
   var session = await _pbSessionTimed(6000);   // r513: never hangs on a weak signal
   if (!session || !session.data || !session.data.session) { console.warn('[Profile] No session'); return; }
-  var uid = session.data.session.user.id;
+  var uid = window.__PB_VIEW_AS || session.data.session.user.id;   // r619: a View As tab loads the viewed person
   var email = session.data.session.user.email;
+  // r619: before showing anything, prove the DATABASE is answering as the viewed person and read-only. If the server
+  // switch isn't on (database update not run yet) the data would be the owner's under the viewed person's name — stop.
+  if (window.__PB_VIEW_AS) {
+    var _va = null; try { _va = await _sb.rpc('view_as_whoami'); } catch(e){ _va = { error: e }; }
+    var _vd = _va && _va.data;
+    if (!_vd || _va.error || String(_vd.uid) !== String(window.__PB_VIEW_AS) || _vd.read_only !== true) {
+      _currentUser = null;
+      try { document.body.innerHTML = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:80px auto;padding:24px;border:1px solid #ffcc80;background:#fff3e0;border-radius:10px;color:#8a4b00">' +
+        '<h2 style="margin-top:0">View As is not available here</h2><p>The database did not switch to that person' +
+        ((_va && _va.error && _va.error.message) ? ' (' + String(_va.error.message).replace(/[<>&]/g,'') + ')' : '') +
+        ', so this tab would show <b>your</b> data under their name. Nothing was loaded. Only an owner can use View As, and the r619 database update must be run.</p><p>Close this tab.</p></div>'; } catch(e){}
+      return;
+    }
+  }
   console.log('[Profile] Loading for uid:', uid, 'email:', email);
   _bootMark('profile-ask');
   // r513: 8 s limit — on a weak signal fall to the profile saved on this device (below), never a blank "?"
@@ -1552,7 +1570,7 @@ async function loadCurrentUserProfile() {
     // r383: profiles has no email column, so the signed-in person's email was never on _currentUser — every
     // email-based identity check (tool loans, the DCC-default letterhead list) silently fell back to names.
     // Carry the login email from the auth session (in memory + in the offline cache).
-    if (email && !_currentUser.email) _currentUser.email = String(email).trim().toLowerCase();
+    if (email && !_currentUser.email && !window.__PB_VIEW_AS) _currentUser.email = String(email).trim().toLowerCase();   // r619: never the owner's email on a viewed person
     try { if (typeof coLoadRegistry === 'function') coLoadRegistry(); } catch(e){}   // r373: companies registry (cached for offline)
     // r17: cache the profile so identity + role + permissions survive going offline (field techs
     // with no signal). Restored below when the profiles network call can't be reached.
@@ -1564,6 +1582,7 @@ async function loadCurrentUserProfile() {
     if (_currentUser.role === 'office') _currentUser.role = 'back_office';
     applyRolePermissions(_currentUser.role);
     updateUserBadge(_currentUser);
+    _viewAsBanner();   // r619
     setTimeout(_bootReportStuck, 5000);   // r487: a previous start that got stuck → audit log, now that we can write
     // If this boot arrived with a deep-link hash (#/invoices), land on that page
     // instead of the default. No-op when there is no explicit valid hash.
@@ -1589,9 +1608,14 @@ async function loadCurrentUserProfile() {
     _startLiveTimers();   // r530: bell poll + auto-download on EVERY start, not only after typing a password
     // App-lock / session security: evaluate the lock state and offer PIN setup
     // (no-op unless the per-site Security setting is ON). See js/applock.js.
-    try { if (window.AppLock) setTimeout(function(){ window.AppLock.onAuthed(); }, 400); } catch (e) {}
+    try { if (window.AppLock && !window.__PB_VIEW_AS) setTimeout(function(){ window.AppLock.onAuthed(); }, 400); } catch (e) {}   // r619: no PIN set-up in a View As tab
   } else {
     console.warn('[Profile] No profile row found. Error:', res.error);
+    if (window.__PB_VIEW_AS) {   // r619: never fall back to a made-up person in a View As tab
+      _currentUser = null;
+      showToast('View As could not load that person (' + ((res.error && res.error.message) || 'not found') + '). Only an owner can use View As. Close this tab.', 'error', 12000);
+      return;
+    }
     // r17: offline / transient network failure — restore the last-known profile from cache so the
     // tech keeps their REAL name, role and permissions with no signal (instead of a "?" identity
     // with helper-tech perms). Only trust a cache entry for THIS same user id.
@@ -3131,8 +3155,16 @@ function _staleSaveStop(){
   try { showToast('ProBid was updated — tap the blue bar to refresh, then save again. Nothing was saved.', 'error', 7000); } catch(e){}
   return true;
 }
+// r619: a View As tab never writes.
 function _writesBlocked(){
-  try { return (typeof window !== 'undefined' && window._appWritesBlocked === true); } catch(e){ return false; }
+  try { return (typeof window !== 'undefined' && (window._appWritesBlocked === true || !!window.__PB_VIEW_AS)); } catch(e){ return false; }
+}
+// r619: a View As tab says once (at most every 15 s) that nothing it does is saved.
+function _viewAsWriteNote(){
+  try { if (!window.__PB_VIEW_AS) return false;
+    if (!window.__vaWarnAt || Date.now() - window.__vaWarnAt > 15000) { window.__vaWarnAt = Date.now();
+      setTimeout(function(){ try { showToast('View As is read-only — nothing is saved in this tab.', 'info', 5000); } catch(_t){} }, 300); }
+    return true; } catch(e){ return false; }
 }
 
 // r36 VERSION-GATE CHOKEPOINT: the 13 push functions below each check _writesBlocked(), but the app
@@ -3201,11 +3233,12 @@ function _installWriteGate(sb){
       var qb = rawFrom(table);
       // r513: clock punches always go through — they are append-only (time_events) or the person's own session row
       // (clock_sessions), so an older build can't overwrite newer data with them; blocking them LOST punches (Dawn 12/17).
-      if (_GATE_EXEMPT[table]) return qb;
+      if (_GATE_EXEMPT[table] && !window.__PB_VIEW_AS) return qb;   // r619: nothing is exempt in a View As tab
       ['insert','update','upsert','delete'].forEach(function(m){
         if (typeof qb[m] !== 'function') return;
         var orig = qb[m].bind(qb);
         qb[m] = function(){
+          if (window.__PB_VIEW_AS) { _viewAsWriteNote(); return _makeBlockedBuilder(); }   // r619: View As is read-only
           if (_writesBlocked() && !(typeof _gateOwnCollRows === 'function' && _gateOwnCollRows(table, m, arguments))) {
             try { console.warn('[version-gate] '+m+'() on "'+table+'" suppressed — app out of date'); } catch(e){}
             // r562: a backstop for any instant-save control the editor stops don't cover (status boxes, stage bars):
@@ -3224,6 +3257,7 @@ function _installWriteGate(sb){
     };
     var rawRpc = sb.rpc.bind(sb);
     sb.rpc = function(fn, args, opts){
+      if (window.__PB_VIEW_AS && _WRITE_RPCS[fn]) { _viewAsWriteNote(); return _makeBlockedBuilder(); }   // r619 (the server refuses writes too)
       if (_writesBlocked() && _WRITE_RPCS[fn]) {
         try { console.warn('[version-gate] rpc "'+fn+'" suppressed — app out of date; will apply after refresh'); } catch(e){}
         return _makeBlockedBuilder();
@@ -5776,89 +5810,68 @@ if (document.readyState === 'loading') {
 var _viewAsActive = false;
 var _realUser = null;
 
-function initViewAsCard() {
+// r619 (Joe 12/21): View As is REAL — it opens the chosen LOGIN in its own tab, where the database answers as that person
+// (their rules, role, companies, own-only) and nothing can be saved. The old in-page View As borrowed the owner's sign-in
+// and the team row (no personal settings), so it showed the owner's data — Joe found it showed far more than Eric sees.
+async function initViewAsCard() {
   var card = document.getElementById('view-as-card');
   var sel  = document.getElementById('view-as-select');
   if (!card || !sel) return;
-  var isOwner = _currentUser && _currentUser.role === 'owner';
+  var isOwner = _currentUser && _currentUser.role === 'owner' && !window.__PB_VIEW_AS;
   card.style.display = isOwner ? 'block' : 'none';
   if (!isOwner) return;
-  // Populate team members
-  sel.innerHTML = '<option value="">— Select team member —</option>' +
-    (DB.team||[]).filter(function(m){ return m.name !== _currentUser.full_name; })
-      .sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); })
-      .map(function(m){
-        return '<option value="'+escHtml(m.id)+'">'+escHtml(m.name)+' ('+escHtml(m.access||m.systemRole||m.role||'field')+')</option>';
-      }).join('');
+  var ppl = [];
+  try { ppl = (typeof coLoadPeople === 'function') ? (await coLoadPeople(true)) || [] : []; } catch(e){}
+  ppl = ppl.filter(function(p){ return p && p.id && p.id !== _currentUser.id; })
+           .sort(function(a,b){ return String(a.full_name||'').localeCompare(String(b.full_name||'')); });
+  sel.innerHTML = '<option value="">— Pick a person with a login —</option>' +
+    ppl.map(function(p){ return '<option value="'+escHtml(p.id)+'">'+escHtml(p.full_name||p.id)+(p.role?' ('+escHtml(typeof getRoleLabel==='function'?getRoleLabel(p.role):p.role)+')':'')+'</option>'; }).join('');
 }
 
-async function activateViewAs() {   // r411: async — looks up the viewed person's LOGIN id
+function _viewAsUrl(loginId){
+  var env = (typeof _probidEnvName === 'function') ? _probidEnvName() : '';
+  return location.origin + location.pathname + '?' + (env ? 'env=' + encodeURIComponent(env) + '&' : '') + 'viewas=' + encodeURIComponent(loginId) + '#/dash';
+}
+function activateViewAs() {
   var sel = document.getElementById('view-as-select');
-  if (!sel || !sel.value) { showToast('Select a team member first','error'); return; }
-  var member = (DB.team||[]).find(function(m){ return m.id===sel.value; });
-  if (!member) return;
-
-  // Store real user
-  _realUser = Object.assign({}, _currentUser);
-  _viewAsActive = true;
-
-  // (r185) Resolve the member's role the SAME way the rest of the app does — access || systemRole ||
-  // ROLE (the old View As dropped `|| member.role`, and since every member stores their role ONLY in
-  // `.role`, it collapsed everyone to the invalid 'field' and showed a blank app). Also apply the
-  // login-time 'office' → 'back_office' migration so legacy roles resolve to a real matrix role.
-  var _vaRole = member.access || member.systemRole || member.role || 'field';
-  if (_vaRole === 'office') _vaRole = 'back_office';
-
-  // Switch to member's perspective — PERSON-ACCURATE: carry their per-user permission overrides and
-  // pay-visibility flag so View As mirrors exactly what THIS person can see/do, not just their role.
-  _currentUser = {
-    id:            member.id,
-    full_name:     member.name,
-    email:         member.email||'',
-    role:          _vaRole,
-    rate:          member.rate||65,
-    perm_overrides: member.perm_overrides || {},
-    can_view_pay:  member.can_view_pay === true
-  };
-
-  // r411 (rule 90): stamps made while viewing as someone (created by, assigned to, sales rep…) must carry that person's
-  // LOGIN id. _currentUser.id was the TEAM row id, which is never a login id (prod: 0 of 24) → match the login by name.
-  // No login for this person → stamps stay the real signed-in user, and we say so.
-  _currentUser.teamId = member.id;
-  var _vaLogin = null;
+  if (!sel || !sel.value) { showToast('Pick a person first','error'); return; }
+  var w = null;
+  try { w = window.open(_viewAsUrl(sel.value), '_blank'); } catch(e){}
+  if (!w) showToast('Your browser blocked the new tab — allow pop-ups for ProBid and try again.', 'error', 7000);
+  else showToast('Opened in a new tab — close that tab to stop viewing.', 'info', 4000);
+}
+// r619: lock the client in a View As tab — no sign-out (it would sign the owner out of every tab), no server functions
+// (they act on the owner's sign-in: email, texts), no file uploads. Reads go through as the viewed person.
+function _viewAsLockClient(sb){
   try {
-    var _ppl = (typeof coLoadPeople === 'function') ? await coLoadPeople() : [];
-    var _nm = String(member.name||'').trim().toLowerCase();
-    _vaLogin = (_ppl||[]).find(function(p){ return String(p.full_name||'').trim().toLowerCase() === _nm; }) || null;
-  } catch(e) {}
-  if (!_viewAsActive || !_realUser) return;   // ended while we looked it up
-  if (_vaLogin && _vaLogin.id) { _currentUser.id = _vaLogin.id; }
-  else { _currentUser.id = _realUser.id; _currentUser._viewAsNoLogin = true; }
-
-  // Show banner
-  var banner = document.getElementById('view-as-banner');
-  var nameEl = document.getElementById('view-as-name');
-  var roleEl = document.getElementById('view-as-role');
-  if (banner) banner.style.display = 'flex';
-  if (nameEl) nameEl.textContent = member.name;
-  if (roleEl) roleEl.textContent = _currentUser.role;
-
-  // Shift content down for banner
-  var sidebar = document.getElementById('sidebar');
-  var main    = document.getElementById('main-content');
+    if (sb.auth && sb.auth.signOut) sb.auth.signOut = function(){ try { showToast('This is a View As tab — close it to stop viewing.', 'info', 5000); } catch(e){} return Promise.resolve({ error: null }); };
+    if (sb.functions && sb.functions.invoke) sb.functions.invoke = function(){ _viewAsWriteNote(); return Promise.resolve({ data: null, error: { message: 'View As is read-only' } }); };
+    if (sb.storage && sb.storage.from) { var rawSt = sb.storage.from.bind(sb.storage); sb.storage.from = function(b){ var o = rawSt(b);
+      ['upload','update','remove','move','copy'].forEach(function(m){ if (typeof o[m] === 'function') o[m] = function(){ _viewAsWriteNote(); return Promise.resolve({ data: null, error: { message: 'View As is read-only' } }); }; });
+      return o; }; }
+  } catch(e){}
+}
+// r619: the banner in a View As tab (shown once the viewed person is loaded).
+function _viewAsBanner(){
+  if (!window.__PB_VIEW_AS) return;
+  var b = document.getElementById('view-as-banner'); if (!b) return;
+  var n = document.getElementById('view-as-name'), r = document.getElementById('view-as-role');
+  if (n) n.textContent = (_currentUser && _currentUser.full_name) || '';
+  if (r) r.textContent = (_currentUser && (typeof getRoleLabel==='function' ? getRoleLabel(_currentUser.role) : _currentUser.role)) || '';
+  b.style.display = 'flex';
+  var sidebar = document.getElementById('sidebar'), main = document.getElementById('main-content');
   if (sidebar) sidebar.style.marginTop = '38px';
-  if (main)    main.style.marginTop    = '38px';
-
-  // Apply their permissions
-  applyRolePermissions(_currentUser.role);
-  updateUserBadge(_currentUser);
-
-  // Navigate to dashboard as them
-  goPage('dash');
-  showToast('Viewing as '+member.name+' — '+_currentUser.role+(_currentUser._viewAsNoLogin ? ' · '+member.name+' has no login, so anything you save is recorded as you' : ''),'info',_currentUser._viewAsNoLogin?6000:3000);
+  if (main) main.style.marginTop = '38px';
+  try { document.title = '👁 ' + ((_currentUser && _currentUser.full_name) || '') + ' — View As'; } catch(e){}
 }
 
 function deactivateViewAs() {
+  if (window.__PB_VIEW_AS) {   // r619: a View As tab ends by closing it (it never changed anything)
+    try { sessionStorage.removeItem('probid_viewas'); } catch(e){}
+    try { window.close(); } catch(e){}
+    setTimeout(function(){ try { showToast('Close this tab to stop viewing.', 'info', 5000); } catch(e){} }, 300);
+    return;
+  }
   if (!_realUser) return;
   _currentUser = _realUser;
   _realUser = null;

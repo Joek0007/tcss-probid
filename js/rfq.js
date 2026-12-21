@@ -250,6 +250,8 @@ async function saveRFQ(){if (typeof _staleSaveStop==='function' && _staleSaveSto
     createdAt:isNew?new Date().toISOString():(prior&&prior.createdAt),
     updatedAt:new Date().toISOString()
   };
+  // r619: an edited RFQ keeps its company and is never re-stamped (only a brand-new one gets a company).
+  if(!isNew){ rfq.ownerCo=(prior&&prior.ownerCo)||null; rfq._coExisting=true; }
   if(!DB.rfqs) DB.rfqs=[];
   if(isNew){ DB.rfqs.unshift(rfq); _rfqCurrentId=id; }
   else { var idx=DB.rfqs.findIndex(function(r){return r.id===id;}); if(idx>=0)DB.rfqs[idx]=rfq; else DB.rfqs.unshift(rfq); }
@@ -296,13 +298,17 @@ function _mapRFQRow(r){
     prices:r.prices||{}, lineAward:r.line_award||{}, awardVendorId:r.award_vendor_id,
     convertedPoIds:Array.isArray(r.converted_po_ids)?r.converted_po_ids:[],
     createdBy:r.created_by, createdByName:r.created_by_name, createdAt:r.created_at, updatedAt:r.updated_at,
+    ownerCo:r.owner_co||null,   // r619: which company the RFQ belongs to
     _synced:true
   };
 }
 async function _pushRFQToCloud(rfq){
   if(!_sb||!_currentUser) return;
   try{
-    var { error } = await _sb.from('rfqs').upsert({
+    // r619: a new RFQ belongs to its work order's company (else the maker's home company) — RFQs are now
+    // seen only by people in that company. Before r619 every RFQ was saved as the database default (TCSS).
+    if(typeof coStamp==='function') coStamp('po', rfq);
+    var _rfqRow = {
       id:rfq.id, rfq_number:rfq.rfqNumber||null, title:rfq.title||null,
       job_id:rfq.jobId||null, wo_id:rfq.woId||null, status:rfq.status||'Draft',
       need_by:rfq.needBy||null, notes:rfq.notes||null,
@@ -311,7 +317,9 @@ async function _pushRFQToCloud(rfq){
       converted_po_ids:rfq.convertedPoIds||[],
       created_by:rfq.createdBy||null, created_by_name:rfq.createdByName||null,
       created_at:rfq.createdAt||new Date().toISOString(), updated_at:rfq.updatedAt||new Date().toISOString()
-    });
+    };
+    if(rfq.ownerCo) _rfqRow.owner_co = rfq.ownerCo;
+    var { error } = await _sb.from('rfqs').upsert(_rfqRow);
     if(error){ console.warn('[RFQ push]',error.message); }
     else { rfq._synced=true; }
   }catch(e){ console.warn('[RFQ push]',e&&e.message); }

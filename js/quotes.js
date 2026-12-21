@@ -7147,6 +7147,7 @@ function renderTeam() {
     } else {
       actions =
         (canManageTeam ? '<button class="btn btn-outline btn-sm" data-action="editTeamMember" data-id="'+t.id+'">Edit</button> ' : '')+
+        (isOwner && hasLogin ? '<button class="btn btn-outline btn-sm" onclick="openAccessReportForEmail(\''+escHtml(String(t.email||'').trim().toLowerCase())+'\')" title="Everything this person\'s login can open and read — counted by the database as them">🔎 Access report</button> ' : '')+   // r619
         '<button class="btn btn-outline btn-sm" onclick="openTechJournalView(\''+escHtml(t.name)+'\')" style="color:#1565c0">📋 Journal</button> '+
         '<button class="btn btn-outline btn-sm" onclick="openQuarterlyReview(\''+escHtml(t.name)+'\')" style="color:#7b1fa2">📊 Review</button> '+
         (canManageTeam ? (
@@ -7268,6 +7269,7 @@ async function renderUserAccessPanel() {
       '<td style="padding:6px 10px;white-space:nowrap;text-align:right">'+
         '<button class="btn btn-primary btn-sm" onclick="uapSetRole(\''+u.id+'\')">'+(pending?'Approve &amp; Set Role':'Save Role')+'</button> '+
         custBtn+
+        (_currentUser && _currentUser.role==='owner' && u.id!==_currentUser.id ? '<button class="btn btn-outline btn-sm" onclick="openAccessReport(\''+u.id+'\')" title="Everything this login can open and read — counted by the database as them">🔎 Access report</button> ' : '')+   // r619
         (u.email ? '<button class="btn btn-outline btn-sm" onclick="uapSendReset(\''+u.id+'\')" title="Email this person a link to set a new password">✉ Reset PW</button> ' : '')+
         (u.is_active ? '<button class="btn btn-sm" style="background:#fff3e0;color:#e65100;border:1px solid #ffcc80;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:700" title="Deactivate — keeps all history, cuts their login, fully reversible from the roster’s Inactive filter" onclick="uapDeactivate(\''+u.id+'\',\''+escHtml(safeName)+'\')">Deactivate</button> ' : '')+
         (u.role!=='owner' ? '<button class="btn btn-sm" style="background:#fdecea;color:#b71c1c;border:1px solid #ef9a9a;border-radius:6px;padding:5px 10px;cursor:pointer" title="Permanently delete this login account" onclick="uapRemoveLogin(\''+u.id+'\',\''+escHtml(safeName)+'\')">🗑 Remove</button>' : '')+

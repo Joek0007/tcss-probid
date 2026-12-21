@@ -73,9 +73,10 @@ ok('the Settings fallback is used only for that same person (older quotes)', rc(
 ok('all 3 proposal builders use the rep contact', (quotes.match(/_quoteRepContact\(q\);   \/\/ r411/g)||[]).length === 3);
 
 // ── View As ──
-const va = auth.slice(auth.indexOf('async function activateViewAs'), auth.indexOf('function deactivateViewAs'));
-ok('View As looks up the viewed person\'s login and stamps with it', /async function activateViewAs\(\)/.test(auth) && /if \(_vaLogin && _vaLogin\.id\) \{ _currentUser\.id = _vaLogin\.id; \}/.test(va));
-ok('… no login → stamps stay the real user, and the toast says so', /else \{ _currentUser\.id = _realUser\.id; _currentUser\._viewAsNoLogin = true; \}/.test(va) && /has no login, so anything you save is recorded as you/.test(va));
+// r619 replaced the in-page View As: it now opens the viewed LOGIN in its own read-only tab, so it is the viewed person
+// for everything and nothing can be saved (tests/view_as_access_r619.test.js has the details).
+ok('View As opens the viewed login in its own tab', /function activateViewAs\(\)/.test(auth) && /viewas=/.test(auth));
+ok('… and nothing is saved there', /!!window\.__PB_VIEW_AS/.test(auth));
 
 // ── team job title ──
 ok('Team "Job Title" saves to its own field; team.role keeps the access level', /title:       gv\('m-tmrole'\),/.test(quotes) && /role:        gv\('m-tmaccess'\) \|\| \(existing && existing\.role\) \|\| 'field',/.test(quotes) && /sv\('m-tmrole',t\.title\|\|''\);/.test(quotes));
