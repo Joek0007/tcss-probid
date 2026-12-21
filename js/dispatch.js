@@ -1504,12 +1504,12 @@ var PERM_DEFS = [
   // ordinary office staff (Dawn, Lisa, Evan) must not see pay rates or paycheck totals.
   // The payroll person (e.g. Victoria) gets these via a payroll-enabled role, not the
   // generic back_office role. Owner/manager keep it.
-  {key:'payroll.view',    label:'View Payroll Summary',        group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
-  {key:'payroll.process', label:'Mark Payroll Processed',      group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'payroll.view',    label:'View Payroll Summary',        group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'payroll.process', label:'Mark Payroll Processed',      group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   // r48: reopening a day whose pay period is already marked processed is a privileged, audited action —
   // its own toggle, default owner-only, so finalized payroll data stays sealed unless deliberately granted.
   {key:'payroll.unlock',  label:'Unlock Processed Payroll',    group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:0,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
-  {key:'payroll.export',  label:'Export Payroll CSV',          group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:0,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
+  {key:'payroll.export',  label:'Export Payroll CSV',          group:'Leave & Payroll',fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:0,subcontractor:0}},
   {key:'tool.edit',       label:'Add / Edit Tools',            group:'Tools',          fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:0,helper_tech:0,project_manager:1,subcontractor:0}},
   {key:'tool.checkout',   label:'Check Out / Return Tools',    group:'Tools',          fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:1,project_manager:1,subcontractor:1}},
   {key:'tool.checkout_other',label:'Check Out / Return for Other People', group:'Tools', fixed:false, defaults:{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:1,subcontractor:0}},
@@ -1632,10 +1632,15 @@ function hasPermission(permKey) {
 // to payroll.view so it stays in one place: owner/manager/payroll-role = yes,
 // generic back_office (Dawn/Lisa/Evan) = no.
 function _canViewPay() {
-  // Per-user grant (e.g. Victoria stays back_office for office writes but is flagged to
-  // handle payroll) OR the role-level payroll permission (owner/manager).
-  if (typeof _currentUser !== 'undefined' && _currentUser && _currentUser.can_view_pay === true) return true;
-  return !!(typeof hasPermission === 'function' && hasPermission('payroll.view'));
+  // r620 (Joe 12/21): MONEY — pay rates, estimated pay, referral bonus amounts — is for owners and the people whose login has
+  // "Sees pay" turned on (User Login Access), nobody else. It no longer follows the "View Payroll Summary" permission, so
+  // back office can run payroll without seeing what anyone makes. Same rule as the database's app_can_view_pay().
+  if (typeof _currentUser === 'undefined' || !_currentUser) return false;
+  return _currentUser.role === 'owner' || _currentUser.can_view_pay === true;
+}
+// r620: payroll WORK (the Payroll tab: hours, flags, processing, hour exports) = View Payroll Summary, or a pay viewer.
+function _canWorkPayroll() {
+  return _canViewPay() || !!(typeof hasPermission === 'function' && hasPermission('payroll.view'));
 }
 
 function renderPermissionsEditor() {

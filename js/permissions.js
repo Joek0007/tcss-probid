@@ -313,6 +313,7 @@ var _pwaInstallPrompt = null;
 
 window.addEventListener('beforeinstallprompt', function(e){
   e.preventDefault();
+  if (window.__PB_VIEW_AS) return;   // r620: no "Add to Home Screen" in a View As tab
   _pwaInstallPrompt = e;
   // Show install banner after 30 seconds if not already installed
   setTimeout(function(){

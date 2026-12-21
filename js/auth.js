@@ -3152,6 +3152,7 @@ var _pushInProgress = false;
 // absences still save (rules 186 + r513). Same message as the clock-request decisions (_crStaleBuildStop).
 function _staleSaveStop(){
   if (!_writesBlocked()) return false;
+  if (window.__PB_VIEW_AS) { try { showToast('View As is read-only — nothing is saved in this tab.', 'info', 5000); } catch(e){} return true; }   // r620
   try { showToast('ProBid was updated — tap the blue bar to refresh, then save again. Nothing was saved.', 'error', 7000); } catch(e){}
   return true;
 }

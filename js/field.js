@@ -2259,7 +2259,7 @@ async function loadTimesheets() {
   var _tabAll = document.getElementById('ts-tab-all');
   if (_tabAll) _tabAll.style.display = (typeof hasPermission!=='function' || hasPermission('time.viewall')) ? '' : 'none';
   var _tabPay = document.getElementById('ts-tab-payroll');
-  if (_tabPay) { var _payOk = (typeof _canViewPay==='function') ? _canViewPay() : true; _tabPay.style.display = _payOk ? '' : 'none'; }
+  if (_tabPay) { var _payOk = (typeof _canWorkPayroll==='function') ? _canWorkPayroll() : ((typeof _canViewPay==='function') ? _canViewPay() : true); _tabPay.style.display = _payOk ? '' : 'none'; }   // r620: payroll work, not money
 
   // ---- MY HOURS TAB ----
   var myDays = workDays.filter(function(d){ return d.techName === myName; }).sort(function(a,b){ return b.date.localeCompare(a.date); });
@@ -4540,6 +4540,7 @@ function _crClockStart(name, date){
 // say "approved" when nothing was saved (rule 156). Ask for a refresh first; nothing is changed.
 function _crStaleBuildStop(){
   try { if (typeof _writesBlocked==='function' && _writesBlocked()) {
+    if (window.__PB_VIEW_AS) { showToast('View As is read-only — nothing is saved in this tab.','info',5000); return true; }   // r620
     showToast('ProBid was updated — refresh (tap the blue bar) before approving or denying, so your decision is saved.','warning',9000);
     return true; } } catch(e){}
   return false;

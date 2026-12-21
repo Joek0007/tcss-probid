@@ -7176,7 +7176,9 @@ var _UAP_ROLE_LABELS = { owner:'Owner', manager:'Manager', back_office:'Back Off
 var _uapRows = [];
 // Payroll perms are governed by the dedicated "Sees Pay" toggle, so they're excluded from
 // the general per-user editor to avoid two controls for one concept.
-var _PERM_EDITOR_EXCLUDE = { 'payroll.view':1, 'payroll.process':1, 'payroll.export':1, 'rpt.payroll':1 };
+// r620: payroll WORK (view / process / export) is now set per person here (Joe 12/21: Jordan yes, Dawn not needed); pay
+// AMOUNTS stay on the "Sees pay" toggle. The payroll report shows money, so it stays with that toggle.
+var _PERM_EDITOR_EXCLUDE = { 'rpt.payroll':1 };
 async function renderUserAccessPanel() {
   var el = document.getElementById('user-access-panel'); if (!el) return;
   if (!(_currentUser && _currentUser.role === 'owner')) { el.innerHTML=''; el.style.display='none'; return; }

@@ -24,7 +24,7 @@ ok('View As list = logins (not team names), opens a new tab', /coLoadPeople\(tru
 ok('old in-page View As no longer copies the team row', !/_realUser = _currentUser;[\s\S]{0,400}DB\.team/.test(auth.slice(auth.indexOf('function activateViewAs'), auth.indexOf('function _viewAsLockClient'))));
 
 // Access report
-ok('accessreport.js loaded after auth.js', html.indexOf('js/accessreport.js?v=r619') > html.indexOf('js/auth.js?v=r619'));
+ok('accessreport.js loaded after auth.js', html.search(/js\/accessreport\.js\?v=r6\d\d/) > html.search(/js\/auth\.js\?v=r6\d\d/));
 ok('counts come from access_counts, as them (header) and as you', /rpc\/access_counts/.test(ar) && /h\['x-probid-view-as'\] = loginId/.test(ar) && /countsAs\(null\), countsAs\(loginId\)/.test(ar));
 ok('permission answer = same rules as hasPermission (overrides win, owner all)', /role !== 'owner' && Object\.prototype\.hasOwnProperty\.call\(ov, key\)/.test(ar) && /getPermMatrix\(\)/.test(ar));
 ok('report is owner-only and not inside a View As tab', /_currentUser\.role !== 'owner' \|\| window\.__PB_VIEW_AS/.test(ar));

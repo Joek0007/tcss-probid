@@ -728,6 +728,8 @@ function buildPayroll(p, cfg, today){
     // someone with no hours at all in the period (an unused / test account) is left off the list — unless a bonus is due
     var T=r.totals; r.hasData = (T.workedMins+T.vacMins+T.ptoMins+T.holMins)>0 || r.dupGroups.length>0 || !!r.bonus;
     r.blocked = r.lunchFlags.length>0 || r.blockingDups.length>0 || r.unlocked.length>0;
+    // r620: a referral bonus is money — someone who can't see pay can't put it on the paycheck, so they can't process this one
+    r.needsPayViewer = !!r.bonus && !(typeof _canViewPay==='function' && _canViewPay());
     return r;
   }).filter(function(r){ return r.hasData; });
 }
@@ -735,7 +737,10 @@ function renderPayrollTab(){
   var el=document.getElementById('ts-payroll-content'); if(!el) return;
   var lockEl=document.getElementById('ts-payroll-lock-warning');
   if (typeof geoFetchFlags==='function') geoFetchFlags();   // GPS step 3: redraws when the flagged punches arrive (throttled)
-  var canView=(typeof _canViewPay==='function') ? _canViewPay() : (typeof _currentUser!=='undefined' && _currentUser && ['owner','manager'].indexOf(_currentUser.role)>=0);
+  // r620 (Joe 12/21): payroll WORK (hours, processing, exports of hours) = the payroll permissions; MONEY (rates, estimated pay,
+  // bonus amounts) = owners + "Sees pay" only. Back office can run payroll without seeing what anyone makes.
+  var canView=(typeof _canWorkPayroll==='function') ? _canWorkPayroll() : false;
+  var canMoney=(typeof _canViewPay==='function') ? _canViewPay() : false;
   if (!canView){ el.innerHTML='<div style="color:#90a4ae;padding:20px;text-align:center">You do not have permission to view payroll.</div>'; return; }
   var pxBtn=document.getElementById('ts-payroll-export-btn');
   var canExport=(typeof hasPermission!=='function' || hasPermission('payroll.export'));
@@ -758,7 +763,7 @@ function renderPayrollTab(){
     ' · <a href="#" onclick="location.hash=\'#/settings\';setTimeout(function(){if(typeof switchMsTab===\'function\')switchMsTab(\'time\');},400);return false;">Time & Payroll settings</a></div>'+
     (canExport?'<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn btn-outline btn-sm" onclick="printPayrollWeekly()">🖨 Weekly summary (for payroll entry)</button><button class="btn btn-outline btn-sm" onclick="exportPayrollWeeklyCSV()">⬇ Weekly summary CSV</button></div>':'')+
     (_pyBon.err?'<div class="py-issue py-info" style="font-size:12px;padding:5px 8px;border-radius:6px;margin-bottom:8px;background:#fff8e1;color:#795548">ℹ Referral bonuses could not be loaded ('+_pyEsc(_pyBon.err)+') — reload before marking anyone processed.</div>':'')+
-    _bonOrphans.map(function(b){ return '<div style="font-size:12px;padding:6px 8px;border-radius:6px;margin-bottom:8px;background:#ffebee;color:#b71c1c">⚠ '+_pyEsc(b.tech_name||'Someone')+' has '+_pyUSD(b.total)+' in referral bonuses ('+b.n+') but isn\'t matched to anyone on this payroll list (their team record\'s name or email doesn\'t match their login). Fix the team record so it is paid with their payroll.</div>'; }).join('');
+    _bonOrphans.map(function(b){ return '<div style="font-size:12px;padding:6px 8px;border-radius:6px;margin-bottom:8px;background:#ffebee;color:#b71c1c">⚠ '+_pyEsc(b.tech_name||'Someone')+' has '+(canMoney&&b.total!=null?_pyUSD(b.total)+' in ':'')+'referral bonuses ('+b.n+') but isn\'t matched to anyone on this payroll list (their team record\'s name or email doesn\'t match their login). Fix the team record so it is paid with their payroll.</div>'; }).join('');
   if (!list.length){ el.innerHTML=head+'<div style="color:#90a4ae;padding:20px;text-align:center">No hours or holidays in this pay period.</div>'; return; }
   el.innerHTML=head+list.map(function(r){
     var T=r.totals, rate=r.rate;
@@ -798,7 +803,8 @@ function renderPayrollTab(){
       else if (e.status==='ineligible') issues.push('<div class="py-issue py-info">🚫 '+nm+' — no holiday pay: no hours on '+e.missing.map(_pyFmtDate).join(' and ')+'.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant holiday pay</button>':'')+'</div>');
       else if (e.status==='pending') issues.push('<div class="py-issue py-info">⏳ '+nm+' — holiday pay waits until '+_pyFmtDate(e.after)+' is worked.'+(canProcess?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollGrantHoliday(\''+q(r.name)+'\',\''+h.hol.date+'\',\''+q(h.hol.name)+'\','+Math.round((h.hol.hours||0)*60)+')">Grant now</button>':'')+'</div>');
     });
-    if (r.bonus) issues.push('<div class="py-issue py-ok">💡 Referral bonus: <strong>'+_pyUSD(r.bonus.total)+'</strong> ('+r.bonus.n+' lead'+(r.bonus.n>1?'s':'')+') — add it to this paycheck.'+(r.processed?' It was earned after this period was processed, so it will be marked paid with the next pay period.':' Marked paid when you mark this person processed.')+'</div>');
+    if (r.bonus && !canMoney) issues.push('<div class="py-issue py-block">💡 Referral bonus due ('+r.bonus.n+' lead'+(r.bonus.n>1?'s':'')+'). The amount is visible only to people who see pay — one of them adds it and marks this paycheck processed.</div>');
+    else if (r.bonus) issues.push('<div class="py-issue py-ok">💡 Referral bonus: <strong>'+_pyUSD(r.bonus.total)+'</strong> ('+r.bonus.n+' lead'+(r.bonus.n>1?'s':'')+') — add it to this paycheck.'+(r.processed?' It was earned after this period was processed, so it will be marked paid with the next pay period.':' Marked paid when you mark this person processed.')+'</div>');
     if (r.unlocked.length) issues.push('<div class="py-issue py-block">⛔ '+r.unlocked.length+' day'+(r.unlocked.length>1?'s':'')+' not yet approved & locked.'+(canCorrect?' <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" onclick="payrollLockAllFor(\''+q(r.name)+'\')">Approve & lock all '+r.unlocked.length+'</button>':'')+' Review them in All Timesheets first.</div>');
     var action='';
     if (r.processed){
@@ -807,13 +813,14 @@ function renderPayrollTab(){
       var _chg=r.processed.other ? [] : _pyProcessedDrift(r.processed, T);
       if (_chg.length) action+='<div class="py-issue py-block">⚠ Hours changed after this was processed — '+_chg.join(', ')+'. Correct it in the payroll system too.</div>';
     }
+    else if (canProcess && r.needsPayViewer) action = '<button class="btn btn-sm" style="margin-top:10px;opacity:.5;cursor:not-allowed" disabled title="A referral bonus is due — someone who sees pay processes this one">✓ Mark Processed</button>';
     else if (canProcess) action = r.blocked
       ? '<button class="btn btn-sm" style="margin-top:10px;opacity:.5;cursor:not-allowed" disabled title="Clear the ⛔ items first">✓ Mark Processed</button>'
       : '<button class="btn btn-success btn-sm" style="margin-top:10px" onclick="markPayrollProcessed(\''+q(r.name)+'\',\''+p.startStr+'\',\''+p.endStr+'\')">✓ Mark Processed</button>';
     return '<div style="background:#f8f9fa;border-radius:10px;padding:14px;margin-bottom:10px">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">'+
         '<div style="font-weight:700;font-size:14px">'+_pyEsc(r.name)+'</div>'+
-        '<div style="font-size:12px;color:#546e7a">'+(rate>1?'$'+rate+'/hr · est. <strong style="color:#2e7d32;font-size:15px">$'+pay.toFixed(2)+'</strong>':'<span style="color:#c62828">Pay rate not set</span>')+'</div>'+
+        '<div style="font-size:12px;color:#546e7a">'+(!canMoney ? '' : rate>1?'$'+rate+'/hr · est. <strong style="color:#2e7d32;font-size:15px">$'+pay.toFixed(2)+'</strong>':'<span style="color:#c62828">Pay rate not set</span>')+'</div>'+
       '</div>'+
       '<table style="width:100%;border-collapse:collapse;font-size:12px;background:#fff;border-radius:6px"><thead><tr style="color:#78909c;font-size:10px;text-transform:uppercase">'+
         '<th style="padding:4px 8px;text-align:left">Workweek</th><th style="padding:4px 8px;text-align:right">Regular</th><th style="padding:4px 8px;text-align:right">Overtime</th><th style="padding:4px 8px;text-align:right">Holiday</th><th style="padding:4px 8px;text-align:right">PTO</th><th style="padding:4px 8px;text-align:right">Vacation</th><th style="padding:4px 8px;text-align:right">Total</th></tr></thead><tbody>'+wkRows+
@@ -825,10 +832,11 @@ function renderPayrollTab(){
   '<style>.py-issue{font-size:12px;padding:5px 8px;border-radius:6px;margin-top:4px}.py-block{background:#ffebee;color:#b71c1c}.py-info{background:#fff8e1;color:#795548}.py-ok{background:#e8f5e9;color:#2e7d32}</style>';
 }
 function markPayrollProcessed(techName, ppStart, ppEnd){
-  if (typeof _canViewPay==='function' && !_canViewPay()){ showToast('You do not have permission to process payroll','error'); return; }
+  if (typeof _canWorkPayroll==='function' && !_canWorkPayroll()){ showToast('You do not have permission to process payroll','error'); return; }
   if (typeof hasPermission==='function' && !hasPermission('payroll.process')){ showToast('You do not have permission to mark payroll processed','error'); return; }
   var p={startStr:ppStart,endStr:ppEnd,start:_pdParse(ppStart),end:_pdParse(ppEnd)};
   var r=buildPayroll(p).find(function(x){ return x.name===techName; });
+  if (r && r.needsPayViewer){ showToast(techName+' has a referral bonus due — someone who sees pay must process this paycheck','error'); return; }   // r620
   if (r && r.blocked){ showToast('Clear the ⛔ items for '+techName+' first (lunch flags, duplicate shifts, unlocked days)','error'); return; }
   if (_pyProcessed(techName,p)){ showToast(techName+' is already processed for this period','info'); return; }
   if (!DB.payrollLog) DB.payrollLog=[];
@@ -911,13 +919,15 @@ function _pyWeeklyRows(p){
   buildPayroll(p).forEach(function(r){
     var first=true, st=r.processed?'Processed':(r.blocked?'Needs review':'Ready');
     var bon=(r.bonus && !r.processed) ? Number(r.bonus.total)||0 : 0;   // r398: shown once per person, on their first row
+    var _bonTxt = function(){ return (typeof _canViewPay==='function' && _canViewPay()) ? bon.toFixed(2) : 'due (amount: pay viewers)'; };   // r620
+    if (r.bonus && !r.processed && !bon) bon = -1;   // r620: amount hidden from this person, but the bonus is still due
     r.weeks.forEach(function(w){
       var tot=w.regMins+w.otMins+w.holMins+w.ptoMins+w.vacMins; if(!tot) return;
       rows.push({ name:r.name, week:w.start+' to '+w.end, reg:_pyHrs(w.regMins), ot:_pyHrs(w.otMins), hol:_pyHrs(w.holMins), pto:_pyHrs(w.ptoMins), vac:_pyHrs(w.vacMins), total:_pyHrs(tot),
-        bonus: first && bon ? bon.toFixed(2) : '', status: st });
+        bonus: first && bon ? _bonTxt() : '', status: st });
       first=false;
     });
-    if (first && bon) rows.push({ name:r.name, week:'(no hours)', reg:'0.00', ot:'0.00', hol:'0.00', pto:'0.00', vac:'0.00', total:'0.00', bonus:bon.toFixed(2), status:st });
+    if (first && bon) rows.push({ name:r.name, week:'(no hours)', reg:'0.00', ot:'0.00', hol:'0.00', pto:'0.00', vac:'0.00', total:'0.00', bonus:_bonTxt(), status:st });
   });
   return rows;
 }
@@ -941,7 +951,7 @@ function printPayrollWeekly(){
   w.document.open(); w.document.write(html); w.document.close(); setTimeout(function(){ try{ w.print(); }catch(e){} },300);
 }
 function exportPayrollCSV(){
-  if (typeof _canViewPay==='function' && !_canViewPay()){ showToast('You do not have permission to export payroll','error'); return; }
+  if (typeof _canWorkPayroll==='function' && !_canWorkPayroll()){ showToast('You do not have permission to export payroll','error'); return; }
   if (typeof hasPermission==='function' && !hasPermission('payroll.export')){ showToast('You do not have permission to export payroll','error'); return; }
   var p=_pyPeriod(), rows=[['Tech','Date','Total Paid Hrs','On Site Hrs','Travel Hrs','Vacation Hrs','PTO Hrs','Holiday Hrs','Day Type','Job','Record','Locked']];
   buildPayroll(p).forEach(function(r){

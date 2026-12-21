@@ -15,13 +15,14 @@
     company_settings:'Company settings', company_secrets:'Sending keys', wt_notifications:'Bells (alerts)',
     notification_rules:'Alert rules', notification_outbox:'Sent alerts (email/text log)', probid_audit:'Audit log',
     job_sites:'Job sites', customer_sites:'Job sites', equipment_ledger:'Equipment ledger', voip_invoices:'VoIP invoices',
-    expenses:'Expenses', per_diem:'Per diem', vehicles:'Vehicles', assets:'Vehicles & equipment', lead_settings:'Lead settings',
+    expenses:'Expenses', deleted_records:'Recycle Bin (copies of deleted records)', jobs:'Jobs', quote_line_items:'Quote lines', per_diem:'Per diem', vehicles:'Vehicles', assets:'Vehicles & equipment', lead_settings:'Lead settings',
     lead_stages:'Lead stages', templates:'Job templates', margin_floors:'Margin floors', holidays:'Holidays', companies:'Companies'
   };
   // Kinds of record that are someone's work or pay — reading ALL of them is flagged so it can't be missed.
   var SENSITIVE = ['leads','lead_activities','customers','contacts','quotes','app_invoices','work_orders','purchase_orders','rfqs',
     'time_events','clock_sessions','time_entries','time_off_requests','app_work_days','app_collections','recurring_contracts',
-    'contracts','probid_audit','wt_notifications','notification_outbox','expenses','per_diem','profiles','company_secrets'];
+    'contracts','probid_audit','wt_notifications','notification_outbox','expenses','per_diem','profiles','company_secrets',
+    'voip_invoices','deleted_records','jobs','quote_approvals','quote_revisions','quote_line_items','equipment_ledger','tool_checkouts'];   // r620: seen in full by an estimator on staging 12/21
 
   function esc(s){ return (typeof escHtml === 'function') ? escHtml(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
@@ -84,7 +85,7 @@
       return '<tr' + (flag ? ' style="background:#fff3e0"' : '') + '><td style="padding:6px 10px">' + esc(r.name) + (r.known ? '' : ' <span style="color:#90a4ae;font-size:11px">(' + esc(r.t) + ')</span>') + '</td>' +
         '<td style="padding:6px 10px;text-align:right;font-weight:700;color:' + (r.n === null ? '#2e7d32' : none ? '#90a4ae' : flag ? '#b45309' : '#0d1b2a') + '">' + (r.n === null ? 'blocked' : r.n.toLocaleString()) + '</td>' +
         '<td style="padding:6px 10px;text-align:right;color:#607080">' + (r.tot || 0).toLocaleString() + '</td>' +
-        '<td style="padding:6px 10px;font-size:12px;color:' + (flag ? '#b45309' : '#607080') + '">' + (r.n === null ? 'cannot read' : none ? 'none' : all ? (flag ? '⚠ every one' : 'all (shared list)') : 'only theirs / their company') + '</td></tr>';
+        '<td style="padding:6px 10px;font-size:12px;color:' + (flag ? '#b45309' : '#607080') + '">' + (r.n === null ? 'cannot read' : none ? 'none' : all ? (flag ? '⚠ every one' : 'all of them') : 'some (their own / their company)') + '</td></tr>';
     };
 
     // Permissions
