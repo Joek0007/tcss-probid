@@ -286,3 +286,4 @@ node tests/typeahead_click_access_order_r611.test.js || exit 1
 node tests/lead_window_inventory_mirror_r612.test.js || exit 1
 node tests/leads_convert_stage_alert_r613.test.js || exit 1
 node tests/leads_board_look_r614.test.js || exit 1
+node tests/invoice_overdue_rule_r618.test.js || exit 1

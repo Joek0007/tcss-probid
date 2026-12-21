@@ -15,7 +15,7 @@
 
 var _SG_MAIN_IDS = ['s-appurl','s-cname','s-cabbr','s-cphone','s-cemail','s-billing-email','s-dispatch-email','s-caddr','s-clic','s-cweb','s-ctag',
   's-lr','s-mk','s-tx','s-vd','s-pt','s-nomargin','s-followup-days','s-perdiem-markup','s-parts-markup','s-lr-on','s-lr-min','s-lr-inc','s-lr-dir',
-  's-po-approval-threshold','s-uname','s-utitle','s-uphone','s-uemail','set-ms-autobill','set-ms-sandbox','set-ms-sandboxto'];
+  's-po-approval-threshold','s-inv-late-days','s-uname','s-utitle','s-uphone','s-uemail','set-ms-autobill','set-ms-sandbox','set-ms-sandboxto'];
 function _sgIn(sel){ return function(el){ return !!(el && el.closest && el.closest(sel)); }; }
 function _sgIds(list){ return function(el){ return !!(el && el.id && list.indexOf(el.id) >= 0); }; }
 function _sgPre(p){ return function(el){ return !!(el && el.id && el.id.indexOf(p) === 0); }; }

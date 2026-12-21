@@ -8664,6 +8664,7 @@ function loadSettings() {
   sv('s-sgbody',     (typeof proposalIntroTpl==='function') ? (proposalIntroTpl(s.sgBody)===proposalIntroTpl('') ? '' : s.sgBody) : (s.sgBody||''));   // r404: blank = the email's built-in opening sentence
   sv('s-po-replyto', s.poReplyTo||'');
   sv('s-po-approval-threshold', (s.poApprovalThreshold!=null?s.poApprovalThreshold:0));   // (r138)
+  sv('s-inv-late-days', (parseInt(s.invoiceDueOnReceiptDays,10)>0 ? parseInt(s.invoiceDueOnReceiptDays,10) : 30));   // r618: read by the server's daily overdue check
   const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'').substring(0,12); try{ if(typeof coHeaderApply==='function') coHeaderApply(); }catch(e){}   // r454
   // (r186) DCC brand profile (pass-through)
   var _d = s.dccBrand || {};
@@ -8740,6 +8741,7 @@ function _saveMainSettings() {
     laborRounding:{ on: !!(document.getElementById('s-lr-on')||{}).checked, min: parseInt(gv('s-lr-min'),10)||0,
                     inc: parseInt(gv('s-lr-inc'),10)||30, dir: (gv('s-lr-dir')==='nearest'?'nearest':'up') },   // r314
     poApprovalThreshold:parseFloat(gv('s-po-approval-threshold'))||0, // (r138) PO approval threshold ($); 0 = off
+    invoiceDueOnReceiptDays:Math.max(1, parseInt(gv('s-inv-late-days'),10)||30), // r618: Due on Receipt invoices are late after this many days (server overdue alert)
     fiscalYearStartByCo:(function(){ var o={}; document.querySelectorAll('#s-fiscal-cos select[data-co]').forEach(function(el){ var c=el.getAttribute('data-co'); if(c&&c!=='_default') o[c]=parseInt(el.value)||1; }); return o; })(),   // r489
     fiscalYearStartMonth:(function(){ var el=document.querySelector('#s-fiscal-cos select[data-co]'); return el ? (parseInt(el.value)||1) : ((DB.settings&&DB.settings.fiscalYearStartMonth)||1); })(),   // first company's (older builds read this)
     uname:gv('s-uname'),utitle:gv('s-utitle'),uphone:gv('s-uphone'),uemail:gv('s-uemail'),

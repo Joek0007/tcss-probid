@@ -257,7 +257,7 @@
     // as event='date'. urgent:false → these RESPECT quiet hours (not time-critical like a dispatch).
     // {due_date}/{date} come from the sweep's p_ctx. Admin can add SMS or change recipients per rule.
     { name:'Invoice overdue → office', module:'inv', event:'date', status:'',
-      subject:'⏰ Invoice {number} is overdue', body:'Invoice {number} ({customer}) is past due (was due {due_date}).',
+      subject:'⏰ Invoice {number} is overdue', body:'Invoice {number} ({customer}) is past due (was due {due_date}). {comment}',
       recipients:[ _RE('owner','Owner'), _RE('back_office','Back Office') ] },
     { name:'Quote follow-up due → rep/office', module:'quote', event:'date', status:'',
       subject:'⏰ Follow up on {number}', body:'Time to follow up on quote {number} ({customer}).',
