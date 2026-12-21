@@ -618,6 +618,13 @@ function _ldStageColor(s, openIdx){
   if (s.kind === 'lost') return ['#c62828', '#ffebee'];
   return _LD_OPEN_COLORS[(openIdx || 0) % _LD_OPEN_COLORS.length];
 }
+// r617: the same colour for a stage everywhere (strip, column header, lead window stage bar) — by its place in its own pipeline.
+function _ldStageColorById(id){
+  var s = _ldStage(id); if (!s) return ['#78909c', '#eceff1'];
+  var openIdx = 0, list = _ldStagesOf(s.pipeline_id, s.id);
+  for (var i = 0; i < list.length && list[i].id !== s.id; i++) if (list[i].kind === 'open') openIdx++;
+  return _ldStageColor(s, openIdx);
+}
 function _ldAddDay(iso, n){ var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function _ldPill(bg, fg, text, title){ return '<div style="margin-top:2px"><span' + (title ? ' title="' + _ldcEsc(title) + '"' : '') + ' style="display:inline-block;background:' + bg + ';color:' + fg + ';border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;line-height:1.35">' + text + '</span></div>'; }
 
@@ -666,8 +673,8 @@ function _ldBoardHTML(){
     }).join('') + '</div>' +
     '<div class="ld-lanes" style="display:flex;gap:10px;align-items:stretch;padding:0 10px">' + cols.map(function(x){
       return '<div class="ld-col" ondragover="event.preventDefault()" ondrop="ldDrop(event,\'' + x.s.id + '\')" style="' + W + ';min-height:120px;display:flex;flex-direction:column">' +
-        '<div style="background:#1f3864;color:#fff;border-radius:10px;padding:9px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:6px">' +
-          '<span style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;min-width:0"><span style="flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:' + x.c[0] + ';box-shadow:0 0 0 2px #fff"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _ldcEsc(x.s.label) + '</span></span>' +
+        '<div class="ld-col-head" style="background:' + x.c[1] + ';color:#263238;border-bottom:3px solid ' + x.c[0] + ';border-radius:10px;padding:9px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:6px">' +   // r617 (Joe): header takes its stage's colour, like the strip
+          '<span style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;min-width:0"><span style="flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:' + x.c[0] + ';"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _ldcEsc(x.s.label) + '</span></span>' +
           '<span style="font-size:12px;font-weight:700">' + x.items.length + '</span></div>' +
         x.items.map(_ldCardHTML).join('') +
         (canNew && x.s.kind === 'open' ? '<button class="btn btn-sm ld-add" style="width:100%;font-size:12px;background:transparent;border:1px dashed #b0bec5;border-radius:10px;color:#546e7a" onclick="ldOpen(null,\'' + x.s.id + '\')">+ Add lead</button>' : '') +
@@ -898,10 +905,9 @@ function _ldStageBar(){
   var bar = document.getElementById('ld-stagebar'), sel = document.getElementById('ld-f-stage'); if (!bar || !sel) return;
   var can = !sel.disabled;
   bar.innerHTML = Array.prototype.map.call(sel.options, function(o){
-    var s = _ldStage(o.value) || {}, on = o.value === sel.value;
-    var col = on ? (s.kind === 'won' ? '#2e7d32' : s.kind === 'lost' ? '#c62828' : '#1565c0') : '#e3eaf3';
+    var s = _ldStage(o.value) || {}, on = o.value === sel.value, c = _ldStageColorById(o.value);   // r617: each stage in its own colour; the current one in the strong shade
     return '<button type="button" aria-pressed="' + on + '"' + (can ? ' onclick="ldPickStage(\'' + o.value + '\')"' : ' disabled') +
-      ' style="flex:1 1 90px;min-width:0;height:36px;border:0;border-radius:6px;background:' + col + ';color:' + (on ? '#fff' : '#475569') + ';font-weight:' + (on ? 700 : 600) + ';font-size:13px;cursor:' + (can ? 'pointer' : 'default') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _ldcEsc(s.label || o.text) + '</button>';
+      ' style="flex:1 1 auto;min-width:0;min-height:36px;padding:6px 10px;border:0;border-bottom:3px solid ' + c[0] + ';border-radius:6px;background:' + (on ? c[0] : c[1]) + ';color:' + (on ? '#fff' : '#263238') + ';font-weight:' + (on ? 700 : 600) + ';font-size:13px;line-height:1.2;cursor:' + (can ? 'pointer' : 'default') + ';white-space:normal;text-align:center">' + _ldcEsc(s.label || o.text) + '</button>';
   }).join('');
 }
 function ldPickStage(id){ var sel = document.getElementById('ld-f-stage'); if (!sel || sel.disabled) return; sel.value = id; ldFormStage(); }

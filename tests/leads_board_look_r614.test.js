@@ -31,7 +31,7 @@ ok('one column per stage (drop targets kept)', (B.match(/class="ld-col"/g) || []
 ok('one strip tile per stage, inside the same scroller as the columns', (B.match(/class="ld-strip-tile"/g) || []).length === 4 && B.indexOf('class="ld-strip"') > B.indexOf('class="ld-board"') && B.indexOf('class="ld-col"') > B.indexOf('class="ld-strip"'));
 ok('strip totals = column totals ($3,000 New, $3,500 Quoted, $0 Won, $22,000 Lost)', /New<\/span><span[^>]*>\$3,000</.test(B) && /Quoted<\/span><span[^>]*>\$3,500</.test(B) && /Won<\/span><span[^>]*>\$0</.test(B) && /Lost<\/span><span[^>]*>\$22,000</.test(B));
 ok('strip and columns share the same width', (B.match(/flex:0 0 240px/g) || []).length === 8);
-ok('navy column headers', (B.match(/background:#1f3864/g) || []).length === 4);
+ok('r617: column headers take their stage colour (no navy)', !/#1f3864/.test(B) && /class="ld-col-head" style="background:#eceff1;color:#263238;border-bottom:3px solid #78909c/.test(B) && /class="ld-col-head" style="background:#ffebee;[^"]*#c62828/.test(B));
 ok('stage colours by kind/position: won green, lost red, open stages from the palette', /#2e7d32/.test(B) && /#c62828/.test(B) && /#78909c/.test(B) && /#1e88e5/.test(B));
 const card = id => ctx._ldCardHTML(leads.find(l => l.id === id));
 ok('overdue next step = red pill with "Overdue"', /background:#ffebee;color:#b71c1c[^>]*>Overdue · 2026-12-18 · Call Amy/.test(card('L1')));
@@ -50,6 +50,13 @@ ok('r616: letting go anywhere clears the drag', /ondragend="ldDragEnd\(\)"/.test
   const e1 = mk(105); c2.ldDragEdge(e1); const e2 = mk(1095); c2.ldDragEdge(e2); const e3 = mk(600); c2.ldDragEdge(e3);
   ok('r616: near the left edge it slides left, near the right edge right, middle not at all', e1.currentTarget.scrollLeft < 500 && e2.currentTarget.scrollLeft > 500 && e3.currentTarget.scrollLeft === 500);
   c2._ld.dragId = null; const e4 = mk(105); c2.ldDragEdge(e4); ok('r616: nothing slides when no card is being dragged', e4.currentTarget.scrollLeft === 500); }
+{ const sb = L.slice(L.indexOf('function _ldStageBar('), L.indexOf('function ldPickStage('));
+  ok('r617: stage bar = each stage its own pastel, the current one the strong shade, white text', /c = _ldStageColorById\(o\.value\)/.test(sb) && /background:' \+ \(on \? c\[0\] : c\[1\]\)/.test(sb));
+  ok('r617: stage names wrap instead of being cut off ("Walk-through")', /white-space:normal/.test(sb) && !/text-overflow:ellipsis/.test(sb)); }
+{ const c3 = { _ld: { stages: st.map(x => Object.assign({ pipeline_id: 'p1', is_active: true }, x)) }, Math };
+  c3._ldStage = id => c3._ld.stages.find(x => x.id === id); c3._ldStagesOf = (p) => c3._ld.stages.filter(x => x.pipeline_id === p);
+  vm.createContext(c3); vm.runInContext(L.slice(L.indexOf('var _LD_OPEN_COLORS'), L.indexOf('function _ldAddDay(')), c3);
+  ok('r617: window colours = board colours (New grey, Quoted blue, Won green, Lost red)', c3._ldStageColorById('a')[0] === '#78909c' && c3._ldStageColorById('b')[0] === '#1e88e5' && c3._ldStageColorById('w')[0] === '#2e7d32' && c3._ldStageColorById('x')[0] === '#c62828'); }
 ok('toolbar sits in a white card', /class="ld-bar" style="[^"]*background:#fff;border-radius:12px/.test(L));
 ok('no company named (rule 58)', !/['"](TCSS|DCC)['"]/.test(L));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
