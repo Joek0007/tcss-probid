@@ -626,7 +626,7 @@ function _ldCardHTML(l){
   var soon = due && !overdue && due <= _ldAddDay(today, 1);
   var who = _ldPerson(l.assigned_to);
   var dueTxt = due ? _ldcEsc(_ldDateLbl(due)) + (l.next_action_time ? ' ' + _ldTimeLbl(l.next_action_time) : '') + (l.next_action_note ? ' · ' + _ldcEsc(l.next_action_note) : '') : '';
-  return '<div class="ld-card" draggable="' + (_ldCan('lead.edit') ? 'true' : 'false') + '" ondragstart="ldDragStart(event,\'' + l.id + '\')" onclick="ldOpen(\'' + l.id + '\')" ' +
+  return '<div class="ld-card" draggable="' + (_ldCan('lead.edit') ? 'true' : 'false') + '" ondragstart="ldDragStart(event,\'' + l.id + '\')" ondragend="ldDragEnd()" onclick="ldOpen(\'' + l.id + '\')" ' +
     'style="background:#fff;border:1px solid rgba(13,27,42,.04);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.07);display:flex;flex-direction:column;gap:5px">' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="font-weight:700;font-size:13px;color:#0d1b2a;line-height:1.3;min-width:0">' + _ldcEsc(l.title || l.company_name || '(untitled)') + '</div>' +
       '<div style="display:flex;align-items:center;gap:2px;flex:0 0 auto">' +
@@ -656,7 +656,7 @@ function _ldBoardHTML(){
   });
   var W = 'flex:0 0 240px;min-width:0';
   // r614: one sideways scroller holds the stage $ strip and the columns, so they line up and move together
-  return '<div class="ld-board" style="overflow-x:auto;padding-bottom:8px">' +
+  return '<div class="ld-board" ondragover="ldDragEdge(event)" style="overflow-x:auto;padding-bottom:8px">' +   // r616: holding a card near an edge slides the board
     '<div class="ld-strip" style="display:inline-flex;gap:10px;background:#fff;border-radius:12px;box-shadow:0 3px 10px rgba(0,0,0,.07);padding:10px;margin-bottom:12px">' +
     cols.map(function(x){
       return '<div class="ld-strip-tile" style="' + W + ';box-sizing:border-box;background:' + x.c[1] + ';border-radius:8px;border-bottom:3px solid ' + x.c[0] + ';padding:8px 10px;display:flex;flex-direction:column;gap:1px">' +
@@ -700,6 +700,17 @@ function _ldListHTML(){
 }
 
 function ldDragStart(ev, id){ _ld.dragId = id; try { ev.dataTransfer.setData('text/plain', id); ev.dataTransfer.effectAllowed = 'move'; } catch(e){} }
+// r616 (Joe 12/20): while a card is held near the board's left or right edge, the board slides that way — faster the closer to the edge.
+// dragover keeps firing while the card is held still, so each call moves a step. Mouse position and the board's box are read in the same units.
+function ldDragEdge(ev){
+  if (!_ld.dragId) return;
+  var b = ev.currentTarget; if (!b || b.scrollWidth <= b.clientWidth) return;
+  var r = b.getBoundingClientRect(), x = ev.clientX, zone = Math.min(90, r.width / 5), step = 0;
+  if (x < r.left + zone) step = -Math.ceil(28 * (r.left + zone - x) / zone);
+  else if (x > r.right - zone) step = Math.ceil(28 * (x - (r.right - zone)) / zone);
+  if (step) b.scrollLeft += step;
+}
+function ldDragEnd(){ _ld.dragId = null; }   // r616: a drag let go outside a column no longer leaves the board thinking a drag is running (that paused the quiet refresh)
 async function ldDrop(ev, stageId){
   ev.preventDefault();
   var id = _ld.dragId || (ev.dataTransfer && ev.dataTransfer.getData('text/plain')); _ld.dragId = null;

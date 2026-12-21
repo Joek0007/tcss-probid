@@ -43,6 +43,13 @@ ok('assigned person shown as initials with the name on hover', /title="Assigned 
 ok('card: white, 12px corners, app shadow; still opens, drags and trashes', /border-radius:12px;[^"]*box-shadow:0 3px 10px rgba\(0,0,0,\.07\)/.test(card('L1')) && /onclick="ldOpen\('L1'\)"/.test(card('L1')) && /draggable="true"/.test(card('L1')) && /ldTrash\('L1'\)/.test(card('L1')));
 ok('+ Add lead only on open columns, dashed', (B.match(/\+ Add lead/g) || []).length === 2 && /border:1px dashed #b0bec5/.test(B));
 ok('r615: lanes stretch to the tallest column (whole lane takes a drop)', /class="ld-lanes" style="display:flex;gap:10px;align-items:stretch/.test(B));
+ok('r616: the board slides when a card is held near its edge', /class="ld-board" ondragover="ldDragEdge\(event\)"/.test(B) && /function ldDragEdge\(ev\)/.test(L));
+ok('r616: letting go anywhere clears the drag', /ondragend="ldDragEnd\(\)"/.test(card('L1')) && /function ldDragEnd\(\)\{ _ld\.dragId = null; \}/.test(L));
+{ const c2 = { _ld: { dragId: 'L1' }, Math }; vm.createContext(c2); vm.runInContext(pick('ldDragEdge'), c2);
+  const mk = (x) => ({ clientX: x, currentTarget: { scrollWidth: 2000, clientWidth: 1000, scrollLeft: 500, getBoundingClientRect: () => ({ left: 100, right: 1100, width: 1000 }) } });
+  const e1 = mk(105); c2.ldDragEdge(e1); const e2 = mk(1095); c2.ldDragEdge(e2); const e3 = mk(600); c2.ldDragEdge(e3);
+  ok('r616: near the left edge it slides left, near the right edge right, middle not at all', e1.currentTarget.scrollLeft < 500 && e2.currentTarget.scrollLeft > 500 && e3.currentTarget.scrollLeft === 500);
+  c2._ld.dragId = null; const e4 = mk(105); c2.ldDragEdge(e4); ok('r616: nothing slides when no card is being dragged', e4.currentTarget.scrollLeft === 500); }
 ok('toolbar sits in a white card', /class="ld-bar" style="[^"]*background:#fff;border-radius:12px/.test(L));
 ok('no company named (rule 58)', !/['"](TCSS|DCC)['"]/.test(L));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
