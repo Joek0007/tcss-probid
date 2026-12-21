@@ -664,7 +664,7 @@ function _ldBoardHTML(){
         '<span style="font-size:18px;font-weight:800;color:#0d1b2a">' + (x.sum ? _ldMoney(x.sum) : '$0') + '</span>' +
         '<span style="font-size:11px;color:#546e7a">' + x.items.length + ' lead' + (x.items.length === 1 ? '' : 's') + (x.s.kind !== 'open' ? ' · last ' + _LD_CLOSED_DAYS + ' days' : '') + '</span></div>';
     }).join('') + '</div>' +
-    '<div style="display:flex;gap:10px;align-items:flex-start;padding:0 10px">' + cols.map(function(x){
+    '<div class="ld-lanes" style="display:flex;gap:10px;align-items:stretch;padding:0 10px">' + cols.map(function(x){
       return '<div class="ld-col" ondragover="event.preventDefault()" ondrop="ldDrop(event,\'' + x.s.id + '\')" style="' + W + ';min-height:120px;display:flex;flex-direction:column">' +
         '<div style="background:#1f3864;color:#fff;border-radius:10px;padding:9px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:6px">' +
           '<span style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;min-width:0"><span style="flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:' + x.c[0] + ';box-shadow:0 0 0 2px #fff"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _ldcEsc(x.s.label) + '</span></span>' +

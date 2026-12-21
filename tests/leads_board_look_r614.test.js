@@ -42,6 +42,7 @@ ok('lost with a reason = red pill naming it; no next step shown on a closed lead
 ok('assigned person shown as initials with the name on hover', /title="Assigned to Eric Test"[^>]*>ET</.test(card('L1')) && !/ld-card-who/.test(card('L2')));
 ok('card: white, 12px corners, app shadow; still opens, drags and trashes', /border-radius:12px;[^"]*box-shadow:0 3px 10px rgba\(0,0,0,\.07\)/.test(card('L1')) && /onclick="ldOpen\('L1'\)"/.test(card('L1')) && /draggable="true"/.test(card('L1')) && /ldTrash\('L1'\)/.test(card('L1')));
 ok('+ Add lead only on open columns, dashed', (B.match(/\+ Add lead/g) || []).length === 2 && /border:1px dashed #b0bec5/.test(B));
+ok('r615: lanes stretch to the tallest column (whole lane takes a drop)', /class="ld-lanes" style="display:flex;gap:10px;align-items:stretch/.test(B));
 ok('toolbar sits in a white card', /class="ld-bar" style="[^"]*background:#fff;border-radius:12px/.test(L));
 ok('no company named (rule 58)', !/['"](TCSS|DCC)['"]/.test(L));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
