@@ -585,7 +585,7 @@ function _ldDraw(){
   var el = document.getElementById('leads-body'); if (!el) return;
   var sel = 'padding:6px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px;width:auto;min-height:0';
   var ps = _ldPipes(_ld.co);
-  var bar = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">' +
+  var bar = '<div class="ld-bar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;background:#fff;border-radius:12px;box-shadow:0 3px 10px rgba(0,0,0,.07);padding:10px 12px">' +   // r614: toolbar in a white card like Work Orders
     (_ld.cos.length > 1 ? '<label style="font-size:13px;font-weight:700;color:#455a64">Company <select id="ld-co" onchange="ldSetCo(this.value)" style="' + sel + '">' +
         _ld.cos.map(function(c){ return '<option value="' + _ldcEsc(c) + '"' + (c === _ld.co ? ' selected' : '') + '>' + _ldcEsc(coShortName(c)) + '</option>'; }).join('') + '</select></label>' : '') +
     (ps.length > 1 ? '<label style="font-size:13px;font-weight:700;color:#455a64">Pipeline <select id="ld-pipe" onchange="ldSetPipe(this.value)" style="' + sel + '">' +
@@ -611,21 +611,36 @@ function ldSetView(v){ _ld.view = v; _ld.drill = null; _ldDraw(); }   // r386: a
 function ldSetStatus(s){ _ld.status = s; if (s === 'trash') { _ldLoadTrash(); return; } _ldRedrawView(); }
 function ldSearch(q){ _ld.q = q || ''; _ldRedrawView(); }
 
+// r614 (Joe picked look C, 12/20): stage colour from the stage's kind and position — never a company value (rule 7).
+var _LD_OPEN_COLORS = [['#78909c','#eceff1'], ['#1e88e5','#e3f2fd'], ['#00897b','#e0f2f1'], ['#7b1fa2','#f3e5f5'], ['#ef6c00','#fff3e0'], ['#5e35b1','#ede7f6'], ['#00838f','#e0f7fa'], ['#6d4c41','#efebe9']];
+function _ldStageColor(s, openIdx){
+  if (s.kind === 'won') return ['#2e7d32', '#e8f5e9'];
+  if (s.kind === 'lost') return ['#c62828', '#ffebee'];
+  return _LD_OPEN_COLORS[(openIdx || 0) % _LD_OPEN_COLORS.length];
+}
+function _ldAddDay(iso, n){ var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _ldPill(bg, fg, text, title){ return '<div style="margin-top:2px"><span' + (title ? ' title="' + _ldcEsc(title) + '"' : '') + ' style="display:inline-block;background:' + bg + ';color:' + fg + ';border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;line-height:1.35">' + text + '</span></div>'; }
+
 function _ldCardHTML(l){
   var today = _ldToday(), due = l.status === 'open' ? l.next_action_date : null, overdue = due && due < today;   // r610: a closed lead shows no next step
+  var soon = due && !overdue && due <= _ldAddDay(today, 1);
+  var who = _ldPerson(l.assigned_to);
+  var dueTxt = due ? _ldcEsc(_ldDateLbl(due)) + (l.next_action_time ? ' ' + _ldTimeLbl(l.next_action_time) : '') + (l.next_action_note ? ' · ' + _ldcEsc(l.next_action_note) : '') : '';
   return '<div class="ld-card" draggable="' + (_ldCan('lead.edit') ? 'true' : 'false') + '" ondragstart="ldDragStart(event,\'' + l.id + '\')" onclick="ldOpen(\'' + l.id + '\')" ' +
-    'style="background:#fff;border:1px solid #e0e7ef;border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04)">' +
-    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="font-weight:700;font-size:13px;color:#263238;min-width:0">' + _ldcEsc(l.title || l.company_name || '(untitled)') + '</div>' +
-      (_ldCan('lead.delete') ? '<button type="button" class="ld-card-trash" title="Trash — junk, no reason needed (Undo, or restore from Trash)" aria-label="Trash this lead" onclick="event.stopPropagation();ldTrash(\'' + l.id + '\')" style="flex:0 0 auto;border:0;background:transparent;cursor:pointer;font-size:14px;line-height:1;padding:2px;opacity:.55">🗑</button>' : '') + '</div>' +
-    (l.description ? '<div style="font-size:12px;color:#455a64;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + _ldcEsc(l.description) + '</div>' : '') +
-    (l.company_name && l.title ? '<div style="font-size:12px;color:#546e7a">' + _ldcEsc(l.company_name) + '</div>' : '') +
-    (l.contact_name ? '<div style="font-size:12px;color:#78909c">👤 ' + _ldcEsc(l.contact_name) + '</div>' : '') +
-    '<div style="display:flex;justify-content:space-between;gap:6px;margin-top:4px;font-size:11px;color:#607d8b">' +
-      '<span>' + _ldcEsc(_ldMoney(l.est_value)) + '</span><span title="Assigned to">' + _ldcEsc(_ldPerson(l.assigned_to)) + '</span></div>' +
-    (due ? '<div style="font-size:11px;margin-top:3px;color:' + (overdue ? '#c62828;font-weight:700' : '#5e35b1') + '">⏰ ' + _ldcEsc(_ldDateLbl(due)) + (l.next_action_time ? ' ' + _ldTimeLbl(l.next_action_time) : '') + (l.next_action_note ? ' — ' + _ldcEsc(l.next_action_note) : '') + '</div>' : '') +
-    (!due && l.status === 'open' ? '<div style="font-size:11px;margin-top:3px;color:#e65100;font-weight:700">⚠ No next step</div>' : '') +   // r608: nothing scheduled = easy to forget
-    (_ldLinks(l).length ? '<div style="margin-top:3px">' + _ldLinksHTML(l, true) + '</div>' : '') +   // r384: where the work went
-    (_ldNeedsReason(l) ? '<div style="margin-top:4px"><a href="javascript:void(0)" onclick="event.stopPropagation();ldPickLostReason(\'' + l.id + '\')" style="font-size:11px;font-weight:700;color:#e65100">⚠ Why lost? Pick a reason</a>' + (l.lost_note ? '<div style="font-size:11px;color:#8d6e63">' + _ldcEsc(l.lost_note) + '</div>' : '') + '</div>' : '') +
+    'style="background:#fff;border:1px solid rgba(13,27,42,.04);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.07);display:flex;flex-direction:column;gap:5px">' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="font-weight:700;font-size:13px;color:#0d1b2a;line-height:1.3;min-width:0">' + _ldcEsc(l.title || l.company_name || '(untitled)') + '</div>' +
+      '<div style="display:flex;align-items:center;gap:2px;flex:0 0 auto">' +
+      (who ? '<span class="ld-card-who" title="Assigned to ' + _ldcEsc(who) + '" style="width:24px;height:24px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(who)) + '</span>' : '') +
+      (_ldCan('lead.delete') ? '<button type="button" class="ld-card-trash" title="Trash — junk, no reason needed (Undo, or restore from Trash)" aria-label="Trash this lead" onclick="event.stopPropagation();ldTrash(\'' + l.id + '\')" style="flex:0 0 auto;border:0;background:transparent;cursor:pointer;font-size:14px;line-height:1;padding:2px;opacity:.55">🗑</button>' : '') + '</div></div>' +
+    (l.description ? '<div style="font-size:12px;color:#607080;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + _ldcEsc(l.description) + '</div>' : '') +
+    (l.company_name && l.title ? '<div style="font-size:12px;color:#455a64">' + _ldcEsc(l.company_name) + '</div>' : '') +
+    '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:12px"><span style="color:#37474f;min-width:0">' + _ldcEsc(l.contact_name || '') + '</span>' +
+      '<b style="color:#0d1b2a;font-size:14px;white-space:nowrap">' + _ldcEsc(_ldMoney(l.est_value)) + '</b></div>' +
+    (_ldLinks(l).length ? '<div>' + _ldLinksHTML(l, true) + '</div>' : '') +   // r384: where the work went
+    (due ? _ldPill(overdue ? '#ffebee' : soon ? '#fff3e0' : '#e8f0fe', overdue ? '#b71c1c' : soon ? '#b45309' : '#1557b0', (overdue ? 'Overdue · ' : '') + dueTxt, 'Next step') : '') +
+    (!due && l.status === 'open' ? _ldPill('#fff3e0', '#b45309', '⚠ No next step') : '') +   // r608: nothing scheduled = easy to forget
+    (l.status === 'lost' && l.lost_reason_id ? _ldPill('#ffebee', '#b71c1c', 'Lost — ' + _ldcEsc(_ldLabel(_ld.reasons, l.lost_reason_id) || 'reason set'), l.lost_note || '') : '') +
+    (_ldNeedsReason(l) ? '<div style="margin-top:2px"><a href="javascript:void(0)" onclick="event.stopPropagation();ldPickLostReason(\'' + l.id + '\')" style="font-size:11px;font-weight:700;color:#e65100">⚠ Why lost? Pick a reason</a>' + (l.lost_note ? '<div style="font-size:11px;color:#8d6e63">' + _ldcEsc(l.lost_note) + '</div>' : '') + '</div>' : '') +
   '</div>';
 }
 
@@ -633,20 +648,33 @@ var _LD_CLOSED_DAYS = 30;
 function _ldRecentClose(l){ var t = Date.parse(l.stage_changed_at || l.updated_at || ''); return !isFinite(t) || (Date.now() - t) <= _LD_CLOSED_DAYS * 86400000; }
 function _ldBoardHTML(){
   var st = _ldStagesOf(_ld.pipe), rows = _ldFiltered();
-  var canNew = _ldCan('lead.edit');
-  return '<div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;align-items:flex-start">' + st.map(function(s){
+  var canNew = _ldCan('lead.edit'), openIdx = 0;
+  var cols = st.map(function(s){
     var items = rows.filter(function(l){ return l.stage_id === s.id && (s.kind === 'open' || _ldRecentClose(l)); });   // r608: closed columns = last 30 days
     var sum = items.reduce(function(a, l){ return a + (Number(l.est_value) || 0); }, 0);
-    var tint = s.kind === 'won' ? '#e8f5e9' : (s.kind === 'lost' ? '#fbe9e7' : '#f5f7fa');
-    return '<div class="ld-col" ondragover="event.preventDefault()" ondrop="ldDrop(event,\'' + s.id + '\')" style="flex:0 0 240px;background:' + tint + ';border-radius:8px;padding:8px;min-height:120px">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong style="font-size:13px;color:#37474f">' + _ldcEsc(s.label) + '</strong>' +
-      '<span style="font-size:11px;color:#78909c">' + items.length + (sum ? ' · ' + _ldMoney(sum) : '') + '</span></div>' +
-      items.map(_ldCardHTML).join('') +
-      (canNew && s.kind === 'open' ? '<button class="btn btn-ghost btn-sm" style="width:100%;font-size:12px" onclick="ldOpen(null,\'' + s.id + '\')">+ Add lead</button>' : '') +
-    '</div>';
-  }).join('') + '</div>' +
-  '<div style="font-size:11px;color:#90a4ae">Won and Lost columns show the last ' + _LD_CLOSED_DAYS + ' days. Older ones are in ☰ List.</div>' +
-  (_ldCan('lead.edit') ? '<div style="font-size:11px;color:#90a4ae">Drag a card to another column to move it. On a phone, open the lead and change its Stage.</div>' : '');
+    return { s: s, items: items, sum: sum, c: _ldStageColor(s, s.kind === 'open' ? openIdx++ : 0) };
+  });
+  var W = 'flex:0 0 240px;min-width:0';
+  // r614: one sideways scroller holds the stage $ strip and the columns, so they line up and move together
+  return '<div class="ld-board" style="overflow-x:auto;padding-bottom:8px">' +
+    '<div class="ld-strip" style="display:inline-flex;gap:10px;background:#fff;border-radius:12px;box-shadow:0 3px 10px rgba(0,0,0,.07);padding:10px;margin-bottom:12px">' +
+    cols.map(function(x){
+      return '<div class="ld-strip-tile" style="' + W + ';box-sizing:border-box;background:' + x.c[1] + ';border-radius:8px;border-bottom:3px solid ' + x.c[0] + ';padding:8px 10px;display:flex;flex-direction:column;gap:1px">' +
+        '<span style="font-size:11px;font-weight:700;color:#37474f;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _ldcEsc(x.s.label) + '</span>' +
+        '<span style="font-size:18px;font-weight:800;color:#0d1b2a">' + (x.sum ? _ldMoney(x.sum) : '$0') + '</span>' +
+        '<span style="font-size:11px;color:#546e7a">' + x.items.length + ' lead' + (x.items.length === 1 ? '' : 's') + (x.s.kind !== 'open' ? ' · last ' + _LD_CLOSED_DAYS + ' days' : '') + '</span></div>';
+    }).join('') + '</div>' +
+    '<div style="display:flex;gap:10px;align-items:flex-start;padding:0 10px">' + cols.map(function(x){
+      return '<div class="ld-col" ondragover="event.preventDefault()" ondrop="ldDrop(event,\'' + x.s.id + '\')" style="' + W + ';min-height:120px;display:flex;flex-direction:column">' +
+        '<div style="background:#1f3864;color:#fff;border-radius:10px;padding:9px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+          '<span style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;min-width:0"><span style="flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:' + x.c[0] + ';box-shadow:0 0 0 2px #fff"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _ldcEsc(x.s.label) + '</span></span>' +
+          '<span style="font-size:12px;font-weight:700">' + x.items.length + '</span></div>' +
+        x.items.map(_ldCardHTML).join('') +
+        (canNew && x.s.kind === 'open' ? '<button class="btn btn-sm ld-add" style="width:100%;font-size:12px;background:transparent;border:1px dashed #b0bec5;border-radius:10px;color:#546e7a" onclick="ldOpen(null,\'' + x.s.id + '\')">+ Add lead</button>' : '') +
+      '</div>';
+    }).join('') + '</div></div>' +
+  '<div style="font-size:11px;color:#78909c">Won and Lost columns show the last ' + _LD_CLOSED_DAYS + ' days. Older ones are in ☰ List.</div>' +
+  (_ldCan('lead.edit') ? '<div style="font-size:11px;color:#78909c">Drag a card to another column to move it. On a phone, open the lead and change its Stage.</div>' : '');
 }
 
 function _ldListHTML(){

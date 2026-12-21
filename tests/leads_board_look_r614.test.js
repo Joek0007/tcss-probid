@@ -1,0 +1,47 @@
+// r614 — Leads board look C (Joe picked it 12/20): stage $ strip lined up with the columns, navy column headers,
+// stronger cards with the assigned person's initials, next step / no next step / lost reason as pills.
+const fs = require('fs'), vm = require('vm');
+const L = fs.readFileSync(__dirname + '/../js/leads.js', 'utf8');
+let pass = 0, fail = 0;
+function ok(n, c){ if (c){ pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n); } }
+console.log('── r614 Leads board look ──');
+// a one-line function is taken by its line only (so a neighbour can't override a stub)
+const pick = n => { const i = L.indexOf('function ' + n + '('); const eol = L.indexOf('\n', i); const line = L.slice(i, eol); return /\}\s*$/.test(line) && !/\{\s*$/.test(line) ? line + '\n' : L.slice(i, L.indexOf('\n}\n', i) + 2); };
+const ctx = { console, Date, Number, String, isFinite };
+ctx._ld = { pipe: 'p1', reasons: [{ id: 'r1', label: 'Price' }], stages: [], q: '' };
+ctx._ldcEsc = s => String(s == null ? '' : s);
+ctx._ldCan = () => true; ctx._ldPerson = id => id ? 'Eric Test' : ''; ctx._ldToday = () => '2026-12-20';
+ctx._ldDateLbl = d => d; ctx._ldTimeLbl = t => t; ctx._ldLinks = () => []; ctx._ldLinksHTML = () => '';
+ctx._ldMoney = n => n ? '$' + Number(n).toLocaleString('en-US') : '';
+vm.createContext(ctx);
+vm.runInContext(L.slice(L.indexOf('var _LD_OPEN_COLORS'), L.indexOf('function _ldCardHTML(')) + pick('_ldCardHTML') + pick('_ldInitials') + pick('_ldNeedsReason') + pick('_ldLabel') +
+  'var _LD_CLOSED_DAYS = 30;' + pick('_ldRecentClose') + pick('_ldBoardHTML'), ctx);
+const st = [{ id: 'a', label: 'New', kind: 'open', sort_order: 1 }, { id: 'b', label: 'Quoted', kind: 'open', sort_order: 2 },
+            { id: 'w', label: 'Won', kind: 'won', sort_order: 3 }, { id: 'x', label: 'Lost', kind: 'lost', sort_order: 4 }];
+const now = new Date().toISOString();
+const leads = [
+  { id: 'L1', stage_id: 'a', status: 'open', title: 'Overdue one', est_value: 1000, assigned_to: 'u', next_action_date: '2026-12-18', next_action_note: 'Call Amy' },
+  { id: 'L2', stage_id: 'a', status: 'open', title: 'Tomorrow one', est_value: 2000, next_action_date: '2026-12-21' },
+  { id: 'L3', stage_id: 'b', status: 'open', title: 'Later one', est_value: 3000, next_action_date: '2026-12-28' },
+  { id: 'L4', stage_id: 'b', status: 'open', title: 'No step', est_value: 500 },
+  { id: 'L5', stage_id: 'x', status: 'lost', title: 'Lost one', est_value: 22000, lost_reason_id: 'r1', stage_changed_at: now, next_action_date: '2026-12-01' } ];
+ctx._ldStagesOf = () => st; ctx._ldFiltered = () => leads;
+const B = ctx._ldBoardHTML();
+ok('one column per stage (drop targets kept)', (B.match(/class="ld-col"/g) || []).length === 4 && (B.match(/ondrop="ldDrop/g) || []).length === 4);
+ok('one strip tile per stage, inside the same scroller as the columns', (B.match(/class="ld-strip-tile"/g) || []).length === 4 && B.indexOf('class="ld-strip"') > B.indexOf('class="ld-board"') && B.indexOf('class="ld-col"') > B.indexOf('class="ld-strip"'));
+ok('strip totals = column totals ($3,000 New, $3,500 Quoted, $0 Won, $22,000 Lost)', /New<\/span><span[^>]*>\$3,000</.test(B) && /Quoted<\/span><span[^>]*>\$3,500</.test(B) && /Won<\/span><span[^>]*>\$0</.test(B) && /Lost<\/span><span[^>]*>\$22,000</.test(B));
+ok('strip and columns share the same width', (B.match(/flex:0 0 240px/g) || []).length === 8);
+ok('navy column headers', (B.match(/background:#1f3864/g) || []).length === 4);
+ok('stage colours by kind/position: won green, lost red, open stages from the palette', /#2e7d32/.test(B) && /#c62828/.test(B) && /#78909c/.test(B) && /#1e88e5/.test(B));
+const card = id => ctx._ldCardHTML(leads.find(l => l.id === id));
+ok('overdue next step = red pill with "Overdue"', /background:#ffebee;color:#b71c1c[^>]*>Overdue · 2026-12-18 · Call Amy/.test(card('L1')));
+ok('tomorrow = amber pill', /background:#fff3e0;color:#b45309[^>]*>2026-12-21/.test(card('L2')));
+ok('later = blue pill', /background:#e8f0fe;color:#1557b0[^>]*>2026-12-28/.test(card('L3')));
+ok('no next step = amber pill', /background:#fff3e0[^>]*>⚠ No next step/.test(card('L4')));
+ok('lost with a reason = red pill naming it; no next step shown on a closed lead', /Lost — Price/.test(card('L5')) && !/2026-12-01/.test(card('L5')));
+ok('assigned person shown as initials with the name on hover', /title="Assigned to Eric Test"[^>]*>ET</.test(card('L1')) && !/ld-card-who/.test(card('L2')));
+ok('card: white, 12px corners, app shadow; still opens, drags and trashes', /border-radius:12px;[^"]*box-shadow:0 3px 10px rgba\(0,0,0,\.07\)/.test(card('L1')) && /onclick="ldOpen\('L1'\)"/.test(card('L1')) && /draggable="true"/.test(card('L1')) && /ldTrash\('L1'\)/.test(card('L1')));
+ok('+ Add lead only on open columns, dashed', (B.match(/\+ Add lead/g) || []).length === 2 && /border:1px dashed #b0bec5/.test(B));
+ok('toolbar sits in a white card', /class="ld-bar" style="[^"]*background:#fff;border-radius:12px/.test(L));
+ok('no company named (rule 58)', !/['"](TCSS|DCC)['"]/.test(L));
+console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
