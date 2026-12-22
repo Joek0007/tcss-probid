@@ -84,4 +84,6 @@ ok('r629: a last PDF page with no ink is dropped (no blank page 2)', /while \(pa
 // r632 — r631's 48px gap pushed a nearly full order (WO-904545) to 2 pages; the gap is back to 26px as the minimum,
 // and the bottom pin adds space above the signatures only when the page has room.
 ok('r632: 26px minimum gap above the signature lines', /\.sig-section\{margin-top:26px;/.test(R('js/workorders.js')));
+// r633 — work order PDF page margins 22/24 (r632 measured WO-904545: the page's writing area was full, 0 px spare)
+ok('r633: work order PDF margins mt 22 / mb 24', /pinBottom:'\.wo-bottom', format:'letter', mt:22, mb:24,/.test(R('js/workorders.js')));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

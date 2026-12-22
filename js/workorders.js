@@ -3039,7 +3039,8 @@ async function woSavePdf(woId){
     // title row is a head (moves with its first row, so it isn't left behind AND repeated).
     // r625: keep rows, boxes and signature lines whole and move a heading with what follows — NOT whole sections (a section
     // that didn't fit moved entirely to page 2 and left a big gap on page 1 — Joe's WO-904545 PDF).
-    var pdf = await _pdfFromDiv(el, { blocks:'tr,h2,.box,.totals,.sig-section,.strip,[data-pb-keep]', heads:'h2,thead tr', skipInside:'', repeatHeads:true, pinBottom:'.wo-bottom', format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
+    var pdf = await _pdfFromDiv(el, { blocks:'tr,h2,.box,.totals,.sig-section,.strip,[data-pb-keep]', heads:'h2,thead tr', skipInside:'', repeatHeads:true, pinBottom:'.wo-bottom', format:'letter', mt:22, mb:24,   // r633: smaller page margins (measured on prod WO-904545: content filled the page; 22/24 gives ~57 px more room)
+        // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
       footer: String((wo.woNumber||'')+(wo.customerName?' \u00b7 '+wo.customerName:'')) });
     pdf.save(_woPdfName(wo)+'.pdf');
     return pdf;
