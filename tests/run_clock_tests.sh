@@ -298,3 +298,4 @@ node tests/margin_floor_rules_r637.test.js || exit 1
 node tests/labor_only_standard_rate_r638.test.js || exit 1
 node tests/below_floor_flag_real_r639.test.js || exit 1
 node tests/labor_every_quote_dcc_default_r640.test.js || exit 1
+node tests/discount_needs_approval_r641.test.js || exit 1

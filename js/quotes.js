@@ -783,6 +783,7 @@ function calcTotals() {
     }
     if (belowFloor && readiness === 'READY') { readiness = 'REVIEW'; readClass = 'readiness-review'; }
   }
+  window._qqLastTotals = { discountAmt: discountAmt };   // r641: the discount note reads it
   if (typeof qqFloorCheck === 'function') { try { qqFloorCheck(); } catch(e){} }   // r638: keep the editor message in step with every change
   if (readinessEl) { readinessEl.textContent = readiness; readinessEl.className = 'readiness-badge ' + readClass; }
 

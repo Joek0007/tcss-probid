@@ -9179,6 +9179,15 @@ function qqFloorCheck(){
   }
   var canGoBelow = (typeof hasPermission !== 'function') || hasPermission('quote.bypass');
   var esc = function(x){ return String(x).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  // r641: the company's "Any discount needs approval" switch — say so on the quote as soon as a discount is typed
+  var discNote = '';
+  try {
+    var dAmt = parseFloat((window._qqLastTotals || {}).discountAmt) || 0;
+    var dCo = (typeof coFromBrand === 'function') ? coFromBrand((typeof _qqBrand === 'function') ? _qqBrand() : null) : null;
+    if (dAmt > 0.005 && typeof qaDiscountRuleOn === 'function' && qaDiscountRuleOn(dCo))
+      discNote = '⚠️ This quote has a discount. ' + (canGoBelow ? 'Discounts normally need approval; you can give one.' : 'Any discount needs approval before the quote can be sent.');
+  } catch(e){}
+  if (discNote && !laborBelow && !below) { box.innerHTML = discNote; box.style.display = 'block'; return; }
   if (laborBelow) {
     var m2 = function(n){ return '$' + (Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); };
     var stdR = (typeof companyLaborRate === 'function') ? companyLaborRate((typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', 'Standard') : null;
@@ -9186,13 +9195,13 @@ function qqFloorCheck(){
     var btn = (stdR != null && !isNaN(lr) && lr < stdR) ? ' <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqUseStdLaborRate()">Use standard rate ($' + stdR + '/hr)</button>' : '';
     var flr = below ? ('⚠️ This job type (' + esc(jt || 'Job') + ') has a ' + floor + '% floor. <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqRaiseToFloor()">Raise to ' + floor + '%</button><br>') : '';
     box.innerHTML = flr + '⚠️ Labor is below the standard rates: it comes to ' + m2(lc.net) + '; at standard rates it is ' + m2(lc.std) + '. ' +
-      (canGoBelow ? 'You can go below it.' : 'Below the standard, the quote needs approval before it can be sent.') + btn;
+      (canGoBelow ? 'You can go below it.' : 'Below the standard, the quote needs approval before it can be sent.') + btn + (discNote ? '<br>' + discNote : '');
     box.style.display = 'block'; return;
   }
   if (!below) { box.style.display = 'none'; box.innerHTML = ''; return; }
   box.innerHTML = '⚠️ This job type (' + esc(jt || 'Job') + ') has a ' + floor + '% floor. ' +
     (canGoBelow ? 'You can go below it.' : 'Below it, the quote needs approval before it can be sent.') +
-    ' <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqRaiseToFloor()">Raise to ' + floor + '%</button>';
+    ' <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqRaiseToFloor()">Raise to ' + floor + '%</button>' + (discNote ? '<br>' + discNote : '');
   box.style.display = 'block';
 }
 function qqUseStdLaborRate(){   // r638: put the quote's Labor Rate box back to the company Standard rate

@@ -60,9 +60,16 @@
     try { var r = await _sb.rpc('app_perm_for', { p_uid: rep, permkey: 'quote.bypass', default_roles: ['owner','manager'] }); if (r && !r.error) _repBypass[rep] = r.data === true; } catch(e){}
   }
   function qaFloorRequired(q){ return !!q && qaBelowFloor(q) && !qaRepCanGoBelow(q); }
+  // r641 (Joe 12/22): a per-company switch "Any discount needs approval" (Settings → Quote approval). On → a quote with ANY
+  // discount needs approval before it goes out, whatever its margin — unless its rep may go below the floor (quote.bypass:
+  // owners and managers by default, the people who approve). The database decides the same way (app_qa_required).
+  function qaDiscountOf(q){ var s = qaSaved(q) || {}; return _num(q && q.discount != null ? q.discount : s.discount); }
+  function qaDiscountRuleOn(co){ return !!(qaCoCfg(co).discount); }
+  function qaDiscountRequired(q){ return !!q && qaDiscountRuleOn(qaCo(q)) && qaDiscountOf(q) > 0.005 && !qaRepCanGoBelow(q); }
   function qaRequired(q){
     if (!q) return false;
     if (qaFloorRequired(q)) return true;   // r637
+    if (qaDiscountRequired(q)) return true;   // r641
     var c = qaCoCfg(qaCo(q)); if (!c.enabled) return false;
     var p = qaPersonCfg(qaRep(q));
     return !!(p.every || (p.belowFloor && qaBelowFloor(q)));
@@ -341,6 +348,7 @@
       var c = qaCoCfg(co.code), k = _esc(co.code);
       return '<div class="qa-co-row" data-co="' + k + '" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #eef2f6">' +
         '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;min-width:200px"><input type="checkbox" id="s-qa-en-' + k + '"' + (c.enabled ? ' checked' : '') + ' style="width:auto"> ' + _esc(co.name) + ' — approval on</label>' +
+        '<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer" title="On: any quote with a discount needs approval before it goes out, whatever its margin. People with Bypass Margin Floor (owners and managers) are not held."><input type="checkbox" id="s-qa-disc-' + k + '"' + (c.discount ? ' checked' : '') + ' style="width:auto"> Any discount needs approval</label>' +
         '<label style="font-size:12px;color:#546e7a">Backup approver gets it ' +
           '<select id="s-qa-mode-' + k + '" style="padding:4px 8px;border:1px solid #cfd8dc;border-radius:6px;font-size:13px">' +
             '<option value="out"' + (c.backupMode === 'both' ? '' : ' selected') + '>only when the approver is out</option>' +
@@ -354,9 +362,9 @@
     // keep companies this screen didn't show (none expected) and fill the shown ones from the screen
     if (prev.companies && typeof prev.companies === 'object') Object.keys(prev.companies).forEach(function(k){ companies[k] = prev.companies[k]; });
     qaCoList().forEach(function(co){
-      var en = document.getElementById('s-qa-en-' + co.code), md = document.getElementById('s-qa-mode-' + co.code);
+      var en = document.getElementById('s-qa-en-' + co.code), md = document.getElementById('s-qa-mode-' + co.code), dc = document.getElementById('s-qa-disc-' + co.code);
       if (!en && !md) return;
-      companies[co.code] = { enabled: !!(en && en.checked), backupMode: (md && md.value === 'both') ? 'both' : 'out' };
+      companies[co.code] = Object.assign({}, companies[co.code] || {}, { enabled: !!(en && en.checked), backupMode: (md && md.value === 'both') ? 'both' : 'out', discount: !!(dc && dc.checked) });   // r641
     });
     var next = { companies: companies, people: prev.people || {} };
     s.quoteApproval = next;   // the old top-level enabled / backupMode are dropped — companies is the one place now
@@ -464,7 +472,7 @@
   var api = { qaTotal:qaTotal, qaFmt:_fmt, qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaWentOutUnchanged:qaWentOutUnchanged, qaPrepare:qaPrepare, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
               qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
               qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
-              qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal };
+              qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal, qaDiscountRuleOn:qaDiscountRuleOn, qaDiscountRequired:qaDiscountRequired };
   if (typeof window !== 'undefined') Object.keys(api).forEach(function(k){ window[k] = api[k]; });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
