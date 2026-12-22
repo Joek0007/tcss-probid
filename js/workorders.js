@@ -2984,7 +2984,7 @@ function printWorkOrder(woId) {
     var html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'+
       '<title>'+esc(_woPdfName(wo))+'</title>'+
       '<style>'+_woDocCss('')+
-        '.no-print-bar{position:fixed;top:14px;right:14px;display:flex;gap:8px;z-index:1000}'+
+        '.no-print-bar{display:flex;justify-content:flex-end;gap:8px;margin:-8px 0 14px}'+   /* r624: its own row — it covered the WO number */
         '.no-print-bar button{background:#1565c0;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer}'+
         '.no-print-bar button.pdf{background:#2e7d32}'+
         '@media print{.no-print-bar{display:none;}}'+
@@ -3016,7 +3016,7 @@ async function woSavePdf(woId){
       Promise.all(Array.prototype.map.call(el.querySelectorAll('img'), function(im){ return im.decode ? im.decode().catch(function(){}) : null; })),
       new Promise(function(r){ setTimeout(r, 4000); })
     ]);
-    var pdf = await _pdfFromDiv(el, { blocks:'tr,.section,.sig-section,[data-pb-keep]', repeatHeads:true, format:'letter', mt:34, mb:44, browserDraw:true,
+    var pdf = await _pdfFromDiv(el, { blocks:'tr,.section,.sig-section,[data-pb-keep]', repeatHeads:true, format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
       footer: String((wo.woNumber||'')+(wo.customerName?' \u00b7 '+wo.customerName:'')) });
     pdf.save(_woPdfName(wo)+'.pdf');
     return pdf;

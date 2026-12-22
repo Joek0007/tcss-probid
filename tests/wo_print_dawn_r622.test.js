@@ -43,4 +43,6 @@ ok('editor has a Save PDF button beside Print', /onclick="woSavePdf\(_woCurrentI
 ok('label says PO # / Reference #', />PO # \/ Reference #<\/label>/.test(H));
 ok('picking a customer sets the tax box by the one tax rule', /tx\.value = resolveTaxRate\(\{ customer: cust/.test(W));
 ok('list: customer column wider and wraps to 2 lines with full name on hover', /'88px 230px 1fr/.test(W) && /class="wo-cust-name" title=/.test(W) && /-webkit-line-clamp:2/.test(W));
+ok('r624: the WO PDF is drawn without browserDraw (blank pages measured live)', !/mb:44, browserDraw:true/.test(W) && /r624: NOT browserDraw/.test(W));
+ok('r624: print buttons sit on their own row, not over the WO number', /\.no-print-bar\{display:flex;justify-content:flex-end/.test(W) && !/no-print-bar\{position:fixed/.test(W));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
