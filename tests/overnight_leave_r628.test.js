@@ -22,5 +22,7 @@ if (fs.existsSync(sqlPath)) {
   ok('server: a per diem trip covering the night or a hotel/lodging expense on the WO that day = no alert', /pd\.start_date <= v_night and pd\.end_date > v_night/.test(S) && /\(hotel\|lodg\|motel\|per \?diem\|overnight\)/.test(S));
   ok('server: night = the company time zone day of the punch', /settings_json->'payroll'->>'timeZone'/.test(S));
 } else console.log('  (SQL file not in this copy — database checks skipped)');
+ok('r629: heading to the hotel says so on the top line', /_clockState\.outOfTown\?'🚗 Heading to the hotel':'🚗 Returning to Base'/.test(F));
+ok('r629: "Drive to this job" only after a job is tapped (the hidden picker\'s "office" is not a pick)', /if \(_hpick==='office'\) _hpick='';/.test(F));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

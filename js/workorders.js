@@ -1350,7 +1350,6 @@ function openNewWorkOrder() {
   document.getElementById('wo-btn-invoice').style.display='none';
   var printBtn=document.getElementById('wo-btn-print'); if(printBtn) printBtn.style.display='none';
   var printBtnTop=document.getElementById('wo-btn-print-top'); if(printBtnTop) printBtnTop.style.display='none';
-  var pdfBtn=document.getElementById('wo-btn-pdf'); if(pdfBtn) pdfBtn.style.display='none';   // r622
 
   // Populate status dropdown
   _populateWOStatusSelect();
@@ -1591,7 +1590,6 @@ function openWorkOrder(id) {
   document.getElementById('wo-modal-num').textContent=wo.woNumber||'';
   var _pb=document.getElementById('wo-btn-print'); if(_pb) _pb.style.display='';
   var _pbt=document.getElementById('wo-btn-print-top'); if(_pbt) _pbt.style.display='';
-  var _ppdf=document.getElementById('wo-btn-pdf'); if(_ppdf) _ppdf.style.display='';   // r622
   var urgBadge=document.getElementById('wo-urgent-badge');
   if(urgBadge) urgBadge.style.display=wo.priority==='Urgent'?'inline-block':'none';
 
@@ -2017,7 +2015,6 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   // Show print button as soon as WO is saved — even on first save
   var pb = document.getElementById('wo-btn-print'); if (pb) pb.style.display='';
   var pbt2 = document.getElementById('wo-btn-print-top'); if (pbt2) pbt2.style.display='';
-  var ppdf2 = document.getElementById('wo-btn-pdf'); if (ppdf2) ppdf2.style.display='';   // r622
   // Refresh assigned techs section now that WO is saved
   setTimeout(function(){ renderAssignedTechs(id); }, 100);
   // Saved successfully — clear the unsaved-changes flag
@@ -2955,16 +2952,16 @@ function _woDocHTML(woId, pdRows){
     '</div>':'') +
 
     // Signature lines — customer, technician, and whoever authorizes for the letterhead's company
-    '<div class="sig-section">'+
+    // r629 (Joe): signatures + footer sit at the BOTTOM of the last page (.wo-bottom is pinned there in the PDF and the print)
+    '<div class="wo-bottom"><div class="sig-section">'+
       '<div class="sig-line"><span>Customer signature</span><span>Date</span></div>'+
       '<div class="sig-line"><span>Technician signature</span><span>Date</span></div>'+
       '<div class="sig-line"><span>Authorized by'+(_wobShort?' ('+esc(_wobShort)+')':'')+'</span><span>Date</span></div>'+
     '</div>'+
-
-    '</div>'+
-
-    // Footer — only what the letterhead has (r622)
-    (footBits.length ? '<div class="footer">'+footBits.map(esc).join(' &nbsp;|&nbsp; ')+'</div>' : '');
+    // Footer — only what the letterhead has (r622); r629: under the signatures, inside the bottom block
+    (footBits.length ? '<div class="footer">'+footBits.map(esc).join(' &nbsp;|&nbsp; ')+'</div>' : '')+
+    '</div>'+   // .wo-bottom
+    '</div>';   // .close-block
 }
 // r625: the WO's own Bill To counts as "someone else" only when its address really differs from the customer's
 // (WO-904545 had its own Bill To saved that equals the customer's PO Box 997 — the note was wrong there).
@@ -2995,10 +2992,17 @@ function printWorkOrder(woId) {
         '.no-print-bar button{background:#1565c0;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer}'+
         '.no-print-bar button.pdf{background:#2e7d32}'+
         '@media print{.no-print-bar{display:none;}}'+
+        /* r629: laid out at the printed width (letter, 14 mm margins = 710 px) so the signatures can be placed at the bottom of the last page */
+        '.wo-print-page{width:710px;margin:0 auto}'+
       '</style></head><body>'+
       // r622: a real PDF file (Dawn: "can't save as PDF" — the print dialog is the browser's, and may offer no PDF choice)
       '<div class="no-print-bar"><button class="pdf" onclick="try{window.opener&&window.opener.woSavePdf(\''+String(woId).replace(/[^A-Za-z0-9_-]/g,'')+'\')}catch(e){this.textContent=\'Use Save PDF in the ProBid work order\'}">⬇ Save PDF</button><button onclick="window.print()">🖨 Print</button></div>'+
-      _woDocHTML(woId, pdRows)+
+      '<div class="wo-print-page">'+_woDocHTML(woId, pdRows)+'</div>'+
+      // r629: signatures + footer at the bottom of the last printed page (page = 11in − 2×14mm = 950 px of content)
+      '<script>(function(){function pin(){try{var pg=document.querySelector(".wo-print-page"),b=document.querySelector(".wo-bottom");if(!pg||!b)return;'+
+      'var old=document.getElementById("wo-pin-sp");if(old)old.remove();var top=pg.getBoundingClientRect().top,bot=pg.getBoundingClientRect().bottom-top,H=950;'+
+      'var end=Math.ceil((bot+0.5)/H)*H,sp=Math.floor(end-bot-24);if(sp<4)return;var d=document.createElement("div");d.id="wo-pin-sp";d.style.height=sp+"px";b.parentNode.insertBefore(d,b);}catch(e){}}'+
+      'if(document.readyState==="complete")pin();else window.addEventListener("load",pin);var im=document.images;for(var i=0;i<im.length;i++)im[i].addEventListener("load",pin);})();<\/script>'+
       '</body></html>';
     if (win) { try { win.document.open(); win.document.write(html); win.document.close(); win.focus(); } catch(e){} }
   })();
@@ -3027,7 +3031,7 @@ async function woSavePdf(woId){
     // title row is a head (moves with its first row, so it isn't left behind AND repeated).
     // r625: keep rows, boxes and signature lines whole and move a heading with what follows — NOT whole sections (a section
     // that didn't fit moved entirely to page 2 and left a big gap on page 1 — Joe's WO-904545 PDF).
-    var pdf = await _pdfFromDiv(el, { blocks:'tr,h2,.box,.totals,.sig-section,.strip,[data-pb-keep]', heads:'h2,thead tr', skipInside:'', repeatHeads:true, format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
+    var pdf = await _pdfFromDiv(el, { blocks:'tr,h2,.box,.totals,.sig-section,.strip,[data-pb-keep]', heads:'h2,thead tr', skipInside:'', repeatHeads:true, pinBottom:'.wo-bottom', format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
       footer: String((wo.woNumber||'')+(wo.customerName?' \u00b7 '+wo.customerName:'')) });
     pdf.save(_woPdfName(wo)+'.pdf');
     return pdf;

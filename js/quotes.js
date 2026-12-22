@@ -2088,6 +2088,19 @@ function _pdfFoShift(canvas, scale){
     return c;
   } catch(_s){ return canvas; }
 }
+// r629: put a block at the bottom of the last page (spacer before it). pageDom = page height in the element's own units.
+function _pdfPinBottom(el, pageDom, sel){
+  var pin = el.querySelector(sel); if (!pin || !(pageDom > 50)) return 0;
+  var top = el.getBoundingClientRect().top, bottom = 0;
+  Array.prototype.forEach.call(el.children, function(c){ var r = c.getBoundingClientRect(); if (r.height > 0) bottom = Math.max(bottom, r.bottom - top); });
+  if (!(bottom > 0)) return 0;
+  var pageEnd = Math.ceil((bottom + 0.5) / pageDom) * pageDom;
+  var spare = Math.floor(pageEnd - (pageEnd * 0.015 + 3) - bottom - 2);   // same margin as the pager's push test (r589)
+  if (spare < 4) return 0;
+  var sp = document.createElement('div'); sp.setAttribute('data-pb-spacer','1'); sp.style.cssText = 'height:'+spare+'px;margin:0;padding:0;border:0';
+  pin.parentNode.insertBefore(sp, pin);
+  return spare;
+}
 async function _pdfFromDiv(el, opts){
   opts = opts || {};
   var jspdf = window.jspdf || window.jsPDF;
@@ -2106,6 +2119,9 @@ async function _pdfFromDiv(el, opts){
     // r557: column titles repeated on each new page (opt-in: invoices). Each copy can push rows down → page again.
     if (opts.repeatHeads) _pdfRepeatHeads(el, pageDom, opts);   // r559: re-pages from clean each round
   } catch(_pe){ console.warn('[pdf] paging skipped', _pe); }
+  // r629 (Joe, WO-904545): opts.pinBottom = a block (signature lines) that sits at the BOTTOM of the last page, not bunched
+  // under the totals. Measured from the last content's bottom (not the element's padding), with the r589 drift margin.
+  try { if (opts.pinBottom) _pdfPinBottom(el, pageDom, opts.pinBottom); } catch(_pb){ console.warn('[pdf] pin skipped', _pb); }
   var rh = el.getBoundingClientRect().height;
   // r518: html2canvas copies the WHOLE page before drawing (live 12/17: ~16,000 app elements, 8.2 s vs 0.5 s) - skip the
   // app's own top-level blocks; only the PDF element (and the page's styles) are needed.
@@ -2131,6 +2147,14 @@ async function _pdfFromDiv(el, opts){
   if (!canvas) canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', width:_cw, height:_ch, onclone:_unzoom, ignoreElements:_skipApp });
   var slice = Math.floor(pageDom * (rh > 0 ? canvas.height / rh : canvas.width / rw));
   var pages = Math.max(1, Math.ceil((canvas.height - 2) / slice)), foot = String(opts.footer || '');
+  // r629 (Joe's WO-904545 PDF had a blank page 2): the document's own bottom padding can run a few pixels past the page line
+  // and make a page of nothing. A last page with no ink is dropped (the page count in every footer follows).
+  while (pages > 1) {
+    var _ly = (pages - 1) * slice, _lh = canvas.height - _ly;
+    var _lc = document.createElement('canvas'); _lc.width = canvas.width; _lc.height = Math.max(1, _lh);
+    _lc.getContext('2d').drawImage(canvas, 0, _ly, canvas.width, _lh, 0, 0, canvas.width, _lh);
+    if (typeof _pdfCanvasHasInk === 'function' && !_pdfCanvasHasInk(_lc)) pages--; else break;
+  }
   for (var pi = 0; pi < pages; pi++) {
     if (pi > 0) pdf.addPage();
     var h = Math.min(slice, canvas.height - pi * slice);

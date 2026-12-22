@@ -39,7 +39,7 @@ const css = new Function(doc + '; return _woDocCss("");')();
 ok('r626 sizes: body 13, tables 12.5, labels 11 bold and dark (Joe: labels first, values regular)', /body\{padding:24px;font-size:13px/.test(css) && /table\{width:100%;border-collapse:collapse;font-size:12\.5px/.test(css) && /\.lbl\{font-size:11px;font-weight:700;[^}]*color:#17212b/.test(css) && /\.val\{font-size:13px;color:#3a4856/.test(css));
 ok('print window offers Save PDF and Print', /⬇ Save PDF<\/button><button onclick="window\.print\(\)">🖨 Print/.test(W));
 ok('Save PDF makes a real file from the same document', /async function woSavePdf\(woId\)/.test(W) && /_woDocHTML\(woId, pdRows\)\+'<\/div>'/.test(W) && /pdf\.save\(_woPdfName\(wo\)\+'\.pdf'\)/.test(W));
-ok('editor has a Save PDF button beside Print', /onclick="woSavePdf\(_woCurrentId\)" id="wo-btn-pdf"/.test(H));
+ok('r629: the bottom has Print + Save like the top (no separate Save PDF; Print opens the work order with Save PDF inside)', !/id="wo-btn-pdf"/.test(H) && /onclick="saveWorkOrder\(\)">💾 Save<\/button>/.test(H) && !/Save Work Order<\/button>/.test(H));
 ok('label says PO # / Reference #', />PO # \/ Reference #<\/label>/.test(H));
 ok('picking a customer sets the tax box by the one tax rule', /tx\.value = resolveTaxRate\(\{ customer: cust/.test(W));
 ok('list: customer column wider and wraps to 2 lines with full name on hover', /'88px 230px 1fr/.test(W) && /class="wo-cust-name" title=/.test(W) && /-webkit-line-clamp:2/.test(W));
@@ -67,4 +67,8 @@ ok('r626: onsite contact = the WO\'s picked contact, name · phone', /var _conta
 ok('r627: Tax rate on its own bold line in Bill To, level with Onsite contact (pushed to the box bottom)', /Tax rate:<\/b> 7%/.test(h2) && /\.box-sep\{border-top:1px solid #e3e8ee;margin-top:auto/.test(css) && /\.box\{[^}]*display:flex;flex-direction:column/.test(css));
 ok('r627: totals and signatures are one kept block (signatures never alone on a page)', /<div class="close-block" data-pb-keep><div class="totals">[\s\S]*<div class="sig-section">/.test(h) && /\.close-block\{break-inside:avoid/.test(css));
 ok('r627: tighter top and the strip spread across the page', /\.header\{[^}]*padding:0 0 10px/.test(css) && /\.strip\{display:flex;flex-wrap:wrap;justify-content:space-between/.test(css));
+// r629 — Joe's review of r627/r628 prints (Q = quotes.js, declared above)
+ok('r629: signatures + footer are one bottom block pinned to the bottom of the last page (PDF)', /<div class="wo-bottom"><div class="sig-section">/.test(h) && /pinBottom:'\.wo-bottom'/.test(W) && /function _pdfPinBottom\(el, pageDom, sel\)/.test(Q) && /if \(opts\.pinBottom\) _pdfPinBottom\(el, pageDom, opts\.pinBottom\)/.test(Q));
+ok('r629: the print page is laid out at the printed width and pins the signatures too', /\.wo-print-page\{width:710px/.test(W) && /<div class="wo-print-page">'\+_woDocHTML\(woId, pdRows\)/.test(W) && /getElementById\("wo-pin-sp"\)/.test(W));
+ok('r629: a last PDF page with no ink is dropped (no blank page 2)', /while \(pages > 1\) \{/.test(Q) && /!_pdfCanvasHasInk\(_lc\)\) pages--;/.test(Q));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

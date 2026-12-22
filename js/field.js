@@ -1642,7 +1642,7 @@ function updateClockUI(){
     onsite:      {cls:'in',   text:'🔧 On Site — '+_clockShortJob(_clockState.jobName,48)},
     break:       {cls:'break',text:'⏸ On Break'},
     lunch:       {cls:'lunch',text:'🍽 At Lunch'},
-    returning:   {cls:'in',   text:(_clockState.returnTo==='office'?'🚗 Returning to the Office':'🚗 Returning to Base')}
+    returning:   {cls:'in',   text:(_clockState.returnTo==='office'?'🚗 Returning to the Office':(_clockState.outOfTown?'🚗 Heading to the hotel':'🚗 Returning to Base'))}   // r629
   };
   var s=statusMap[_clockState.status]||statusMap.out;
   if(dot)dot.className='clock-status-dot '+s.cls;
@@ -1696,6 +1696,7 @@ function updateClockUI(){
     // #2 — the destination choice at the start of the day: stay and work at the office, or travel to
     // a work order (pick it in the selector above). No one has to fake a trip to work at the office.
     var _hjobs=_getMyAssignedJobs(), _hsel=document.getElementById('clock-job-select'), _hpick=(_hsel&&_hsel.value)||'';
+    if (_hpick==='office') _hpick='';   // r629: the hidden picker holds 'office' after Start Day — that is not a picked job (the button read "Drive to this job")
     btnGrid.innerHTML=
       (_hjobs.length
         ? '<div style="grid-column:1/-1"><div style="font-size:11px;font-weight:800;color:#546e7a;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Your jobs</div>'+
