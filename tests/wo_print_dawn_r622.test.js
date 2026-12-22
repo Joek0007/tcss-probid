@@ -20,8 +20,8 @@ function run(perms, cust){
     woLabor: [], woParts: [], woExpenses: [], woChecklist: [], team: []
   };
   const brand = { cname:'Total Communications Systems & Solutions, Inc.', cabbr:'TCSS', cphone:'336-629-7474', cemail:'info@x.com', cweb:'', caddr:'3203 Hwy' };
-  return new Function('DB', '_brandFor', 'hasPermission', 'calDate', 'mailCfg', '_getWOStatusDef', 'siteById',
-    core + te + doc + '; return _woDocHTML("wo-1", []);')(DB, () => brand, k => !!perms[k], d => new Date(d + 'T12:00:00'), () => ({ info:'' }), () => ({ color:'#1565c0' }), () => null);
+  return new Function('DB', '_brandFor', '_woHasBillTo', 'hasPermission', 'calDate', 'mailCfg', '_getWOStatusDef', 'siteById',
+    core + te + doc + '; return _woDocHTML("wo-1", []);')(DB, () => brand, w => !!(w && w.billTo && (w.billTo.street||w.billTo.city||w.billTo.zip)), k => !!perms[k], d => new Date(d + 'T12:00:00'), () => ({ info:'' }), () => ({ color:'#1565c0' }), () => null);
 }
 const h = run({ 'wo.view_financial': true }, { taxExempt: true, billTo: { street:'PO Box 997', city:'Rock Hill', state:'SC', zip:'29731', name:'TotalBC' } });
 ok('Billing block prints the Bill To', /<h2>Billing<\/h2>/.test(h) && /PO Box 997/.test(h) && /Rock Hill, SC 29731/.test(h));
@@ -45,4 +45,12 @@ ok('picking a customer sets the tax box by the one tax rule', /tx\.value = resol
 ok('list: customer column wider and wraps to 2 lines with full name on hover', /'88px 230px 1fr/.test(W) && /class="wo-cust-name" title=/.test(W) && /-webkit-line-clamp:2/.test(W));
 ok('r624: the WO PDF is drawn without browserDraw (blank pages measured live)', !/mb:44, browserDraw:true/.test(W) && /r624: NOT browserDraw/.test(W));
 ok('r624: print buttons sit on their own row, not over the WO number', /\.no-print-bar\{display:flex;justify-content:flex-end/.test(W) && !/no-print-bar\{position:fixed/.test(W));
+// r625 — Joe's review of prod WO-904545's PDF
+const hSame = run({ 'wo.view_financial': true }, { taxExempt: true, billTo: { street:'PO Box 997', city:'Rock Hill', state:'SC', zip:'29731', name:'TotalBC' } });
+ok('r625: no "billed to someone else" when the WO Bill To equals the customer\'s', !/billed to someone else/.test(hSame));
+const hDiff = run({ 'wo.view_financial': true }, { taxExempt: true, billTo: { street:'1 Other Rd', city:'Asheboro', state:'NC', zip:'27203' } });
+ok('r625: the note shows when the address really differs', /billed to someone else/.test(hDiff));
+ok('r625: no status badge on the printout', !/class="wo-status"/.test(hSame));
+ok('r625: Bill To box plain white with a gray border', /\.bill-box\{background:#fff;border:1px solid #cfd8dc/.test(W) && !/#f3effa/.test(W));
+ok('r625: PDF keeps rows/boxes whole and moves a heading with what follows — not whole sections', /blocks:'tr,\.bill-box,\.desc-box,\.sig-section,\.field-val,\[data-pb-keep\]', heads:'h2'/.test(W) && !/blocks:'tr,\.section,/.test(W));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

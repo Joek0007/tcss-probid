@@ -2752,7 +2752,8 @@ function _woDocCss(scope){
     S+'.desc-box li{margin:1px 0}'+
     S+'.desc-box strong{font-weight:700}'+
     S+'.desc-box em{font-style:italic}'+
-    S+'.bill-box{background:#f3effa;border:1px solid #e1d5f0;border-radius:6px;padding:10px 12px}';
+    S+'.bill-box{background:#fff;border:1px solid #cfd8dc;border-radius:6px;padding:10px 12px}'+   /* r625: plain box (was lavender) */
+    S+'h2{break-after:avoid;page-break-after:avoid}'+S+'tr,'+S+'.bill-box,'+S+'.sig-section{break-inside:avoid;page-break-inside:avoid}';   /* r625: print breaks like the PDF */
 }
 function _woDocHTML(woId, pdRows){
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
@@ -2827,7 +2828,7 @@ function _woDocHTML(woId, pdRows){
       '<h2>Billing</h2>'+
       '<div class="grid-3">'+
         '<div class="bill-box"><div class="field-label">Bill To</div><div class="field-val">'+(btLines.length?btLines.map(esc).join('<br>'):'—')+'</div>'+
-          (bt && bt.fromWO ? '<div style="font-size:11px;color:#6a1b9a;margin-top:3px">This job is billed to someone else</div>' : '')+'</div>'+
+          (_woBillDiffers(wo, _cust) ? '<div style="font-size:11px;color:#546e7a;margin-top:3px">This job is billed to someone else</div>' : '')+'</div>'+
         '<div><div class="field-label">PO # / Reference #</div><div class="field-val" style="font-weight:700">'+esc(wo.refNum||'—')+'</div></div>'+
         '<div><div class="field-label">Tax</div><div class="field-val">'+esc(taxTxt)+'</div></div>'+
       '</div>'+
@@ -2858,7 +2859,7 @@ function _woDocHTML(woId, pdRows){
       '</div>'+
       '<div class="wo-badge">'+
         '<div class="wo-num">'+esc(wo.woNumber||'WO')+'</div>'+
-        '<div><span class="wo-status" style="background:'+esc(st.color||'#546e7a')+'">'+esc(wo.status||'')+'</span></div>'+
+        // r625 (Joe 12/21): no status on paper — it means nothing to whoever reads the printout
         (wo.priority&&wo.priority!=='Normal'?'<div style="margin-top:4px;font-size:13px;font-weight:700;color:#c62828">'+esc(wo.priority)+'</div>':'')+
       '</div>'+
     '</div>'+
@@ -2967,6 +2968,14 @@ function _woDocHTML(woId, pdRows){
     // Footer — only what the letterhead has (r622)
     (footBits.length ? '<div class="footer">'+footBits.map(esc).join(' &nbsp;|&nbsp; ')+'</div>' : '');
 }
+// r625: the WO's own Bill To counts as "someone else" only when its address really differs from the customer's
+// (WO-904545 had its own Bill To saved that equals the customer's PO Box 997 — the note was wrong there).
+function _woBillDiffers(wo, cust){
+  if (typeof _woHasBillTo !== 'function' || !_woHasBillTo(wo)) return false;
+  var n = function(x){ return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''); };
+  var a = wo.billTo, b = (typeof _custBillTo === 'function') ? _custBillTo(cust) : {};
+  return n(a.street) !== n(b.addr) || n(a.city) !== n(b.city) || n(a.state) !== n(b.state) || n(a.zip) !== n(b.zip);
+}
 function _woPdfName(wo){
   return String((wo.woNumber||'Work Order')+(wo.customerName?' - '+wo.customerName:'')).replace(/[\\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
 }
@@ -3016,7 +3025,9 @@ async function woSavePdf(woId){
       Promise.all(Array.prototype.map.call(el.querySelectorAll('img'), function(im){ return im.decode ? im.decode().catch(function(){}) : null; })),
       new Promise(function(r){ setTimeout(r, 4000); })
     ]);
-    var pdf = await _pdfFromDiv(el, { blocks:'tr,.section,.sig-section,[data-pb-keep]', repeatHeads:true, format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
+    // r625: keep rows, boxes and signature lines whole and move a heading with what follows — NOT whole sections (a section
+    // that didn't fit moved entirely to page 2 and left a big gap on page 1 — Joe's WO-904545 PDF).
+    var pdf = await _pdfFromDiv(el, { blocks:'tr,.bill-box,.desc-box,.sig-section,.field-val,[data-pb-keep]', heads:'h2', skipInside:'', repeatHeads:true, format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
       footer: String((wo.woNumber||'')+(wo.customerName?' \u00b7 '+wo.customerName:'')) });
     pdf.save(_woPdfName(wo)+'.pdf');
     return pdf;
