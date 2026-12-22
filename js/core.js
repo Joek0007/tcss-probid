@@ -3830,7 +3830,12 @@ function applyNoMarginRowVisibility() {
   var row = document.getElementById('qq-nomargin-row');
   if (!row) return;
   var allowed = (typeof hasPermission !== 'function') || hasPermission('quote.bypass');
-  row.style.display = allowed ? 'flex' : 'none';
+  // r636: a quote already priced at cost shows the switch to everyone (greyed for people who can't change it), so the
+  // greyed margin box always has its reason on screen; the stamp says who set it.
+  var cb = document.getElementById('qq-nomargin');
+  var on = !!(cb && cb.checked);
+  row.style.display = (allowed || on) ? 'flex' : 'none';
+  if (cb) { cb.disabled = !allowed; cb.title = allowed ? '' : 'Priced at cost — ask a manager to change this'; }
 }
 
 // Current pricing mode for the active quote.

@@ -504,7 +504,9 @@ async function clearQQ(skipConfirm) {
   setPricingMode('margin', { silent: true });
   // No Margin (price at cost): new quotes inherit the company default; the control
   // is shown only to users with the quote.bypass permission.
-  var nmCb = document.getElementById('qq-nomargin'); if (nmCb) nmCb.checked = !!(DB.settings && DB.settings.defaultNoMargin);
+  // r636 (Eric 12/21: "how does one set the margin?"): the company default only applies to people who may use No Margin
+  // (quote.bypass) — the switch is hidden from everyone else, so ticking it for them locked their margin box with no way out.
+  var nmCb = document.getElementById('qq-nomargin'); if (nmCb) nmCb.checked = !!(DB.settings && DB.settings.defaultNoMargin) && ((typeof hasPermission !== 'function') || hasPermission('quote.bypass'));
   if (typeof applyNoMarginRowVisibility==='function') applyNoMarginRowVisibility();
   if (typeof applyNoMarginVisual==='function') applyNoMarginVisual();
   renderLI();

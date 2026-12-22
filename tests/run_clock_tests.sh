@@ -293,3 +293,4 @@ node tests/view_as_no_fake_save_r621.test.js || exit 1
 node tests/wo_print_dawn_r622.test.js || exit 1
 node tests/wo_multi_status_r623.test.js || exit 1
 node tests/overnight_leave_r628.test.js || exit 1
+node tests/no_margin_permission_r636.test.js || exit 1
