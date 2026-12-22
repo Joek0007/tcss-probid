@@ -69,6 +69,16 @@ ok('r627: totals and signatures are one kept block (signatures never alone on a 
 ok('r627: tighter top and the strip spread across the page', /\.header\{[^}]*padding:0 0 10px/.test(css) && /\.strip\{display:flex;flex-wrap:wrap;justify-content:space-between/.test(css));
 // r629 — Joe's review of r627/r628 prints (Q = quotes.js, declared above)
 ok('r629: signatures + footer are one bottom block pinned to the bottom of the last page (PDF)', /<div class="wo-bottom"><div class="sig-section">/.test(h) && /pinBottom:'\.wo-bottom'/.test(W) && /function _pdfPinBottom\(el, pageDom, sel\)/.test(Q) && /if \(opts\.pinBottom\) _pdfPinBottom\(el, pageDom, opts\.pinBottom\)/.test(Q));
-ok('r629: the print page is laid out at the printed width and pins the signatures too', /\.wo-print-page\{width:710px/.test(W) && /<div class="wo-print-page">'\+_woDocHTML\(woId, pdRows\)/.test(W) && /getElementById\("wo-pin-sp"\)/.test(W));
+ok('r629: the print page is laid out at the printed width and pins the signatures too', /\.wo-print-page\{width:710px/.test(W) && /<div class="wo-print-page">'\+_woDocHTML\(woId, pdRows\)/.test(W) && /_pdfPinBottom\(pg,H,"\.wo-bottom"\)/.test(W));   // r630: pinned by the shared pager, not wo-pin-sp
 ok('r629: a last PDF page with no ink is dropped (no blank page 2)', /while \(pages > 1\) \{/.test(Q) && /!_pdfCanvasHasInk\(_lc\)\) pages--;/.test(Q));
+
+// r630 — print window uses the shared page breaker (real browser print of a 30-line order went to 3 pages with r629)
+{
+  const W630 = R('js/workorders.js');
+  const pw = W630.slice(W630.indexOf('function printWorkOrder'), W630.indexOf('async function woSavePdf'));
+  ok('r630: print page carries the shared pager functions', /_pdfPaginate\.toString\(\)\+_pdfRepeatHeads\.toString\(\)\+_pdfPinBottom\.toString\(\)/.test(pw));
+  ok('r630: print page pages at 950 px and pins .wo-bottom', /H=950/.test(pw) && /_pdfPinBottom\(pg,H,"\.wo-bottom"\)/.test(pw));
+  ok('r630: browser title/total repeat off in print', /@media print\{\.wo-print-page thead,\.wo-print-page tfoot\{display:table-row-group\}\}/.test(pw));
+  ok('r630: no old spacer math left', !/wo-pin-sp/.test(pw));
+}
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

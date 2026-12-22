@@ -2994,14 +2994,22 @@ function printWorkOrder(woId) {
         '@media print{.no-print-bar{display:none;}}'+
         /* r629: laid out at the printed width (letter, 14 mm margins = 710 px) so the signatures can be placed at the bottom of the last page */
         '.wo-print-page{width:710px;margin:0 auto}'+
+        '@media print{.wo-print-page thead,.wo-print-page tfoot{display:table-row-group}}'+
       '</style></head><body>'+
       // r622: a real PDF file (Dawn: "can't save as PDF" — the print dialog is the browser's, and may offer no PDF choice)
       '<div class="no-print-bar"><button class="pdf" onclick="try{window.opener&&window.opener.woSavePdf(\''+String(woId).replace(/[^A-Za-z0-9_-]/g,'')+'\')}catch(e){this.textContent=\'Use Save PDF in the ProBid work order\'}">⬇ Save PDF</button><button onclick="window.print()">🖨 Print</button></div>'+
       '<div class="wo-print-page">'+_woDocHTML(woId, pdRows)+'</div>'+
-      // r629: signatures + footer at the bottom of the last printed page (page = 11in − 2×14mm = 950 px of content)
-      '<script>(function(){function pin(){try{var pg=document.querySelector(".wo-print-page"),b=document.querySelector(".wo-bottom");if(!pg||!b)return;'+
-      'var old=document.getElementById("wo-pin-sp");if(old)old.remove();var top=pg.getBoundingClientRect().top,bot=pg.getBoundingClientRect().bottom-top,H=950;'+
-      'var end=Math.ceil((bot+0.5)/H)*H,sp=Math.floor(end-bot-24);if(sp<4)return;var d=document.createElement("div");d.id="wo-pin-sp";d.style.height=sp+"px";b.parentNode.insertBefore(d,b);}catch(e){}}'+
+      // r629 (measured with a real browser print of a 30-line order): the browser breaks pages its own way, so a spacer worked out
+      // from the unbroken height pushed totals + signatures to a 3rd page with a gap between them. The print page now runs the
+      // SAME page breaker as the PDF (copied in from quotes.js — one source) at the printed page size (letter − 14 mm margins =
+      // 710 × 950 px), then pins the signatures to the bottom of the last page. The browser's own title/total repeat is off in
+      // print (the breaker repeats the titles itself).
+      '<script>var _PB_BLOCKS="",_PB_HEADS="",_PB_SECTION_MAX=0.4;'+
+      (typeof _pdfPaginate==='function' ? _pdfPaginate.toString()+_pdfRepeatHeads.toString()+_pdfPinBottom.toString() : '')+
+      '(function(){var H=950,O={blocks:"tr,h2,.box,.totals,.sig-section,.strip,[data-pb-keep]",heads:"h2,thead tr",skipInside:"",repeatHeads:true};'+
+      'function pin(){try{var pg=document.querySelector(".wo-print-page");if(!pg||typeof _pdfPaginate!=="function")return;'+
+      'Array.prototype.slice.call(pg.querySelectorAll("[data-pb-spacer]")).forEach(function(n){n.parentNode&&n.parentNode.removeChild(n);});'+
+      '_pdfPaginate(pg,H,O);_pdfRepeatHeads(pg,H,O);_pdfPinBottom(pg,H,".wo-bottom");}catch(e){}}'+
       'if(document.readyState==="complete")pin();else window.addEventListener("load",pin);var im=document.images;for(var i=0;i<im.length;i++)im[i].addEventListener("load",pin);})();<\/script>'+
       '</body></html>';
     if (win) { try { win.document.open(); win.document.write(html); win.document.close(); win.focus(); } catch(e){} }
