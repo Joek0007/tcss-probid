@@ -81,4 +81,6 @@ ok('r629: a last PDF page with no ink is dropped (no blank page 2)', /while \(pa
   ok('r630: browser title/total repeat off in print', /@media print\{\.wo-print-page thead,\.wo-print-page tfoot\{display:table-row-group\}\}/.test(pw));
   ok('r630: no old spacer math left', !/wo-pin-sp/.test(pw));
 }
+// r631 — Joe: a fixed gap between the total and the signature lines (print + PDF share _woDocCss)
+ok('r631: fixed 48px gap above the signature lines', /\.sig-section\{margin-top:48px;/.test(R('js/workorders.js')));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
