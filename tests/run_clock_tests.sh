@@ -289,3 +289,4 @@ node tests/leads_board_look_r614.test.js || exit 1
 node tests/invoice_overdue_rule_r618.test.js || exit 1
 node tests/view_as_access_r619.test.js || exit 1
 node tests/pay_money_split_r620.test.js || exit 1
+node tests/view_as_no_fake_save_r621.test.js || exit 1

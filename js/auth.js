@@ -3152,7 +3152,7 @@ var _pushInProgress = false;
 // absences still save (rules 186 + r513). Same message as the clock-request decisions (_crStaleBuildStop).
 function _staleSaveStop(){
   if (!_writesBlocked()) return false;
-  if (window.__PB_VIEW_AS) { try { showToast('View As is read-only — nothing is saved in this tab.', 'info', 5000); } catch(e){} return true; }   // r620
+  if (window.__PB_VIEW_AS) { try { showToast('View As is read-only — nothing is saved in this tab.', 'info', 5000); } catch(e){} return true; }   // r620 (stopped before any change — no reload needed)
   try { showToast('ProBid was updated — tap the blue bar to refresh, then save again. Nothing was saved.', 'error', 7000); } catch(e){}
   return true;
 }
@@ -3165,7 +3165,16 @@ function _viewAsWriteNote(){
   try { if (!window.__PB_VIEW_AS) return false;
     if (!window.__vaWarnAt || Date.now() - window.__vaWarnAt > 15000) { window.__vaWarnAt = Date.now();
       setTimeout(function(){ try { showToast('View As is read-only — nothing is saved in this tab.', 'info', 5000); } catch(_t){} }, 300); }
+    _viewAsReloadSoon();
     return true; } catch(e){ return false; }
+}
+// r621: a screen may already have changed its own copy before its save was blocked (seen: Payroll showed "✓ Processed by
+// Test Office" while nothing was saved). A View As tab keeps nothing on the device, so reloading it shows exactly what is
+// saved — done once, 2.5 s after the first blocked write, with a note saying why.
+function _viewAsReloadSoon(){
+  try { if (!window.__PB_VIEW_AS || window.__vaReloading) return; window.__vaReloading = true;
+    setTimeout(function(){ try { showToast('Nothing was saved — reloading to show what is really saved.', 'info', 3000); } catch(_t){} }, 900);
+    setTimeout(function(){ try { location.reload(); } catch(_r){} }, 2600); } catch(e){}
 }
 
 // r36 VERSION-GATE CHOKEPOINT: the 13 push functions below each check _writesBlocked(), but the app

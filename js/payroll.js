@@ -832,6 +832,7 @@ function renderPayrollTab(){
   '<style>.py-issue{font-size:12px;padding:5px 8px;border-radius:6px;margin-top:4px}.py-block{background:#ffebee;color:#b71c1c}.py-info{background:#fff8e1;color:#795548}.py-ok{background:#e8f5e9;color:#2e7d32}</style>';
 }
 function markPayrollProcessed(techName, ppStart, ppEnd){
+  if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   // r621: old build / View As → nothing changed, say so
   if (typeof _canWorkPayroll==='function' && !_canWorkPayroll()){ showToast('You do not have permission to process payroll','error'); return; }
   if (typeof hasPermission==='function' && !hasPermission('payroll.process')){ showToast('You do not have permission to mark payroll processed','error'); return; }
   var p={startStr:ppStart,endStr:ppEnd,start:_pdParse(ppStart),end:_pdParse(ppEnd)};
@@ -859,6 +860,7 @@ function markPayrollProcessed(techName, ppStart, ppEnd){
 }
 // Keep one record of a duplicate group; every other paid record in the group is corrected to 0 h (audited).
 async function payrollKeepRecord(techName, keepId, groupKey){
+  if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   // r621: old build / View As → nothing changed, say so
   if (typeof hasPermission==='function' && !hasPermission('time.correct')){ showToast('You do not have permission to correct time','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
   var all=(DB.workDays||[]).filter(function(d){ return d.techName===techName; });
@@ -881,6 +883,7 @@ async function payrollKeepRecord(techName, keepId, groupKey){
   showToast('Duplicate resolved — '+others.length+' record'+(others.length>1?'s':'')+' set to 0 h','success');
 }
 async function payrollGrantHoliday(techName, date, name, mins){
+  if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   // r621: old build / View As → nothing changed, say so
   if (typeof hasPermission==='function' && !hasPermission('payroll.process')){ showToast('Only someone allowed to process payroll can grant holiday pay','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
   var reason=await _pyAskText('Grant holiday pay', 'Grant '+_pyHrs(mins)+' h holiday pay to '+techName+' for '+name+'?\nThe reason is recorded with your name.', 'Reason (required)');
@@ -900,6 +903,7 @@ async function payrollGrantHoliday(techName, date, name, mins){
   showToast('Holiday pay granted to '+techName,'success');
 }
 async function payrollLockAllFor(techName){
+  if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   // r621: old build / View As → nothing changed, say so
   if (typeof hasPermission==='function' && !hasPermission('time.correct')){ showToast('You do not have permission to lock timesheets','error'); return; }
   if (typeof _writesBlocked==='function' && _writesBlocked()){ showToast('A newer version is open elsewhere — reload first.','error'); return; }
   var p=_pyPeriod(), r=buildPayroll(p).find(function(x){ return x.name===techName; }); if(!r) return;
