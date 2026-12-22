@@ -1895,7 +1895,7 @@ function saveUiPrefs() {
 var LIST_SEARCH_CFG = {
   customers:      { input:'cust-search',     filter:'cust-filter',          sort:'cust-sort', defFilter:'', defSort:'name-asc', render:'renderCustomers' },
   quotes:         { input:'q-search',        filter:'q-filter',             sort:'q-sort',    defFilter:'', defSort:'',         render:'renderQuotes' },
-  workorders:     { input:'wo-search',       filter:'wo-filter-status',     sort:null,        defFilter:'', defSort:'',         extras:['wo-filter-priority','wo-filter-type','wo-filter-brand'], onReset:'woClearChipState', isActive:'woHasChipState', render:'renderWorkOrders' },
+  workorders:     { input:'wo-search',       filter:'wo-filter-status',     sort:null,        defFilter:'', defSort:'',         extras:['wo-filter-priority','wo-filter-type','wo-filter-brand','wo-filter-statuses'], onReset:'woClearChipState', isActive:'woHasChipState', render:'renderWorkOrders' },
   jobs:           { input:'job-search',      filter:'job-filter-status',    sort:'job-sort',  defFilter:'', defSort:'',         render:'renderJobs' },
   invoices:       { input:'invp-search',     filter:'invp-filter',          sort:null,        defFilter:'', defSort:'',         render:'renderInvoicesPage' },
   contacts:       { input:'cont-search',     filter:'cont-filter',          sort:'cont-sort', defFilter:'', defSort:'name-asc', render:'renderContacts' },

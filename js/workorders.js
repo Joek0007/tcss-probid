@@ -663,9 +663,9 @@ function renderWorkOrders() {
   }
 
   var search   = ((document.getElementById('wo-search')||{}).value||'').trim().toLowerCase();
-  var fStatus  = (document.getElementById('wo-filter-status')||{}).value||'';
-  // Reset unscheduled filter if a status was explicitly chosen
-  if (fStatus && _woUnscheduledFilter) _woUnscheduledFilter = false;
+  // r623 (Dawn 12/21 + Joe): several status tabs can be on at once; Unscheduled combines with them.
+  var fStatuses = _woStatusSet();
+  var fStatus  = fStatuses.length ? fStatuses.join('|') : '';
   var fPriority= (document.getElementById('wo-filter-priority')||{}).value||'';
   var fType    = (document.getElementById('wo-filter-type')||{}).value||'';
 
@@ -734,11 +734,8 @@ function renderWorkOrders() {
            (w.siteAddr||'').toLowerCase().includes(search) ||
            (w.siteCity||'').toLowerCase().includes(search);
   });
-  if (_woUnscheduledFilter) {
-    list = list.filter(function(w){ return !w.scheduledDate; });
-  } else if (fStatus) {
-    list = list.filter(function(w){ return w.status === fStatus; });
-  }
+  if (_woUnscheduledFilter) list = list.filter(function(w){ return !w.scheduledDate; });
+  if (fStatuses.length) list = list.filter(function(w){ return fStatuses.indexOf(w.status) >= 0; });
   if (fPriority) list = list.filter(function(w){ return w.priority === fPriority; });
   if (fType)     list = list.filter(function(w){ return w.serviceType === fType; });
   // r235/r239b/r244: multi-select tech filter. The tech filter only NARROWS when a PROPER SUBSET of techs
@@ -809,7 +806,7 @@ function renderWorkOrders() {
     if (!_woShowLegacy && !search) allU = allU.filter(function(w){ return !w.legacyStatus; });   // r243: tab counts reflect the visible (non-legacy) set
     var sCounts = {};
     allU.forEach(function(w){ sCounts[w.status] = (sCounts[w.status]||0)+1; });
-    var chipFilter = (document.getElementById('wo-filter-status')||{}).value||'';
+    var _chipSet = _woStatusSet();
     // r235 Option B: status TABS (segmented strip) instead of rounded pills. Same counts + woChipClick
     // logic + delegated-click wiring; only the styling changes (tab look, tinted count bubble, status dot).
     var tabBase = 'display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;border:1px solid transparent;color:#546e7a;flex:0 0 auto';
@@ -828,7 +825,8 @@ function renderWorkOrders() {
       return '<span style="display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:17px;padding:0 5px;border-radius:9px;background:'+bg+';color:'+fg+';font-size:10px;font-weight:800;line-height:1">'+cnt+'</span>';
     }
     function woDot(col){ return '<span style="width:7px;height:7px;border-radius:50%;background:'+col+';flex:0 0 auto"></span>'; }
-    var chipEls = makeChip('', chipFilter==='', 'All'+woCountBubble(allU.length, '#1565c0', chipFilter===''));
+    var _allOn = !_chipSet.length && !_woUnscheduledFilter;
+    var chipEls = makeChip('', _allOn, 'All'+woCountBubble(allU.length, '#1565c0', _allOn));
     // #4 (Dawn): on a field-scoped login (helper/lead tech, or any assigned-only non-owner) the quick
     // filters must NOT offer office-only statuses (Ready For Review/Pricing, Invoice Sent, Void, …) —
     // those are out of a tech's world. Gate by the SAME `mobile` flag the status dropdown uses.
@@ -841,7 +839,7 @@ function renderWorkOrders() {
       if (typeof _woStatusHiddenFromFieldChip==='function' && _woStatusHiddenFromFieldChip(s)) return;   // office-only OR hand-off → no tech tab
       var cnt = sCounts[s.id]||0; if (!cnt) return;
       var col = s.color||'#546e7a';
-      var active = chipFilter===s.id;
+      var active = _chipSet.indexOf(s.id) >= 0;
       chipEls += makeChip(s.id, active, woDot(col)+escHtml(s.id)+woCountBubble(cnt, col, active));
     }
     _stOpen.forEach(_emitStatusChip);                                     // live pipeline first
@@ -851,7 +849,7 @@ function renderWorkOrders() {
       chipEls += makeChip('__unscheduled__', ua, woDot('#c62828')+'&#9888; Unscheduled'+woCountBubble(unschedCount, '#c62828', ua));  // actionable → stays with the pipeline
     }
     _stClosed.forEach(_emitStatusChip);                                   // terminal/closed states pushed to the end
-    chipsEl.innerHTML = chipEls;
+    chipsEl.innerHTML = chipEls + '<span style="flex:0 0 auto;align-self:center;font-size:11px;color:#90a4ae;padding:0 6px">'+(_chipSet.length>1 || (_chipSet.length && _woUnscheduledFilter) ? 'Showing the tabs you picked together · All clears' : 'Tip: click more than one status to see them together')+'</span>';   // r623
     // #4b: delegated click (wired once — chipsEl persists across re-renders) so every chip filters,
     // including status ids that contain a quote.
     if (!chipsEl.dataset.wired) {
@@ -1034,23 +1032,38 @@ function woSort(field) {
   renderWorkOrders();
 }
 
+// r623: the status tabs this list shows together — the hidden JSON list (saved by Favorites), or an older single value.
+function _woStatusSet(){
+  var h = document.getElementById('wo-filter-statuses'), arr = [];
+  try { arr = h && h.value ? JSON.parse(h.value) : []; } catch(e){ arr = []; }
+  if (!Array.isArray(arr)) arr = [];
+  var one = (document.getElementById('wo-filter-status')||{}).value || '';
+  if (!arr.length && one) arr = [one];
+  return arr.filter(function(x){ return typeof x === 'string' && x; });
+}
+function _woSetStatusSet(arr){
+  var h = document.getElementById('wo-filter-statuses'); if (h) h.value = (arr && arr.length) ? JSON.stringify(arr) : '';
+  var sf = document.getElementById('wo-filter-status'); if (sf) sf.value = '';
+  try { if (h) h.dispatchEvent(new Event('change', { bubbles:true })); } catch(e){}
+}
 function woChipClick(status) {
+  // r623: a tab turns ON or OFF — several can be on (Dawn 12/21: "sort by multiple … not just one"); All clears them all.
   if (status === '__unscheduled__') {
     _woUnscheduledFilter = !_woUnscheduledFilter;
-    var sf = document.getElementById('wo-filter-status');
-    if (sf) sf.value = '';
+  } else if (!status) {
+    _woUnscheduledFilter = false; _woSetStatusSet([]);
   } else {
-    _woUnscheduledFilter = false;
-    var sf = document.getElementById('wo-filter-status');
-    if (sf) sf.value = status;
+    var set = _woStatusSet(), i = set.indexOf(status);
+    if (i >= 0) set.splice(i, 1); else set.push(status);
+    _woSetStatusSet(set);
   }
+  _woPage = 1;
   renderWorkOrders();
   if (typeof _favSyncTrigger==='function') { try{ _favSyncTrigger('workorders'); }catch(e){} }
 }
 
 function woQuickFilterStatus(status) {
-  var el = document.getElementById('wo-filter-status');
-  if (el) el.value = status;
+  _woSetStatusSet(status ? [status] : []);   // r623
   renderWorkOrders();
 }
 
@@ -1116,6 +1129,7 @@ function woResetAllFilters(){
   try {
     var s = document.getElementById('wo-search'); if (s) s.value = '';
     var st = document.getElementById('wo-filter-status'); if (st) st.value = '';
+    var sts = document.getElementById('wo-filter-statuses'); if (sts) sts.value = '';   // r623
     var pr = document.getElementById('wo-filter-priority'); if (pr) pr.value = '';
     var ty = document.getElementById('wo-filter-type'); if (ty) ty.value = '';
     var br = document.getElementById('wo-filter-brand'); if (br) br.value = '';
