@@ -1,11 +1,17 @@
 // (r214) Default brand for the CURRENT user: email on the DCC default list → DCC, else TCSS.
 // Mirrors the quote default (reports.js) so a new Work Order picks the creator's natural brand.
+// r640 (Joe 12/22): the person's HOME COMPANY decides first (User Login Access → home company — the same record the database
+// uses for company scope). The old email list stays as an extra, but emails drift (Jordan signs in as jordand@tcss.com while the
+// list held jordand@dccabling.com) and View As carries no email. The second letterhead (Settings → DCC brand) is the only
+// other letterhead the quote picker offers, so a home company equal to that letterhead's code picks it.
 function _defaultBrandForUser(){
   try{
     var d=DB.settings && DB.settings.dccBrand;
-    if(!(d && d.cname)) return 'TCSS';                     // no DCC profile configured → TCSS
+    if(!(d && d.cname)) return 'TCSS';                     // no second letterhead configured → TCSS
+    var home = (typeof coMine === 'function') ? coMine().home : null;
+    if (home === 'DCC') return 'DCC';
     var em=((typeof _currentUser!=='undefined' && _currentUser && _currentUser.email)||'').trim().toLowerCase();
-    return (d.defaultForEmails||[]).indexOf(em)>=0 ? 'DCC' : 'TCSS';
+    return (em && (d.defaultForEmails||[]).indexOf(em)>=0) ? 'DCC' : 'TCSS';
   }catch(e){ return 'TCSS'; }
 }
 window._defaultBrandForUser=_defaultBrandForUser;
@@ -546,6 +552,7 @@ function laborRateNote(laborSell, hrs, stdRate){
   return hrs.toFixed(2) + ' hrs · base ' + m(stdRate) + '/hr, mixed rates (avg ' + m(avg) + '/hr)';
 }
 if (typeof window !== 'undefined') window.laborRateNote = laborRateNote;
+// r640: the labor check now runs on EVERY quote (Joe: "whatever I set the standard at, I don't want them to drop below it").
 // r638 (Joe 12/22): a quote with NO materials has no margin to measure, so the margin floor doesn't apply. Its labor is checked
 // against the company's standard rates instead: standard value = Σ qty × hours × the standard rate for that line's class
 // (companyLaborRate — Settings → labor rates per company × class). Flat labor $ has no hourly standard and only adds.
@@ -565,7 +572,7 @@ function qqLaborCheck(lines, brand, laborSell, discountAmt, sellBeforeTax, mater
   var net = laborSell - (sellBeforeTax > 0 ? discountAmt * (laborSell / sellBeforeTax) : 0);
   net = Math.round(net * 100) / 100;
   var noMaterials = !((parseFloat(materialCost) || 0) > 0);
-  return { noMaterials: noMaterials, std: std, net: net, below: noMaterials && std > 0 && net < std - 0.005 };
+  return { noMaterials: noMaterials, std: std, net: net, below: std > 0 && net < std - 0.005 };   // r640: every quote, materials or not
 }
 if (typeof window !== 'undefined') window.qqLaborCheck = qqLaborCheck;
 function qLineLabor(item, stdRate){
@@ -765,7 +772,14 @@ function calcTotals() {
       }
       if (_la) _la.classList.toggle('visible', !!_lc.below);
     } else {
-      belowFloor = checkMarginFloor(achievedMarginPct, jobType);
+      var _mBelow = checkMarginFloor(achievedMarginPct, jobType);
+      belowFloor = _mBelow || _lc.below;   // r640: labor below standard needs approval on a quote with materials too
+      if (_lc.below) {
+        var _lb2 = document.getElementById('mf-floor-badge'), _la2 = document.getElementById('mf-approval');
+        var _m3 = function(n){ return '$' + (Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+        if (_lb2) { _lb2.style.display = 'inline-block'; _lb2.className = 'margin-floor-badge mf-warn'; _lb2.textContent = (_mBelow ? _lb2.textContent + ' · ' : '') + '⚠️ Labor below standard rates: ' + _m3(_lc.net) + ' < ' + _m3(_lc.std); }
+        if (_la2) _la2.classList.add('visible');
+      }
     }
     if (belowFloor && readiness === 'READY') { readiness = 'REVIEW'; readClass = 'readiness-review'; }
   }

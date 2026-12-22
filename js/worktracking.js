@@ -9169,7 +9169,7 @@ function qqFloorCheck(){
   var below = !on && floor != null && mk.value !== '' && !isNaN(v) && v < floor;
   var lc = window._qqLaborCheck;   // r638: no materials → the margin floor doesn't apply; labor is checked against standard rates
   if (lc && lc.noMaterials) below = false;
-  var laborBelow = !on && !!(lc && lc.noMaterials && lc.below);
+  var laborBelow = !on && !!(lc && lc.below);   // r640: every quote
   var box = document.getElementById('qq-floor-msg');
   if (!box) {
     box = document.createElement('div'); box.id = 'qq-floor-msg';
@@ -9184,8 +9184,9 @@ function qqFloorCheck(){
     var stdR = (typeof companyLaborRate === 'function') ? companyLaborRate((typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', 'Standard') : null;
     var lr = parseFloat((document.getElementById('qq-lr')||{}).value);
     var btn = (stdR != null && !isNaN(lr) && lr < stdR) ? ' <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqUseStdLaborRate()">Use standard rate ($' + stdR + '/hr)</button>' : '';
-    box.innerHTML = '⚠️ This quote has no materials, so its labor is checked against the standard rates. Labor comes to ' + m2(lc.net) + '; at standard rates it is ' + m2(lc.std) + '. ' +
-      (canGoBelow ? 'You can go below it.' : 'Below it, the quote needs approval before it can be sent.') + btn;
+    var flr = below ? ('⚠️ This job type (' + esc(jt || 'Job') + ') has a ' + floor + '% floor. <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqRaiseToFloor()">Raise to ' + floor + '%</button><br>') : '';
+    box.innerHTML = flr + '⚠️ Labor is below the standard rates: it comes to ' + m2(lc.net) + '; at standard rates it is ' + m2(lc.std) + '. ' +
+      (canGoBelow ? 'You can go below it.' : 'Below the standard, the quote needs approval before it can be sent.') + btn;
     box.style.display = 'block'; return;
   }
   if (!below) { box.style.display = 'none'; box.innerHTML = ''; return; }

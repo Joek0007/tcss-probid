@@ -361,7 +361,7 @@ function getQData(id) {
     permits: getPermitData(),
     marginFloor: getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction'),
     // r637: priced at cost (No Margin) counts as below the floor too; an empty quote ($0) is never below
-    belowMarginFloor: (parseFloat(totals.totalSell)||0) > 0 && ((function(){ var lc = (typeof qqLaborCheck==='function') ? qqLaborCheck(lineItems, (typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', totals.laborSell, totals.discountAmt, totals.sellBeforeTax, totals.totalMaterialCost) : null; return (lc && lc.noMaterials) ? lc.below : (totals.achievedMarginPct < getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction')); })()),   // r638: no materials → labor vs standard rates
+    belowMarginFloor: (parseFloat(totals.totalSell)||0) > 0 && ((function(){ var lc = (typeof qqLaborCheck==='function') ? qqLaborCheck(lineItems, (typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', totals.laborSell, totals.discountAmt, totals.sellBeforeTax, totals.totalMaterialCost) : null; return (lc && lc.noMaterials) ? lc.below : ((totals.achievedMarginPct < getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction')) || !!(lc && lc.below)); })()),   // r638: no materials → labor vs standard rates; r640: labor below standard on every quote
     // No Margin (price at cost) snapshot — records the intent + who/when, preserving the
     // ORIGINAL attribution across re-saves so a later default change never rewrites history.
     marginBypass: (function(){
@@ -465,9 +465,8 @@ async function clearQQ(skipConfirm) {
   (function(){
     var dcc=(DB.settings&&DB.settings.dccBrand)||null;
     var dccOn=!!(dcc && dcc.cname);
-    var def='TCSS';
-    try{ var em=((typeof _currentUser!=='undefined'&&_currentUser&&_currentUser.email)||'').toLowerCase();
-         if(dccOn && (dcc.defaultForEmails||[]).indexOf(em)>=0) def='DCC'; }catch(e){}
+    var def = (typeof window._defaultBrandForUser==='function') ? window._defaultBrandForUser() : 'TCSS';   // r640: home company first (one rule with work orders)
+    if (!dccOn) def='TCSS';
     _applyBrandPickerGate(def);   // r212 — lock the switcher for users without quote.switch_brand
     // r233: default the standard labor rate to THIS brand's Standard rate (95 TCSS / 105 DCC).
     var _lr=document.getElementById('qq-lr'); if(_lr) _lr.value = (typeof companyLaborRate==='function') ? companyLaborRate(def,'Standard') : (DB.settings.laborRate||100);
