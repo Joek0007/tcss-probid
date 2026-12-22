@@ -8,7 +8,7 @@ ok('environment no longer writes the margin box', !/mkEl\.value\s*=/.test(envFn)
 ok('job type change goes through qqOnJobTypeChange', /if \(e\.target\.id === 'qq-jt'\) \{ qqOnJobTypeChange\(\); \}/.test(W));
 ok('new quote starts at the job type start margin', /mk\.value = \(typeof qqStartMargin==='function'\) \? qqStartMargin\(\)/.test(RP) && /window\._qqMkTyped = false;/.test(RP));
 ok('a loaded quote counts as typed', /window\._qqMkTyped = true;   \/\/ r637: a saved quote/.test(RP));
-ok('at cost counts as below the floor; $0 never', /belowMarginFloor: \(parseFloat\(totals\.total\)\|\|0\) > 0 && \(totals\.achievedMarginPct < getMarginFloor/.test(RP));
+ok('at cost counts as below the floor; $0 never', /belowMarginFloor: \(parseFloat\(totals\.total\)\|\|0\) > 0 && /.test(RP) && /totals\.achievedMarginPct < getMarginFloor/.test(RP));
 ok('No Margin untick: 0/blank → job type start', /if \(!isNoMarginOn\(\)\) \{[\s\S]{0,200}qqStartMargin\(\)/.test(C));
 ok('approval: floor rule before the company switch', /if \(qaFloorRequired\(q\)\) return true;[\s\S]{0,80}var c = qaCoCfg/.test(QA));
 ok('email passes the quote id', /mgSend\(fd, 'quote', _canonId\)/.test(Q) && /'&quote=' \+ encodeURIComponent\(quoteId\)/.test(C));

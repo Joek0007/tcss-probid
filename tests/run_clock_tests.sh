@@ -295,3 +295,4 @@ node tests/wo_multi_status_r623.test.js || exit 1
 node tests/overnight_leave_r628.test.js || exit 1
 node tests/no_margin_permission_r636.test.js || exit 1
 node tests/margin_floor_rules_r637.test.js || exit 1
+node tests/labor_only_standard_rate_r638.test.js || exit 1

@@ -546,6 +546,28 @@ function laborRateNote(laborSell, hrs, stdRate){
   return hrs.toFixed(2) + ' hrs · base ' + m(stdRate) + '/hr, mixed rates (avg ' + m(avg) + '/hr)';
 }
 if (typeof window !== 'undefined') window.laborRateNote = laborRateNote;
+// r638 (Joe 12/22): a quote with NO materials has no margin to measure, so the margin floor doesn't apply. Its labor is checked
+// against the company's standard rates instead: standard value = Σ qty × hours × the standard rate for that line's class
+// (companyLaborRate — Settings → labor rates per company × class). Flat labor $ has no hourly standard and only adds.
+// Actual = labor sell less labor's share of any discount. Below → needs approval (same gate as the floor). The database's
+// app_quote_below_floor uses the SAME rule (Addendum 5 rule 204).
+function qqLaborCheck(lines, brand, laborSell, discountAmt, sellBeforeTax, materialCost){
+  var std = 0;
+  (lines || []).forEach(function(it){
+    var qty = parseFloat(it && it.qty); if (isNaN(qty)) qty = 0;
+    var lh = parseFloat(it && it.lh) || 0;
+    if (!qty || !lh) return;
+    var r = (typeof companyLaborRate === 'function') ? (parseFloat(companyLaborRate(brand, (it && it.laborClass) || 'Standard')) || 0) : 0;
+    std += qty * lh * r;
+  });
+  std = Math.round(std * 100) / 100;
+  laborSell = parseFloat(laborSell) || 0; discountAmt = parseFloat(discountAmt) || 0; sellBeforeTax = parseFloat(sellBeforeTax) || 0;
+  var net = laborSell - (sellBeforeTax > 0 ? discountAmt * (laborSell / sellBeforeTax) : 0);
+  net = Math.round(net * 100) / 100;
+  var noMaterials = !((parseFloat(materialCost) || 0) > 0);
+  return { noMaterials: noMaterials, std: std, net: net, below: noMaterials && std > 0 && net < std - 0.005 };
+}
+if (typeof window !== 'undefined') window.qqLaborCheck = qqLaborCheck;
 function qLineLabor(item, stdRate){
   var qty = parseFloat(item && item.qty); if (isNaN(qty)) qty = 0;
   return qty * qLinePerUnitLabor(item, stdRate);
@@ -729,9 +751,25 @@ function calcTotals() {
     var _mfa = document.getElementById('mf-approval'); if (_mfa) _mfa.classList.remove('visible');
     if (lineItems.length > 0) { readiness = 'READY'; readClass = 'readiness-ready'; }
   } else {
-    belowFloor = checkMarginFloor(achievedMarginPct, jobType);
+    var _lc = qqLaborCheck(lineItems, (typeof _qqBrand === 'function') ? _qqBrand() : 'TCSS', laborSell, discountAmt, sellBeforeTax, totalMaterialCost);
+    window._qqLaborCheck = _lc;
+    if (_lc.noMaterials) {   // r638: no materials → the labor rate check, not the margin floor
+      belowFloor = _lc.below;
+      var _lb = document.getElementById('mf-floor-badge'), _la = document.getElementById('mf-approval');
+      var _m2 = function(n){ return '$' + (Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+      if (_lb) {
+        _lb.style.display = 'inline-block';
+        if (_lc.std <= 0) { _lb.className = 'margin-floor-badge mf-ok'; _lb.textContent = 'No materials — margin floor doesn\'t apply'; }
+        else if (_lc.below) { _lb.className = 'margin-floor-badge mf-warn'; _lb.textContent = '⚠️ Labor below standard rates: ' + _m2(_lc.net) + ' < ' + _m2(_lc.std); }
+        else { _lb.className = 'margin-floor-badge mf-ok'; _lb.textContent = '✓ Labor at standard rates (' + _m2(_lc.std) + ' or more)'; }
+      }
+      if (_la) _la.classList.toggle('visible', !!_lc.below);
+    } else {
+      belowFloor = checkMarginFloor(achievedMarginPct, jobType);
+    }
     if (belowFloor && readiness === 'READY') { readiness = 'REVIEW'; readClass = 'readiness-review'; }
   }
+  if (typeof qqFloorCheck === 'function') { try { qqFloorCheck(); } catch(e){} }   // r638: keep the editor message in step with every change
   if (readinessEl) { readinessEl.textContent = readiness; readinessEl.className = 'readiness-badge ' + readClass; }
 
   // V6: update lump sum preview

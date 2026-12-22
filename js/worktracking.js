@@ -9167,6 +9167,9 @@ function qqFloorCheck(){
   var on = (typeof isNoMarginOn === 'function') && isNoMarginOn();
   var v = parseFloat(mk.value);
   var below = !on && floor != null && mk.value !== '' && !isNaN(v) && v < floor;
+  var lc = window._qqLaborCheck;   // r638: no materials → the margin floor doesn't apply; labor is checked against standard rates
+  if (lc && lc.noMaterials) below = false;
+  var laborBelow = !on && !!(lc && lc.noMaterials && lc.below);
   var box = document.getElementById('qq-floor-msg');
   if (!box) {
     box = document.createElement('div'); box.id = 'qq-floor-msg';
@@ -9174,13 +9177,29 @@ function qqFloorCheck(){
     var anchor = document.getElementById('qq-nomargin-row') || mk;
     anchor.parentNode.insertBefore(box, anchor.nextSibling);
   }
-  if (!below) { box.style.display = 'none'; box.innerHTML = ''; return; }
   var canGoBelow = (typeof hasPermission !== 'function') || hasPermission('quote.bypass');
   var esc = function(x){ return String(x).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  if (laborBelow) {
+    var m2 = function(n){ return '$' + (Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+    var stdR = (typeof companyLaborRate === 'function') ? companyLaborRate((typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', 'Standard') : null;
+    var lr = parseFloat((document.getElementById('qq-lr')||{}).value);
+    var btn = (stdR != null && !isNaN(lr) && lr < stdR) ? ' <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqUseStdLaborRate()">Use standard rate ($' + stdR + '/hr)</button>' : '';
+    box.innerHTML = '⚠️ This quote has no materials, so its labor is checked against the standard rates. Labor comes to ' + m2(lc.net) + '; at standard rates it is ' + m2(lc.std) + '. ' +
+      (canGoBelow ? 'You can go below it.' : 'Below it, the quote needs approval before it can be sent.') + btn;
+    box.style.display = 'block'; return;
+  }
+  if (!below) { box.style.display = 'none'; box.innerHTML = ''; return; }
   box.innerHTML = '⚠️ This job type (' + esc(jt || 'Job') + ') has a ' + floor + '% floor. ' +
     (canGoBelow ? 'You can go below it.' : 'Below it, the quote needs approval before it can be sent.') +
     ' <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqRaiseToFloor()">Raise to ' + floor + '%</button>';
   box.style.display = 'block';
+}
+function qqUseStdLaborRate(){   // r638: put the quote's Labor Rate box back to the company Standard rate
+  var el = document.getElementById('qq-lr'); if (!el || typeof companyLaborRate !== 'function') return;
+  el.value = companyLaborRate((typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', 'Standard');
+  if (typeof renderLI === 'function') renderLI();
+  calcTotals();
+  if (typeof setQQDirty === 'function') setQQDirty(true, 'Labor rate set to the standard rate');
 }
 function qqRaiseToFloor(){
   var mk = document.getElementById('qq-mk'); var f = qqFloorInMode(qqFloorPct());
