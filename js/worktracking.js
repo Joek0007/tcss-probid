@@ -9132,29 +9132,79 @@ async function clearData() {
 }
 
 // ---- PROJECT ENVIRONMENT HANDLER ----
+// r637 (Joe 12/22): the environment is a label only (proposal / reports). It no longer changes the margin — before, every
+// change overwrote the margin box from fixed numbers in the code (Office 35, Warehouse 32 …) and wiped a typed margin.
 let _envManualOverride = false;
 function onEnvChange() {
-  const env = (document.getElementById('qq-env')||{}).value || 'office';
-  const preset = ENV_PRESETS[env];
-  if (!preset) return;
-  const mkEl = document.getElementById('qq-mk');
   const noteEl = document.getElementById('env-default-note');
-  if (!_envManualOverride && mkEl) {
-    mkEl.value = preset.margin;
-    if (noteEl) noteEl.classList.add('visible');
-    _envManualOverride = false;
-  } else {
-    if (noteEl) noteEl.classList.remove('visible');
-  }
+  if (noteEl) noteEl.classList.remove('visible');
   calcTotals();
+}
+// r637: the job type sets the starting margin AND the floor (Settings → margin floors). window._qqMkTyped = someone typed a
+// margin (or the quote was loaded) — then nothing overwrites it; a typed margin below the floor gets a message + a Raise button.
+function qqFloorPct(jt){
+  jt = jt || ((document.getElementById('qq-jt')||{}).value || '');
+  var f = (typeof getMarginFloor === 'function') ? parseFloat(getMarginFloor(jt)) : NaN;
+  return isNaN(f) ? null : f;
+}
+// the floor in the margin box's own units (margin %, or markup % in markup mode)
+function qqFloorInMode(f){
+  if (f == null) return null;
+  var mode = (typeof currentPricingMode === 'function') ? currentPricingMode() : 'margin';
+  if (mode === 'markup') return f >= 99 ? f : Math.round(f / (100 - f) * 1000) / 10;
+  return f;
+}
+function qqStartMargin(jt){
+  var f = qqFloorInMode(qqFloorPct(jt));
+  if (f != null) return f;
+  var s = (typeof DB !== 'undefined' && DB.settings) || {};
+  return (s.targetMargin !== undefined && s.targetMargin !== null && s.targetMargin !== '') ? s.targetMargin : 30;
+}
+function qqFloorCheck(){
+  var mk = document.getElementById('qq-mk'); if (!mk) return;
+  var jt = (document.getElementById('qq-jt')||{}).value || '';
+  var floor = qqFloorInMode(qqFloorPct(jt));
+  var on = (typeof isNoMarginOn === 'function') && isNoMarginOn();
+  var v = parseFloat(mk.value);
+  var below = !on && floor != null && mk.value !== '' && !isNaN(v) && v < floor;
+  var box = document.getElementById('qq-floor-msg');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'qq-floor-msg';
+    box.style.cssText = 'display:none;margin-top:6px;padding:7px 9px;border-radius:7px;background:#fff3e0;border:1px solid #ffb74d;color:#5d4037;font-size:12px;line-height:1.35';
+    var anchor = document.getElementById('qq-nomargin-row') || mk;
+    anchor.parentNode.insertBefore(box, anchor.nextSibling);
+  }
+  if (!below) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  var canGoBelow = (typeof hasPermission !== 'function') || hasPermission('quote.bypass');
+  var esc = function(x){ return String(x).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  box.innerHTML = '⚠️ This job type (' + esc(jt || 'Job') + ') has a ' + floor + '% floor. ' +
+    (canGoBelow ? 'You can go below it.' : 'Below it, the quote needs approval before it can be sent.') +
+    ' <button type="button" class="btn btn-sm" style="margin-left:4px;padding:3px 9px;font-size:11px;background:#ef6c00;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="qqRaiseToFloor()">Raise to ' + floor + '%</button>';
+  box.style.display = 'block';
+}
+function qqRaiseToFloor(){
+  var mk = document.getElementById('qq-mk'); var f = qqFloorInMode(qqFloorPct());
+  if (!mk || f == null) return;
+  mk.value = f; window._qqMkTyped = true;
+  if (typeof renderLI === 'function') renderLI();
+  calcTotals(); qqFloorCheck();
+  if (typeof setQQDirty === 'function') setQQDirty(true, 'Margin raised to the floor');
+}
+function qqOnJobTypeChange(){
+  var mk = document.getElementById('qq-mk');
+  var on = (typeof isNoMarginOn === 'function') && isNoMarginOn();
+  if (mk && !on && !window._qqMkTyped) { mk.value = qqStartMargin(); if (typeof renderLI === 'function') renderLI(); }
+  calcTotals(); qqFloorCheck();
 }
 function onMarginManualChange() {
   _envManualOverride = true;
+  window._qqMkTyped = true;   // r637
   const noteEl = document.getElementById('env-default-note');
   if (noteEl) noteEl.classList.remove('visible');
   // Re-render line items so per-line Unit Mat Sell reflects the new rate
   renderLI();
   calcTotals();
+  qqFloorCheck();   // r637
 }
 
 // ---- UPDATE LINE ITEM ----
@@ -9700,7 +9750,7 @@ document.addEventListener('change', function(e) {
       calcTotals();
     }
   }
-  if (e.target.id === 'qq-jt') { calcTotals(); }
+  if (e.target.id === 'qq-jt') { qqOnJobTypeChange(); }   // r637: job type sets the starting margin + floor
   // V6: job status change from job card
   if (e.target.classList.contains('job-status-select')) {
     const jid = e.target.getAttribute('data-jobid');

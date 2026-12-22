@@ -3868,7 +3868,7 @@ async function sendQuoteConfirmed(){
     fd.append('v:probid_id', String(_canonId));   // r102: canonical id (uuid when saved) so delivery events key to THIS quote
 
     var mgDomain = _mcQ.domain;   // r360
-    var res = await mgSend(fd, 'quote');   // r497: through the server (the key never reaches a device)
+    var res = await mgSend(fd, 'quote', _canonId);   // r497: through the server; r637: + the quote id (approval check)
     var data = await res.json().catch(function(){ return {}; });
 
     if (res.ok) {

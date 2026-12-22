@@ -34,6 +34,16 @@ Deno.serve(async (req) => {
   if (pErr) return out(401, { message: "Sign in again (" + pErr.message + ")" });
   if (allowed !== true) return out(403, { message: "You don't have permission to send this" });
 
+  // 1b. r637: a quote that needs internal approval (e.g. below its job type's margin floor) never leaves unapproved —
+  // the same rule the database uses for Sent / Won and the customer's approval link (app_qa_blocks).
+  if (purpose === "quote") {
+    const qid = new URL(req.url).searchParams.get("quote") || "";
+    if (!/^[0-9a-f-]{36}$/i.test(qid)) return out(400, { message: "Save the quote before emailing it (and refresh ProBid if it's out of date)." });
+    const { data: blocks, error: bErr } = await asUser.rpc("app_qa_blocks", { p_quote: qid });
+    if (bErr) return out(400, { message: "Could not check the quote's approval (" + bErr.message + ")" });
+    if (blocks === true) return out(403, { message: "This quote needs approval before it can be sent — use Request approval." });
+  }
+
   // 2. Key + sending domain (server only)
   const sb = createClient(SUPABASE_URL, SERVICE_KEY);
   const { data: sec } = await sb.from("company_secrets").select("value").eq("name", "mgKey").maybeSingle();

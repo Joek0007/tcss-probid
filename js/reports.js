@@ -360,7 +360,8 @@ function getQData(id) {
     equipDelivery: (typeof getEquipDelivery==='function') ? getEquipDelivery() : 0, // r108: delivery/pickup (part of equipmentCost; stored separately so the proposal can line-item it)
     permits: getPermitData(),
     marginFloor: getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction'),
-    belowMarginFloor: (typeof isNoMarginOn==='function' && isNoMarginOn()) ? false : (totals.achievedMarginPct < getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction')),
+    // r637: priced at cost (No Margin) counts as below the floor too; an empty quote ($0) is never below
+    belowMarginFloor: (parseFloat(totals.total)||0) > 0 && (totals.achievedMarginPct < getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction')),
     // No Margin (price at cost) snapshot — records the intent + who/when, preserving the
     // ORIGINAL attribution across re-saves so a later default change never rewrites history.
     marginBypass: (function(){
@@ -452,7 +453,9 @@ async function clearQQ(skipConfirm) {
   // (legacy quick-add contact panel removed — nothing to cancel here anymore)
   cancelNewCustomerFromQuote();
   const lrc = document.getElementById('qq-labor-class'); if(lrc) lrc.value = 'Standard';   // r233: new quote → Standard class default (qq-lr is set brand-aware below)
-  const mk = document.getElementById('qq-mk'); if(mk) mk.value = (DB.settings.targetMargin!==undefined && DB.settings.targetMargin!==null) ? DB.settings.targetMargin : 35;
+  // r637: a new quote starts at its job type's floor (the company Default Target Margin only when the job type has none)
+  const mk = document.getElementById('qq-mk'); if(mk) mk.value = (typeof qqStartMargin==='function') ? qqStartMargin() : ((DB.settings.targetMargin!==undefined && DB.settings.targetMargin!==null) ? DB.settings.targetMargin : 30);
+  window._qqMkTyped = false;
   const tx = document.getElementById('qq-tx'); if(tx) tx.value = DB.settings.taxRate || 0;
   const disc = document.getElementById('qq-disc'); if(disc) disc.value = 0;
   const env = document.getElementById('qq-env'); if(env) env.value = 'office';
@@ -579,6 +582,7 @@ function editQuote(id) {
   setV('qq-status', q.status||'draft');
   // (r186) DCC brand picker — hydrate + only show the row when a DCC profile is configured.
   _applyBrandPickerGate((q.brand==='DCC')?'DCC':'TCSS');   // r212 — lock for users without quote.switch_brand
+  window._qqMkTyped = true;   // r637: a saved quote's margin is never overwritten by the job type
   setV('qq-lr', q.laborRate||100); setV('qq-mk', q.targetMargin!==undefined && q.targetMargin!==null ? q.targetMargin : (q.markup!==undefined && q.markup!==null ? q.markup : 35)); setV('qq-tx', q.taxRate||0); setV('qq-disc', (q.discountType==='pct' ? (q.discountValue!=null?q.discountValue:0) : (q.discount||0))); setV('qq-disc-type', q.discountType||'amt');
   setV('qq-labor-class', q.laborClass||'Standard');   // r233: quote default labor class (per-line classes hydrate via quote_extras.lineClass)
   if (typeof refreshAllPaymentTermsDropdowns==='function') refreshAllPaymentTermsDropdowns();

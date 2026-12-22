@@ -12,7 +12,8 @@ const qa=require(path.join(__dirname,'../js/quoteapproval.js'));
 const q1=DB.quotes[0], q2=DB.quotes[1], q3=DB.quotes[2];
 ok('below-floor rule: a below-floor quote needs approval', qa.qaRequired(q1) && qa.qaBlocks(q1));
 ok('below-floor rule: a quote above the floor does not', !qa.qaRequired(q2));
-ok('a person with no rule (owner\'s own quote) does not', !qa.qaRequired(q3));
+// r637: below the floor needs approval unless the rep may go below it — here the owner checks their own quote
+_currentUser={ id:JOE, role:'owner' }; ok('a person with no rule (owner\'s own quote) does not', !qa.qaRequired(q3)); _currentUser={ id:ERIC, role:'estimator' };
 DB.settings.quoteApproval.people[ERIC].every=true;
 ok('"Every quote" covers the above-floor quote too', qa.qaRequired(q2));
 q1.ia={ state:'pending' }; ok('pending still blocks', qa.qaBlocks(q1));

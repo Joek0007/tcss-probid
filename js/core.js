@@ -3818,6 +3818,13 @@ function applyNoMarginVisual() {
 // User flipped the switch: apply visual, stamp with the current user, recalc, mark dirty.
 function onNoMarginToggle() {
   applyNoMarginVisual();
+  // r637 (Joe 12/22, Q-2099): a quote saved at cost kept 0 in the margin box, so unticking left it at 0 —
+  // it now goes to the job type's starting margin (the floor).
+  if (!isNoMarginOn()) {
+    var _mk = document.getElementById('qq-mk');
+    if (_mk && (_mk.value === '' || !(parseFloat(_mk.value) > 0)) && typeof qqStartMargin === 'function') { _mk.value = qqStartMargin(); window._qqMkTyped = true; }
+  }
+  if (typeof qqFloorCheck === 'function') qqFloorCheck();
   var stamp = document.getElementById('qq-nomargin-stamp');
   if (stamp && isNoMarginOn()) stamp.textContent = 'At cost — set by ' + _currentUserName();
   if (typeof calcTotals === 'function') calcTotals();
@@ -3989,14 +3996,14 @@ function bccRowHTML(id, labelStyle, inputStyle){
       '<button type="button" class="btn btn-outline btn-sm" title="Send no hidden copy" onclick="var b=document.getElementById(\'' + id + '\'); if(b){ b.value=\'\'; b.focus(); }" style="padding:6px 10px">×</button>' +
     '</div>';
 }
-async function mgSend(fd, purpose){
+async function mgSend(fd, purpose, quoteId){   // r637: quoteId — the server checks a quote's approval before it goes out
   var ses = (typeof _sb !== 'undefined' && _sb) ? (await _sb.auth.getSession()).data.session : null;
   if (!ses) return new Response(JSON.stringify({ message:'Sign in again to send email' }), { status:401 });
   // r515: never leave a "Sending…" button forever — after 90 s give up and say it was NOT sent (live 12/17: a send hung).
   var ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   var t = ac ? setTimeout(function(){ try { ac.abort(); } catch(e){} }, 90000) : null;
   try {
-    return await fetch(SUPABASE_URL + '/functions/v1/send-mail?purpose=' + encodeURIComponent(purpose), {
+    return await fetch(SUPABASE_URL + '/functions/v1/send-mail?purpose=' + encodeURIComponent(purpose) + (quoteId ? '&quote=' + encodeURIComponent(quoteId) : ''), {
       method:'POST', headers:{ Authorization:'Bearer ' + ses.access_token, apikey: (typeof SUPABASE_KEY!=='undefined' ? SUPABASE_KEY : '') }, body: fd, signal: ac ? ac.signal : undefined });
   } catch(e){
     var timedOut = e && e.name === 'AbortError';

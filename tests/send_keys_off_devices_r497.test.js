@@ -7,7 +7,7 @@ const app=fs.readdirSync(path.join(__dirname,'..','js')).filter(f=>f.endsWith('.
 ok('no browser call to Mailgun or ClickSend', !/api\.mailgun\.net/.test(app) && !/rest\.clicksend\.com/.test(app));
 const _rk=C0=>C0.replace(/async function refreshSendKeyStatus[\s\S]*?\n\}\n/,'');   // its fallback only checks presence on an older database
 ok('no app code reads or writes the keys in settings', !/\bs\.mgKey|\bs\.csKey|settings\.mgKey\s*=|DB\.settings\.csKey\s*=|DB\.settings\.csUser\s*=/.test(_rk(app)));
-[['js/quotes.js',"mgSend(fd, 'invoice')"],['js/quotes.js',"mgSend(fd, 'quote')"],['js/purchaseorders.js',"mgSend(fd, 'po')"],['js/rfq.js',"mgSend(fd, 'rfq')"],['js/recurring.js',"mgSend(fd, 'ms_invoice')"]]
+[['js/quotes.js',"mgSend(fd, 'invoice')"],['js/quotes.js',"mgSend(fd, 'quote', _canonId)"],['js/purchaseorders.js',"mgSend(fd, 'po')"],['js/rfq.js',"mgSend(fd, 'rfq')"],['js/recurring.js',"mgSend(fd, 'ms_invoice')"]]
   .forEach(([f,c])=>ok(f+' sends through the server ('+c+')', R(f).includes(c)));
 const C=R('js/core.js');
 ok('mgSend posts to send-mail with the signed-in token', /functions\/v1\/send-mail\?purpose=/.test(C) && /Bearer ' \+ ses\.access_token/.test(C));

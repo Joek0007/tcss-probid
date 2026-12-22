@@ -44,8 +44,25 @@
     return reg.map(function(x){ return { code: x.code, name: (typeof coShortName === 'function') ? coShortName(x.code) : (x.short_name || x.name || x.code) }; });
   }
   // Does this quote need internal approval? (its company's switch on AND the rep's own rule says so)
+  // r637 (Joe 12/22): below the job type's margin floor a quote needs approval unless its rep may go below the floor
+  // (quote.bypass "Bypass Margin Floor") — in every company, whatever the company switch or the rep's own rule says.
+  // The database decides the same way (app_quote_below_floor + app_qa_required). For someone else's quote the device can't
+  // see that rep's permissions, so it treats owners and managers as allowed and everyone else as not.
+  var _repBypass = {};   // rep id → may go below the floor (asked from the database once per rep, in qaPrepare)
+  function qaRepCanGoBelow(q){
+    var rep = qaRep(q), me = _me().id;
+    if (!rep || rep === me) return (typeof hasPermission !== 'function') || hasPermission('quote.bypass');
+    return _repBypass[rep] === true;   // unknown → treated as not allowed until the database answers (it decides anyway)
+  }
+  async function _qaLoadRepBypass(q){
+    var rep = qaRep(q); if (!rep || rep === _me().id || _repBypass[rep] != null) return;
+    if (typeof _sb === 'undefined' || !_sb) return;
+    try { var r = await _sb.rpc('app_perm_for', { p_uid: rep, permkey: 'quote.bypass', default_roles: ['owner','manager'] }); if (r && !r.error) _repBypass[rep] = r.data === true; } catch(e){}
+  }
+  function qaFloorRequired(q){ return !!q && qaBelowFloor(q) && !qaRepCanGoBelow(q); }
   function qaRequired(q){
     if (!q) return false;
+    if (qaFloorRequired(q)) return true;   // r637
     var c = qaCoCfg(qaCo(q)); if (!c.enabled) return false;
     var p = qaPersonCfg(qaRep(q));
     return !!(p.every || (p.belowFloor && qaBelowFloor(q)));
@@ -90,6 +107,7 @@
     return _signedCache[id + '|' + qaTotal(s).toFixed(2)] === true ? { kind:'signed' } : false;
   }
   async function qaPrepare(q){
+    await _qaLoadRepBypass(q);   // r637
     var id = _qaId(q); if (!id) return;
     try { if (typeof qrLoad === 'function') await qrLoad(q); } catch(e){}
     var c = (typeof qrCurrent === 'function') ? qrCurrent(q) : null;
