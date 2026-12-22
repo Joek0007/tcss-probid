@@ -2753,7 +2753,7 @@ function _woDocCss(scope){
     S+'.totals .t-line{display:flex;justify-content:space-between;color:#3a4856;padding:2px 0}'+
     S+'.totals .t-grand{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px solid #17212b;margin-top:6px;padding-top:8px;font-weight:700}'+
     S+'.totals .t-grand span:last-child{font-size:16px}'+
-    S+'.sig-section{margin-top:48px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:26px;}'+
+    S+'.sig-section{margin-top:26px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:26px;}'+
     S+'.sig-line{border-top:1px solid #8a97a5;padding-top:6px;font-size:11.5px;color:#5b6b7c;display:flex;justify-content:space-between}'+
     S+'.footer{margin-top:12px;border-top:3px solid #1d3f94;padding-top:8px;font-size:11px;color:#5b6b7c;text-align:center;}'+
     S+'.desc-box{font-size:13px;line-height:1.55}'+

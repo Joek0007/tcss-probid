@@ -81,6 +81,7 @@ ok('r629: a last PDF page with no ink is dropped (no blank page 2)', /while \(pa
   ok('r630: browser title/total repeat off in print', /@media print\{\.wo-print-page thead,\.wo-print-page tfoot\{display:table-row-group\}\}/.test(pw));
   ok('r630: no old spacer math left', !/wo-pin-sp/.test(pw));
 }
-// r631 — Joe: a fixed gap between the total and the signature lines (print + PDF share _woDocCss)
-ok('r631: fixed 48px gap above the signature lines', /\.sig-section\{margin-top:48px;/.test(R('js/workorders.js')));
+// r632 — r631's 48px gap pushed a nearly full order (WO-904545) to 2 pages; the gap is back to 26px as the minimum,
+// and the bottom pin adds space above the signatures only when the page has room.
+ok('r632: 26px minimum gap above the signature lines', /\.sig-section\{margin-top:26px;/.test(R('js/workorders.js')));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
