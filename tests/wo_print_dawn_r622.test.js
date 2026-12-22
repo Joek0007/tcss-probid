@@ -26,7 +26,7 @@ function run(perms, cust){
 const h = run({ 'wo.view_financial': true }, { taxExempt: true, billTo: { street:'PO Box 997', city:'Rock Hill', state:'SC', zip:'29731', name:'TotalBC' } });
 ok('Billing block prints the Bill To', /<div class="lbl">Bill to<\/div>/.test(h) && /PO Box 997/.test(h) && /Rock Hill, SC 29731/.test(h));
 ok('PO # / Reference # prints (r626: once, in the strip)', /PO \/ Ref #/.test(h) && />100</.test(h) && (h.match(/>100</g)||[]).length === 1);
-ok('tax-exempt customer prints "Tax exempt" (not the WO 7%)', /Tax exempt/.test(h));
+ok('tax-exempt customer prints "Tax rate: Exempt" (not the WO 7%)', /<b style="color:#17212b">Tax rate:<\/b> Exempt/.test(h));
 ok('manual time entry prints with tech, time and hours', /Ernie Johnson/.test(h) && /4\.67/.test(h) && /8:00 AM–12:40 PM/.test(h));
 ok('lunch time never prints as labor', (h.match(/Ernie Johnson/g) || []).length === 1);
 ok('footer has only what the letterhead has — no empty pieces, no hardwired site', !/tcssbuild/.test(h) && !/\|&nbsp;\s*&nbsp;\|/.test(h) && /336-629-7474/.test(h));
@@ -63,4 +63,8 @@ ok('r626: three signature lines (customer, technician, authorized by)', /Custome
 ok('r626: quiet total — a bold line under a rule, Tax Exempt shown for exempt customers', /class="t-grand"><span>Estimated total<\/span><span>\$443\.65/.test(h) && /<span>Tax<\/span><span>Exempt/.test(h) && !/TOTAL ESTIMATED COST/.test(h));
 ok('r626: pager — a heading followed by a table title row looks through to the first row', /var prevBot = r\.bottom;/.test(Q) && /matches\(HEADS\)\) \{ prevBot = nr\.bottom; continue; \}/.test(Q));
 ok('r626: onsite contact = the WO\'s picked contact, name · phone', /var _contact = wo\.contactId \? \(DB\.contacts\|\|\[\]\)\.find/.test(W) && /Onsite contact:<\/b> '\+esc\(\[_contact\.name, _contact\.phone\]/.test(W));
+// r627 — Joe's review of the r626 prod PDF
+ok('r627: Tax rate on its own bold line in Bill To, level with Onsite contact (pushed to the box bottom)', /Tax rate:<\/b> 7%/.test(h2) && /\.box-sep\{border-top:1px solid #e3e8ee;margin-top:auto/.test(css) && /\.box\{[^}]*display:flex;flex-direction:column/.test(css));
+ok('r627: totals and signatures are one kept block (signatures never alone on a page)', /<div class="close-block" data-pb-keep><div class="totals">[\s\S]*<div class="sig-section">/.test(h) && /\.close-block\{break-inside:avoid/.test(css));
+ok('r627: tighter top and the strip spread across the page', /\.header\{[^}]*padding:0 0 10px/.test(css) && /\.strip\{display:flex;flex-wrap:wrap;justify-content:space-between/.test(css));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

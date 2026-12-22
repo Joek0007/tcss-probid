@@ -2728,20 +2728,20 @@ function _woDocCss(scope){
   return (S ? S+'*' : '*')+'{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif;}'+
     root+'{padding:'+(S?'0':'24px')+';font-size:13px;color:#17212b;background:#fff;}'+
     (S ? '' : '@media print{body{padding:0;}@page{margin:14mm;}}')+
-    S+'.header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:3px solid #1d3f94;padding:6px 0 14px;}'+
+    S+'.header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:3px solid #1d3f94;padding:0 0 10px;}'+
     S+'.company-name{font-size:22px;font-weight:700;color:#17212b;}'+
-    S+'.company-info{font-size:12px;color:#4a5866;line-height:1.5;margin-top:8px;}'+
+    S+'.company-info{font-size:12px;color:#4a5866;line-height:1.45;margin-top:5px;}'+
     S+'.wo-badge{text-align:right;flex-shrink:0}'+
     S+'.wo-kind{font-size:11px;font-weight:700;letter-spacing:.18em;color:#1d3f94;}'+
     S+'.wo-num{font-size:24px;font-weight:700;color:#17212b;margin-top:3px}'+
     S+'.wo-acct{font-size:12px;color:#4a5866;margin-top:3px}'+
-    S+'.strip{display:flex;flex-wrap:wrap;gap:8px 30px;background:#f2f5f9;border-bottom:1px solid #dfe5ec;padding:10px 12px;margin:0 0 16px}'+
+    S+'.strip{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;background:#f2f5f9;border-bottom:1px solid #dfe5ec;padding:9px 14px;margin:0 0 12px}'+
     S+'.lbl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#17212b;margin-bottom:3px}'+
     S+'.val{font-size:13px;color:#3a4856;line-height:1.45}'+
-    S+'.section{margin-bottom:14px;}'+
+    S+'.section{margin-bottom:10px;}'+
     S+'.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}'+
-    S+'.box{border:1.5px solid #9aa7b4;border-radius:8px;padding:11px 14px;}'+
-    S+'.box-sep{border-top:1px solid #e3e8ee;margin-top:7px;padding-top:6px;font-size:12.5px;color:#3a4856}'+
+    S+'.box{border:1.5px solid #9aa7b4;border-radius:8px;padding:10px 14px;display:flex;flex-direction:column}'+
+    S+'.box-sep{border-top:1px solid #e3e8ee;margin-top:auto;padding-top:6px;font-size:12.5px;color:#3a4856}'+S+'.box-sep-gap{height:7px;flex-shrink:0}'+
     S+'.note{font-size:12px;color:#5b6b7c;margin-top:4px}'+
     S+'h2{font-size:13px;font-weight:700;color:#1d3f94;margin:0 0 6px;}'+
     S+'h3{font-size:12px;font-weight:700;color:#17212b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;}'+
@@ -2752,20 +2752,20 @@ function _woDocCss(scope){
     S+'.r{text-align:right;white-space:nowrap}'+
     S+'.sub{font-size:11px;color:#5b6b7c}'+
     S+'.total-row td{font-weight:700;border-top:1.5px solid #17212b;background:#fff}'+
-    S+'.totals{margin-left:auto;width:290px;font-size:13px;margin-bottom:16px}'+
+    S+'.totals{margin-left:auto;width:290px;font-size:13px;margin-bottom:4px}'+
     S+'.totals .t-line{display:flex;justify-content:space-between;color:#3a4856;padding:2px 0}'+
     S+'.totals .t-grand{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px solid #17212b;margin-top:6px;padding-top:8px;font-weight:700}'+
     S+'.totals .t-grand span:last-child{font-size:16px}'+
-    S+'.sig-section{margin-top:30px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:26px;}'+
+    S+'.sig-section{margin-top:26px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:26px;}'+
     S+'.sig-line{border-top:1px solid #8a97a5;padding-top:6px;font-size:11.5px;color:#5b6b7c;display:flex;justify-content:space-between}'+
-    S+'.footer{margin-top:20px;border-top:3px solid #1d3f94;padding-top:9px;font-size:11px;color:#5b6b7c;text-align:center;}'+
+    S+'.footer{margin-top:12px;border-top:3px solid #1d3f94;padding-top:8px;font-size:11px;color:#5b6b7c;text-align:center;}'+
     S+'.desc-box{font-size:13px;line-height:1.55}'+
     S+'.desc-box h3{font-size:13px;font-weight:700;color:#1f3b57;margin:8px 0 3px;text-transform:none;letter-spacing:0}'+
     S+'.desc-box ul,'+S+'.desc-box ol{padding-left:18px;margin:3px 0}'+
     S+'.desc-box li{margin:1px 0}'+
     S+'.desc-box strong{font-weight:700}'+
     S+'.desc-box em{font-style:italic}'+
-    S+'h2{break-after:avoid;page-break-after:avoid}'+S+'thead{display:table-header-group}'+S+'tr,'+S+'.box,'+S+'.totals,'+S+'.sig-section{break-inside:avoid;page-break-inside:avoid}';
+    S+'h2{break-after:avoid;page-break-after:avoid}'+S+'thead{display:table-header-group}'+S+'tr,'+S+'.box,'+S+'.totals,'+S+'.sig-section,'+S+'.close-block{break-inside:avoid;page-break-inside:avoid}';
 }
 function _woDocHTML(woId, pdRows){
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
@@ -2853,7 +2853,7 @@ function _woDocHTML(woId, pdRows){
     '<div class="val" style="color:#17212b">'+esc(wo.vehicleId?_woVehLabel(wo.vehicleId):(wo.customerName||'—'))+'</div>'+
     (site ? '<div class="val">'+esc(site.name)+'</div>'+(site.accessNotes?'<div class="val" style="background:#fff8e1;color:#6d4c41;border-radius:6px;padding:3px 7px;margin:3px 0">Access: '+esc(site.accessNotes)+'</div>':'') : '')+
     (addrLines.length ? '<div class="val" style="margin-top:2px">'+addrLines.map(esc).join('<br>')+'</div>' : '')+
-    (_contact ? '<div class="box-sep"><b style="color:#17212b">Onsite contact:</b> '+esc([_contact.name, _contact.phone].filter(Boolean).join(' · '))+'</div>' : '')+
+    (_contact ? '<div class="box-sep-gap"></div><div class="box-sep"><b style="color:#17212b">Onsite contact:</b> '+esc([_contact.name, _contact.phone].filter(Boolean).join(' · '))+'</div>' : '')+
   '</div>';
 
   // r622: Bill To (the WO's own, else the customer's — r436 _woBillTo), PO / reference, tax — wo.view_financial only.
@@ -2862,12 +2862,13 @@ function _woDocHTML(woId, pdRows){
     var bt = (typeof _woBillTo==='function') ? _woBillTo(wo) : null;
     var btLines = bt ? [bt.name, bt.addr, [bt.city, [bt.state, bt.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(function(x){ return String(x||'').trim(); }) : [];
     var tax = (typeof resolveTaxRate==='function') ? resolveTaxRate({ customer:_cust, explicit: wo.taxRate }) : parseFloat(wo.taxRate)||0;
-    var taxTxt = (_cust && _cust.taxExempt) ? 'Tax exempt' : (tax ? 'Tax '+(Math.round(tax*1000)/1000)+'%' : 'No tax');
+    // r627 (Joe): the tax setting on its own bold line, level with Onsite contact — the office checks how the job will be taxed
+    var taxTxt = (_cust && _cust.taxExempt) ? 'Exempt' : (tax ? (Math.round(tax*1000)/1000)+'%' : 'None');
     billBox = '<div class="box bill-box">'+
       '<div class="lbl">Bill to</div>'+
       '<div class="val">'+(btLines.length?btLines.map(esc).join('<br>'):'—')+'</div>'+
       (_woBillDiffers(wo, _cust) ? '<div class="note">This job is billed to someone else</div>' : '')+
-      '<div class="note">'+esc(taxTxt)+'</div>'+   // r626: the PO prints once, in the strip ("PO / Ref #")
+      '<div class="box-sep-gap"></div><div class="box-sep"><b style="color:#17212b">Tax rate:</b> '+esc(taxTxt)+'</div>'+   // r626: the PO prints once, in the strip ("PO / Ref #")
     '</div>';
   }
 
@@ -2934,6 +2935,15 @@ function _woDocHTML(woId, pdRows){
       '</table>'+
     '</div>':'') +
 
+    checklistHtml +
+
+    // Notes
+    ((typeof hasPermission==='function' && hasPermission('wo.internal_notes') && typeof _woNotesPrintHTML==='function') ? _woNotesPrintHTML(wo) : '') +   // r447
+
+    pdHtml +
+
+    // r627 (Joe): totals and signatures move as ONE block — signatures never sit alone on a page
+    '<div class="close-block" data-pb-keep>'+
     // Totals — a plain bold line under a thin rule (Joe: the big total box was "loud")
     ((canFin && anyLines) ?
     '<div class="totals">'+
@@ -2944,18 +2954,13 @@ function _woDocHTML(woId, pdRows){
       '<div class="t-grand"><span>Estimated total</span><span>'+money(totalCost)+'</span></div>'+
     '</div>':'') +
 
-    checklistHtml +
-
-    // Notes
-    ((typeof hasPermission==='function' && hasPermission('wo.internal_notes') && typeof _woNotesPrintHTML==='function') ? _woNotesPrintHTML(wo) : '') +   // r447
-
-    pdHtml +
-
     // Signature lines — customer, technician, and whoever authorizes for the letterhead's company
     '<div class="sig-section">'+
       '<div class="sig-line"><span>Customer signature</span><span>Date</span></div>'+
       '<div class="sig-line"><span>Technician signature</span><span>Date</span></div>'+
       '<div class="sig-line"><span>Authorized by'+(_wobShort?' ('+esc(_wobShort)+')':'')+'</span><span>Date</span></div>'+
+    '</div>'+
+
     '</div>'+
 
     // Footer — only what the letterhead has (r622)
