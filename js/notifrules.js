@@ -34,7 +34,7 @@
     // 'tool' statuses are the RAW stored enum values (tool_status) so a rule's status
     // matches NEW.status::text in the fn_notif_tool_status trigger. Do NOT prettify
     // these strings here or matching breaks (same discipline as the WO status ids).
-    {key:'tool', label:'Tool',           emoji:'🧰', statuses:['checked_out','pending_verification','closed_verified','closed_with_discrepancy','damaged','lost','available']},
+    {key:'tool', label:'Tool',           emoji:'🧰', statuses:['checked_out','pending_verification','closed_verified','closed_with_discrepancy','damaged','lost','available','disputed','forced_to','forced_from']},   // r643: + the 3 hand-off events the r532 tool trigger sends (disputed / office move to / from) — the dead-rule check flagged their rules falsely
     // r382: leads. Stages are per-company config (no fixed list here); leads fire 'date' reminders from fn_notif_lead_sweep.
     {key:'lead', label:'Lead',           emoji:'🎯', statuses:[]},
     {key:'loan', label:'Tool loan',      emoji:'🤝', statuses:[]},   // r394: tool loans / needs ("right now" call-outs)
