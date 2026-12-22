@@ -864,7 +864,7 @@ function renderWorkOrders() {
   }
 
   // Column layout — r241: rebalanced for the new soft status badges + cleaner priority.
-  var cols = '88px 172px 1fr 104px 152px 104px 40px';   // r524 (Joe 12/17): Priority was 74px — its sort button got cut off
+  var cols = '88px 230px 1fr 104px 152px 104px 40px';   // r524 (Joe 12/17): Priority was 74px; r622 (Dawn): customer 172 → 230 px, name wraps to 2 lines
   // Row menu (Edit / Delete) is driven by the actual permissions so the toggles govern it
   // per company — not a hardcoded role list.
   var _canEditWO = (typeof hasPermission==='function') ? hasPermission('wo.edit')   : false;
@@ -935,7 +935,7 @@ function renderWorkOrders() {
     var _rowAccent = wo.priority==='Urgent' ? 'box-shadow:inset 3px 0 0 #c62828;' : (wo.priority==='High' ? 'box-shadow:inset 3px 0 0 #f9b24a;' : '');
     return '<div class="wo-list-row" data-woid="'+escHtml(wo.id)+'" style="display:grid;grid-template-columns:'+cols+';padding:11px 16px;border-bottom:1px solid #f0f4f8;align-items:center;cursor:pointer;'+_rowAccent+'">'
       +'<div class="wo-num-link" data-woid="'+escHtml(wo.id)+'" style="font-weight:700;color:#1565c0;font-size:13px;text-decoration:underline">'+escHtml(wo.woNumber||'')+'</div>'
-      +'<div style="overflow:hidden"><div style="font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+(wo.brand==='DCC'?'<span style="background:#f3e5f5;color:#6a1b9a;border:1px solid #e1bee7;border-radius:4px;font-size:9px;font-weight:800;padding:1px 5px;margin-right:5px;vertical-align:middle">DCC</span>':'')+(wo.vehicleId?('🚚 '+escHtml(_woVehLabel(wo.vehicleId))):escHtml(wo.customerName||'—'))+'</div>'+(wo.vehicleId?'':phoneLine)+'</div>'
+      +'<div style="overflow:hidden"><div class="wo-cust-name" title="'+escHtml(wo.vehicleId?'':(wo.customerName||''))+'" style="font-weight:600;font-size:12px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word">'+(wo.brand==='DCC'?'<span style="background:#f3e5f5;color:#6a1b9a;border:1px solid #e1bee7;border-radius:4px;font-size:9px;font-weight:800;padding:1px 5px;margin-right:5px;vertical-align:middle">DCC</span>':'')+(wo.vehicleId?('🚚 '+escHtml(_woVehLabel(wo.vehicleId))):escHtml(wo.customerName||'—'))+'</div>'+(wo.vehicleId?'':phoneLine)+'</div>'
       +'<div style="overflow:hidden"><div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHtml(stripHtmlToText(wo.description).substring(0,60))+'</div>'+schedHtml+'</div>'
       +'<div>'+techHtml+'</div>'
       +'<div style="min-width:0"><span class="wo-status-badge" data-woid="'+escHtml(wo.id)+'" title="'+escHtml(wo.status||'')+' — open the work order to change status'+'" style="display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;background:'+_woSoftBg(stColor)+';color:'+_woBadgeInk(stColor)+';padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden"><span style="width:7px;height:7px;border-radius:50%;background:'+stColor+';flex:0 0 auto"></span><span style="overflow:hidden;text-overflow:ellipsis">'+escHtml(wo.status||'')+'</span></span></div>'
@@ -1336,6 +1336,7 @@ function openNewWorkOrder() {
   document.getElementById('wo-btn-invoice').style.display='none';
   var printBtn=document.getElementById('wo-btn-print'); if(printBtn) printBtn.style.display='none';
   var printBtnTop=document.getElementById('wo-btn-print-top'); if(printBtnTop) printBtnTop.style.display='none';
+  var pdfBtn=document.getElementById('wo-btn-pdf'); if(pdfBtn) pdfBtn.style.display='none';   // r622
 
   // Populate status dropdown
   _populateWOStatusSelect();
@@ -1576,6 +1577,7 @@ function openWorkOrder(id) {
   document.getElementById('wo-modal-num').textContent=wo.woNumber||'';
   var _pb=document.getElementById('wo-btn-print'); if(_pb) _pb.style.display='';
   var _pbt=document.getElementById('wo-btn-print-top'); if(_pbt) _pbt.style.display='';
+  var _ppdf=document.getElementById('wo-btn-pdf'); if(_ppdf) _ppdf.style.display='';   // r622
   var urgBadge=document.getElementById('wo-urgent-badge');
   if(urgBadge) urgBadge.style.display=wo.priority==='Urgent'?'inline-block':'none';
 
@@ -2001,6 +2003,7 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   // Show print button as soon as WO is saved — even on first save
   var pb = document.getElementById('wo-btn-print'); if (pb) pb.style.display='';
   var pbt2 = document.getElementById('wo-btn-print-top'); if (pbt2) pbt2.style.display='';
+  var ppdf2 = document.getElementById('wo-btn-pdf'); if (ppdf2) ppdf2.style.display='';   // r622
   // Refresh assigned techs section now that WO is saved
   setTimeout(function(){ renderAssignedTechs(id); }, 100);
   // Saved successfully — clear the unsaved-changes flag
@@ -2126,6 +2129,10 @@ function selectWOCustomer(id, name) {
     var lr = document.getElementById('wo-labor-rate');
     // r234: company source, brand-aware (phantom per-customer cust.laborRate removed — no UI ever set it).
     if (lr) lr.value = (typeof companyLaborRate==='function')?companyLaborRate(_woBrand(),'Standard'):(settings.defaultLaborRate||125);
+    // r622: the tax box follows the customer by the ONE tax rule (r78: exempt → 0, else the customer's default, else the
+    // company's). It used to stay at the company 7% — WO-904545's customer is tax exempt yet the WO read 7%.
+    var tx = document.getElementById('wo-tax-rate');
+    if (tx && typeof resolveTaxRate==='function') tx.value = resolveTaxRate({ customer: cust, fallbacks: [ (DB.settings&&DB.settings.taxRate!=null)?DB.settings.taxRate:(settings.defaultTaxRate||0) ] });
     var addrEl=document.getElementById('wo-site-addr');
     var cityEl=document.getElementById('wo-site-city');
     var stEl=document.getElementById('wo-site-state');
@@ -2695,51 +2702,83 @@ function woCreateWTProject() {
 
 
 // ── Work Order Print / Save as PDF ────────────────────────────────────────────
-function printWorkOrder(woId) {
+// r622 (Dawn 12/21, "Probid Rev 618 Work Order Issues" + her scanned WO-904545): ONE work-order document, used by Print AND
+// ⬇ Save PDF. Before: the print had its own time-entry filter (jobId only — manual time never printed; r343 had made
+// _woTimeEntries the one rule), no Bill To / PO # / tax, 10–12 px text, and a footer reading settings fields that don't
+// exist ("Inc. |  |  | tcssbuild.com" — a hardwired site) and a company name typed into the signature line.
+function _woDocCss(scope){
+  var S = scope || '';   // '' = the print window (whole page); '.wo-doc ' = the off-screen copy drawn into a PDF
+  var root = S ? S.trim() : 'body';
+  return (S ? S+'*' : '*')+'{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif;}'+
+    root+'{padding:'+(S?'0':'24px')+';font-size:14px;color:#0d1b2a;background:#fff;}'+
+    (S ? '' : '@media print{body{padding:0;}@page{margin:16mm;}}')+
+    S+'.header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1565c0;padding-bottom:14px;margin-bottom:18px;}'+
+    S+'.company-name{font-size:20px;font-weight:700;color:#0d1b2a;}'+
+    S+'.company-info{font-size:13px;color:#546e7a;margin-top:3px;}'+
+    S+'.wo-badge{text-align:right;}'+
+    S+'.wo-num{font-size:27px;font-weight:800;color:#1565c0;}'+
+    S+'.wo-status{display:inline-block;padding:3px 12px;border-radius:12px;font-size:13px;font-weight:700;margin-top:4px;color:#fff;}'+
+    S+'.section{margin-bottom:18px;}'+
+    S+'h2{font-size:13px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid #e0e7ef;padding-bottom:4px;margin-bottom:10px;}'+
+    S+'h3{font-size:13px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;}'+
+    S+'.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}'+
+    S+'.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}'+
+    S+'.field-label{font-size:11px;font-weight:700;color:#78909c;text-transform:uppercase;margin-bottom:2px;}'+
+    S+'.field-val{font-size:14px;color:#0d1b2a;line-height:1.4}'+
+    S+'table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;}'+
+    S+'th{background:#f5f7fa;padding:7px 8px;text-align:left;font-weight:700;font-size:11px;color:#546e7a;text-transform:uppercase;border-bottom:2px solid #e0e7ef;}'+
+    S+'td{padding:7px 8px;border-bottom:1px solid #eef1f4;vertical-align:top;}'+
+    S+'.total-row td{font-weight:700;background:#f5f7fa;border-top:2px solid #e0e7ef;}'+
+    S+'.sig-section{margin-top:32px;display:grid;grid-template-columns:1fr 1fr;gap:32px;}'+
+    S+'.sig-line{border-top:1px solid #0d1b2a;padding-top:6px;font-size:13px;color:#546e7a;display:flex;justify-content:space-between}'+
+    S+'.footer{margin-top:24px;border-top:1px solid #e0e7ef;padding-top:10px;font-size:12px;color:#78909c;text-align:center;}'+
+    S+'.desc-box{background:#f9f9f9;border:1px solid #e0e7ef;border-radius:6px;padding:10px 12px;font-size:14px;min-height:60px;line-height:1.6}'+
+    S+'.desc-box h3{font-size:14px;font-weight:700;color:#1f3b57;margin:8px 0 3px}'+
+    S+'.desc-box ul,'+S+'.desc-box ol{padding-left:18px;margin:3px 0}'+
+    S+'.desc-box li{margin:1px 0}'+
+    S+'.desc-box strong{font-weight:700}'+
+    S+'.desc-box em{font-style:italic}'+
+    S+'.bill-box{background:#f3effa;border:1px solid #e1d5f0;border-radius:6px;padding:10px 12px}';
+}
+function _woDocHTML(woId, pdRows){
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
-  if (!wo) { showToast('Work order not found','error',2000); return; }
-
-  // Open the print window NOW (inside the click gesture) so the per-diem async fetch can't trigger a popup block.
-  var win = window.open('','_blank','width=900,height=1100');
-  if (win) { try { win.document.write('<!doctype html><title>Work Order</title><p style="font:14px Arial;padding:24px;color:#607d8b">Preparing work order\u2026</p>'); } catch(e){} }
-
+  if (!wo) return '';
   var co = DB.settings || {};
-  // r215: the Work Order prints under ITS brand (DCC/TCSS) — same identity source as the invoice, so a
-  // DCC-flagged WO shows the DCC logo/name/remit, and a plain WO stays TCSS. Falls back to TCSS contacts.
+  // r215: the Work Order prints under ITS letterhead (same identity source as the invoice).
   var _wob = (typeof _brandFor==='function') ? _brandFor(wo) : co;
-  var _wobAddr  = _wob.caddr  || (_wob._isDCC ? '' : '3203 US Hwy 220 Business S., Asheboro, NC 27205');
-  var _wobPhone = _wob.cphone || (_wob._isDCC ? '' : '(336) 629-7474');
-  // Work orders show the Work Order / Dispatch email (Settings) for the TCSS brand; DCC keeps its own.
-  var _wobEmail = _wob._isDCC ? (_wob.cemail || '') : ((DB.settings&&DB.settings.dispatchEmail) || _wob.cemail || mailCfg().info);   // r360
+  var _wobAddr  = _wob.caddr  || '';
+  var _wobPhone = _wob.cphone || '';
+  // Work orders show the Work Order / Dispatch email (Settings) for the default letterhead; another company keeps its own.
+  var _wobEmail = _wob._isDCC ? (_wob.cemail || '') : ((DB.settings&&DB.settings.dispatchEmail) || _wob.cemail || (typeof mailCfg==='function' ? mailCfg().info : ''));   // r360
+  var _wobWeb   = _wob.cweb || '';
+  var _wobShort = _wob.cabbr || _wob.cname || '';
   var labor   = (DB.woLabor||[]).filter(function(l){ return l.woId===woId; });
   var parts   = (DB.woParts||[]).filter(function(p){ return p.woId===woId; });
   var expenses= (DB.woExpenses||[]).filter(function(e){ return e.woId===woId; });
   var checklist=(DB.woChecklist||[]).filter(function(c){ return c.woId===woId; });
-
-  // Clocked time entries
-  var clocked = (DB.timeEntries||[]).filter(function(t){ return t.jobId===woId||t.job_id===woId; });
-  var clockedHrs = clocked.reduce(function(s,t){ return s+(parseFloat(t.totalHours)||0); },0);
+  // r622: time on this job (clocked AND manual) — the ONE rule (r343), billable lines only (no running clock, no lunch).
+  var timeLines = (typeof _woTimeEntries==='function') ? _woTimeEntries(woId).filter(function(t){ return t.billable; }) : [];
+  var clockedHrs = timeLines.reduce(function(s,t){ return s+(parseFloat(t.hours)||0); },0);
+  var canFin = (typeof hasPermission!=='function') || hasPermission('wo.view_financial');
 
   var techNames = (wo.assignedTechs||[]).map(function(t){ return typeof t==='string'?t:(t.name||''); }).filter(Boolean);
 
   function esc(s){ return (s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-  // r342: a plain YYYY-MM-DD is a calendar date — read it as LOCAL. new Date('2026-12-04') is UTC midnight, which prints
-  // as Dec 3 in the US (live 2026-12-04: WO print showed Scheduled Dec 3 for a 12/04 job).
+  // r342: a plain YYYY-MM-DD is a calendar date — read it as LOCAL.
   function fmt(d){ if (!d) return '—'; try { return calDate(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); } catch(e){ return d; } }
-  function fmtTime(t){ if (!t) return ''; var p=t.split(':'); var h=parseInt(p[0]); var m=p[1]; return (h>12?h-12:h||12)+':'+m+' '+(h>=12?'PM':'AM'); }
+  function fmtTime(t){ if (!t) return ''; var p=String(t).split(':'); var h=parseInt(p[0]); var m=p[1]; return (h>12?h-12:h||12)+':'+m+' '+(h>=12?'PM':'AM'); }
 
   var st = typeof _getWOStatusDef==='function' ? _getWOStatusDef(wo.status) : {color:'#546e7a'};
 
   var laborRows = labor.map(function(e){
-    return '<tr><td>'+esc(e.techName||'')+'</td><td>'+esc(e.entryType||'Work')+'</td><td>'+esc(e.notes||'')+'</td><td style="text-align:right">'+parseFloat(e.hours||0).toFixed(1)+'</td></tr>';
+    return '<tr><td>'+esc(e.techName||'')+'</td><td>'+esc(e.entryType||'Work')+'</td><td>'+esc(e.notes||'')+'</td><td style="text-align:right">'+parseFloat(e.hours||0).toFixed(2)+'</td></tr>';
   }).join('');
-  var clockedRows = clocked.map(function(t){
-    var member = (DB.team||[]).find(function(m){ return m.id===t.teamMemberId; });
-    var name = member ? member.name : (t.userName||'');
-    return '<tr><td>'+esc(name)+'</td><td>Clocked (Time Clock)</td><td>'+esc(t.notes||'')+'</td><td style="text-align:right">'+parseFloat(t.totalHours||0).toFixed(1)+'</td></tr>';
+  var clockedRows = timeLines.map(function(t){
+    var when = (t.date ? fmt(t.date) : '') + ((t.startTime||t.endTime) ? ' · '+fmtTime(t.startTime)+'–'+fmtTime(t.endTime) : '');
+    return '<tr><td>'+esc(t.techName||'')+'</td><td>'+(t.isManual?'Time entry':'Clocked (Time Clock)')+(when?'<div style="font-size:11px;color:#78909c">'+esc(when)+'</div>':'')+'</td><td>'+esc(t.notes||'')+'</td><td style="text-align:right">'+(parseFloat(t.hours)||0).toFixed(2)+'</td></tr>';
   }).join('');
   var totalLaborHrs = labor.reduce(function(s,e){return s+(parseFloat(e.hours)||0);},0) + clockedHrs;
-  var laborRate = parseFloat(wo.laborRate) || ((typeof companyLaborRate==='function') ? companyLaborRate((wo&&wo.brand)||'TCSS','Standard') : (parseFloat(co.laborRate)||100));  // r234: no stray 65
+  var laborRate = parseFloat(wo.laborRate) || ((typeof companyLaborRate==='function') ? companyLaborRate((wo&&wo.brand)||'TCSS','Standard') : (parseFloat(co.laborRate)||100));  // r234
   var laborCost = totalLaborHrs * laborRate;
 
   var partsRows = parts.map(function(p){
@@ -2762,49 +2801,41 @@ function printWorkOrder(woId) {
 
   var totalCost = laborCost + partsCost + expCost;
 
-  var html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'+
-    '<title>Work Order '+esc(wo.woNumber||'')+'</title>'+
-    '<style>'+
-      '*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif;}'+
-      'body{padding:24px;font-size:12px;color:#0d1b2a;background:#fff;}'+
-      '@media print{body{padding:0;}@page{margin:20mm;}}'+
-      '.header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1565c0;padding-bottom:14px;margin-bottom:18px;}'+
-      '.company-name{font-size:18px;font-weight:700;color:#0d1b2a;}'+
-      '.company-info{font-size:11px;color:#546e7a;margin-top:3px;}'+
-      '.wo-badge{text-align:right;}'+
-      '.wo-num{font-size:24px;font-weight:800;color:#1565c0;}'+
-      '.wo-status{display:inline-block;padding:3px 12px;border-radius:12px;font-size:11px;font-weight:700;margin-top:4px;background:'+st.color+';color:#fff;}'+
-      '.section{margin-bottom:18px;}'+
-      'h2{font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid #e0e7ef;padding-bottom:4px;margin-bottom:10px;}'+
-      'h3{font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;}'+
-      '.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}'+
-      '.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}'+
-      '.field-label{font-size:10px;font-weight:700;color:#90a4ae;text-transform:uppercase;margin-bottom:2px;}'+
-      '.field-val{font-size:12px;color:#0d1b2a;}'+
-      'table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px;}'+
-      'th{background:#f5f7fa;padding:6px 8px;text-align:left;font-weight:700;font-size:10px;color:#546e7a;text-transform:uppercase;border-bottom:2px solid #e0e7ef;}'+
-      'td{padding:6px 8px;border-bottom:1px solid #f0f0f0;vertical-align:top;}'+
-      '.total-row td{font-weight:700;background:#f5f7fa;border-top:2px solid #e0e7ef;}'+
-      '.sig-section{margin-top:32px;display:grid;grid-template-columns:1fr 1fr;gap:32px;}'+
-      '.sig-line{border-top:1px solid #0d1b2a;padding-top:6px;font-size:11px;color:#546e7a;}'+
-      '.footer{margin-top:24px;border-top:1px solid #e0e7ef;padding-top:10px;font-size:10px;color:#90a4ae;text-align:center;}'+
-      '.desc-box{background:#f9f9f9;border:1px solid #e0e7ef;border-radius:6px;padding:10px 12px;font-size:12px;min-height:60px;line-height:1.6}'+
-      '.desc-box h3{font-size:12px;font-weight:700;color:#1f3b57;margin:8px 0 3px}'+
-      '.desc-box ul,.desc-box ol{padding-left:18px;margin:3px 0}'+
-      '.desc-box li{margin:1px 0}'+
-      '.desc-box strong{font-weight:700}'+
-      '.desc-box em{font-style:italic}'+
-      '.no-print-btn{position:fixed;top:16px;right:16px;background:#1565c0;color:#fff;border:none;border-radius:8px;padding:10px 20px;font-size:13px;font-weight:700;cursor:pointer;z-index:1000;}'+
-      '@media print{.no-print-btn{display:none;}}'+
-    '</style>'+
-    '</head><body>'+
+  // r622: Billing — where the bill goes (the WO's own Bill To, else the customer's — r436 _woBillTo), PO / reference, tax.
+  var billingHtml = '';
+  if (canFin && !wo.vehicleId) {
+    var _cust = (DB.customers||[]).find(function(x){ return x.id===wo.customerId; }) || null;
+    var bt = (typeof _woBillTo==='function') ? _woBillTo(wo) : null;
+    var btLines = bt ? [bt.name, bt.addr, [bt.city, [bt.state, bt.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(function(x){ return String(x||'').trim(); }) : [];
+    var tax = (typeof resolveTaxRate==='function') ? resolveTaxRate({ customer:_cust, explicit: wo.taxRate }) : parseFloat(wo.taxRate)||0;
+    var taxTxt = (_cust && _cust.taxExempt) ? 'Tax exempt' : (tax ? (Math.round(tax*1000)/1000)+'%' : 'No tax');
+    billingHtml = '<div class="section">'+
+      '<h2>Billing</h2>'+
+      '<div class="grid-3">'+
+        '<div class="bill-box"><div class="field-label">Bill To</div><div class="field-val">'+(btLines.length?btLines.map(esc).join('<br>'):'—')+'</div>'+
+          (bt && bt.fromWO ? '<div style="font-size:11px;color:#6a1b9a;margin-top:3px">This job is billed to someone else</div>' : '')+'</div>'+
+        '<div><div class="field-label">PO # / Reference #</div><div class="field-val" style="font-weight:700">'+esc(wo.refNum||'—')+'</div></div>'+
+        '<div><div class="field-label">Tax</div><div class="field-val">'+esc(taxTxt)+'</div></div>'+
+      '</div>'+
+    '</div>';
+  }
 
-    '<button class="no-print-btn" onclick="window.print()">🖨 Print / Save PDF</button>'+
+  var pdHtml = '';
+  if (pdRows && pdRows.length) {
+    var pdTotal = pdRows.reduce(function(s,x){ return s+(parseFloat(x.amount)||0); },0);
+    pdHtml = '<div class="section"><h2>Per Diem (internal \u2014 not billed to customer)</h2>'+
+      '<table><thead><tr><th>Technician</th><th style="text-align:right">Nights</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead><tbody>'+
+      pdRows.map(function(x){ return '<tr><td>'+esc(x.name||'\u2014')+'</td><td style="text-align:right">'+(x.nights||0)+'</td><td style="text-align:right">$'+(parseFloat(x.rate)||0).toFixed(2)+'</td><td style="text-align:right">$'+(parseFloat(x.amount)||0).toFixed(2)+'</td></tr>'; }).join('')+
+      '</tbody><tfoot><tr class="total-row"><td colspan="3">Per Diem Total</td><td style="text-align:right">$'+pdTotal.toFixed(2)+'</td></tr></tfoot></table></div>';
+  }
 
+  var footBits = [_wob.cname, _wobPhone, _wobEmail, _wobWeb].map(function(x){ return String(x||'').trim(); }).filter(Boolean);
+
+  return ''+
     // Header
     '<div class="header">'+
       '<div>'+
-        (_wob.logoDataUrl?'<img src="'+esc(_wob.logoDataUrl)+'" style="height:48px;margin-bottom:6px"><br>':'<div class="company-name">'+esc(_wob.cname||'TCSS')+'</div>')+
+        (_wob.logoDataUrl?'<img src="'+esc(_wob.logoDataUrl)+'" style="height:52px;margin-bottom:6px"><br>':'<div class="company-name">'+esc(_wob.cname||'')+'</div>')+
         '<div class="company-info">'+
           esc(_wobAddr)+(_wobAddr?'<br>':'')+
           (_wobPhone?esc(_wobPhone):'')+(_wobPhone&&_wobEmail?' &nbsp;|&nbsp; ':'')+
@@ -2813,8 +2844,8 @@ function printWorkOrder(woId) {
       '</div>'+
       '<div class="wo-badge">'+
         '<div class="wo-num">'+esc(wo.woNumber||'WO')+'</div>'+
-        '<div><span class="wo-status">'+esc(wo.status||'')+'</span></div>'+
-        (wo.priority&&wo.priority!=='Normal'?'<div style="margin-top:4px;font-size:11px;font-weight:700;color:#c62828">'+esc(wo.priority)+'</div>':'')+
+        '<div><span class="wo-status" style="background:'+esc(st.color||'#546e7a')+'">'+esc(wo.status||'')+'</span></div>'+
+        (wo.priority&&wo.priority!=='Normal'?'<div style="margin-top:4px;font-size:13px;font-weight:700;color:#c62828">'+esc(wo.priority)+'</div>':'')+
       '</div>'+
     '</div>'+
 
@@ -2833,7 +2864,7 @@ function printWorkOrder(woId) {
       '<div class="grid-2">'+
         '<div>'+
           '<div class="field-label">'+(wo.vehicleId?'Vehicle':'Customer')+'</div><div class="field-val" style="font-weight:700">'+esc(wo.vehicleId?_woVehLabel(wo.vehicleId):(wo.customerName||'—'))+'</div>'+
-          (function(){ if(wo.vehicleId) return ''; var _c=(DB.customers||[]).find(function(x){return x.id===wo.customerId || (x.name||'').toLowerCase()===(wo.customerName||'').toLowerCase();}); return (_c&&_c.accountNumber)?('<div class="field-label">Account #</div><div class="field-val">'+esc(_c.accountNumber)+'</div>'):''; })() +
+          (function(){ if(wo.vehicleId) return ''; var _c=(DB.customers||[]).find(function(x){return x.id===wo.customerId || (x.name||'').toLowerCase()===(wo.customerName||'').toLowerCase();}); return (_c&&_c.accountNumber)?('<div class="field-label" style="margin-top:6px">Account #</div><div class="field-val">'+esc(_c.accountNumber)+'</div>'):''; })() +
           (wo.serviceType?'<div class="field-val" style="margin-top:4px;color:#546e7a">'+esc(wo.serviceType)+'</div>':'')+
         '</div>'+
         '<div>'+
@@ -2845,12 +2876,14 @@ function printWorkOrder(woId) {
       '</div>'+
     '</div>'+
 
+    billingHtml +
+
     // Assigned Techs
     (techNames.length?
     '<div class="section">'+
       '<h2>Assigned Technicians</h2>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
-        techNames.map(function(n){ return '<span style="background:#e3f2fd;color:#1565c0;padding:4px 12px;border-radius:12px;font-size:11px;font-weight:700">'+esc(n)+'</span>'; }).join('')+
+        techNames.map(function(n){ return '<span style="background:#e3f2fd;color:#1565c0;padding:4px 12px;border-radius:12px;font-size:13px;font-weight:700">'+esc(n)+'</span>'; }).join('')+
       '</div>'+
     '</div>':'') +
 
@@ -2873,9 +2906,9 @@ function printWorkOrder(woId) {
       '<h2>Labor</h2>'+
       '<table><thead><tr><th>Technician</th><th>Type</th><th>Notes</th><th style="text-align:right">Hrs</th></tr></thead>'+
       '<tbody>'+laborRows+clockedRows+'</tbody>'+
-      '<tfoot><tr class="total-row"><td colspan="3">Total Labor</td><td style="text-align:right">'+totalLaborHrs.toFixed(1)+' hrs @ $'+laborRate.toFixed(0)+'/hr</td></tr></tfoot>'+
+      '<tfoot><tr class="total-row"><td colspan="3">Total Labor</td><td style="text-align:right;white-space:nowrap">'+totalLaborHrs.toFixed(2)+' hrs'+(canFin?' @ $'+laborRate.toFixed(0)+'/hr':'')+'</td></tr></tfoot>'+
       '</table>'+
-      '<div style="text-align:right;font-size:12px;color:#1565c0;font-weight:700">Labor Total: $'+laborCost.toFixed(2)+'</div>'+
+      (canFin?'<div style="text-align:right;font-size:14px;color:#1565c0;font-weight:700">Labor Total: $'+laborCost.toFixed(2)+'</div>':'')+
     '</div>':'') +
 
     // Parts
@@ -2899,48 +2932,85 @@ function printWorkOrder(woId) {
     '</div>':'') +
 
     // Total
-    ((laborRows||clockedRows||partsRows||expRows)?
-    '<div style="text-align:right;font-size:14px;font-weight:800;color:#0d1b2a;border-top:2px solid #0d1b2a;padding-top:8px;margin-bottom:18px">'+
+    ((canFin && (laborRows||clockedRows||partsRows||expRows))?
+    '<div style="text-align:right;font-size:16px;font-weight:800;color:#0d1b2a;border-top:2px solid #0d1b2a;padding-top:8px;margin-bottom:18px">'+
       'TOTAL ESTIMATED COST: $'+totalCost.toFixed(2)+
     '</div>':'') +
 
-    // Checklist
     checklistHtml +
 
     // Notes
-    ((typeof hasPermission==='function' && hasPermission('wo.internal_notes') && typeof _woNotesPrintHTML==='function') ? _woNotesPrintHTML(wo) : '') +   // r447: notes log with who + when
+    ((typeof hasPermission==='function' && hasPermission('wo.internal_notes') && typeof _woNotesPrintHTML==='function') ? _woNotesPrintHTML(wo) : '') +   // r447
+
+    pdHtml +
 
     // Signature lines
     '<div class="sig-section">'+
-      '<div><div class="sig-line">Customer Signature &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Date</div></div>'+
-      '<div><div class="sig-line">Authorized By (TCSS) &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Date</div></div>'+
+      '<div><div class="sig-line"><span>Customer Signature</span><span>Date</span></div></div>'+
+      '<div><div class="sig-line"><span>Authorized By'+(_wobShort?' ('+esc(_wobShort)+')':'')+'</span><span>Date</span></div></div>'+
     '</div>'+
 
-    // Footer
-    '<div class="footer">'+
-      esc(co.cname||'Total Communications Systems & Solutions, Inc.')+' &nbsp;|&nbsp; '+
-      esc(co.phone||'')+' &nbsp;|&nbsp; '+
-      esc(co.email||'')+' &nbsp;|&nbsp; '+
-      'tcssbuild.com'+
-    '</div>'+
+    // Footer — only what the letterhead has (r622)
+    (footBits.length ? '<div class="footer">'+footBits.map(esc).join(' &nbsp;|&nbsp; ')+'</div>' : '');
+}
+function _woPdfName(wo){
+  return String((wo.woNumber||'Work Order')+(wo.customerName?' - '+wo.customerName:'')).replace(/[\\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
+}
 
-    '</body></html>';
-
-  // Per Diem (internal cost from the per_diem table) — fetched async, injected before the signature block.
+function printWorkOrder(woId) {
+  var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
+  if (!wo) { showToast('Work order not found','error',2000); return; }
+  // Open the print window NOW (inside the click gesture) so the per-diem async fetch can't trigger a popup block.
+  var win = window.open('','_blank','width=900,height=1100');
+  if (win) { try { win.document.write('<!doctype html><title>Work Order</title><p style="font:14px Arial;padding:24px;color:#607d8b">Preparing work order\u2026</p>'); } catch(e){} }
+  function esc(s){ return (s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   (async function(){
     var pdRows = [];
     try { if (typeof window._woPerDiemFetch==='function') pdRows = await window._woPerDiemFetch(woId); } catch(e){}
-    if (pdRows && pdRows.length) {
-      var pdTotal = pdRows.reduce(function(s,x){ return s+(parseFloat(x.amount)||0); },0);
-      var pdSection = '<div class="section"><h2>Per Diem (internal \u2014 not billed to customer)</h2>'+
-        '<table><thead><tr><th>Technician</th><th style="text-align:right">Nights</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead><tbody>'+
-        pdRows.map(function(x){ return '<tr><td>'+esc(x.name||'\u2014')+'</td><td style="text-align:right">'+(x.nights||0)+'</td><td style="text-align:right">$'+(parseFloat(x.rate)||0).toFixed(2)+'</td><td style="text-align:right">$'+(parseFloat(x.amount)||0).toFixed(2)+'</td></tr>'; }).join('')+
-        '</tbody><tfoot><tr class="total-row"><td colspan="3">Per Diem Total</td><td style="text-align:right">$'+pdTotal.toFixed(2)+'</td></tr></tfoot></table></div>';
-      html = html.replace('<div class="sig-section">', pdSection + '<div class="sig-section">');
-    }
+    var html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'+
+      '<title>'+esc(_woPdfName(wo))+'</title>'+
+      '<style>'+_woDocCss('')+
+        '.no-print-bar{position:fixed;top:14px;right:14px;display:flex;gap:8px;z-index:1000}'+
+        '.no-print-bar button{background:#1565c0;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer}'+
+        '.no-print-bar button.pdf{background:#2e7d32}'+
+        '@media print{.no-print-bar{display:none;}}'+
+      '</style></head><body>'+
+      // r622: a real PDF file (Dawn: "can't save as PDF" — the print dialog is the browser's, and may offer no PDF choice)
+      '<div class="no-print-bar"><button class="pdf" onclick="try{window.opener&&window.opener.woSavePdf(\''+String(woId).replace(/[^A-Za-z0-9_-]/g,'')+'\')}catch(e){this.textContent=\'Use Save PDF in the ProBid work order\'}">⬇ Save PDF</button><button onclick="window.print()">🖨 Print</button></div>'+
+      _woDocHTML(woId, pdRows)+
+      '</body></html>';
     if (win) { try { win.document.open(); win.document.write(html); win.document.close(); win.focus(); } catch(e){} }
   })();
 }
+
+// r622: the work order as a PDF file (same document as Print), saved straight to the computer.
+async function woSavePdf(woId){
+  var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
+  if (!wo) { showToast('Work order not found','error',2000); return null; }
+  showToast('Making the PDF…','info',2500);
+  try { if (typeof _invEnsurePdfLibs==='function') await _invEnsurePdfLibs(); } catch(e){ showToast('Could not load the PDF maker — check the connection and try again.','error',6000); return null; }
+  if (typeof _pdfFromDiv!=='function') { showToast('The PDF maker is not available — reload ProBid and try again.','error',6000); return null; }
+  var pdRows = [];
+  try { if (typeof window._woPerDiemFetch==='function') pdRows = await window._woPerDiemFetch(woId); } catch(e){}
+  var host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:816px;background:#fff';
+  host.innerHTML = '<style>'+_woDocCss('.wo-doc ')+'</style><div class="wo-doc" style="width:816px;padding:0 48px 24px;box-sizing:border-box;background:#fff">'+_woDocHTML(woId, pdRows)+'</div>';
+  document.body.appendChild(host);
+  var el = host.querySelector('.wo-doc');
+  try {
+    await Promise.race([
+      Promise.all(Array.prototype.map.call(el.querySelectorAll('img'), function(im){ return im.decode ? im.decode().catch(function(){}) : null; })),
+      new Promise(function(r){ setTimeout(r, 4000); })
+    ]);
+    var pdf = await _pdfFromDiv(el, { blocks:'tr,.section,.sig-section,[data-pb-keep]', repeatHeads:true, format:'letter', mt:34, mb:44, browserDraw:true,
+      footer: String((wo.woNumber||'')+(wo.customerName?' \u00b7 '+wo.customerName:'')) });
+    pdf.save(_woPdfName(wo)+'.pdf');
+    return pdf;
+  } catch(e) {
+    showToast('Could not make the PDF: '+(e && e.message || e),'error',6000); return null;
+  } finally { if (host.parentNode) host.parentNode.removeChild(host); }
+}
+window.woSavePdf = woSavePdf;
 
 
 // ---- LABOR TAB ----
