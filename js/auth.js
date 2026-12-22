@@ -2225,8 +2225,13 @@ async function _syncAllFromCloudImpl(silent) {
   // orders assigned to him (Joe 2026-12-08), which the work-order cards need for the customer's phone.
   var _custPull = _fullPull || (typeof hasPermission === 'function' && (hasPermission('cust.view') || hasPermission('cust.edit') || hasPermission('page.workorders')));
   var _custAll = _fullPull || (typeof hasPermission === 'function' && (hasPermission('cust.view') || hasPermission('cust.edit')));   // sees the whole (company-scoped) list
+  // r642 (Chris Jackson, lead tech + quoting): quotes / catalog / templates / margin floors follow the PERMISSIONS, not the role.
+  // The database already scopes them by permission (app_quote_can_read, app_can_see_catalog; floors + templates readable by all).
+  var _hp = function(k){ return (typeof hasPermission === 'function') && hasPermission(k); };
+  var _quotePull = _fullPull || _hp('quote.view') || _hp('quote.create');
+  var _refPull = _quotePull || _hp('page.catalog') || _hp('page.templates');
   if (_custPull) {
-    if (_fullPull) { // r409: quotes stay office-only until the quotes table gets its own filter (rule 60)
+    if (_quotePull) { // r409: quotes stay office-only until the quotes table gets its own filter (rule 60); r642: by permission
 
     // 2. Quotes
     try {
@@ -2379,7 +2384,7 @@ async function _syncAllFromCloudImpl(silent) {
       }
     } catch(e) { errors.push('customers: '+e.message); }
 
-    if (_fullPull) { // r409: catalog / templates / margin floors stay office-only, as before
+    if (_refPull) { // r409: catalog / templates / margin floors stay office-only, as before; r642: by permission
     // 4. Catalog
     try {
       var { data: cat, error: cate } = await _sbSelectAll(function(){ return _sb.from('catalog').select('*').eq('is_active', true).order('name'); });

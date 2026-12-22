@@ -1191,41 +1191,10 @@ body.dark-mode .sidebar{background:#111!important;border-color:#222!important}
 body.dark-mode .nav-item{color:#888!important}
 body.dark-mode .nav-item.active{background:#1a1a2e!important;color:#90caf9!important}
 /* ── Role-based nav permissions ─────────────────────────────────────────── */
-/* helper_tech: hide everything except their core pages */
-body.role-helper-tech .nav-item[data-page="qq"],
-body.role-helper-tech .nav-item[data-page="quotes"],
-body.role-helper-tech .nav-item[data-page="catalog"],
-body.role-helper-tech .nav-item[data-page="templates"],
-body.role-helper-tech .nav-item[data-page="reports"],
-body.role-helper-tech .nav-item[data-page="customers"],
-body.role-helper-tech .nav-item[data-page="contacts"],
-body.role-helper-tech .nav-item[data-page="settings"],
-body.role-helper-tech .nav-item[data-page="invoices"],
-body.role-helper-tech .nav-item[data-page="timesheet"],
-body.role-helper-tech .nav-item[data-page="team"],
-body.role-helper-tech .nav-item[data-page="purchaseorders"],
-body.role-helper-tech .nav-item[data-page="rfq"],
-body.role-helper-tech .nav-item[data-page="vendors"],
-body.role-helper-tech .nav-item[data-page="scanner"],
-body.role-helper-tech .nav-item[data-page="auditlog"],
-body.role-helper-tech .nav-item[data-page="dispatch"],
-body.role-helper-tech .nav-item[data-page="jobs"],
-body.role-helper-tech .nav-item[data-page="inventory"],
-body.role-helper-tech .team-rate-col
-{ display:none!important }
-/* lead_tech: hide estimating + business management pages */
-body.role-lead-tech .nav-item[data-page="qq"],
-body.role-lead-tech .nav-item[data-page="quotes"],
-body.role-lead-tech .nav-item[data-page="catalog"],
-body.role-lead-tech .nav-item[data-page="templates"],
-body.role-lead-tech .nav-item[data-page="invoices"],
-body.role-lead-tech .nav-item[data-page="team"],
-body.role-lead-tech .nav-item[data-page="purchaseorders"],
-body.role-lead-tech .nav-item[data-page="rfq"],
-body.role-lead-tech .nav-item[data-page="vendors"],
-body.role-lead-tech .nav-item[data-page="scanner"],
-body.role-lead-tech .nav-item[data-page="auditlog"],
-body.role-lead-tech .nav-item[data-page="settings"],
+/* r642: menu items for pages with a permission are shown/hidden ONLY by the permission matrix (enforceNavPermissions →
+   hasPermission, person overrides first, then the role default). The old per-role CSS hid them even when a person was
+   granted the page (Chris Jackson, lead tech + quoting, had no Quotes in his menu). Only the pay column stays role-hidden. */
+body.role-helper-tech .team-rate-col,
 body.role-lead-tech .team-rate-col
 { display:none!important }
 /* Recycle Bin: owner/manager only (they are the only roles that can restore) */
@@ -8456,7 +8425,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r637"></script>
+<script src="js/core.js?v=r642"></script>
 <script src="js/quotes.js?v=r641"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r641"></script>
@@ -8492,7 +8461,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/rfq.js?v=r619"></script>
 <script src="js/inventory_locations_db.js?v=20260919ix"></script>
 <script src="js/inventory.js?v=r561"></script>
-<script src="js/reports.js?v=r640"></script>
+<script src="js/reports.js?v=r642"></script>
 <script src="js/expenses.js?v=r492"></script>
 <script src="js/perdiem.js?v=r501"></script>
 <script src="js/notifrules.js?v=r628"></script>
@@ -8504,7 +8473,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r621"></script>
+  <script src="js/auth.js?v=r642"></script>
   <script src="js/accessreport.js?v=r620"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
@@ -9584,7 +9553,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r641';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r642';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

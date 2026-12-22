@@ -15,8 +15,8 @@ const gate = auth.search(/var _custPull = _fullPull \|\| \(typeof hasPermission 
 ok('refresh gate: full office pull for office roles; customers/contacts for anyone with cust.view', gate > 0 && /var _fullPull = \(_currentUser\.role !== 'helper_tech' && _currentUser\.role !== 'lead_tech'\);/.test(auth) && auth.indexOf('if (_custPull) {', gate) > 0);
 const seg = auth.slice(gate, auth.indexOf('    } // r409: end full-office pull (part 3)'));
 const iQuotes = seg.indexOf('// 2. Quotes'), iEnd1 = seg.indexOf('} // r409: end full-office pull (part 1)'), iCust = seg.indexOf('// 3. Customers');
-const iStart2 = seg.indexOf('if (_fullPull) { // r409: catalog'), iEnd2 = seg.indexOf('} // r409: end full-office pull (part 2)'), iCont = seg.indexOf('// 7. Contacts'), iStart3 = seg.indexOf('if (_fullPull) { // r409: everything below');
-ok('quotes stay office-only (inside the full pull)', iQuotes > 0 && iQuotes < iEnd1 && seg.indexOf('if (_fullPull) { // r409: quotes') < iQuotes);
+const iStart2 = seg.indexOf('if (_refPull) { // r409: catalog'), iEnd2 = seg.indexOf('} // r409: end full-office pull (part 2)'), iCont = seg.indexOf('// 7. Contacts'), iStart3 = seg.indexOf('if (_fullPull) { // r409: everything below');
+ok('quotes only for people with quote.view / quote.create (r642: by permission)', iQuotes > 0 && iQuotes < iEnd1 && seg.indexOf('if (_quotePull) { // r409: quotes') < iQuotes);
 ok('customers are pulled outside the office-only parts', iEnd1 < iCust && iCust < iStart2);
 ok('contacts are pulled outside the office-only parts', iEnd2 < iCont && iCont < iStart3);
 

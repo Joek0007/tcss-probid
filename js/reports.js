@@ -361,7 +361,7 @@ function getQData(id) {
     permits: getPermitData(),
     marginFloor: getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction'),
     // r637: priced at cost (No Margin) counts as below the floor too; an empty quote ($0) is never below
-    belowMarginFloor: (parseFloat(totals.totalSell)||0) > 0 && ((function(){ var lc = (typeof qqLaborCheck==='function') ? qqLaborCheck(lineItems, (typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', totals.laborSell, totals.discountAmt, totals.sellBeforeTax, totals.totalMaterialCost) : null; return (lc && lc.noMaterials) ? lc.below : ((totals.achievedMarginPct < getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction')) || !!(lc && lc.below)); })()),   // r638: no materials → labor vs standard rates; r640: labor below standard on every quote
+    belowMarginFloor: (parseFloat(totals.totalSell)||0) > 0 && ((function(){ var lc = (typeof qqLaborCheck==='function') ? qqLaborCheck(lineItems, (typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', totals.laborSell, totals.discountAmt, totals.sellBeforeTax, totals.totalMaterialCost) : null; return (lc && lc.noMaterials) ? lc.below : ((totals.achievedMarginPct < getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction') - 0.005) || !!(lc && lc.below)); })()),   // r638: no materials → labor vs standard rates; r640: labor below standard on every quote
     // No Margin (price at cost) snapshot — records the intent + who/when, preserving the
     // ORIGINAL attribution across re-saves so a later default change never rewrites history.
     marginBypass: (function(){

@@ -4353,7 +4353,7 @@ function checkMarginFloor(achievedMarginPct, jobType) {
   const approval = document.getElementById('mf-approval');
   if (!badge) return false;
   badge.style.display = 'inline-block';
-  const belowFloor = achievedMarginPct < floor;
+  const belowFloor = achievedMarginPct < floor - 0.005;   // r642: the same half-cent tolerance as the database (35.0% at a 35% floor is not below)
   if (belowFloor) {
     badge.className = 'margin-floor-badge mf-warn';
     badge.textContent = '⚠️ Below Floor: ' + pct(achievedMarginPct) + ' < ' + pct(floor) + ' (' + (jobType||'Job') + ')';
