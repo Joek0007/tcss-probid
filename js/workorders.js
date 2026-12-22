@@ -2997,7 +2997,7 @@ function printWorkOrder(woId) {
         '@media print{.wo-print-page thead,.wo-print-page tfoot{display:table-row-group}}'+
       '</style></head><body>'+
       // r622: a real PDF file (Dawn: "can't save as PDF" — the print dialog is the browser's, and may offer no PDF choice)
-      '<div class="no-print-bar"><button class="pdf" onclick="try{window.opener&&window.opener.woSavePdf(\''+String(woId).replace(/[^A-Za-z0-9_-]/g,'')+'\')}catch(e){this.textContent=\'Use Save PDF in the ProBid work order\'}">⬇ Save PDF</button><button onclick="window.print()">🖨 Print</button></div>'+
+      '<div class="no-print-bar"><button class="pdf" onclick="var b=this;if(!window.opener||!window.opener.woSavePdf){b.textContent=\'Use Save PDF in the ProBid work order\';return;}b.disabled=true;b.textContent=\'Making the PDF…\';window.opener.woSavePdf(\''+String(woId).replace(/[^A-Za-z0-9_-]/g,'')+'\',{showIn:window}).then(function(r){if(!r){b.disabled=false;b.textContent=\'⬇ Save PDF\';}});">⬇ Save PDF</button><button onclick="window.print()">🖨 Print</button></div>'+
       '<div class="wo-print-page">'+_woDocHTML(woId, pdRows)+'</div>'+
       // r629 (measured with a real browser print of a 30-line order): the browser breaks pages its own way, so a spacer worked out
       // from the unbroken height pushed totals + signatures to a 3rd page with a gap between them. The print page now runs the
@@ -3017,7 +3017,8 @@ function printWorkOrder(woId) {
 }
 
 // r622: the work order as a PDF file (same document as Print), saved straight to the computer.
-async function woSavePdf(woId){
+async function woSavePdf(woId, sopts){
+  sopts = sopts || {};
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
   if (!wo) { showToast('Work order not found','error',2000); return null; }
   showToast('Making the PDF…','info',2500);
@@ -3042,6 +3043,11 @@ async function woSavePdf(woId){
     var pdf = await _pdfFromDiv(el, { blocks:'tr,h2,.box,.totals,.sig-section,.strip,[data-pb-keep]', heads:'h2,thead tr', skipInside:'', repeatHeads:true, pinBottom:'.wo-bottom', format:'letter', mt:22, mb:24,   // r633: smaller page margins (measured on prod WO-904545: content filled the page; 22/24 gives ~57 px more room)
         // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
       footer: String((wo.woNumber||'')+(wo.customerName?' \u00b7 '+wo.customerName:'')) });
+    // r634 (Joe 12/22: "I can't find a PDF"): the PDF is made seconds after the click, in the main window, so Chrome treats
+    // pdf.save() as a download nobody clicked and can block it (measured on Joe's laptop: nothing reached Downloads, not even
+    // a clicked test file, after a dozen PDFs). From the print window the finished PDF is SHOWN there instead, with a
+    // Download button the person clicks and Chrome's own PDF viewer (its save button asks where to save) — no blocked download.
+    if (sopts.showIn && !sopts.showIn.closed) { _woShowPdfIn(sopts.showIn, pdf, _woPdfName(wo)+'.pdf'); return pdf; }
     pdf.save(_woPdfName(wo)+'.pdf');
     return pdf;
   } catch(e) {
@@ -3049,6 +3055,27 @@ async function woSavePdf(woId){
   } finally { if (host.parentNode) host.parentNode.removeChild(host); }
 }
 window.woSavePdf = woSavePdf;
+
+// r634: show a finished PDF in a window (the print window): Download link (a real click) + Chrome's PDF viewer below it.
+function _woShowPdfIn(win, pdf, fname){
+  var url = URL.createObjectURL(pdf.output('blob'));
+  function esc(x){ return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  var d = win.document;
+  d.open();
+  d.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+esc(fname)+'</title><style>'+
+    'html,body{margin:0;height:100%;font-family:Arial,Helvetica,sans-serif;background:#eef2f6}'+
+    '.bar{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#fff;border-bottom:1px solid #c5cfdb}'+
+    '.bar a{background:#2e7d32;color:#fff;text-decoration:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:700}'+
+    '.bar span{font-size:13px;color:#455a64}'+
+    'iframe{display:block;width:100%;height:calc(100% - 62px);border:0}'+
+    '</style></head><body><div class="bar"><a id="wo-pdf-dl" href="'+url+'" download="'+esc(fname)+'">⬇ Download PDF</a>'+
+    '<span>'+esc(fname)+' — click Download to save it to your computer.</span></div>'+
+    '<iframe src="'+url+'" title="'+esc(fname)+'"></iframe></body></html>');
+  d.close();
+  try { win.focus(); } catch(_f){}
+}
+window._woShowPdfIn = _woShowPdfIn;
+
 
 
 // ---- LABOR TAB ----

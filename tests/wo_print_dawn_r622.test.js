@@ -38,7 +38,7 @@ ok('no money permission → no Bill To, no rate/amounts, no total', !/>Bill to</
 const css = new Function(doc + '; return _woDocCss("");')();
 ok('r626 sizes: body 13, tables 12.5, labels 11 bold and dark (Joe: labels first, values regular)', /body\{padding:24px;font-size:13px/.test(css) && /table\{width:100%;border-collapse:collapse;font-size:12\.5px/.test(css) && /\.lbl\{font-size:11px;font-weight:700;[^}]*color:#17212b/.test(css) && /\.val\{font-size:13px;color:#3a4856/.test(css));
 ok('print window offers Save PDF and Print', /⬇ Save PDF<\/button><button onclick="window\.print\(\)">🖨 Print/.test(W));
-ok('Save PDF makes a real file from the same document', /async function woSavePdf\(woId\)/.test(W) && /_woDocHTML\(woId, pdRows\)\+'<\/div>'/.test(W) && /pdf\.save\(_woPdfName\(wo\)\+'\.pdf'\)/.test(W));
+ok('Save PDF makes a real file from the same document', /async function woSavePdf\(woId(, sopts)?\)/.test(W) && /_woDocHTML\(woId, pdRows\)\+'<\/div>'/.test(W) && /pdf\.save\(_woPdfName\(wo\)\+'\.pdf'\)/.test(W));
 ok('r629: the bottom has Print + Save like the top (no separate Save PDF; Print opens the work order with Save PDF inside)', !/id="wo-btn-pdf"/.test(H) && /onclick="saveWorkOrder\(\)">💾 Save<\/button>/.test(H) && !/Save Work Order<\/button>/.test(H));
 ok('label says PO # / Reference #', />PO # \/ Reference #<\/label>/.test(H));
 ok('picking a customer sets the tax box by the one tax rule', /tx\.value = resolveTaxRate\(\{ customer: cust/.test(W));
@@ -86,4 +86,10 @@ ok('r629: a last PDF page with no ink is dropped (no blank page 2)', /while \(pa
 ok('r632: 26px minimum gap above the signature lines', /\.sig-section\{margin-top:26px;/.test(R('js/workorders.js')));
 // r633 — work order PDF page margins 22/24 (r632 measured WO-904545: the page's writing area was full, 0 px spare)
 ok('r633: work order PDF margins mt 22 / mb 24', /pinBottom:'\.wo-bottom', format:'letter', mt:22, mb:24,/.test(R('js/workorders.js')));
+// r634 — Save PDF in the print window shows the finished PDF there (Download link + viewer) instead of an automatic download
+{ const W634 = R('js/workorders.js');
+  ok('r634: print window Save PDF passes showIn:window', /woSavePdf\(\\'[^]*?\{showIn:window\}\)/.test(W634));
+  ok('r634: woSavePdf shows the PDF in the given window', /if \(sopts\.showIn && !sopts\.showIn\.closed\) \{ _woShowPdfIn\(/.test(W634));
+  ok('r634: shown page has a Download link with the file name', /id="wo-pdf-dl" href="'\+url\+'" download="'\+esc\(fname\)/.test(W634));
+}
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
