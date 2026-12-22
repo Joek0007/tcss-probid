@@ -69,7 +69,7 @@ ok('scope is marked at render', /_pbMarkScope\(sanitizeScopePreserve\(q\.notes\)
 ok('Acceptance block kept whole', /prop-section pb-section"><div class="prop-section-title">Acceptance/.test(qsrc));
 
 ok('r449: emailed PDF never pushes a block inside the letterhead / two-column block', /opts\.skipInside === undefined \? '\.prop-header,\.prop-two-col'/.test(qsrc) && /el\.parentElement\.closest\(SKIP\)\) continue;/.test(qsrc));
-ok('r449: a heading is pushed only for the block right after it', /\(nr\.top - r\.bottom\) < 60\) push = true;/.test(qsrc));
+ok('r449: a heading is pushed only for the block right after it', /if \(!\(nr\.top - prevBot < 60\)\) break;/.test(qsrc) && /var prevBot = r\.bottom;/.test(qsrc));
 ok('r449: page height measured in the browser\'s own units (Text Size zoom)', /var rw = el\.getBoundingClientRect\(\)\.width \|\| 609;/.test(qsrc) && /canvas\.height \/ rh/.test(qsrc));
 
 // 5. small fixes

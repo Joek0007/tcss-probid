@@ -2723,37 +2723,49 @@ function woCreateWTProject() {
 function _woDocCss(scope){
   var S = scope || '';   // '' = the print window (whole page); '.wo-doc ' = the off-screen copy drawn into a PDF
   var root = S ? S.trim() : 'body';
+  // r626 (Joe 12/21, look A of the "Service order — 4 looks" canvas): white header, labels dark + bold and values regular,
+  // outlined boxes, Work Requested / Performed stacked full width, striped tables, a quiet total, three signature lines.
   return (S ? S+'*' : '*')+'{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif;}'+
-    root+'{padding:'+(S?'0':'24px')+';font-size:14px;color:#0d1b2a;background:#fff;}'+
-    (S ? '' : '@media print{body{padding:0;}@page{margin:16mm;}}')+
-    S+'.header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1565c0;padding-bottom:14px;margin-bottom:18px;}'+
-    S+'.company-name{font-size:20px;font-weight:700;color:#0d1b2a;}'+
-    S+'.company-info{font-size:13px;color:#546e7a;margin-top:3px;}'+
-    S+'.wo-badge{text-align:right;}'+
-    S+'.wo-num{font-size:27px;font-weight:800;color:#1565c0;}'+
-    S+'.wo-status{display:inline-block;padding:3px 12px;border-radius:12px;font-size:13px;font-weight:700;margin-top:4px;color:#fff;}'+
-    S+'.section{margin-bottom:18px;}'+
-    S+'h2{font-size:13px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid #e0e7ef;padding-bottom:4px;margin-bottom:10px;}'+
-    S+'h3{font-size:13px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;}'+
+    root+'{padding:'+(S?'0':'24px')+';font-size:13px;color:#17212b;background:#fff;}'+
+    (S ? '' : '@media print{body{padding:0;}@page{margin:14mm;}}')+
+    S+'.header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:3px solid #1d3f94;padding:6px 0 14px;}'+
+    S+'.company-name{font-size:22px;font-weight:700;color:#17212b;}'+
+    S+'.company-info{font-size:12px;color:#4a5866;line-height:1.5;margin-top:8px;}'+
+    S+'.wo-badge{text-align:right;flex-shrink:0}'+
+    S+'.wo-kind{font-size:11px;font-weight:700;letter-spacing:.18em;color:#1d3f94;}'+
+    S+'.wo-num{font-size:24px;font-weight:700;color:#17212b;margin-top:3px}'+
+    S+'.wo-acct{font-size:12px;color:#4a5866;margin-top:3px}'+
+    S+'.strip{display:flex;flex-wrap:wrap;gap:8px 30px;background:#f2f5f9;border-bottom:1px solid #dfe5ec;padding:10px 12px;margin:0 0 16px}'+
+    S+'.lbl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#17212b;margin-bottom:3px}'+
+    S+'.val{font-size:13px;color:#3a4856;line-height:1.45}'+
+    S+'.section{margin-bottom:14px;}'+
     S+'.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}'+
-    S+'.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}'+
-    S+'.field-label{font-size:11px;font-weight:700;color:#78909c;text-transform:uppercase;margin-bottom:2px;}'+
-    S+'.field-val{font-size:14px;color:#0d1b2a;line-height:1.4}'+
-    S+'table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;}'+
-    S+'th{background:#f5f7fa;padding:7px 8px;text-align:left;font-weight:700;font-size:11px;color:#546e7a;text-transform:uppercase;border-bottom:2px solid #e0e7ef;}'+
-    S+'td{padding:7px 8px;border-bottom:1px solid #eef1f4;vertical-align:top;}'+
-    S+'.total-row td{font-weight:700;background:#f5f7fa;border-top:2px solid #e0e7ef;}'+
-    S+'.sig-section{margin-top:32px;display:grid;grid-template-columns:1fr 1fr;gap:32px;}'+
-    S+'.sig-line{border-top:1px solid #0d1b2a;padding-top:6px;font-size:13px;color:#546e7a;display:flex;justify-content:space-between}'+
-    S+'.footer{margin-top:24px;border-top:1px solid #e0e7ef;padding-top:10px;font-size:12px;color:#78909c;text-align:center;}'+
-    S+'.desc-box{background:#f9f9f9;border:1px solid #e0e7ef;border-radius:6px;padding:10px 12px;font-size:14px;min-height:60px;line-height:1.6}'+
-    S+'.desc-box h3{font-size:14px;font-weight:700;color:#1f3b57;margin:8px 0 3px}'+
+    S+'.box{border:1.5px solid #9aa7b4;border-radius:8px;padding:11px 14px;}'+
+    S+'.box-sep{border-top:1px solid #e3e8ee;margin-top:7px;padding-top:6px;font-size:12.5px;color:#3a4856}'+
+    S+'.note{font-size:12px;color:#5b6b7c;margin-top:4px}'+
+    S+'h2{font-size:13px;font-weight:700;color:#1d3f94;margin:0 0 6px;}'+
+    S+'h3{font-size:12px;font-weight:700;color:#17212b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;}'+
+    S+'table{width:100%;border-collapse:collapse;font-size:12.5px;}'+
+    S+'th{padding:7px 9px;text-align:left;font-weight:700;font-size:11px;color:#17212b;text-transform:uppercase;letter-spacing:.05em;border-bottom:1.5px solid #17212b;}'+
+    S+'td{padding:7px 9px;border-bottom:1px solid #e3e8ee;vertical-align:top;}'+
+    S+'tbody tr:nth-child(even) td{background:#f3f6fa}'+   /* r626: every other row a light gray (Joe) */
+    S+'.r{text-align:right;white-space:nowrap}'+
+    S+'.sub{font-size:11px;color:#5b6b7c}'+
+    S+'.total-row td{font-weight:700;border-top:1.5px solid #17212b;background:#fff}'+
+    S+'.totals{margin-left:auto;width:290px;font-size:13px;margin-bottom:16px}'+
+    S+'.totals .t-line{display:flex;justify-content:space-between;color:#3a4856;padding:2px 0}'+
+    S+'.totals .t-grand{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px solid #17212b;margin-top:6px;padding-top:8px;font-weight:700}'+
+    S+'.totals .t-grand span:last-child{font-size:16px}'+
+    S+'.sig-section{margin-top:30px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:26px;}'+
+    S+'.sig-line{border-top:1px solid #8a97a5;padding-top:6px;font-size:11.5px;color:#5b6b7c;display:flex;justify-content:space-between}'+
+    S+'.footer{margin-top:20px;border-top:3px solid #1d3f94;padding-top:9px;font-size:11px;color:#5b6b7c;text-align:center;}'+
+    S+'.desc-box{font-size:13px;line-height:1.55}'+
+    S+'.desc-box h3{font-size:13px;font-weight:700;color:#1f3b57;margin:8px 0 3px;text-transform:none;letter-spacing:0}'+
     S+'.desc-box ul,'+S+'.desc-box ol{padding-left:18px;margin:3px 0}'+
     S+'.desc-box li{margin:1px 0}'+
     S+'.desc-box strong{font-weight:700}'+
     S+'.desc-box em{font-style:italic}'+
-    S+'.bill-box{background:#fff;border:1px solid #cfd8dc;border-radius:6px;padding:10px 12px}'+   /* r625: plain box (was lavender) */
-    S+'h2{break-after:avoid;page-break-after:avoid}'+S+'tr,'+S+'.bill-box,'+S+'.sig-section{break-inside:avoid;page-break-inside:avoid}';   /* r625: print breaks like the PDF */
+    S+'h2{break-after:avoid;page-break-after:avoid}'+S+'thead{display:table-header-group}'+S+'tr,'+S+'.box,'+S+'.totals,'+S+'.sig-section{break-inside:avoid;page-break-inside:avoid}';
 }
 function _woDocHTML(woId, pdRows){
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
@@ -2775,63 +2787,87 @@ function _woDocHTML(woId, pdRows){
   var timeLines = (typeof _woTimeEntries==='function') ? _woTimeEntries(woId).filter(function(t){ return t.billable; }) : [];
   var clockedHrs = timeLines.reduce(function(s,t){ return s+(parseFloat(t.hours)||0); },0);
   var canFin = (typeof hasPermission!=='function') || hasPermission('wo.view_financial');
-
   var techNames = (wo.assignedTechs||[]).map(function(t){ return typeof t==='string'?t:(t.name||''); }).filter(Boolean);
+  var _cust = wo.vehicleId ? null : ((DB.customers||[]).find(function(x){ return x.id===wo.customerId; }) ||
+              (DB.customers||[]).find(function(x){ return (x.name||'').toLowerCase()===(wo.customerName||'').toLowerCase(); }) || null);
+  var _contact = wo.contactId ? (DB.contacts||[]).find(function(x){ return x.id===wo.contactId; }) : null;
 
   function esc(s){ return (s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   // r342: a plain YYYY-MM-DD is a calendar date — read it as LOCAL.
-  function fmt(d){ if (!d) return '—'; try { return calDate(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); } catch(e){ return d; } }
+  function fmt(d){ if (!d) return ''; try { return calDate(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); } catch(e){ return d; } }
   function fmtTime(t){ if (!t) return ''; var p=String(t).split(':'); var h=parseInt(p[0]); var m=p[1]; return (h>12?h-12:h||12)+':'+m+' '+(h>=12?'PM':'AM'); }
+  function money(n){ return '$'+(parseFloat(n)||0).toFixed(2); }
+  function rich(txt, isHtml){ return (isHtml || /<[a-z][\s\S]*>/i.test(txt||'')) ? (txt||'') : esc(txt||'').replace(/\n/g,'<br>'); }
+  function field(label, value){ return '<div><div class="lbl">'+esc(label)+'</div><div class="val">'+esc(value)+'</div></div>'; }
 
-  var st = typeof _getWOStatusDef==='function' ? _getWOStatusDef(wo.status) : {color:'#546e7a'};
-
+  var laborRate = parseFloat(wo.laborRate) || ((typeof companyLaborRate==='function') ? companyLaborRate((wo&&wo.brand)||'TCSS','Standard') : (parseFloat(co.laborRate)||100));  // r234
+  function laborRow(name, when, notes, hrs){
+    return '<tr><td>'+esc(name)+'</td><td>'+(when?esc(when):'')+'</td><td>'+esc(notes)+'</td><td class="r">'+hrs.toFixed(2)+'</td>'+
+      (canFin?'<td class="r">'+money(laborRate)+'</td><td class="r">'+money(hrs*laborRate)+'</td>':'')+'</tr>';
+  }
   var laborRows = labor.map(function(e){
-    return '<tr><td>'+esc(e.techName||'')+'</td><td>'+esc(e.entryType||'Work')+'</td><td>'+esc(e.notes||'')+'</td><td style="text-align:right">'+parseFloat(e.hours||0).toFixed(2)+'</td></tr>';
+    return laborRow(e.techName||'', e.date?fmt(e.date):'', [e.entryType && e.entryType!=='work' ? e.entryType : '', e.notes||''].filter(Boolean).join(' · '), parseFloat(e.hours)||0);
   }).join('');
   var clockedRows = timeLines.map(function(t){
-    var when = (t.date ? fmt(t.date) : '') + ((t.startTime||t.endTime) ? ' · '+fmtTime(t.startTime)+'–'+fmtTime(t.endTime) : '');
-    return '<tr><td>'+esc(t.techName||'')+'</td><td>'+(t.isManual?'Time entry':'Clocked (Time Clock)')+(when?'<div style="font-size:11px;color:#78909c">'+esc(when)+'</div>':'')+'</td><td>'+esc(t.notes||'')+'</td><td style="text-align:right">'+(parseFloat(t.hours)||0).toFixed(2)+'</td></tr>';
+    var when = (t.date ? fmt(t.date).replace(/, \d{4}$/,'') : '') + ((t.startTime||t.endTime) ? ' · '+fmtTime(t.startTime)+'–'+fmtTime(t.endTime) : '');
+    return laborRow(t.techName||'', when, t.notes||'', parseFloat(t.hours)||0);
   }).join('');
   var totalLaborHrs = labor.reduce(function(s,e){return s+(parseFloat(e.hours)||0);},0) + clockedHrs;
-  var laborRate = parseFloat(wo.laborRate) || ((typeof companyLaborRate==='function') ? companyLaborRate((wo&&wo.brand)||'TCSS','Standard') : (parseFloat(co.laborRate)||100));  // r234
   var laborCost = totalLaborHrs * laborRate;
 
   var partsRows = parts.map(function(p){
-    return '<tr><td>'+esc(p.name||p.partNum||'')+'</td><td>'+esc(p.partNum||'')+'</td><td style="text-align:right">'+parseFloat(p.qty||1).toFixed(0)+'</td><td style="text-align:right">$'+parseFloat(p.unitCost||0).toFixed(2)+'</td><td style="text-align:right">$'+parseFloat((p.qty||1)*(p.unitCost||0)).toFixed(2)+'</td></tr>';
+    var q = parseFloat(p.qty||1);
+    return '<tr><td>'+esc(p.name||p.partNum||'')+'</td><td>'+esc(p.partNum||'')+'</td><td class="r">'+q.toFixed(0)+'</td>'+
+      (canFin?'<td class="r">'+money(p.unitCost)+'</td><td class="r">'+money(q*(parseFloat(p.unitCost)||0))+'</td>':'')+'</tr>';
   }).join('');
   var partsCost = parts.reduce(function(s,p){ return s+(parseFloat(p.qty||1)*parseFloat(p.unitCost||0)); },0);
 
   var expRows = expenses.map(function(e){
-    return '<tr><td>'+esc(e.category||'')+'</td><td>'+esc(e.description||'')+'</td><td>'+esc(e.paymentType||'')+'</td><td style="text-align:right">$'+parseFloat(e.amount||0).toFixed(2)+'</td></tr>';
+    return '<tr><td>'+esc(e.category||'')+'</td><td>'+esc(e.description||'')+'</td><td>'+esc(e.paymentType||'')+'</td>'+(canFin?'<td class="r">'+money(e.amount)+'</td>':'')+'</tr>';
   }).join('');
   var expCost = expenses.reduce(function(s,e){ return s+parseFloat(e.amount||0); },0);
-
-  var checklistHtml = checklist.length
-    ? '<h3>CHECKLIST</h3><table><tbody>'+
-        checklist.map(function(c){
-          return '<tr><td style="width:20px">'+(c.completed?'&#9745;':'&#9744;')+'</td><td>'+esc(c.item)+'</td></tr>';
-        }).join('')+
-      '</tbody></table>'
-    : '';
-
   var totalCost = laborCost + partsCost + expCost;
 
-  // r622: Billing — where the bill goes (the WO's own Bill To, else the customer's — r436 _woBillTo), PO / reference, tax.
-  var billingHtml = '';
+  var checklistHtml = checklist.length
+    ? '<div class="section"><h2>Checklist</h2><table><tbody>'+
+        checklist.map(function(c){ return '<tr><td style="width:24px">'+(c.completed?'&#9745;':'&#9744;')+'</td><td>'+esc(c.item)+'</td></tr>'; }).join('')+
+      '</tbody></table></div>'
+    : '';
+
+  // The strip — only fields that hold something (Joe: an empty "—" looks unfinished)
+  var stripBits = [];
+  if (wo.createdAt) stripBits.push(field('Received', fmt(wo.createdAt)));
+  if (wo.dateRequested && fmt(wo.dateRequested)!==fmt(wo.createdAt)) stripBits.push(field('Requested', fmt(wo.dateRequested)));
+  stripBits.push(field('Scheduled', wo.scheduledDate ? fmt(wo.scheduledDate)+(wo.scheduledTime?' at '+fmtTime(wo.scheduledTime):'') : 'Not scheduled'));
+  if (wo.dateClosed) stripBits.push(field('Closed', fmt(wo.dateClosed)));
+  if (wo.serviceType) stripBits.push(field('Type', wo.serviceType));
+  if (wo.priority && wo.priority!=='Normal') stripBits.push(field('Priority', wo.priority));
+  if (techNames.length) stripBits.push(field(techNames.length>1?'Assigned techs':'Assigned', techNames.join(', ')));
+  if (wo.refNum) stripBits.push(field('PO / Ref #', wo.refNum));
+
+  // Customer & job site box
+  var site = (typeof siteById==='function') ? siteById(wo.siteId) : null;
+  var addrLines = [wo.siteAddr||'', [wo.siteCity||'', [wo.siteState||'', wo.siteZip||''].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(function(x){ return String(x).trim(); });
+  var custBox = '<div class="box">'+
+    '<div class="lbl">'+(wo.vehicleId?'Vehicle':'Customer &amp; job site')+'</div>'+
+    '<div class="val" style="color:#17212b">'+esc(wo.vehicleId?_woVehLabel(wo.vehicleId):(wo.customerName||'—'))+'</div>'+
+    (site ? '<div class="val">'+esc(site.name)+'</div>'+(site.accessNotes?'<div class="val" style="background:#fff8e1;color:#6d4c41;border-radius:6px;padding:3px 7px;margin:3px 0">Access: '+esc(site.accessNotes)+'</div>':'') : '')+
+    (addrLines.length ? '<div class="val" style="margin-top:2px">'+addrLines.map(esc).join('<br>')+'</div>' : '')+
+    (_contact ? '<div class="box-sep"><b style="color:#17212b">Onsite contact:</b> '+esc([_contact.name, _contact.phone].filter(Boolean).join(' · '))+'</div>' : '')+
+  '</div>';
+
+  // r622: Bill To (the WO's own, else the customer's — r436 _woBillTo), PO / reference, tax — wo.view_financial only.
+  var billBox = '';
   if (canFin && !wo.vehicleId) {
-    var _cust = (DB.customers||[]).find(function(x){ return x.id===wo.customerId; }) || null;
     var bt = (typeof _woBillTo==='function') ? _woBillTo(wo) : null;
     var btLines = bt ? [bt.name, bt.addr, [bt.city, [bt.state, bt.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(function(x){ return String(x||'').trim(); }) : [];
     var tax = (typeof resolveTaxRate==='function') ? resolveTaxRate({ customer:_cust, explicit: wo.taxRate }) : parseFloat(wo.taxRate)||0;
-    var taxTxt = (_cust && _cust.taxExempt) ? 'Tax exempt' : (tax ? (Math.round(tax*1000)/1000)+'%' : 'No tax');
-    billingHtml = '<div class="section">'+
-      '<h2>Billing</h2>'+
-      '<div class="grid-3">'+
-        '<div class="bill-box"><div class="field-label">Bill To</div><div class="field-val">'+(btLines.length?btLines.map(esc).join('<br>'):'—')+'</div>'+
-          (_woBillDiffers(wo, _cust) ? '<div style="font-size:11px;color:#546e7a;margin-top:3px">This job is billed to someone else</div>' : '')+'</div>'+
-        '<div><div class="field-label">PO # / Reference #</div><div class="field-val" style="font-weight:700">'+esc(wo.refNum||'—')+'</div></div>'+
-        '<div><div class="field-label">Tax</div><div class="field-val">'+esc(taxTxt)+'</div></div>'+
-      '</div>'+
+    var taxTxt = (_cust && _cust.taxExempt) ? 'Tax exempt' : (tax ? 'Tax '+(Math.round(tax*1000)/1000)+'%' : 'No tax');
+    billBox = '<div class="box bill-box">'+
+      '<div class="lbl">Bill to</div>'+
+      '<div class="val">'+(btLines.length?btLines.map(esc).join('<br>'):'—')+'</div>'+
+      (_woBillDiffers(wo, _cust) ? '<div class="note">This job is billed to someone else</div>' : '')+
+      '<div class="note">'+esc(taxTxt)+'</div>'+   // r626: the PO prints once, in the strip ("PO / Ref #")
     '</div>';
   }
 
@@ -2839,117 +2875,73 @@ function _woDocHTML(woId, pdRows){
   if (pdRows && pdRows.length) {
     var pdTotal = pdRows.reduce(function(s,x){ return s+(parseFloat(x.amount)||0); },0);
     pdHtml = '<div class="section"><h2>Per Diem (internal \u2014 not billed to customer)</h2>'+
-      '<table><thead><tr><th>Technician</th><th style="text-align:right">Nights</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead><tbody>'+
-      pdRows.map(function(x){ return '<tr><td>'+esc(x.name||'\u2014')+'</td><td style="text-align:right">'+(x.nights||0)+'</td><td style="text-align:right">$'+(parseFloat(x.rate)||0).toFixed(2)+'</td><td style="text-align:right">$'+(parseFloat(x.amount)||0).toFixed(2)+'</td></tr>'; }).join('')+
-      '</tbody><tfoot><tr class="total-row"><td colspan="3">Per Diem Total</td><td style="text-align:right">$'+pdTotal.toFixed(2)+'</td></tr></tfoot></table></div>';
+      '<table><thead><tr><th>Technician</th><th class="r">Nights</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>'+
+      pdRows.map(function(x){ return '<tr><td>'+esc(x.name||'\u2014')+'</td><td class="r">'+(x.nights||0)+'</td><td class="r">'+money(x.rate)+'</td><td class="r">'+money(x.amount)+'</td></tr>'; }).join('')+
+      '</tbody><tfoot><tr class="total-row"><td colspan="3">Per Diem Total</td><td class="r">'+money(pdTotal)+'</td></tr></tfoot></table></div>';
   }
 
   var footBits = [_wob.cname, _wobPhone, _wobEmail, _wobWeb].map(function(x){ return String(x||'').trim(); }).filter(Boolean);
+  var finTh = canFin;
+  var anyLines = laborRows||clockedRows||partsRows||expRows;
 
   return ''+
-    // Header
+    // Header — white, logo left, number top-right (r626)
     '<div class="header">'+
       '<div>'+
-        (_wob.logoDataUrl?'<img src="'+esc(_wob.logoDataUrl)+'" style="height:52px;margin-bottom:6px"><br>':'<div class="company-name">'+esc(_wob.cname||'')+'</div>')+
+        (_wob.logoDataUrl?'<img src="'+esc(_wob.logoDataUrl)+'" style="height:52px;max-width:380px;display:block">':'<div class="company-name">'+esc(_wob.cname||'')+'</div>')+
         '<div class="company-info">'+
           esc(_wobAddr)+(_wobAddr?'<br>':'')+
-          (_wobPhone?esc(_wobPhone):'')+(_wobPhone&&_wobEmail?' &nbsp;|&nbsp; ':'')+
-          (_wobEmail?esc(_wobEmail):'')+
+          [_wobPhone,_wobEmail,_wobWeb].filter(Boolean).map(esc).join(' &middot; ')+
         '</div>'+
       '</div>'+
       '<div class="wo-badge">'+
+        '<div class="wo-kind">SERVICE ORDER</div>'+
         '<div class="wo-num">'+esc(wo.woNumber||'WO')+'</div>'+
         // r625 (Joe 12/21): no status on paper — it means nothing to whoever reads the printout
-        (wo.priority&&wo.priority!=='Normal'?'<div style="margin-top:4px;font-size:13px;font-weight:700;color:#c62828">'+esc(wo.priority)+'</div>':'')+
+        ((_cust&&_cust.accountNumber)?'<div class="wo-acct">Account '+esc(_cust.accountNumber)+'</div>':'')+
       '</div>'+
     '</div>'+
+    '<div class="strip">'+stripBits.join('')+'</div>'+
 
-    // Dates row
-    '<div class="section">'+
-      '<div class="grid-3">'+
-        '<div><div class="field-label">Scheduled</div><div class="field-val">'+(wo.scheduledDate?fmt(wo.scheduledDate)+(wo.scheduledTime?' at '+fmtTime(wo.scheduledTime):''):'Not scheduled')+'</div></div>'+
-        '<div><div class="field-label">Date Requested</div><div class="field-val">'+fmt(wo.dateRequested)+'</div></div>'+
-        '<div><div class="field-label">Created</div><div class="field-val">'+fmt(wo.createdAt)+'</div></div>'+
-      '</div>'+
-    '</div>'+
+    '<div class="section">'+(billBox ? '<div class="grid-2">'+custBox+billBox+'</div>' : custBox)+'</div>'+
 
-    // Customer + Site
-    '<div class="section">'+
-      '<h2>Customer &amp; Site</h2>'+
-      '<div class="grid-2">'+
-        '<div>'+
-          '<div class="field-label">'+(wo.vehicleId?'Vehicle':'Customer')+'</div><div class="field-val" style="font-weight:700">'+esc(wo.vehicleId?_woVehLabel(wo.vehicleId):(wo.customerName||'—'))+'</div>'+
-          (function(){ if(wo.vehicleId) return ''; var _c=(DB.customers||[]).find(function(x){return x.id===wo.customerId || (x.name||'').toLowerCase()===(wo.customerName||'').toLowerCase();}); return (_c&&_c.accountNumber)?('<div class="field-label" style="margin-top:6px">Account #</div><div class="field-val">'+esc(_c.accountNumber)+'</div>'):''; })() +
-          (wo.serviceType?'<div class="field-val" style="margin-top:4px;color:#546e7a">'+esc(wo.serviceType)+'</div>':'')+
-        '</div>'+
-        '<div>'+
-          '<div class="field-label">Site Address</div>'+
-          // r341: saved site name + access notes for the tech
-          (function(){ var st=(typeof siteById==='function')?siteById(wo.siteId):null; return st ? '<div class="field-val" style="font-weight:700">🏢 '+esc(st.name)+'</div>'+(st.accessNotes?'<div class="field-val" style="background:#fff8e1;color:#6d4c41;border-radius:6px;padding:3px 7px;margin:3px 0">🔑 '+esc(st.accessNotes)+'</div>':'') : ''; })()+
-          '<div class="field-val">'+esc(wo.siteAddr||'')+'<br>'+esc(wo.siteCity||'')+(wo.siteCity&&wo.siteState?', ':'')+esc(wo.siteState||'')+(wo.siteZip?' '+esc(wo.siteZip):'')+'</div>'+
-        '</div>'+
-      '</div>'+
-    '</div>'+
+    // Work requested / performed — full width, stacked, each grows with its text (Joe: requests can be long)
+    '<div class="section"><div class="box desc-box"><div class="lbl">Work requested</div><div class="val" style="color:#17212b">'+(rich(wo.description, wo.descriptionIsHtml)||'—')+'</div></div></div>'+
+    (wo.workPerformed ? '<div class="section"><div class="box desc-box"><div class="lbl">Work performed</div><div class="val" style="color:#17212b">'+rich(wo.workPerformed, wo.workPerformedIsHtml)+'</div></div></div>' : '')+
 
-    billingHtml +
-
-    // Assigned Techs
-    (techNames.length?
-    '<div class="section">'+
-      '<h2>Assigned Technicians</h2>'+
-      '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
-        techNames.map(function(n){ return '<span style="background:#e3f2fd;color:#1565c0;padding:4px 12px;border-radius:12px;font-size:13px;font-weight:700">'+esc(n)+'</span>'; }).join('')+
-      '</div>'+
-    '</div>':'') +
-
-    // Description
-    '<div class="section">'+
-      '<h2>Description of Work</h2>'+
-      '<div class="desc-box">'+((wo.descriptionIsHtml || /<[a-z][\s\S]*>/i.test(wo.description||'')) ? wo.description : esc(wo.description||'').replace(/\n/g,'<br>'))+'</div>'+
-    '</div>'+
-
-    // Work Performed (if filled)
-    (wo.workPerformed?
-    '<div class="section">'+
-      '<h2>Work Performed</h2>'+
-      '<div class="desc-box">'+((wo.workPerformedIsHtml || /<[a-z][\s\S]*>/i.test(wo.workPerformed||'')) ? wo.workPerformed : esc(wo.workPerformed).replace(/\n/g,'<br>'))+'</div>'+
-    '</div>':'') +
-
-    // Labor
-    ((laborRows||clockedRows)?
+    ((laborRows||clockedRows) ?
     '<div class="section">'+
       '<h2>Labor</h2>'+
-      '<table><thead><tr><th>Technician</th><th>Type</th><th>Notes</th><th style="text-align:right">Hrs</th></tr></thead>'+
+      '<table><thead><tr><th>Technician</th><th>Date &amp; time</th><th>Notes</th><th class="r">Hours</th>'+(finTh?'<th class="r">Rate</th><th class="r">Amount</th>':'')+'</tr></thead>'+
       '<tbody>'+laborRows+clockedRows+'</tbody>'+
-      '<tfoot><tr class="total-row"><td colspan="3">Total Labor</td><td style="text-align:right;white-space:nowrap">'+totalLaborHrs.toFixed(2)+' hrs'+(canFin?' @ $'+laborRate.toFixed(0)+'/hr':'')+'</td></tr></tfoot>'+
+      ((labor.length+timeLines.length)>1 ? '<tfoot><tr class="total-row"><td colspan="3">Total labor</td><td class="r">'+totalLaborHrs.toFixed(2)+'</td>'+(finTh?'<td></td><td class="r">'+money(laborCost)+'</td>':'')+'</tr></tfoot>' : '')+
       '</table>'+
-      (canFin?'<div style="text-align:right;font-size:14px;color:#1565c0;font-weight:700">Labor Total: $'+laborCost.toFixed(2)+'</div>':'')+
     '</div>':'') +
 
-    // Parts
-    (partsRows?
+    (partsRows ?
     '<div class="section">'+
-      '<h2>Parts &amp; Materials</h2>'+
-      '<table><thead><tr><th>Description</th><th>Part #</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit Cost</th><th style="text-align:right">Total</th></tr></thead>'+
+      '<h2>Parts &amp; materials</h2>'+
+      '<table><thead><tr><th>Description</th><th>Part #</th><th class="r">Qty</th>'+(finTh?'<th class="r">Unit cost</th><th class="r">Amount</th>':'')+'</tr></thead>'+
       '<tbody>'+partsRows+'</tbody>'+
-      '<tfoot><tr class="total-row"><td colspan="4">Parts Total</td><td style="text-align:right">$'+partsCost.toFixed(2)+'</td></tr></tfoot>'+
       '</table>'+
     '</div>':'') +
 
-    // Expenses
-    (expRows?
+    (expRows ?
     '<div class="section">'+
       '<h2>Expenses</h2>'+
-      '<table><thead><tr><th>Category</th><th>Description</th><th>Payment</th><th style="text-align:right">Amount</th></tr></thead>'+
+      '<table><thead><tr><th>Category</th><th>Description</th><th>Payment</th>'+(finTh?'<th class="r">Amount</th>':'')+'</tr></thead>'+
       '<tbody>'+expRows+'</tbody>'+
-      '<tfoot><tr class="total-row"><td colspan="3">Expenses Total</td><td style="text-align:right">$'+expCost.toFixed(2)+'</td></tr></tfoot>'+
       '</table>'+
     '</div>':'') +
 
-    // Total
-    ((canFin && (laborRows||clockedRows||partsRows||expRows))?
-    '<div style="text-align:right;font-size:16px;font-weight:800;color:#0d1b2a;border-top:2px solid #0d1b2a;padding-top:8px;margin-bottom:18px">'+
-      'TOTAL ESTIMATED COST: $'+totalCost.toFixed(2)+
+    // Totals — a plain bold line under a thin rule (Joe: the big total box was "loud")
+    ((canFin && anyLines) ?
+    '<div class="totals">'+
+      ((laborRows||clockedRows)?'<div class="t-line"><span>Labor</span><span>'+money(laborCost)+'</span></div>':'')+
+      (partsRows?'<div class="t-line"><span>Parts</span><span>'+money(partsCost)+'</span></div>':'')+
+      (expRows?'<div class="t-line"><span>Expenses</span><span>'+money(expCost)+'</span></div>':'')+
+      ((_cust&&_cust.taxExempt)?'<div class="t-line"><span>Tax</span><span>Exempt</span></div>':'')+
+      '<div class="t-grand"><span>Estimated total</span><span>'+money(totalCost)+'</span></div>'+
     '</div>':'') +
 
     checklistHtml +
@@ -2959,10 +2951,11 @@ function _woDocHTML(woId, pdRows){
 
     pdHtml +
 
-    // Signature lines
+    // Signature lines — customer, technician, and whoever authorizes for the letterhead's company
     '<div class="sig-section">'+
-      '<div><div class="sig-line"><span>Customer Signature</span><span>Date</span></div></div>'+
-      '<div><div class="sig-line"><span>Authorized By'+(_wobShort?' ('+esc(_wobShort)+')':'')+'</span><span>Date</span></div></div>'+
+      '<div class="sig-line"><span>Customer signature</span><span>Date</span></div>'+
+      '<div class="sig-line"><span>Technician signature</span><span>Date</span></div>'+
+      '<div class="sig-line"><span>Authorized by'+(_wobShort?' ('+esc(_wobShort)+')':'')+'</span><span>Date</span></div>'+
     '</div>'+
 
     // Footer — only what the letterhead has (r622)
@@ -3025,9 +3018,11 @@ async function woSavePdf(woId){
       Promise.all(Array.prototype.map.call(el.querySelectorAll('img'), function(im){ return im.decode ? im.decode().catch(function(){}) : null; })),
       new Promise(function(r){ setTimeout(r, 4000); })
     ]);
+    // r626: h2 must be a BLOCK too (the pager only checks heads among blocks — r625's heading rule never ran), and a table's
+    // title row is a head (moves with its first row, so it isn't left behind AND repeated).
     // r625: keep rows, boxes and signature lines whole and move a heading with what follows — NOT whole sections (a section
     // that didn't fit moved entirely to page 2 and left a big gap on page 1 — Joe's WO-904545 PDF).
-    var pdf = await _pdfFromDiv(el, { blocks:'tr,.bill-box,.desc-box,.sig-section,.field-val,[data-pb-keep]', heads:'h2', skipInside:'', repeatHeads:true, format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
+    var pdf = await _pdfFromDiv(el, { blocks:'tr,h2,.box,.totals,.sig-section,.strip,[data-pb-keep]', heads:'h2,thead tr', skipInside:'', repeatHeads:true, format:'letter', mt:34, mb:44,   // r624: NOT browserDraw — measured live: that path drew blank pages for this document (r622 file had only the footers); html2canvas draws it right
       footer: String((wo.woNumber||'')+(wo.customerName?' \u00b7 '+wo.customerName:'')) });
     pdf.save(_woPdfName(wo)+'.pdf');
     return pdf;

@@ -2000,11 +2000,15 @@ function _pdfPaginate(root, pageH, opts){
       // bottom border and side lines showed above the repeated column titles. A row must end before the page line by that much.
       var push = bot > pageEnd - (pageEnd * 0.015 + 3);   // 1.5% of the way down + 3 px
       if (!push && HEADS && el.matches && el.matches(HEADS)) {
+        // r626 (Joe's WO-904545 PDF: "Labor" left alone at the bottom of page 1): a heading followed by ANOTHER head (a table's
+        // own title row) looks through it to the block after — heading, titles and first row stay together.
+        var prevBot = r.bottom;
         for (var j = i + 1; j < els.length; j++) {                         // the next block that isn't inside the heading
           if (el.contains(els[j])) continue;
           var nr = els[j].getBoundingClientRect(), nb = nr.bottom - rootTop, nh = nr.bottom - nr.top;
-          // r449: only the block right after the heading counts (not one further down the page)
-          if (nh > 0 && nh <= pageH * 0.8 && nb > pageEnd + 0.5 && (nr.top - r.bottom) < 60) push = true;
+          if (!(nr.top - prevBot < 60)) break;                               // r449: only the block right after the heading counts
+          if (nh > 0 && nh <= pageH * 0.8 && nb > pageEnd + 0.5) { push = true; break; }
+          if (els[j].matches && els[j].matches(HEADS)) { prevBot = nr.bottom; continue; }
           break;
         }
       }

@@ -24,19 +24,19 @@ function run(perms, cust){
     core + te + doc + '; return _woDocHTML("wo-1", []);')(DB, () => brand, w => !!(w && w.billTo && (w.billTo.street||w.billTo.city||w.billTo.zip)), k => !!perms[k], d => new Date(d + 'T12:00:00'), () => ({ info:'' }), () => ({ color:'#1565c0' }), () => null);
 }
 const h = run({ 'wo.view_financial': true }, { taxExempt: true, billTo: { street:'PO Box 997', city:'Rock Hill', state:'SC', zip:'29731', name:'TotalBC' } });
-ok('Billing block prints the Bill To', /<h2>Billing<\/h2>/.test(h) && /PO Box 997/.test(h) && /Rock Hill, SC 29731/.test(h));
-ok('PO # / Reference # prints', /PO # \/ Reference #/.test(h) && />100</.test(h));
+ok('Billing block prints the Bill To', /<div class="lbl">Bill to<\/div>/.test(h) && /PO Box 997/.test(h) && /Rock Hill, SC 29731/.test(h));
+ok('PO # / Reference # prints (r626: once, in the strip)', /PO \/ Ref #/.test(h) && />100</.test(h) && (h.match(/>100</g)||[]).length === 1);
 ok('tax-exempt customer prints "Tax exempt" (not the WO 7%)', /Tax exempt/.test(h));
-ok('manual time entry prints with tech, time and hours', /Ernie Johnson/.test(h) && /Time entry/.test(h) && /4\.67/.test(h) && /8:00 AM–12:40 PM/.test(h));
+ok('manual time entry prints with tech, time and hours', /Ernie Johnson/.test(h) && /4\.67/.test(h) && /8:00 AM–12:40 PM/.test(h));
 ok('lunch time never prints as labor', (h.match(/Ernie Johnson/g) || []).length === 1);
 ok('footer has only what the letterhead has — no empty pieces, no hardwired site', !/tcssbuild/.test(h) && !/\|&nbsp;\s*&nbsp;\|/.test(h) && /336-629-7474/.test(h));
-ok('signature line names the WO\'s company, not "TCSS" hardwired', /Authorized By \(TCSS\)/.test(h) && !/Authorized By \(TCSS\)/.test(W));
+ok('signature line names the WO\'s company, not "TCSS" hardwired', /Authorized by \(TCSS\)/.test(h) && !/Authorized by \(TCSS\)/.test(W));
 const h2 = run({ 'wo.view_financial': true }, { taxExempt: false, defaultTaxRate: 6.75 });
 ok('not exempt → the WO\'s own rate', /7%/.test(h2));
 const h3 = run({}, { taxExempt: true });
-ok('no money permission → no Billing block, no $ totals', !/<h2>Billing<\/h2>/.test(h3) && !/TOTAL ESTIMATED COST/.test(h3) && !/\$95\/hr/.test(h3));
+ok('no money permission → no Bill To, no rate/amounts, no total', !/>Bill to</.test(h3) && !/Estimated total/.test(h3) && !/\$95/.test(h3) && /4\.67/.test(h3));
 const css = new Function(doc + '; return _woDocCss("");')();
-ok('text a couple sizes bigger (body 14, tables 13, labels 11)', /body\{padding:24px;font-size:14px/.test(css) && /table\{width:100%;border-collapse:collapse;font-size:13px/.test(css) && /\.field-label\{font-size:11px/.test(css));
+ok('r626 sizes: body 13, tables 12.5, labels 11 bold and dark (Joe: labels first, values regular)', /body\{padding:24px;font-size:13px/.test(css) && /table\{width:100%;border-collapse:collapse;font-size:12\.5px/.test(css) && /\.lbl\{font-size:11px;font-weight:700;[^}]*color:#17212b/.test(css) && /\.val\{font-size:13px;color:#3a4856/.test(css));
 ok('print window offers Save PDF and Print', /⬇ Save PDF<\/button><button onclick="window\.print\(\)">🖨 Print/.test(W));
 ok('Save PDF makes a real file from the same document', /async function woSavePdf\(woId\)/.test(W) && /_woDocHTML\(woId, pdRows\)\+'<\/div>'/.test(W) && /pdf\.save\(_woPdfName\(wo\)\+'\.pdf'\)/.test(W));
 ok('editor has a Save PDF button beside Print', /onclick="woSavePdf\(_woCurrentId\)" id="wo-btn-pdf"/.test(H));
@@ -51,6 +51,16 @@ ok('r625: no "billed to someone else" when the WO Bill To equals the customer\'s
 const hDiff = run({ 'wo.view_financial': true }, { taxExempt: true, billTo: { street:'1 Other Rd', city:'Asheboro', state:'NC', zip:'27203' } });
 ok('r625: the note shows when the address really differs', /billed to someone else/.test(hDiff));
 ok('r625: no status badge on the printout', !/class="wo-status"/.test(hSame));
-ok('r625: Bill To box plain white with a gray border', /\.bill-box\{background:#fff;border:1px solid #cfd8dc/.test(W) && !/#f3effa/.test(W));
-ok('r625: PDF keeps rows/boxes whole and moves a heading with what follows — not whole sections', /blocks:'tr,\.bill-box,\.desc-box,\.sig-section,\.field-val,\[data-pb-keep\]', heads:'h2'/.test(W) && !/blocks:'tr,\.section,/.test(W));
+ok('r626: boxes are outlined 1.5px gray, no lavender', /\.box\{border:1\.5px solid #9aa7b4/.test(W) && !/#f3effa/.test(W));
+ok('r626: PDF — headings are blocks (r625 rule never ran), a table title row moves with its first row', /blocks:'tr,h2,\.box,\.totals,\.sig-section,\.strip,\[data-pb-keep\]', heads:'h2,thead tr'/.test(W) && !/blocks:'tr,\.section,/.test(W));
+// r626 — Joe's look A
+const Q = R('js/quotes.js');
+ok('r626: no empty fields printed (no Opened / Closed / dash placeholders in the strip)', !/>Opened</.test(h) && !/>Closed</.test(h) && !/class="val">—</.test(h));
+ok('r626: SERVICE ORDER over the number, account under it, white header with a blue rule', /SERVICE ORDER<\/div><div class="wo-num">WO-904545/.test(h) && /Account 45194/.test(h) && /\.header\{[^}]*border-bottom:3px solid #1d3f94/.test(css));
+ok('r626: Work requested is its own full-width box', /class="box desc-box"><div class="lbl">Work requested/.test(h));
+ok('r626: tables striped every other row', /tbody tr:nth-child\(even\) td\{background:#f3f6fa\}/.test(css));
+ok('r626: three signature lines (customer, technician, authorized by)', /Customer signature/.test(h) && /Technician signature/.test(h) && /Authorized by/.test(h));
+ok('r626: quiet total — a bold line under a rule, Tax Exempt shown for exempt customers', /class="t-grand"><span>Estimated total<\/span><span>\$443\.65/.test(h) && /<span>Tax<\/span><span>Exempt/.test(h) && !/TOTAL ESTIMATED COST/.test(h));
+ok('r626: pager — a heading followed by a table title row looks through to the first row', /var prevBot = r\.bottom;/.test(Q) && /matches\(HEADS\)\) \{ prevBot = nr\.bottom; continue; \}/.test(Q));
+ok('r626: onsite contact = the WO\'s picked contact, name · phone', /var _contact = wo\.contactId \? \(DB\.contacts\|\|\[\]\)\.find/.test(W) && /Onsite contact:<\/b> '\+esc\(\[_contact\.name, _contact\.phone\]/.test(W));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
