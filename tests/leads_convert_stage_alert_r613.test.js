@@ -28,7 +28,7 @@ async function ask(lead, kind, linked){
   // notification rules UI
   ok('event "moves to another stage"', /\{key:'stage',\s*label:'moves to another stage'\}/.test(N));
   ok('people filter shown for lead rules, stored as conditions.owners', /function ownersStep\(ru\)\{\s*\n\s*if\(ru\.module!=='lead'\) return '';/.test(N) && /c\.owners=o; else delete c\.owners;/.test(N));
-  ok('default rule seeded OFF, seed v19', /name:'Lead moved to a new stage → owners & managers', module:'lead', event:'stage', status:'', enabled:false/.test(N) && /enabled:d\.enabled!==false/.test(N) && /notifDefaultsSeededV = 19/.test(N));
+  ok('default rule seeded OFF, seed v19', /name:'Lead moved to a new stage → owners & managers', module:'lead', event:'stage', status:'', enabled:false/.test(N) && /enabled:d\.enabled!==false/.test(N) && /notifDefaultsSeededV = (19|[2-9]\d)/.test(N));
   if (S) {
     ok('SQL: engine checks conditions.owners against the record owner', /\(conditions->'owners'\) \? p_owner::text/.test(S));
     ok('SQL: trigger on stage change, never alerts the mover', /after update of stage_id on public\.leads/.test(S) && /'skip_uid', coalesce\(auth\.uid\(\)::text,''\)/.test(S));

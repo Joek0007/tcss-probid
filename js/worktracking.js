@@ -237,6 +237,7 @@ function _notifModuleMap(){
                 fallback:{ page:'field', opener:F('torOpenMineFromNotif'), openEmpty:true } },   // r499: request → Timesheets → Time Off; r508: someone who can't open Timesheets (a tech hearing about their own time off) → Time Clock, My Time Off list
     clocklate: { page:'dash',          opener:null },     // r499: someone not clocked in → Dashboard (Needs your attention)
     clockout: { page:'field',          opener:null, openEmpty:true },   // r502: still clocked in → Time Clock
+    overnight: { page:'workorders',   opener:F('openWorkOrder') },     // r628: a tech staying overnight with no hotel / per diem set up → that work order (add the expense)
     qapproval: { page:'quotes',        opener:F('qaOpenFromNotif') }    // r464: quote approval → the quote in the editor, approval bar on top. r473: land on the Quotes LIST first (editQuote opens the editor) — landing on the editor showed whatever quote it last held while the real one loaded
   };
 }
@@ -349,7 +350,7 @@ function wtFeedItems(){
 var WT_NOTIF_CATS = {
   quote:{k:'quotes',l:'Quotes',i:'📝'}, qapproval:{k:'approvals',l:'Approvals',i:'✅'},
   wo:{k:'wo',l:'Work orders',i:'🔨'}, job:{k:'wo',l:'Work orders',i:'🔨'},
-  clock:{k:'time',l:'Time',i:'⏱'}, clockoffice:{k:'time',l:'Time',i:'⏱'}, clockout:{k:'time',l:'Time',i:'⏱'}, clocklate:{k:'time',l:'Time',i:'⏱'}, absence:{k:'time',l:'Time',i:'⏱'}, timeoff:{k:'time',l:'Time',i:'⏱'},
+  overnight:{k:'time',l:'Time',i:'⏱'}, clock:{k:'time',l:'Time',i:'⏱'}, clockoffice:{k:'time',l:'Time',i:'⏱'}, clockout:{k:'time',l:'Time',i:'⏱'}, clocklate:{k:'time',l:'Time',i:'⏱'}, absence:{k:'time',l:'Time',i:'⏱'}, timeoff:{k:'time',l:'Time',i:'⏱'},
   lead:{k:'leads',l:'Leads',i:'🎯'}, po:{k:'purch',l:'Purchasing',i:'📦'}, inv:{k:'money',l:'Invoices & billing',i:'💵'},
   ct:{k:'money',l:'Invoices & billing',i:'💵'}, expense:{k:'money',l:'Invoices & billing',i:'💵'},
   contract:{k:'contracts',l:'Contracts',i:'📄'}, tool:{k:'tools',l:'Tools',i:'🧰'}

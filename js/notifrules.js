@@ -43,6 +43,7 @@
     {key:'clockoffice', label:'Time clock — the office', emoji:'🕘', statuses:[]},              // r453: morning exceptions (fn_clock_sweep), new forgot-to-clock request
     {key:'clocklate', label:'Time clock — not clocked in (office)', emoji:'⏰', statuses:[]},   // r499: per person at the reminder time (fn_clock_sweep); cleared when a punch arrives
     {key:'clockout', label:'Time clock — still clocked in (evening)', emoji:'⏱', statuses:[]},   // r502: fn_clock_sweep at Settings → Time & Payroll → Still clocked in alert
+    {key:'overnight', label:'Tech staying overnight (no hotel expense yet)', emoji:'🏨', statuses:[]},   // r628: fn_notif_overnight on the "Staying overnight" leave-site punch
     {key:'timeoff', label:'Time off request', emoji:'🏖', statuses:['approved','denied','cancelled']},   // r499: new request (trg_notif_timeoff); r506: decided (trg_notif_timeoff_decided)
     {key:'qapproval', label:'Quote approval', emoji:'✅', statuses:['pending','approved','returned']},   // r464: internal approval (quote_request_approval / quote_decide_approval)
     {key:'any',  label:'Anything',       emoji:'✨', statuses:[]}
@@ -333,6 +334,10 @@
       recipients:[ { cat:'perm', id:'absence.view', label:'Everyone with See Who\'s Out', ch:{ bell:1, sms:1 }, extval:'@perm' } ] },
     // r453 — clock safeguards (fn_clock_sweep every 15 min; trg_notif_clock_request on app_collections clockRequests).
     // Two modules because 'date' rules are not told apart by status: clock = the person, clockoffice = Edit Time Corrections.
+    // r628 — a tech chose "Staying overnight" on Leave site and no hotel / per diem covers tonight (fn_notif_overnight).
+    { name:'Tech staying overnight, no hotel expense yet → office', module:'overnight', event:'created', status:'',
+      subject:'🏨 Staying overnight — {number}', body:'{comment}',
+      recipients:[ { cat:'role', id:'manager', label:'Manager', ch:{ bell:1, email:1 } }, { cat:'role', id:'back_office', label:'Back Office', ch:{ bell:1, email:1 } } ] },
     { name:'Not clocked in yet → the person', module:'clock', event:'date', status:'',
       subject:'⏰ You haven\'t clocked in yet', body:'{comment}',
       recipients:[ { cat:'ctx', id:'owner_rec', label:'The person', ch:{ bell:1, sms:1 } } ] },
@@ -398,12 +403,12 @@
   // r464: bumped 13→14 so seeded tenants pick up the three quote-approval rules.
   // r499: bumped 14→15 so seeded tenants pick up the time-off + not-clocked-in office rules (also seeded by the r499 SQL).
   // r502: bumped 15→16 so seeded tenants pick up the still-clocked-in rule (also seeded by the r502 SQL).
-  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=19); }catch(e){ return false; } }
+  function _seedFlagGet(){ try{ return (typeof DB!=='undefined' && DB.settings && Number(DB.settings.notifDefaultsSeededV)>=20); }catch(e){ return false; } }
   async function _seedFlagSet(){
     try{
       if(typeof DB==='undefined') return;
       if(!DB.settings) DB.settings={};
-      DB.settings.notifDefaultsSeededV = 19;   // r613: + Lead moved to a new stage (off)
+      DB.settings.notifDefaultsSeededV = 20;   // r613: + Lead moved to a new stage (off); r628: + Tech staying overnight
       try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
       if(typeof _settingsMergePush==='function') await _settingsMergePush();
       else if(typeof _pushSettingsToCloud==='function') await _pushSettingsToCloud();

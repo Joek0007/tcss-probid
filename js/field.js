@@ -783,12 +783,13 @@ async function doArriveOnSite(){
     await logTimeEvent('clock_in',lat,lng,acc,_gate.note||(geo.reason==='out_of_range'?'Outside geofence':null),_gate.at?_gate.at.toISOString():undefined);
     _clockState.status='onsite';onClockStateChange('onsite');
     _clockState.todayEvents.push({type:'clock_in',time:now,lat:lat,lng:lng,label:'Arrived On Site',flagged:geo.reason==='out_of_range',jobId:_clockState.jobId,jobName:_clockState.jobName});
-    updateClockUI();startClockTimer();showToast('Clocked in to '+_clockState.jobName,'success');
+    updateClockUI();startClockTimer();showToast('Clocked in to '+_clockShortJob(_clockState.jobName,48),'success');
   });
 }
 
 // PHASE 3 — LEAVE SITE
-async function doLeaveOnSite(){
+async function doLeaveOnSite(overnight){
+  overnight = (overnight===true);   // r628: "Staying overnight" — the punch carries the marker the server's overnight alert reads
   if (!_clockTapOk('doLeaveOnSite')) return;   // r514: same button pressed again within 2 s
   getGPS(async function(lat,lng,acc){
     var geo=checkGeofence(lat,lng,_clockState.jobId);
@@ -801,11 +802,13 @@ async function doLeaveOnSite(){
     _clockState.onsiteMins+=Math.round((now-_clockState.onsiteStart)/60000);
     _clockState.travelBackStart=now; _clockState.returnTo='base';
     if(_clockState.sessionId) await _clockSubmit({kind:'session_update', id:_clockState.sessionId, patch:{status:'returning'}});
-    await logTimeEvent('clock_out',lat,lng,acc,_gate.note||(geo.reason==='out_of_range'?'Outside geofence':null),_gate.at?_gate.at.toISOString():undefined);
+    var _lvNote=_gate.note||(geo.reason==='out_of_range'?'Outside geofence':null);
+    if (overnight) _lvNote='Staying overnight'+(_lvNote?' · '+_lvNote:'');
+    await logTimeEvent('clock_out',lat,lng,acc,_lvNote,_gate.at?_gate.at.toISOString():undefined);
     _clockState.status='returning';onClockStateChange('returning');
-    _clockState.todayEvents.push({type:'clock_out',time:now,lat:lat,lng:lng,label:'Left Job Site',flagged:geo.reason==='out_of_range'});
-    _clockArmUndo('leave','Heading back to base');   // r441
-    updateClockUI();showToast('Clocked out — traveling back','info');
+    _clockState.todayEvents.push({type:'clock_out',time:now,lat:lat,lng:lng,label:overnight?'Left Job Site — staying overnight':'Left Job Site',flagged:geo.reason==='out_of_range'});
+    _clockArmUndo('leave',overnight?'Staying overnight — heading to the hotel':'Heading back to base');   // r441
+    updateClockUI();showToast(overnight?'Clocked out — heading to the hotel. Tap Arrived when you get there.':'Clocked out — traveling back','info');
   });
 }
 
@@ -851,7 +854,7 @@ async function doSiteClockIn(jobId){
     _ensureClockDayEntry();
     _siteClockPick='';
     updateClockUI(); startClockTimer(); scheduleEodReminder();
-    showToast('Clocked in at '+jobName,'success');
+    showToast('Clocked in at '+_clockShortJob(jobName,48),'success');
   });
 }
 async function doSiteClockOut(){
@@ -1484,7 +1487,7 @@ function _clockSnapForUndo(){
   _clockUndoSnap = { status:c.status, jobId:c.jobId, jobName:c.jobName, onsiteStart:c.onsiteStart, onsiteMins:c.onsiteMins,
     travelOutStart:c.travelOutStart, travelBackStart:c.travelBackStart, returnTo:c.returnTo, onsiteBreakBase:c.onsiteBreakBase,
     resumeStatus:c.resumeStatus, breakStart:c.breakStart, lunchStart:c.lunchStart, evCount:(c.todayEvents||[]).length,
-    officeJobId:c.officeJobId||null, officeJobName:c.officeJobName||null };   // r605
+    officeJobId:c.officeJobId||null, officeJobName:c.officeJobName||null, outOfTown:!!c.outOfTown };   // r605; r628: + out of town (Staying overnight turns it on)
 }
 function _clockArmUndo(kind, label){
   if (!_clockUndoSnap) return;
@@ -1511,6 +1514,7 @@ async function undoClockAction(){
     c.travelOutStart=s.travelOutStart; c.travelBackStart=s.travelBackStart; c.returnTo=s.returnTo; c.onsiteBreakBase=s.onsiteBreakBase;
     c.resumeStatus=s.resumeStatus; c.breakStart=s.breakStart; c.lunchStart=s.lunchStart;
     c.officeJobId=s.officeJobId||null; c.officeJobName=s.officeJobName||null;   // r605
+    if (c.outOfTown!==!!s.outOfTown) _clockSetOutOfTown(!!s.outOfTown);   // r628
     if (typeof onClockStateChange==='function') onClockStateChange(c.status);
     await logTimeEvent(endType, null, null, null, 'UNDO: '+u.label+' by mistake');
     var sessPatch = { status: (c.status==='onsite'||c.status==='office') ? 'clocked_in' : c.status };
@@ -1606,6 +1610,17 @@ function clockLeaveToJob(id){
   if (!j){ showToast('That work order is no longer on your list','warning'); return; }
   doNextJob(id, _fieldJobLabel(j)+(j.customer?' — '+j.customer:''));
 }
+// r628: Staying overnight — turn out-of-town on (the hotel becomes the base) and leave the site toward it. The server sees the
+// "Staying overnight" punch and tells the office when no hotel / per diem expense covers tonight (fn_notif_overnight).
+function _clockSetOutOfTown(on){
+  var cb=document.getElementById('clock-out-of-town'); if(cb) cb.checked=!!on;
+  if (typeof toggleOutOfTown==='function') toggleOutOfTown(); else _clockState.outOfTown=!!on;
+}
+function clockLeaveOvernight(){
+  _clockSetOutOfTown(true);
+  _clockLeavePick=false;
+  doLeaveOnSite(true);
+}
 function clockLeaveHome(){
   if (_clockState.outOfTown) doLeaveOnSite();   // hotel base: the day ends when he gets there
   else doReturnToOffice();                      // the office: on arrival he picks End day or keep working
@@ -1623,8 +1638,8 @@ function updateClockUI(){
     out:         {cls:'out',   text:'Not Started'},
     at_homebase: {cls:'in',   text:'🏠 At Base — Office or a Work Order?'},
     office:      {cls:'in',   text:'🏢 Working at the Office'+(_clockState.officeJobId?' — '+_clockShortJob(_clockState.officeJobName,40):'')},   // r605
-    traveling:   {cls:'in',   text:'🚗 Traveling to '+(_clockState.jobName||'Job')},
-    onsite:      {cls:'in',   text:'🔧 On Site — '+(_clockState.jobName||'')},
+    traveling:   {cls:'in',   text:'🚗 Traveling to '+(_clockShortJob(_clockState.jobName,48)||'Job')},   // r628: WO-904537's job name is ~2,000 characters — the line showed all of it
+    onsite:      {cls:'in',   text:'🔧 On Site — '+_clockShortJob(_clockState.jobName,48)},
     break:       {cls:'break',text:'⏸ On Break'},
     lunch:       {cls:'lunch',text:'🍽 At Lunch'},
     returning:   {cls:'in',   text:(_clockState.returnTo==='office'?'🚗 Returning to the Office':'🚗 Returning to Base')}
@@ -1725,6 +1740,8 @@ function updateClockUI(){
         : '')+
       '<div style="grid-column:1/-1;font-size:11px;font-weight:800;color:#546e7a;margin-top:8px;text-transform:uppercase;letter-spacing:.5px">Home base</div>'+
       '<button class="clock-btn" onclick="clockLeaveHome()" style="grid-column:1/-1;background:#e0f2f1;color:#00564d;border:2px solid #80cbc4;min-height:64px;flex-direction:column;align-items:flex-start;text-align:left"><span style="font-size:16px;font-weight:800">🏠 Back to home base</span><span style="font-size:12px;font-weight:600">'+escHtml(_base)+'</span></button>'+
+      // r628 (Dawn/Joe): the stay-over decision is made at the END of the day — the out-of-town switch only showed before Start Day
+      (!_clockState.outOfTown ? '<button class="clock-btn" id="clock-leave-overnight" onclick="clockLeaveOvernight()" style="grid-column:1/-1;margin-top:8px;background:#ede7f6;color:#4527a0;border:2px solid #b39ddb;min-height:64px;flex-direction:column;align-items:flex-start;text-align:left"><span style="font-size:16px;font-weight:800">🏨 Staying overnight</span><span style="font-size:12px;font-weight:600">Going to a hotel — your day ends there, and the office is told about the stay</span></button>' : '')+
       '<button type="button" class="btn btn-ghost" onclick="clockLeaveCancel()" style="grid-column:1/-1;margin-top:6px;width:100%">Cancel — stay on site</button>';
   }
   else if(_clockState.status==='onsite'){
