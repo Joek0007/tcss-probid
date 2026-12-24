@@ -5165,15 +5165,53 @@ function _invSlot(w, btn){
   btn = btn ? btn.replace('class="btn ', 'style="width:100%;padding-left:2px;padding-right:2px;justify-content:center;white-space:nowrap" class="btn ') : '';
   return '<div style="flex:0 0 '+w+'px;width:'+w+'px;display:flex">'+btn+'</div>';
 }
-function unvoidInvoice(invId) {
+async function unvoidInvoice(invId) {
   if (typeof _invCan==='function' && !_invCan('invoice.void')) { showToast('You do not have permission to restore voided invoices','error',4000); return; }
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) return;
+  // r651: Unvoid puts the work order link back (Void took it off) — but one work order never has two live invoices
+  // (r343): if the work order already has another one, nothing is restored and the person is told which.
+  var wo = null;
+  if (inv.woId) {
+    wo = (typeof fetchWorkOrderById==='function') ? await fetchWorkOrderById(inv.woId) : (DB.workOrders||[]).find(function(w){ return w.id===inv.woId; });
+    if (wo) {
+      var _live = function(x){ return x && !x.deleted && !/^(void|cancel)/i.test(x.status||''); };
+      var other = (DB.invoices||[]).find(function(i){ return i && i.id!==invId && i.woId===wo.id && _live(i); });
+      if (!other && wo.invoiceId && wo.invoiceId !== invId) {
+        var linked = (DB.invoices||[]).find(function(i){ return i.id===wo.invoiceId; });
+        if (!linked && typeof fetchInvoiceById==='function') { try { linked = await fetchInvoiceById(wo.invoiceId); } catch(e){} }
+        if (!linked || _live(linked)) other = linked || { num: wo.invoiceNum || 'another invoice' };
+      }
+      if (other) {
+        showToast('Not restored: work order '+(wo.woNumber||'')+' already has invoice '+(other.num||'')+'. Void that one first if '+(inv.num||'this invoice')+' is the one to keep.','error',9000);
+        return;
+      }
+    }
+  }
+  inv = (DB.invoices||[]).find(function(i){ return i.id===invId; }) || inv;   // r651: the copy the page holds after the waits (r537 pattern)
+  if (inv.status !== 'void') { renderInvoicesPage(); return; }
+  var _prev = { status:inv.status, voidedDate:inv.voidedDate, voidedBy:inv.voidedBy };
   inv.status = 'draft'; inv.voidedDate = null; inv.voidedBy = null;
-  if (typeof _pushInvoiceToCloud==='function') _pushInvoiceToCloud(inv);
+  if (typeof _sb!=='undefined' && _sb && typeof _currentUser!=='undefined' && _currentUser && typeof _pushInvoiceToCloud==='function') {
+    if (typeof _writesBlocked==='function' && _writesBlocked()) {
+      inv.status=_prev.status; inv.voidedDate=_prev.voidedDate; inv.voidedBy=_prev.voidedBy;
+      showToast('App is updating — please refresh the page, then restore the invoice.','error',6000); return;
+    }
+    var _err = await _pushInvoiceToCloud(inv);
+    if (_err) {
+      inv.status=_prev.status; inv.voidedDate=_prev.voidedDate; inv.voidedBy=_prev.voidedBy;
+      showToast('Could not restore '+(inv.num||'the invoice')+': '+(_err.message||_err),'error',7000); renderInvoicesPage(); return;
+    }
+  }
+  // r651: linked again only once the restore is saved. A draft hasn't gone out, so the work order's status is left as it is.
+  var _linked = false;
+  if (wo && !wo.invoiceId) {
+    wo.invoiceId = inv.id; wo.invoiceNum = inv.num || null; _linked = true;
+    if (typeof _pushWOToCloud==='function') { try { _pushWOToCloud(wo); } catch(e){} }
+  }
   saveDB();
   renderInvoicesPage();
-  showToast('Invoice '+(inv.num||'')+' restored','success');
+  showToast('Invoice '+(inv.num||'')+' restored as a draft'+(_linked ? ' and linked to work order '+(wo.woNumber||'') : ''),'success',5000);
 }
 
 // UI now voids instead of hard-deleting; alias keeps any internal callers safe.

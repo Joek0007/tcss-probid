@@ -307,3 +307,4 @@ node tests/placeholders_not_data_r646.test.js || exit 1
 node tests/invoicing_money_r648.test.js || exit 1
 node tests/invoice_from_wo_r649.test.js || exit 1
 node tests/invoice_tiles_overdue_r650.test.js || exit 1
+node tests/unvoid_relink_overdue_r651.test.js || exit 1
