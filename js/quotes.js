@@ -1008,6 +1008,7 @@ function _scheduleAutoSaveStub() {
     var hasItems = (typeof lineItems !== 'undefined' && lineItems && lineItems.length > 0);
     var hasEquip = (typeof equipmentRows !== 'undefined' && equipmentRows && equipmentRows.length > 0);
     if (!hasItems && !hasEquip) return; // nothing real yet — stay a local draft
+    if (window.__PB_VIEW_AS) return;   // r645: a View As tab saves nothing — never claim "auto-saved" there
     // Auto-save the quote
     saveQQ();
     _autoSaveStubDone = true;

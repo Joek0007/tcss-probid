@@ -2437,6 +2437,7 @@ async function _syncAllFromCloudImpl(silent) {
         DB.marginFloors = floors.map(function(f){ return { jobType:f.job_type, floor:parseFloat(f.floor_pct)||35, notes:f.notes||'' }; });
         _rowSnap.margin_floors = {};   // r357: the cloud set IS the baseline (replace, so a floor deleted elsewhere leaves no stale key)
         DB.marginFloors.forEach(function(m){ if (m && m.jobType) _rowSynced('margin_floors', m.jobType, _marginFloorRow(m)); });
+        try { if (typeof qqRefreshStartMargin === 'function') qqRefreshStartMargin(); } catch(e){}   // r645: a new quote opened before the floors arrived started at the 35 fallback
       }
     } catch(e) { errors.push('margin_floors: '+e.message); }
 

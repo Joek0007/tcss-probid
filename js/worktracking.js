@@ -9190,6 +9190,21 @@ function qqOnJobTypeChange(){
   else qqEnforceFloor('jobtype');   // r644: a typed margin under the NEW job type's floor is raised for people without bypass
   calcTotals(); qqFloorCheck();
 }
+// r645: Quick Quote opened straight from a link / start-up fills the new quote's margin before the margin floors finish
+// downloading, so it started at the 35 fallback (seen live as Chris: 35 instead of his 30 floor). When the floors arrive,
+// a still-untouched NEW quote (no id, margin not typed, no lines, No Margin off) moves to the job type's start margin.
+function qqRefreshStartMargin(){
+  var mk = document.getElementById('qq-mk'); if (!mk) return false;
+  if (window._qqMkTyped) return false;
+  if ((typeof _qqCurrentId === 'function') && _qqCurrentId()) return false;
+  if ((typeof lineItems !== 'undefined') && lineItems && lineItems.length) return false;
+  if ((typeof isNoMarginOn === 'function') && isNoMarginOn()) return false;
+  var start = qqStartMargin();
+  if (String(mk.value) === String(start)) return false;
+  mk.value = start;
+  try { if (typeof calcTotals === 'function') calcTotals(); qqFloorCheck(); } catch(e){}
+  return true;
+}
 // r644 (Joe 12/22): without "Bypass Margin Floor" (quote.bypass) the margin box can go up but never below the job type's
 // floor — a lower number would only mislead the estimator about his price, since it can't go out without approval anyway.
 // Runs when the box is committed (change), never on each keystroke, and never on opening an old quote (that would
