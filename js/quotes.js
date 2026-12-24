@@ -10305,7 +10305,8 @@ function qsRefresh(){
   var zi={}; _qs.lines.forEach(function(li,i){ if (z.some(function(x){ return x.li===li; })) zi[i]=1; });
   document.querySelectorAll('#qs-lines .qs-price').forEach(function(inp){ var i=+inp.getAttribute('data-i'); inp.style.borderColor = zi[i] ? '#e53935' : ''; inp.style.background = zi[i] ? '#fff5f5' : ''; });
   var zw=document.getElementById('qs-zero-warn');
-  if (zw) { if (z.length) { zw.style.display=''; zw.textContent='⚠ '+z.length+(z.length>1?' lines bill':' line bills')+' $0.00 — add a price, or remove '+(z.length>1?'them':'it')+'.'; } else { zw.style.display='none'; } }
+  // r654: shown/hidden with visibility so its space stays — the fields never move under the pointer
+  if (zw) { if (z.length) { zw.style.visibility='visible'; zw.textContent='⚠ '+z.length+(z.length>1?' lines bill':' line bills')+' $0.00 — add a price, or remove '+(z.length>1?'them':'it')+'.'; } else { zw.style.visibility='hidden'; zw.textContent='⚠'; } }
 }
 
 // Checks before anything is saved; returns the totals or null.

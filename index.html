@@ -263,6 +263,9 @@ label{display:block;font-size:12px;font-weight:700;color:#455a64;margin-bottom:5
 /* Lock the page behind the WO modal so only the modal body scrolls (no stray page scrollbar) */
 body:has(#modal-work-order.open){overflow:hidden}
 .modal-overlay.open{display:flex}
+/* r653b/r654: the Quick sale window keeps its top edge fixed (no re-centring when the $0 warning comes and goes) */
+#modal-quick-sale{align-items:flex-start}
+#modal-quick-sale .modal-box{margin-top:6vh}
 .modal-box{background:#fff;border-radius:14px;max-height:var(--modal-maxh,90vh);overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,.25);width:90%;max-width:900px}
 .modal{background:#fff;border-radius:14px;max-height:90vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,.25);width:90%}
 .modal-box.sm{max-width:480px}.modal-box.lg{max-width:1100px}
@@ -7806,7 +7809,8 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
       <div id="qs-cust-note" style="font-size:12px;color:#546e7a;margin:-4px 0 10px"></div>
       <div id="qs-lines"></div>
       <button class="btn btn-outline btn-sm" type="button" onclick="qsAddLine()" style="margin-top:6px">+ Add line</button>
-      <div id="qs-zero-warn" style="display:none;margin:8px 0 0;padding:7px 10px;border:1px solid #ffcdd2;background:#fff5f5;color:#b71c1c;border-radius:6px;font-size:12px"></div>
+      <!-- r654: the warning's place is always kept (visibility, not display), so nothing below it moves when it appears -->
+      <div id="qs-zero-warn" style="visibility:hidden;margin:8px 0 0;padding:7px 10px;border:1px solid #ffcdd2;background:#fff5f5;color:#b71c1c;border-radius:6px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">⚠</div>
       <div id="qs-totals" style="margin:10px 0 12px;text-align:right;font-size:13px"></div>
       <div style="border-top:1px solid #eceff1;padding-top:10px">
         <div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:6px">💵 Payment</div>
@@ -8461,7 +8465,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r648"></script>
-<script src="js/quotes.js?v=r653"></script>
+<script src="js/quotes.js?v=r654"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r641"></script>
 <script src="js/attention.js?v=r608"></script>
@@ -8482,7 +8486,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/tooltags.js?v=20261111r127tags"></script>
 <script src="js/geoperm.js?v=r597"></script>
 <script src="js/field.js?v=r629"></script>
-<script src="js/crm.js?v=r561"></script>
+<script src="js/crm.js?v=r654"></script>
 <script src="js/vehicles.js?v=r561"></script>
 <script src="js/dispatch.js?v=r620"></script>
 <script src="js/permissions.js?v=r620"></script>
@@ -8508,7 +8512,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r649"></script>
+  <script src="js/auth.js?v=r654"></script>
   <script src="js/accessreport.js?v=r620"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
@@ -9588,7 +9592,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r653';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r654';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

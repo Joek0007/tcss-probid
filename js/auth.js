@@ -1102,7 +1102,9 @@ function _ensureInvoiceRollup(force){
   if (_invRollupLoaded || _invRollupBusy) return;
   if (typeof _sb === 'undefined' || !_sb) return;
   _invRollupBusy = true;
-  _sb.rpc('customer_invoice_rollup').then(function(rr){
+  // r654: read every page. A plain rpc() returns at most 1,000 rows (PostgREST max-rows); prod has 1,346 customers with
+  // invoices, so everyone past row 1,000 showed "Invoices 0 / 0" on the Customers list. Ordered so pages don't overlap.
+  _sbSelectAll(function(){ return _sb.rpc('customer_invoice_rollup').order('customer_id'); }).then(function(rr){
     _invRollupBusy = false;
     if (rr && !rr.error && Array.isArray(rr.data)) {
       var m = {};
@@ -1122,7 +1124,8 @@ function _ensureWORollup(force){
   if (_woRollupLoaded || _woRollupBusy) return;
   if (typeof _sb === 'undefined' || !_sb) return;
   _woRollupBusy = true;
-  _sb.rpc('customer_wo_rollup').then(function(rr){
+  // r654: same 1,000-row cut as the invoice counts above (prod: 1,533 customers with work orders) — read every page.
+  _sbSelectAll(function(){ return _sb.rpc('customer_wo_rollup').order('customer_id'); }).then(function(rr){
     _woRollupBusy = false;
     if (rr && !rr.error && Array.isArray(rr.data)) {
       var m = {};

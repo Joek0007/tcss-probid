@@ -651,15 +651,23 @@ function renderCPInvoices() {
   var invs = _cpInvoices;
   if (!invs.length)
     return '<div style="color:#90a4ae;padding:20px;text-align:center">No invoices for this customer yet.</div>';
-  var statusColors = { paid:'#2e7d32', partial:'#e65100', unpaid:'#c62828', void:'#90a4ae' };
+  var statusColors = { paid:'#2e7d32', partial:'#e65100', unpaid:'#c62828', sent:'#c62828', open:'#c62828', void:'#90a4ae', draft:'#78909c' };   // r654: + sent, open (legacy recurring), draft
   var sorted = invs.slice().sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
-  var total = invs.reduce(function(s,i){ return s + (i.status==='void'?0:(Number(i.total)||0)); }, 0);
-  var paidAmt = invs.filter(function(i){ return i.status==='paid'; }).reduce(function(s,i){ return s + (Number(i.total)||0); }, 0);
-  var openBal = total - paidAmt;
+  // r654 (rule 214, same as the Invoices page): a draft hasn't gone out and a void is cancelled — neither is billed or
+  // owed. Open = what is still owed after payments on invoices that went out. Before r654 the draft counted as open
+  // (Test Customer 33: Open $218 incl. a $12.84 draft) and part payments were ignored.
+  var _bal = function(i){ return (typeof _invBalance==='function') ? _invBalance(i) : ((Number(i.total)||0) - (i.status==='paid' ? (Number(i.total)||0) : 0)); };
+  var _isDraft = function(i){ return !i.status || i.status==='draft'; };
+  var billedInvs = invs.filter(function(i){ return !_isDraft(i) && i.status!=='void'; });
+  var total = billedInvs.reduce(function(s,i){ return s + (Number(i.total)||0); }, 0);
+  var openBal = billedInvs.filter(function(i){ return i.status!=='paid'; }).reduce(function(s,i){ return s + Math.max(_bal(i), 0); }, 0);
+  var draftAmt = invs.filter(_isDraft).reduce(function(s,i){ return s + (Number(i.total)||0); }, 0);
+  var _m = function(n){ return '$'+(Math.round(n*100)/100).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); };
   var head = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:6px">'+
       '<div class="cp-section-title" style="margin:0">Invoices ('+invs.length+')</div>'+
-      '<div style="font-size:12px;color:#546e7a">Billed <strong>$'+Math.round(total).toLocaleString()+'</strong>'+
-        (openBal>0.5 ? ' · Open <strong style="color:#c62828">$'+Math.round(openBal).toLocaleString()+'</strong>' : '')+
+      '<div style="font-size:12px;color:#546e7a">Billed <strong>'+_m(total)+'</strong>'+
+        (openBal>0.005 ? ' · Open <strong style="color:#c62828">'+_m(openBal)+'</strong>' : '')+
+        (draftAmt>0.005 ? ' · Drafts <strong style="color:#78909c">'+_m(draftAmt)+'</strong>' : '')+
       '</div>'+
     '</div>';
   return head + sorted.map(function(inv){
@@ -672,7 +680,8 @@ function renderCPInvoices() {
             (jobname ? ' <span style="font-weight:400;color:#546e7a">— '+escHtml(jobname)+'</span>' : '')+'</div>'+
           '<div style="font-size:11px;color:#546e7a">'+escHtml(String(inv.date||''))+
             (inv.po ? ' · PO '+escHtml(String(inv.po)) : '')+
-            (inv.imported ? ' · <span style="color:#90a4ae">imported</span>' : '')+'</div>'+
+            (inv.imported ? ' · <span style="color:#90a4ae">imported</span>' : '')+
+            ((inv.type==='counter'||inv.counterSale) ? ' · <span style="color:#6a1b9a;font-weight:700">🧾 counter sale</span>' : '')+'</div>'+   /* r654 */
         '</div>'+
         '<div style="text-align:right;white-space:nowrap">'+
           '<div style="font-weight:700;font-size:14px">$'+ (Number(inv.total)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}) +'</div>'+
