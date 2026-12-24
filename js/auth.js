@@ -814,7 +814,10 @@ function _quoteExtras(q){
     lineClass: (q.items || []).map(function(it){ return (it.laborClass || 'Standard'); }),
     // r456: which lines are comment lines. quote_line_items has no such column, so a comment line came back from the
     // cloud as a normal 1 ea item (Q-2094, 12/10). Carried here like lineMsrp / lineClass and merged back by position.
-    lineComment: (q.items || []).map(function(it){ return !!it.isComment; })
+    lineComment: (q.items || []).map(function(it){ return !!it.isComment; }),
+    // r644: fixed-price lines — the unit sell typed on the line (null = priced by the margin). quote_line_items has no such
+    // column, so it rides here like lineClass and is merged back by position. The database reads it (app_quote_below_floor).
+    lineFixed: (q.items || []).map(function(it){ var v = (it && !it.isComment && it.fixedSell != null && it.fixedSell !== '') ? parseFloat(it.fixedSell) : NaN; return isNaN(v) ? null : v; })
   };
 }
 function _applyQuoteExtras(target, row){
@@ -865,6 +868,10 @@ function _applyQuoteExtras(target, row){
   // r456: comment lines (legacy quotes: no lineComment → nothing changes)
   if (Array.isArray(x.lineComment) && Array.isArray(target.items)) {
     for (var _ci=0; _ci<target.items.length; _ci++){ if (x.lineComment[_ci] === true) target.items[_ci].isComment = true; else if (x.lineComment[_ci] === false) delete target.items[_ci].isComment; }
+  }
+  // r644: fixed-price lines (legacy quotes: no lineFixed → every line priced by the margin, unchanged)
+  if (Array.isArray(x.lineFixed) && Array.isArray(target.items)) {
+    for (var _fi=0; _fi<target.items.length; _fi++){ var _fv = x.lineFixed[_fi]; if (_fv != null && !isNaN(parseFloat(_fv))) target.items[_fi].fixedSell = parseFloat(_fv); else delete target.items[_fi].fixedSell; }
   }
   // r233: per-quote default labor class + per-line class (legacy quotes: 'Standard' → unchanged pricing).
   target.laborClass = x.laborClass || 'Standard';

@@ -27,10 +27,13 @@ function make(opts){
 }
 let t=make({mk:'30', jt:'Service Call', typed:false}); t.ctx.qqOnJobTypeChange();
 ok('untyped: job type change moves the margin to the new floor (50)', t.els['qq-mk'].value===50);
+// r644 (Joe 12/22): without Bypass Margin Floor the margin can't sit under the floor — a job type change raises it
 t=make({mk:'40', jt:'Service Call', typed:true}); t.ctx.qqOnJobTypeChange();
-ok('typed 40, new floor 50: margin kept', t.els['qq-mk'].value==='40');
+ok('no bypass, typed 40, new floor 50: raised to 50 (r644)', t.els['qq-mk'].value===50);
+t=make({mk:'40', jt:'Service Call', typed:true, bypass:true}); t.ctx.qqOnJobTypeChange();
+ok('bypass holder, typed 40, new floor 50: margin kept', t.els['qq-mk'].value==='40');
 const msg=t.els['qq-floor-msg'];
-ok('… and the message names the floor with a Raise button', msg && msg.style.display==='block' && /has a 50% floor/.test(msg.innerHTML) && /Raise to 50%/.test(msg.innerHTML) && /needs approval/.test(msg.innerHTML));
+ok('… and the message names the floor with a Raise button', msg && msg.style.display==='block' && /has a 50% floor/.test(msg.innerHTML) && /Raise to 50%/.test(msg.innerHTML) && /You can go below it/.test(msg.innerHTML));
 t.ctx.qqRaiseToFloor(); ok('Raise button sets the floor', t.els['qq-mk'].value===50);
 t=make({mk:'60', jt:'Remodel', typed:true}); t.ctx.qqOnJobTypeChange();
 ok('typed above the floor: kept, no message', t.els['qq-mk'].value==='60' && (!t.els['qq-floor-msg'] || t.els['qq-floor-msg'].style.display==='none'));

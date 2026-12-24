@@ -3707,17 +3707,12 @@ function renderLI() {
       return;
     }
     _liNum++;   // r457: item numbers skip comment lines, like the printed quote
-    let unitMS;
-    if (!item.mc) {
-      unitMS = item.mc;
-    } else if (_isMarkupMode) {
-      // Markup: sell = cost × (1 + markup rate)
-      unitMS = item.mc * (1 + Math.max(_rate, 0));
-    } else {
-      // Margin: sell = cost / (1 - margin rate)
-      unitMS = (_rate < 1) ? (item.mc / (1 - _rate)) : item.mc;
-    }
+    // r644: one rule for a line's material sell (qLineMatUnitSell) — a FIXED-PRICE line sells at the price typed on it
+    const _fixed = (typeof qLineIsFixed === 'function') && qLineIsFixed(item);
+    let unitMS = (typeof qLineMatUnitSell === 'function') ? qLineMatUnitSell(item, _rate, _isMarkupMode)
+               : (!item.mc ? item.mc : (_isMarkupMode ? item.mc * (1 + Math.max(_rate, 0)) : ((_rate < 1) ? (item.mc / (1 - _rate)) : item.mc)));
     const totalMS = unitMS * item.qty;
+    const _fixedNoCost = _fixed && (parseFloat(item.fixedSell)||0) > 0 && !((parseFloat(item.mc)||0) > 0);
     html += '<tr data-li="'+item._id+'">';
     html += '<td style="white-space:nowrap">' + _grip + '<span style="color:#90a4ae;font-size:11px">' + _liNum + '</span></td>';
     html += '<td><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" style="min-width:140px" placeholder="Description"></td>';
@@ -3734,7 +3729,7 @@ function renderLI() {
         + (_vd>0 ? ' <span style="color:#2e7d32;font-weight:700">−'+(Math.round(_vd*1000)/10)+'%</span>' : '')
         + '</div>';
     }
-    html += '<td><input data-li="'+item._id+'" data-field="mc" type="number" value="'+item.mc+'" min="0" step="0.01" style="width:80px">'+_msrpHint+'</td>';
+    html += '<td><input data-li="'+item._id+'" data-field="mc" type="number" value="'+item.mc+'" min="0" step="0.01" style="width:80px'+(_fixedNoCost?';border:2px solid #e65100;background:#fff3e0':'')+'"'+(_fixedNoCost?' title="Enter this line\'s cost — the quote\'s real margin needs it"':'')+'>'+_msrpHint+(_fixedNoCost?'<div style="font-size:10px;color:#e65100;font-weight:700;margin-top:3px;white-space:nowrap">Enter the cost</div>':'')+'</td>';
     html += '<td><input data-li="'+item._id+'" data-field="lh" type="number" value="'+item.lh+'" min="0" step="0.25" style="width:65px"></td>';
     // r168: per-line labor RATE (Std / OT 1.5× / 2× / Custom $/hr) + FLAT labor $ (per unit, added on top)
     // r233: a per-line LABOR CLASS (Standard / Access control) picks the base rate from the brand×class table.
@@ -3753,7 +3748,12 @@ function renderLI() {
       + (_cust ? '<input data-li="'+item._id+'" data-field="laborRate" type="number" value="'+(item.laborRate!=null?item.laborRate:'')+'" placeholder="$/hr" min="0" step="1" style="width:52px;font-size:11px;margin-left:3px">' : '')
       + '</td>';
     html += '<td><input data-li="'+item._id+'" data-field="flatLabor" type="number" value="'+(item.flatLabor!=null?item.flatLabor:0)+'" min="0" step="1" style="width:62px" placeholder="$/unit" title="Flat labor $ per unit — added on top of hours × rate"></td>';
-    html += '<td style="color:#546e7a;font-size:12px;white-space:nowrap">'+fmt(unitMS)+(i===0?_equivMarginLabel:'')+'</td>';
+    // r644: Unit sell column — a 🔒 Fixed tick; ticked, the unit sell is typed here and no margin is added to this line
+    var _fxTick = '<label style="display:flex;align-items:center;gap:3px;font-size:10px;color:'+(_fixed?'#e65100':'#90a4ae')+';font-weight:700;cursor:pointer;margin:0 0 2px" title="Fixed price: this line sells at the unit price you type — no margin or markup is added. Still enter its cost so the real margin shows.">'
+      + '<input type="checkbox" data-li="'+item._id+'" data-field="fixed"'+(_fixed?' checked':'')+' style="width:auto;margin:0;cursor:pointer">🔒 Fixed</label>';
+    html += _fixed
+      ? '<td style="white-space:nowrap">'+_fxTick+'<input data-li="'+item._id+'" data-field="fixedSell" type="number" value="'+(item.fixedSell!=null?item.fixedSell:'')+'" min="0" step="0.01" placeholder="Sell $" style="width:80px;border:2px solid #ffb74d" title="Unit sell price — goes on the quote exactly as typed"></td>'
+      : '<td style="color:#546e7a;font-size:12px;white-space:nowrap">'+_fxTick+fmt(unitMS)+(i===0?_equivMarginLabel:'')+'</td>';
     html += '<td style="color:#1565c0;font-weight:700;font-size:12px;white-space:nowrap">'+fmt(totalMS)+'</td>';
     html += '<td style="color:#2e7d32;font-size:12px;white-space:nowrap">'+fmt(qLineLabor(item, getLaborRate()))+'</td>';
     html += '<td style="white-space:nowrap"><button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>';

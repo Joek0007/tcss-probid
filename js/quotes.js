@@ -571,7 +571,7 @@ function qqLaborCheck(lines, brand, laborSell, discountAmt, sellBeforeTax, mater
   laborSell = parseFloat(laborSell) || 0; discountAmt = parseFloat(discountAmt) || 0; sellBeforeTax = parseFloat(sellBeforeTax) || 0;
   var net = laborSell - (sellBeforeTax > 0 ? discountAmt * (laborSell / sellBeforeTax) : 0);
   net = Math.round(net * 100) / 100;
-  var noMaterials = !((parseFloat(materialCost) || 0) > 0);
+  var noMaterials = !((parseFloat(materialCost) || 0) > 0) && !(lines || []).some(function(it){ return typeof qLineIsFixed === 'function' && qLineIsFixed(it) && (parseFloat(it.fixedSell) || 0) > 0; });   // r644: a fixed-price line is a material sale even with no cost
   return { noMaterials: noMaterials, std: std, net: net, below: std > 0 && net < std - 0.005 };   // r640: every quote, materials or not
 }
 if (typeof window !== 'undefined') window.qqLaborCheck = qqLaborCheck;
@@ -579,6 +579,23 @@ function qLineLabor(item, stdRate){
   var qty = parseFloat(item && item.qty); if (isNaN(qty)) qty = 0;
   return qty * qLinePerUnitLabor(item, stdRate);
 }
+// r644 (Joe 12/22): a FIXED-PRICE line sells at the unit price typed on it — no margin/markup is added. Its cost is still
+// entered, so the quote's real margin shows (and below the floor it needs approval like any quote). ONE rule for every
+// place a line's material sell is worked out (line grid, totals, proposal, invoice lines).
+function qLineIsFixed(item){ return !!(item && !item.isComment && item.fixedSell != null && item.fixedSell !== '' && !isNaN(parseFloat(item.fixedSell))); }
+function qLineMatUnitSell(item, rate, isMarkup){
+  if (qLineIsFixed(item)) return Math.max(0, parseFloat(item.fixedSell) || 0);
+  var mc = parseFloat(item && item.mc) || 0;
+  if (!(mc > 0)) return 0;
+  rate = parseFloat(rate) || 0;
+  if (isMarkup) return mc * (1 + Math.max(rate, 0));
+  return (rate > 0 && rate < 1) ? mc / (1 - rate) : mc;
+}
+// a fixed line with no cost would read as 100% margin — the real margin is unknown, so it counts as below the floor
+function qLinesFixedNoCost(lines){
+  return (lines || []).some(function(it){ return qLineIsFixed(it) && (parseFloat(it.fixedSell) || 0) > 0 && (parseFloat(it.qty) || 0) > 0 && !((parseFloat(it.mc) || 0) > 0); });
+}
+if (typeof window !== 'undefined') { window.qLineMatUnitSell = qLineMatUnitSell; window.qLineIsFixed = qLineIsFixed; window.qLinesFixedNoCost = qLinesFixedNoCost; }
 
 // =============================================
 // STAGE 1: calcTotals() — MARGIN-BASED ENGINE
@@ -599,9 +616,11 @@ function calcTotals() {
   let totalLaborHours = 0;
   let laborSellAccum = 0;                          // r168: per-line labor (OT / custom rate / flat $), summed
   const _stdRate = getLaborRate();
+  let fixedMatCost = 0, fixedMatSell = 0;            // r644: fixed-price lines (sell as typed)
   lineItems.forEach(function(item) {
     const qty = parseFloat(item.qty) || 0;
     totalMaterialCost += (parseFloat(item.mc) || 0) * qty;
+    if (qLineIsFixed(item)) { fixedMatCost += (parseFloat(item.mc) || 0) * qty; fixedMatSell += (parseFloat(item.fixedSell) || 0) * qty; }
     totalLaborHours += (parseFloat(item.lh) || 0) * qty;
     laborSellAccum += qLineLabor(item, _stdRate);  // r168: each line's real labor $
   });
@@ -631,15 +650,17 @@ function calcTotals() {
   const targetRate = isNoMargin ? 0 : getMarginDecimal();
   const isMarkup = !isNoMargin && currentPricingMode() === 'markup';
   let materialSell;
+  const _mcPriced = totalMaterialCost - fixedMatCost;   // r644: the margin/markup applies to the non-fixed lines only
   if (isMarkup) {
-    materialSell = totalMaterialCost * (1 + Math.max(targetRate, 0));
+    materialSell = _mcPriced * (1 + Math.max(targetRate, 0));
   } else if (targetRate >= 0.99) {
-    materialSell = totalMaterialCost * 100;          // cap at 99% margin
+    materialSell = _mcPriced * 100;          // cap at 99% margin
   } else if (targetRate <= 0) {
-    materialSell = totalMaterialCost;                // price at cost
+    materialSell = _mcPriced;                // price at cost
   } else {
-    materialSell = totalMaterialCost / (1 - targetRate);
+    materialSell = _mcPriced / (1 - targetRate);
   }
+  materialSell += fixedMatSell;              // r644: fixed-price lines at the price typed
   // STEP 5: Sell before tax = marked-up materials + labor (at rate) + equipment + per-diem (pass-through)
   const sellBeforeTax = materialSell + laborSell + equipCost + pdCost;
 
@@ -773,6 +794,12 @@ function calcTotals() {
       if (_la) _la.classList.toggle('visible', !!_lc.below);
     } else {
       var _mBelow = checkMarginFloor(achievedMarginPct, jobType);
+      if (!_mBelow && qLinesFixedNoCost(lineItems)) {   // r644: a fixed line with no cost — the real margin is unknown
+        _mBelow = true;
+        var _fb = document.getElementById('mf-floor-badge');
+        if (_fb) { _fb.style.display='inline-block'; _fb.className='margin-floor-badge mf-warn'; _fb.textContent='⚠️ A fixed-price line has no cost — enter its cost'; }
+        var _fa = document.getElementById('mf-approval'); if (_fa) _fa.classList.add('visible');
+      }
       belowFloor = _mBelow || _lc.below;   // r640: labor below standard needs approval on a quote with materials too
       if (_lc.below) {
         var _lb2 = document.getElementById('mf-floor-badge'), _la2 = document.getElementById('mf-approval');
@@ -783,7 +810,7 @@ function calcTotals() {
     }
     if (belowFloor && readiness === 'READY') { readiness = 'REVIEW'; readClass = 'readiness-review'; }
   }
-  window._qqLastTotals = { discountAmt: discountAmt };   // r641: the discount note reads it
+  window._qqLastTotals = { discountAmt: discountAmt, achievedMarginPct: achievedMarginPct, hasFixed: fixedMatSell > 0 || lineItems.some(qLineIsFixed), fixedNoCost: qLinesFixedNoCost(lineItems) };   // r644   // r641: the discount note reads it
   if (typeof qqFloorCheck === 'function') { try { qqFloorCheck(); } catch(e){} }   // r638: keep the editor message in step with every change
   if (readinessEl) { readinessEl.textContent = readiness; readinessEl.className = 'readiness-badge ' + readClass; }
 
@@ -2521,17 +2548,8 @@ function buildPrintHTML(q, mode) {
       const lh  = parseFloat(item.lh)||0;
       // Items with $0 cost and 0 hours but have labor — show labor-only rows
       // Markup mode: unitSell = mc × (1 + markup)
-      // Margin mode: unitSell = mc / (1 - margin)
-      let unitSell;
-      if (mc > 0) {
-        if (_isMarkupMode) {
-          unitSell = mc * (1 + margin);  // 'margin' var holds the rate (markup % when in markup mode)
-        } else {
-          unitSell = margin < 1 ? mc / (1 - margin) : mc;
-        }
-      } else {
-        unitSell = 0;
-      }
+      // Margin mode: unit sell = cost ÷ (1 − margin) — see qLineMatUnitSell
+      let unitSell = qLineMatUnitSell(item, margin, _isMarkupMode);   // r644: fixed-price lines sell as typed
       // Include THIS line's labor (install hours × labor rate) so labor-bearing lines
       // show a real price instead of "—". Line total = material sell + labor; the lines
       // therefore sum to the pre-tax subtotal (matches the Pricing Summary).
@@ -2589,7 +2607,7 @@ function buildPrintHTML(q, mode) {
     q.items.forEach(function(item){
       if (item.isComment) { if (item.desc) rows += _qCommentRow(item.desc, 6); return; }
       var qty = parseFloat(item.qty)||0, mc = parseFloat(item.mc)||0, lh = parseFloat(item.lh)||0;
-      var unitSell = mc > 0 ? (_isMarkup ? mc*(1+margin) : (margin < 1 ? mc/(1-margin) : mc)) : 0;
+      var unitSell = qLineMatUnitSell(item, margin, _isMarkup);   // r644
       var matSell = unitSell * qty;
       var labor = qLineLabor(item, _laborRate);   // r168: hours×effective rate + flat (per-line OT/custom)
       if (matSell <= 0 && labor <= 0) return;
@@ -4762,14 +4780,16 @@ function _invItemsFromQuote(quote, invJob, inv) {
   var laborRate = resolveLaborRate({ explicit:quote.laborRate });  // WS-4a: → company default (100), not stray 125
   var qItems = quote.items || [];
   var _n = function(v){ return parseFloat(v||0) || 0; };
-  var totalMatCost = qItems.reduce(function(s,li){ return s + _n(li.mc)*(_n(li.qty)||1); },0);
-  var matSell = _n(quote.materialSell) || Math.max(0, _n(quote.sellBeforeTax) - _n(quote.laborSell));
+  var _fx = function(li){ return (typeof qLineIsFixed === 'function') && qLineIsFixed(li); };   // r644: fixed-price lines bill at their own price
+  var totalMatCost = qItems.reduce(function(s,li){ return s + (_fx(li) ? 0 : _n(li.mc)*(_n(li.qty)||1)); },0);
+  var fixedSellTot = qItems.reduce(function(s,li){ return s + (_fx(li) ? _n(li.fixedSell)*(_n(li.qty)||1) : 0); },0);
+  var matSell = (_n(quote.materialSell) || Math.max(0, _n(quote.sellBeforeTax) - _n(quote.laborSell))) - fixedSellTot;
   var matMult = (totalMatCost > 0 && matSell > 0) ? matSell/totalMatCost : 1;
   qItems.forEach(function(li){
     var qty = _n(li.qty) || 1, mc = _n(li.mc), hrs = _n(li.lh)*qty, flat = _n(li.flatLabor)*qty;
     if (li.isComment) { freshItems.push({ desc:li.desc||'', cat:'', qty:1, unitPrice:0, mc:0, isComment:true }); return; }
-    if (mc > 0 || (!hrs && !flat)) {
-      var sell = Math.round(mc*matMult*100)/100;
+    if (mc > 0 || _fx(li) || (!hrs && !flat)) {
+      var sell = _fx(li) ? Math.round(_n(li.fixedSell)*100)/100 : Math.round(mc*matMult*100)/100;
       // r492: invoice lines use the invoice categories; a quote's own category (Camera, Cable…) bills as Material
       var _ic = ['Labor','Material','Equipment','Expense','Other'].indexOf(li.cat) >= 0 && li.cat !== 'Labor' ? li.cat : 'Material';
       freshItems.push({ desc:li.desc||'', cat:_ic, qty:qty, unitPrice:sell, mc:sell });
@@ -6297,6 +6317,7 @@ function newCustomer() {
   _renderContactSection('new', '', '');
   if (typeof coMountPicker === 'function') coMountPicker('m-cco-wrap', 'm-cco', coMine().home);   // r373: defaults to the person's home company
   var _asgW = document.getElementById('m-casg-wrap'); if (_asgW) _asgW.innerHTML = '';   // r376: a new customer is assigned to its creator silently (rule 62)
+  window._newCustReturnToQuote = false;   // r644: only createCustomerFromQuote sets it (after this)
   openModal('modal-customer');
 }
 // Launched from the quote's customer dropdown (✏️ Edit): opens the customer editor and
@@ -6573,6 +6594,11 @@ async function saveCustomer() {if (typeof _staleSaveStop==='function' && _staleS
     try { refreshQuoteCustomerFields(id); } catch (e) {}
   }
   _editCustReturnToQuote = null;
+  // r644: a NEW customer made from the quote's "Create new customer" is picked on that quote
+  if (!id && window._newCustReturnToQuote && typeof selectCustomer === 'function') {
+    try { selectCustomer(data.id); } catch (e) {}
+  }
+  window._newCustReturnToQuote = false;
   // If this edit was launched from a work order's customer dropdown (✏️ Edit), refresh the
   // open WO too. refreshWOCustomerFields guards on the WO being open on this customer.
   if (window._editCustReturnToWO && window._editCustReturnToWO === id && typeof refreshWOCustomerFields === 'function') {
@@ -6601,6 +6627,7 @@ async function saveCustomerAndAnother() {if (typeof _staleSaveStop==='function' 
   if (id) { const idx=DB.customers.findIndex(function(c){return c.id==id}); if(idx>=0) DB.customers[idx]=data; else DB.customers.push(data); }
   else { DB.customers.push(data); _savePrimaryContact(data.id, data.name); }
   if (typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(data);
+  window._newCustReturnToQuote = false;   // r644: "Save + Add Another" doesn't pick anything on a quote
   saveDB(); renderCustomers();
   _renderContactSection('new', '', '');
   _custFieldIds().forEach(function(fid){var el=document.getElementById(fid);if(el)el.value='';});

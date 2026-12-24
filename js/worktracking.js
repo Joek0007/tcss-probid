@@ -8030,9 +8030,9 @@ function onCustomerInput(val) {
   // Exact match exists — no need for "create" option
   var exactMatch = DB.customers.find(function(c){ return (c.name||'').toLowerCase()===sl; });
   if (!exactMatch) {
-    html += '<div class="autocomplete-item" onmousedown="createCustomerFromQuote(\''+escHtml(val)+'\')" style="border-top:1px solid #e0e0e0;color:#1565c0">'+
+    html += '<div class="autocomplete-item" data-name="'+escHtml(val)+'" onmousedown="createCustomerFromQuoteEl(this)" style="border-top:1px solid #e0e0e0;color:#1565c0">'+   // r644: name via data attribute (an apostrophe broke the old call)
       '<span class="autocomplete-item-main">✚ Create new customer: <strong>'+escHtml(val)+'</strong></span>'+
-      '<span class="autocomplete-item-sub">Adds to your customer list automatically</span>'+
+      '<span class="autocomplete-item-sub">Opens the New Customer window — saved to your customer list</span>'+
     '</div>';
   }
 
@@ -8105,71 +8105,26 @@ function selectCustomer(id) {
   }
 }
 
+// r644 (Joe 12/22): "Create new customer" on a quote opens the SAME New Customer window as the Customers page (street /
+// city / state / zip, account number, primary contact, Company, Bill To, terms, tax) — the old quick panel had one address
+// box and saved only a name/phone/email/address. The new customer belongs to the quote's company (rule 67) and is picked
+// on the quote when it's saved.
 function createCustomerFromQuote(name) {
   closeCustomerDropdown();
-  // Pre-fill name with what was typed
-  var nameEl  = document.getElementById('ncust-name');
-  var phoneEl = document.getElementById('ncust-phone');
-  var emailEl = document.getElementById('ncust-email');
-  var addrEl  = document.getElementById('ncust-address');
-  if (nameEl)  nameEl.value  = name.trim();
-  if (phoneEl) phoneEl.value = '';
-  if (emailEl) emailEl.value = '';
-  if (addrEl)  addrEl.value  = '';
-  // Show panel
-  var panel = document.getElementById('qq-new-customer-panel');
-  if (panel) { panel.style.display='block'; if(nameEl) nameEl.focus(); }
-}
-
-function saveNewCustomerFromQuote() {
   if (typeof hasPermission==='function' && !hasPermission('cust.edit')) { showToast('You do not have permission to add customers','error'); return; }
-  var name  = ((document.getElementById('ncust-name')||{}).value||'').trim();
-  var phone = (document.getElementById('ncust-phone')||{}).value||'';
-  var email = (document.getElementById('ncust-email')||{}).value||'';
-  var addr  = (document.getElementById('ncust-address')||{}).value||'';
-  if (!name) { showToast('Customer name is required','error'); return; }
-  if (typeof probidCheckEmailField==='function' && !probidCheckEmailField('ncust-email')) return;
-  if (typeof formatPhone==='function') phone = formatPhone(phone);
-  email = (email||'').trim().toLowerCase();
-
-  // Check not a duplicate
-  var existing = DB.customers.find(function(c){ return (c.name||'').toLowerCase()===name.toLowerCase(); });
-  if (existing) {
-    showToast('"'+name+'" already exists — selecting them','info');
-    selectCustomer(existing.id);
-    cancelNewCustomerFromQuote();
-    return;
-  }
-
-  var newCust = {
-    id:        typeof makeUUID === 'function' ? makeUUID() : 'cust-' + Date.now(),
-    name:      name,
-    phone:     phone,
-    email:     email,
-    address:   addr,
-    notes:     '',
-    createdAt: new Date().toISOString()
-  };
-  DB.customers.push(newCust);
-  saveDB();
-  // Push to the cloud like every other customer save — without this the new customer was
-  // local-only and reverted on reload / never reached other devices (data-integrity bug).
-  if (typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(newCust);
-  renderCustomers();
-
-  // Select them — fills form fields and sets hidden customer ID
-  selectCustomer(newCust.id);
-  cancelNewCustomerFromQuote();
-  showToast('Customer "'+name+'" created and linked','success');
+  if (typeof newCustomer !== 'function') return;
+  newCustomer();
+  window._newCustReturnToQuote = true;     // newCustomer() clears it; set after
+  var nameEl = document.getElementById('m-cname');
+  if (nameEl) { nameEl.value = String(name||'').trim(); try { nameEl.focus(); } catch(e){} }
+  try {
+    var co = (typeof coFromBrand === 'function') ? coFromBrand((typeof _qqBrand === 'function') ? _qqBrand() : null) : null;
+    if (co && typeof coMountPicker === 'function' && document.getElementById('m-cco')) coMountPicker('m-cco-wrap', 'm-cco', co);
+  } catch(e){}
 }
-
-function cancelNewCustomerFromQuote() {
-  var panel = document.getElementById('qq-new-customer-panel');
-  if (panel) panel.style.display='none';
-  ['ncust-name','ncust-phone','ncust-email','ncust-address'].forEach(function(id){
-    var el=document.getElementById(id); if(el) el.value='';
-  });
-}
+function createCustomerFromQuoteEl(el) { createCustomerFromQuote(el ? (el.getAttribute('data-name') || '') : ''); }
+function saveNewCustomerFromQuote() { createCustomerFromQuote(((document.getElementById('qq-cn')||{}).value)||''); }   // r644: old panel gone
+function cancelNewCustomerFromQuote() {}   // r644: kept — clearQQ still calls it
 
 function closeCustomerDropdown() {
   var d=document.getElementById('customer-dropdown'); if(d) d.style.display='none';
@@ -9187,6 +9142,15 @@ function qqFloorCheck(){
     if (dAmt > 0.005 && typeof qaDiscountRuleOn === 'function' && qaDiscountRuleOn(dCo))
       discNote = '⚠️ This quote has a discount. ' + (canGoBelow ? 'Discounts normally need approval; you can give one.' : 'Any discount needs approval before the quote can be sent.');
   } catch(e){}
+  // r644: fixed-price lines can bring the real (achieved) margin under the floor even when the box is at it
+  var lt = window._qqLastTotals || {};
+  if (!below && !on && !(lc && lc.noMaterials) && floor != null && (lt.fixedNoCost || (lt.hasFixed && typeof lt.achievedMarginPct === 'number' && lt.achievedMarginPct < qqFloorPct(jt) - 0.005))) {
+    var fxMsg = lt.fixedNoCost
+      ? '⚠️ A 🔒 fixed-price line has no cost. Enter its cost so the real margin shows' + (canGoBelow ? '.' : ' — until then the quote needs approval before it can be sent.')
+      : '⚠️ With the fixed-price lines the quote’s margin is ' + (Math.round(lt.achievedMarginPct*10)/10) + '%, under this job type’s ' + qqFloorPct(jt) + '% floor. ' + (canGoBelow ? 'You can go below it.' : 'Below it, the quote needs approval before it can be sent.');
+    box.innerHTML = fxMsg + (laborBelow ? '' : (discNote ? '<br>' + discNote : ''));
+    if (!laborBelow) { box.style.display = 'block'; return; }
+  }
   if (discNote && !laborBelow && !below) { box.innerHTML = discNote; box.style.display = 'block'; return; }
   if (laborBelow) {
     var m2 = function(n){ return '$' + (Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); };
@@ -9223,7 +9187,24 @@ function qqOnJobTypeChange(){
   var mk = document.getElementById('qq-mk');
   var on = (typeof isNoMarginOn === 'function') && isNoMarginOn();
   if (mk && !on && !window._qqMkTyped) { mk.value = qqStartMargin(); if (typeof renderLI === 'function') renderLI(); }
+  else qqEnforceFloor('jobtype');   // r644: a typed margin under the NEW job type's floor is raised for people without bypass
   calcTotals(); qqFloorCheck();
+}
+// r644 (Joe 12/22): without "Bypass Margin Floor" (quote.bypass) the margin box can go up but never below the job type's
+// floor — a lower number would only mislead the estimator about his price, since it can't go out without approval anyway.
+// Runs when the box is committed (change), never on each keystroke, and never on opening an old quote (that would
+// silently change saved prices). The approval gate stays the hard guard.
+function qqEnforceFloor(why){
+  var mk = document.getElementById('qq-mk'); if (!mk) return false;
+  if ((typeof hasPermission !== 'function') || hasPermission('quote.bypass')) return false;
+  if ((typeof isNoMarginOn === 'function') && isNoMarginOn()) return false;
+  var floor = qqFloorInMode(qqFloorPct());
+  var v = parseFloat(mk.value);
+  if (floor == null || (!isNaN(v) && v >= floor)) return false;
+  mk.value = floor; window._qqMkTyped = true;
+  if (typeof showToast === 'function') showToast((why === 'jobtype' ? 'This job type has a ' : 'The margin can’t go below this job type’s ') + floor + '% floor' + (why === 'jobtype' ? ' — margin raised to ' + floor + '%' : ' — set back to ' + floor + '%') + '. For a lump-sum price, tick 🔒 Fixed on the line.', 'info', 6000);
+  if (typeof renderLI === 'function') renderLI();
+  return true;
 }
 function onMarginManualChange() {
   _envManualOverride = true;
@@ -9258,6 +9239,20 @@ function updateLI(id, field, value, rerender) {
     var _m = parseFloat(value); item.laborMult = isNaN(_m) ? 1 : _m;
     if (item.laborMult !== 0) item.laborRate = null;   // leaving Custom clears the custom rate
     renderLI();                                        // discrete change → safe to re-render (shows/hides custom $/hr)
+  } else if (field==='fixed') {                   // r644: 🔒 Fixed price tick — start the typed price at today's sell
+    if (value === true || value === 'true') {
+      var _isMk = (typeof currentPricingMode==='function' && currentPricingMode()==='markup') && !(typeof isNoMarginOn==='function' && isNoMarginOn());
+      var _rt = (typeof isNoMarginOn==='function' && isNoMarginOn()) ? 0 : (typeof getMarginDecimal==='function' ? getMarginDecimal() : 0);
+      var _cur = (typeof qLineMatUnitSell==='function') ? qLineMatUnitSell(Object.assign({}, item, { fixedSell:null }), _rt, _isMk) : 0;
+      item.fixedSell = Math.round((_cur || 0) * 100) / 100;
+    } else {
+      delete item.fixedSell;
+    }
+    renderLI();
+    if (typeof setQQDirty==='function') setQQDirty(true, 'Fixed price changed');
+  } else if (field==='fixedSell') {               // r644: the typed unit sell of a fixed-price line
+    var _fs = parseFloat(value); item.fixedSell = isNaN(_fs) ? 0 : Math.max(0, _fs);
+    if (rerender) renderLI();
   } else if (field==='laborClass') {              // r233: per-line labor class (Standard / Access control)
     item.laborClass = value || 'Standard';
     renderLI();                                        // discrete change → re-render to update the shown line labor
@@ -9690,7 +9685,7 @@ document.addEventListener('blur', function(e) {
     // r170: include the r168/r169 labor fields so the blur commit actually reaches updateLI — this is
     // what fires the hours↔flat mutual-exclusion (r169) and refreshes the custom-rate line's Total Labor.
     // Without flatLabor here, entering a flat never zeroed the hours and the line double-counted.
-    if (field === 'qty' || field === 'mc' || field === 'lh' || field === 'flatLabor' || field === 'laborRate') {
+    if (field === 'qty' || field === 'mc' || field === 'lh' || field === 'flatLabor' || field === 'laborRate' || field === 'fixedSell') {   // r644: + fixedSell
       updateLI(el.getAttribute('data-li'), field, el.value, true); // re-render on blur
     }
   }
@@ -9701,7 +9696,7 @@ document.addEventListener('input', function(e) {
   const el = e.target;
   if (el.hasAttribute('data-li') && el.hasAttribute('data-field')) {
     // Pass false — don't re-render on every keystroke (preserves focus for all fields)
-    updateLI(el.getAttribute('data-li'), el.getAttribute('data-field'), el.value, false);
+    updateLI(el.getAttribute('data-li'), el.getAttribute('data-field'), (el.type === 'checkbox' ? el.checked : el.value), false);   // r644: a tick passes checked
     return;
   }
   // Template item row
@@ -9755,7 +9750,7 @@ document.addEventListener('input', function(e) {
 // Job status select and actual hours — event delegation via change/input
 document.addEventListener('change', function(e) {
   if (e.target.id === 'qq-env') { _envManualOverride = false; onEnvChange(); }
-  if (e.target.id === 'qq-mk') { onMarginManualChange(); }
+  if (e.target.id === 'qq-mk') { qqEnforceFloor('typed'); onMarginManualChange(); }   // r644: floor lock on commit
   if (e.target.id === 'cat-filter') renderCatalog();
   if (e.target.id === 'cp-cat') renderCPick();
   if (e.target.id === 'rpt-date-filter') renderReports();

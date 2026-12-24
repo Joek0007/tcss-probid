@@ -24,8 +24,8 @@ ok('split view adds a dedicated Install Labor column', /<th style="text-align:ri
 ok('summary style renders the materials-vs-labor band',
    /if \(style === 'summary'\) \{/.test(q) && q.indexOf('Professional Installation')>=0 && /var band = /.test(q) && /return band \+ table;/.test(q));
 ok('labor cells honor the Show-install-hours toggle', /var showHrs = !!q\.showLaborHours;/.test(q) && /showHrs && labor > 0/.test(q));
-ok('split math reuses the same unitSell formula (no new pricing)',
-   /_isMarkup \? mc\*\(1\+margin\) : \(margin < 1 \? mc\/\(1-margin\) : mc\)/.test(q));
+ok('split math reuses the same unitSell formula (no new pricing)',   // r644: one shared helper (qLineMatUnitSell) for every line sell
+   /var unitSell = qLineMatUnitSell\(item, margin, _isMarkup\);/.test(q) && /function qLineMatUnitSell\(item, rate, isMarkup\)/.test(q));
 
 // ---- editor controls in core.js ----
 ok('core.js has getItemStyle / getShowLaborHours', /function getItemStyle\(\)/.test(c) && /function getShowLaborHours\(\)/.test(c));

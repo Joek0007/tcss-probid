@@ -301,3 +301,4 @@ node tests/labor_every_quote_dcc_default_r640.test.js || exit 1
 node tests/discount_needs_approval_r641.test.js || exit 1
 node tests/permissions_not_roles_quoting_r642.test.js || exit 1
 node tests/tool_rule_statuses_r643.test.js || exit 1
+node tests/fixed_price_floor_lock_r644.test.js || exit 1
