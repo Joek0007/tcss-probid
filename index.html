@@ -2111,7 +2111,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
                quote now opens the full contact modal (dual phone, type/pref, address). -->
         </div>
         <div class="form-row cols3">
-          <div><label>Contact Phone</label><input id="qq-ph" placeholder="(555) 000-0000"></div>
+          <div><label>Contact Phone</label><input id="qq-ph" placeholder="Phone"></div>
           <div><label>Contact Email</label><input id="qq-em" type="email" placeholder="email@example.com"></div>
           <div><label>Contact Title</label><input id="qq-contact-title" placeholder="e.g. Facilities Director"></div>
         </div>
@@ -2155,7 +2155,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
             <input type="hidden" id="qq-lead-id"><!-- r384: the lead this quote was made from -->
           </div>
           <div class="form-row"><div><label>Street</label><input id="qq-ad" placeholder="Where the work will be done" oninput="_qqSiteTyped()"></div></div>
-          <div class="form-row cols3"><div><label>City</label><input id="qq-city" placeholder="City" oninput="_qqSiteTyped()"></div><div><label>State</label><input id="qq-state" placeholder="NC" maxlength="2" style="text-transform:uppercase" oninput="_qqSiteTyped()"></div><div><label>Zip</label><input id="qq-zip" placeholder="00000" maxlength="10" oninput="_qqSiteTyped()"></div></div>
+          <div class="form-row cols3"><div><label>City</label><input id="qq-city" placeholder="City" oninput="_qqSiteTyped()"></div><div><label>State</label><input id="qq-state" placeholder="State" maxlength="2" style="text-transform:uppercase" oninput="_qqSiteTyped()"></div><div><label>Zip</label><input id="qq-zip" placeholder="Zip" maxlength="10" oninput="_qqSiteTyped()"></div></div>
           <div id="qq-site-hint" style="font-size:11px;color:#78909c;margin-top:2px"></div>
         </div>
         <div class="form-row cols3">
@@ -3126,7 +3126,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
           <input id="inv-bill-addr" placeholder="Street Address" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
           <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:4px">
             <input id="inv-bill-city" placeholder="City" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-            <input id="inv-bill-state" placeholder="ST" maxlength="2" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
+            <input id="inv-bill-state" placeholder="State" maxlength="2" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
             <input id="inv-bill-zip" placeholder="Zip" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
           </div>
         </div>
@@ -5491,7 +5491,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
         <div><label>Short Name / Abbreviation</label><input id="s-cabbr" placeholder="e.g. TCSS"></div>
       </div>
       <div class="form-row cols2">
-        <div><label>Phone</label><input id="s-cphone" placeholder="(555) 000-0000"></div>
+        <div><label>Phone</label><input id="s-cphone" placeholder="Phone"></div>
         <div><label>Email</label><input id="s-cemail" placeholder="office@company.com"></div>
       </div>
       <div class="form-row cols2">
@@ -5517,7 +5517,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
       <div style="font-size:12px;color:#90a4ae;margin:-4px 0 12px">Fill this in to let a quote/invoice be issued under <b>DCC</b> instead of TCSS (e.g. Eric's DCC work). Then flip a quote to DCC with the "Issue under" picker on the quote. Leave the name blank to disable.</div>
       <div class="form-row cols2">
         <div><label>DCC Company Name</label><input id="s-dcc-cname" placeholder="DCC, Inc."></div>
-        <div><label>Phone</label><input id="s-dcc-cphone" placeholder="(336) 555-0100"></div>
+        <div><label>Phone</label><input id="s-dcc-cphone" placeholder="Phone"></div>
       </div>
       <div class="form-row cols2">
         <div><label>DCC Short Name / Abbreviation</label><input id="s-dcc-cabbr" placeholder="e.g. DCC"></div>
@@ -5683,7 +5683,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
         <div><label>Title</label><input id="s-utitle" placeholder="e.g. Estimator"></div>
       </div>
       <div class="form-row cols2">
-        <div><label>Phone</label><input id="s-uphone" placeholder="(555) 000-0000"></div>
+        <div><label>Phone</label><input id="s-uphone" placeholder="Phone"></div>
         <div><label>Email</label><input id="s-uemail" placeholder="you@company.com"></div>
       </div>
     </div>
@@ -6986,7 +6986,7 @@ th.q-sortable.active{color:#1565c0;background:#eef4fb}
             <input id="po-ship-addr" placeholder="Street address" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
             <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:4px">
               <input id="po-ship-city" placeholder="City" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-              <input id="po-ship-state" placeholder="ST" maxlength="2" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
+              <input id="po-ship-state" placeholder="State" maxlength="2" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
               <input id="po-ship-zip" placeholder="Zip" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
             </div>
           </div>
@@ -7428,7 +7428,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
             <input id="wo-site-addr" placeholder="Street address" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
             <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:4px">
               <input id="wo-site-city" placeholder="City" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-              <input id="wo-site-state" placeholder="ST" maxlength="2" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
+              <input id="wo-site-state" placeholder="State" maxlength="2" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
               <input id="wo-site-zip" placeholder="Zip" oninput="_siteUnlinkOnType('wo-site-id','wo-site-pick')" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
             </div>
             <div id="wo-site-access" style="font-size:12px;color:#6d4c41;margin-top:4px"></div>
@@ -7447,7 +7447,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
               <input id="wo-bill-street" placeholder="Street address" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
               <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:4px;margin-bottom:4px">
                 <input id="wo-bill-city" placeholder="City" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-                <input id="wo-bill-state" placeholder="ST" maxlength="2" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
+                <input id="wo-bill-state" placeholder="State" maxlength="2" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
                 <input id="wo-bill-zip" placeholder="Zip" style="padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
               </div>
               <input id="wo-bill-email" type="email" placeholder="Billing email (blank = the customer's)" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">
@@ -8133,7 +8133,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
       <div class="form-row cols2"><div><label>Account #</label><input id="m-caccount" placeholder="Auto-assigns if blank"></div><div><label>&nbsp;</label><div style="font-size:11px;color:#90a4ae;padding-top:6px">Leave blank to auto-number new customers</div></div></div>
       <div class="form-row cols2"><div><label>Phone</label><input id="m-cphone"></div><div><label>Email</label><input id="m-cemail" type="email"></div></div>
       <div class="form-row"><div><label>Street Address</label><input id="m-cstreet" placeholder="Street address"></div></div>
-      <div class="form-row cols3"><div><label>City</label><input id="m-ccity" placeholder="City"></div><div><label>State</label><input id="m-cstate" placeholder="NC" maxlength="2" style="text-transform:uppercase"></div><div><label>Zip</label><input id="m-czip" placeholder="00000" maxlength="10"></div></div>
+      <div class="form-row cols3"><div><label>City</label><input id="m-ccity" placeholder="City"></div><div><label>State</label><input id="m-cstate" placeholder="State" maxlength="2" style="text-transform:uppercase"></div><div><label>Zip</label><input id="m-czip" placeholder="Zip" maxlength="10"></div></div>
       <!-- r430 (Dawn 12/7): where the BILL goes — separate from the customer / job-site address above. Blank = same as above. -->
       <div id="m-cbill-wrap" style="background:#fff8e1;border-radius:8px;padding:12px 14px;margin:8px 0;border-left:3px solid #f9a825">
         <div style="font-size:10px;font-weight:700;color:#8d6e00;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">&#129534; Bill To</div>
@@ -8142,7 +8142,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
         <div id="m-cbill-fields" style="display:none;margin-top:8px">
           <div class="form-row" style="margin:0"><div><label>Bill To name</label><input id="m-cbill-name" placeholder="Company to bill"></div></div>
           <div class="form-row" style="margin:6px 0 0"><div><label>Bill To street</label><input id="m-cbill-street" placeholder="Street address"></div></div>
-          <div class="form-row cols3" style="margin:6px 0 0"><div><label>City</label><input id="m-cbill-city" placeholder="City"></div><div><label>State</label><input id="m-cbill-state" placeholder="NC" maxlength="2" style="text-transform:uppercase"></div><div><label>Zip</label><input id="m-cbill-zip" placeholder="00000" maxlength="10"></div></div>
+          <div class="form-row cols3" style="margin:6px 0 0"><div><label>City</label><input id="m-cbill-city" placeholder="City"></div><div><label>State</label><input id="m-cbill-state" placeholder="State" maxlength="2" style="text-transform:uppercase"></div><div><label>Zip</label><input id="m-cbill-zip" placeholder="Zip" maxlength="10"></div></div>
         </div>
       </div>
       <div style="background:#e3f2fd;border-radius:8px;padding:12px 14px;margin:8px 0;border-left:3px solid #1565c0">
@@ -8416,7 +8416,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/quoteapproval.js?v=r641"></script>
 <script src="js/attention.js?v=r608"></script>
 <script src="js/quoterevisions.js?v=r540"></script>
-<script src="js/sites.js?v=r574"></script>
+<script src="js/sites.js?v=r646"></script>
 <script src="js/windows.js?v=r592"></script>
 <script src="js/unsaved.js?v=r592"></script>
 <script src="js/leads.js?v=r617"></script>
@@ -9538,7 +9538,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r645';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r646';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

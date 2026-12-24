@@ -303,3 +303,4 @@ node tests/permissions_not_roles_quoting_r642.test.js || exit 1
 node tests/tool_rule_statuses_r643.test.js || exit 1
 node tests/fixed_price_floor_lock_r644.test.js || exit 1
 node tests/start_margin_viewas_autosave_r645.test.js || exit 1
+node tests/placeholders_not_data_r646.test.js || exit 1

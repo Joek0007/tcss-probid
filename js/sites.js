@@ -213,7 +213,7 @@ function openSiteEditor(siteId, customerId, prefill, onSaved){
     '<label style="font-size:12px;font-weight:700;color:#546e7a">Site name *</label><input id="se-name" style="'+inp+'" placeholder="e.g. Main St building, Greensboro warehouse" value="'+e(v.name)+'">'+
     '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Street</label><input id="se-street" style="'+inp+'" value="'+e(v.street)+'">'+
     '<div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;margin-top:6px"><input id="se-city" style="'+inp+'" placeholder="City" value="'+e(v.city)+'">'+
-    '<input id="se-state" style="'+inp+';text-transform:uppercase" maxlength="2" placeholder="ST" value="'+e(v.state)+'"><input id="se-zip" style="'+inp+'" placeholder="Zip" value="'+e(v.zip)+'"></div>'+
+    '<input id="se-state" style="'+inp+';text-transform:uppercase" maxlength="2" placeholder="State" value="'+e(v.state)+'"><input id="se-zip" style="'+inp+'" placeholder="Zip" value="'+e(v.zip)+'"></div>'+
     '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Site contact (optional)</label><select id="se-contact" style="'+inp+'"><option value="">— none —</option>'+
       contacts.map(function(c){ return '<option value="'+e(c.id)+'"'+(c.id===v.contactId?' selected':'')+'>'+e(c.name)+'</option>'; }).join('')+'</select>'+
     '<label style="font-size:12px;font-weight:700;color:#546e7a;margin-top:8px;display:block">Access notes (gate code, check-in, parking)</label><textarea id="se-notes" rows="3" style="'+inp+'">'+e(v.accessNotes)+'</textarea>'+
