@@ -4759,6 +4759,7 @@ function renderInvoicesPage() {
   });
   if (filter==='sent')    invs = invs.filter(function(i){ return i.status!=='paid' && i.status!=='void' && i.status!=='draft'; });   // r650: Unpaid = sent and owing
   if (filter==='draft')   invs = invs.filter(function(i){ return !i.status || i.status==='draft'; });   // r650
+  if (filter==='counter') invs = invs.filter(function(i){ return i.type==='counter' || i.counterSale; });   // r653
   if (filter==='paid')    invs = invs.filter(function(i){ return i.status==='paid'; });
   if (filter==='overdue') invs = invs.filter(function(i){ return i.isOverdue; });
 
@@ -4809,6 +4810,7 @@ function renderInvoicesPage() {
         '<div style="font-weight:700;font-size:13px;color:#1565c0">'+escHtml(inv.num||'')+
           (inv.brand==='DCC' && _dccOn ? ' <span style="background:#f3e5f5;color:#6a1b9a;border-radius:4px;padding:0 5px;font-size:10px;font-weight:700">DCC</span>' : '')+'</div>'+   // r523
         (inv.po?'<div style="font-size:11px;color:#90a4ae">PO: '+escHtml(inv.po)+'</div>':'')+
+        ((inv.type==='counter'||inv.counterSale)?'<div style="font-size:10px;font-weight:700;color:#6a1b9a;letter-spacing:.3px">🧾 COUNTER SALE'+(inv.walkIn?' · WALK-IN':'')+'</div>':'')+   /* r653 */
       '</div>'+
       '<div>'+
         '<div style="font-weight:600;font-size:13px">'+escHtml(_invClean((inv.job&&inv.job.name)||''))+'</div>'+
@@ -5259,9 +5261,15 @@ function _populateCatalogDatalist() {
 function invPickFromCatalog(idx, val) {
   var item = (DB.catalog||[]).find(function(c){ return (c.name||c.desc||'').toLowerCase()===val.toLowerCase(); });
   if (!item) { updateInvItem(idx,'desc',val); return; }
+  // r653: price = what the item SELLS for (catalogSellUnit: MSRP or cost + parts markup) — was the catalog COST (mc),
+  // so a part picked here went on the invoice at cost.
+  var _exId = (document.getElementById('inv-existing-id')||{}).value || '';
+  var _exInv = _exId ? (DB.invoices||[]).find(function(i){ return i.id===_exId; }) : null;
+  var _sell = (typeof catalogSellUnit==='function') ? catalogSellUnit(item, _exInv && _exInv.customerId) : parseFloat(item.mc||0);
   _invItems[idx].desc      = item.name||item.desc||val;
-  _invItems[idx].unitPrice = parseFloat(item.mc||0);
-  _invItems[idx].mc        = parseFloat(item.mc||0);
+  _invItems[idx].unitPrice = _sell;
+  _invItems[idx].mc        = _sell;
+  _invItems[idx].cost      = parseFloat(item.cost != null ? item.cost : item.mc) || 0;
   _invItems[idx].cat       = item.cat||'Material';
   renderInvItemsEditor();
   refreshInvTotals();
@@ -5316,11 +5324,11 @@ function _invZeroWarnPaint(){
   });
 }
 // r652: before an invoice goes out (Print & mark sent, Email). true = go ahead.
-async function _invZeroOk(action){
-  var z = _invZeroLines(_invItems);
+async function _invZeroOk(action, items){
+  var z = _invZeroLines(items || _invItems);   // r653: the Quick sale passes its own lines
   if (!z.length || typeof showConfirm !== 'function') return true;
   var names = z.slice(0,5).map(function(x){ var d = String(x.li.desc||'').replace(/<[^>]*>/g,'').trim(); return '• '+(d || 'Line '+(x.i+1)+' (no description)'); }).join('\n');
-  return await showConfirm(z.length+' line'+(z.length>1?'s':'')+' on this invoice bill $0.00:\n\n'+names+(z.length>5?'\n…and '+(z.length-5)+' more':'')+'\n\nThe customer will see '+(z.length>1?'them':'it')+' at $0.00. '+action+' anyway?',
+  return await showConfirm(z.length+(z.length>1?' lines on this invoice bill':' line on this invoice bills')+' $0.00:\n\n'+names+(z.length>5?'\n…and '+(z.length-5)+' more':'')+'\n\nThe customer will see '+(z.length>1?'them':'it')+' at $0.00. '+action+' anyway?',
     { title:'$0 line on the invoice', okLabel: action+' anyway', cancelLabel:'Go back and fix' });
 }
 
@@ -10184,3 +10192,195 @@ function exportInventoryCSV() {
   const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='tcss-inventory-'+getTodayISO()+'.csv'; a.click();
 }
 
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// r653 QUICK SALE — a counter sale with no work order or quote (Joe 2026-12-24: "they bought a jack, 50 ft of Cat 6 —
+// we always had to make a work order to bill it"). MAP: claude/MAP-r653-quick-sale-counter-invoice-2026-12-24.md
+//  • customer (existing) or Walk-in; lines from the catalog (catalogSellUnit) or typed; tax by docTaxRate
+//  • Walk-in: pays the whole total now (no terms, no balance). Account: pay now, or Bill on account (usual terms)
+//  • saved as type 'counter'; payment through the one payment path (_recordInvoicePayment)
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+var _qs = { lines:[], invId:null, custId:null, custMap:{}, payTouched:false };
+function _qsR2(n){ return Math.round((parseFloat(n)||0)*100)/100; }
+function _qsToday(){ return (typeof getTodayISO==='function') ? getTodayISO() : new Date().toISOString().slice(0,10); }
+function _qsWalkin(){ var el=document.getElementById('qs-walkin'); return !!(el && el.checked); }
+function _qsCust(){ return _qs.custId ? (DB.customers||[]).find(function(c){ return c.id===_qs.custId; }) || null : null; }
+function _qsLineAmt(li){ return (typeof _invLineAmount==='function') ? _invLineAmount(li) : (parseFloat(li.unitPrice||0)||0)*(parseFloat(li.qty||1)||0); }
+function _qsUsedLines(){ return _qs.lines.filter(function(li){ return String(li.desc||'').trim() || (parseFloat(li.unitPrice)||0) > 0; }); }
+function _qsTotals(){
+  var sub = _qsR2(_qsUsedLines().reduce(function(s,li){ return s + _qsLineAmt(li); }, 0));
+  var rate = (typeof docTaxRate==='function') ? docTaxRate(_qsWalkin() ? null : _qsCust(), []) : 0;
+  var tax = _qsR2(sub * rate / 100);
+  return { sub:sub, rate:rate, tax:tax, total:_qsR2(sub + tax) };
+}
+
+function qsOpen(){
+  if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You do not have permission to make invoices','error',4000); return; }
+  if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;
+  _qs = { lines:[{ desc:'', qty:1, unitPrice:0, cat:'Material', _auto:false }], invId:null, custId:null, custMap:{}, payTouched:false };
+  // customer list: every active customer by name; the same name twice gets its city / account # so each pick is exact
+  var seen = {}, opts = [];
+  (DB.customers||[]).filter(function(c){ return c && c.name && !c.deleted && !c.deletedAt && !c.hidden; })
+    .sort(function(a,b){ return String(a.name).localeCompare(String(b.name)); })
+    .forEach(function(c){
+      var label = String(c.name).trim();
+      if (seen[label.toLowerCase()]) label += ' · ' + (c.city || c.accountNum || c.id.slice(-4));
+      seen[label.toLowerCase()] = 1; _qs.custMap[label.toLowerCase()] = c.id;
+      opts.push('<option value="'+escHtml(label)+'">');
+    });
+  var dl=document.getElementById('qs-customer-dl'); if (dl) dl.innerHTML = opts.join('');
+  if (typeof _populateCatalogDatalist==='function') _populateCatalogDatalist();
+  ['qs-customer','qs-walkin-name','qs-pay-ref'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
+  var w=document.getElementById('qs-walkin'); if (w) w.checked=false;
+  var cu=document.getElementById('qs-customer'); if (cu) cu.disabled=false;
+  var wn=document.getElementById('qs-walkin-name'); if (wn) wn.style.display='none';
+  var m=document.getElementById('qs-pay-method'); if (m) m.value='cash';
+  qsRender();
+  openModal('modal-quick-sale');
+}
+function qsCustomerChanged(){
+  var v=String((document.getElementById('qs-customer')||{}).value||'').trim().toLowerCase();
+  var id=_qs.custMap[v] || null;
+  if (id === _qs.custId) return;
+  _qs.custId = id;
+  // lines priced from the catalog follow this customer's markup (a price typed by hand is never changed)
+  _qs.lines.forEach(function(li){ if (li._auto && li._cat) { var it=(DB.catalog||[]).find(function(c){ return c.id===li._cat; }); if (it) li.unitPrice = catalogSellUnit(it, id); } });
+  qsRender();
+}
+function qsWalkinChanged(){
+  var on=_qsWalkin();
+  var cu=document.getElementById('qs-customer'), wn=document.getElementById('qs-walkin-name');
+  if (on) { _qs.custId=null; if (cu) { cu.value=''; cu.disabled=true; } if (wn) wn.style.display=''; }
+  else { if (cu) cu.disabled=false; if (wn) { wn.style.display='none'; wn.value=''; } }
+  _qs.lines.forEach(function(li){ if (li._auto && li._cat) { var it=(DB.catalog||[]).find(function(c){ return c.id===li._cat; }); if (it) li.unitPrice = catalogSellUnit(it, null); } });
+  qsRender();
+}
+function qsAddLine(){ _qs.lines.push({ desc:'', qty:1, unitPrice:0, cat:'Material', _auto:false }); qsRender(); }
+function qsRemoveLine(i){ _qs.lines.splice(i,1); if (!_qs.lines.length) _qs.lines.push({ desc:'', qty:1, unitPrice:0, cat:'Material', _auto:false }); qsRender(); }
+function qsLine(i, field, val){
+  var li=_qs.lines[i]; if (!li) return;
+  if (field==='qty' || field==='unitPrice') { li[field] = parseFloat(val)||0; if (field==='unitPrice') li._auto=false; } else li[field]=val;
+  var tot=document.querySelectorAll('#qs-lines .qs-line-total'); if (tot[i]) tot[i].textContent = fmt(_qsLineAmt(li));
+  qsRefresh();
+}
+function qsPick(i, val){
+  var li=_qs.lines[i]; if (!li) return;
+  var it=(DB.catalog||[]).find(function(c){ return String(c.name||c.desc||'').toLowerCase()===String(val||'').toLowerCase(); });
+  if (!it) { li.desc=val; qsRefresh(); return; }
+  li.desc = it.name||it.desc||val; li.cat = it.cat||'Material'; li._cat = it.id; li._auto = true;
+  li.cost = parseFloat(it.cost != null ? it.cost : it.mc) || 0;
+  li.unitPrice = catalogSellUnit(it, _qsWalkin() ? null : _qs.custId);
+  qsRender();
+}
+function qsPayTouched(){ _qs.payTouched = true; }
+function qsRender(){
+  var box=document.getElementById('qs-lines'); if (!box) return;
+  box.innerHTML = '<div style="display:grid;grid-template-columns:3fr 70px 100px 90px 30px;gap:4px;font-size:11px;font-weight:700;color:#78909c;padding:0 2px 4px"><div>ITEM</div><div style="text-align:center">QTY</div><div style="text-align:right">PRICE</div><div style="text-align:right">TOTAL</div><div></div></div>' +
+    _qs.lines.map(function(li,i){
+      return '<div style="display:grid;grid-template-columns:3fr 70px 100px 90px 30px;gap:4px;align-items:center;margin-bottom:4px">'+
+        '<input value="'+escHtml(li.desc||'')+'" list="inv-catalog-dl" placeholder="Search the catalog or type an item" oninput="qsLine('+i+',\'desc\',this.value)" onchange="qsPick('+i+',this.value)" style="width:100%">'+
+        '<input type="number" value="'+(li.qty==null?1:li.qty)+'" min="0" step="0.01" oninput="qsLine('+i+',\'qty\',this.value)" style="width:100%;text-align:center">'+
+        '<input type="number" class="qs-price" data-i="'+i+'" value="'+(parseFloat(li.unitPrice)||0).toFixed(2)+'" min="0" step="0.01" oninput="qsLine('+i+',\'unitPrice\',this.value)" style="width:100%;text-align:right">'+
+        '<div class="qs-line-total" style="text-align:right;font-weight:700;color:#1565c0">'+fmt(_qsLineAmt(li))+'</div>'+
+        '<button type="button" onclick="qsRemoveLine('+i+')" title="Remove this line" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:18px">×</button>'+
+      '</div>';
+    }).join('');
+  qsRefresh();
+}
+function qsRefresh(){
+  var t=_qsTotals(), walk=_qsWalkin(), c=_qsCust();
+  var tb=document.getElementById('qs-totals');
+  if (tb) tb.innerHTML = 'Subtotal <b>'+fmt(t.sub)+'</b> &nbsp;·&nbsp; Tax '+t.rate+'% <b>'+fmt(t.tax)+'</b> &nbsp;·&nbsp; <span style="font-size:16px">Total <b>'+fmt(t.total)+'</b></span>';
+  var cn=document.getElementById('qs-cust-note');
+  if (cn) cn.textContent = walk ? 'Walk-in: pays the full amount now. Tax at the company rate.' : (c ? ('Account · terms '+(c.defaultTerms||'Net 30')+(c.taxExempt?' · tax exempt':'')) : 'Pick a customer, or tick Walk-in.');
+  var bill=document.getElementById('qs-bill-btn'); if (bill) bill.style.display = walk ? 'none' : '';
+  var amt=document.getElementById('qs-pay-amount');
+  if (amt) {
+    if (walk) { amt.value = t.total.toFixed(2); amt.readOnly = true; }
+    else { amt.readOnly = false; if (!_qs.payTouched) amt.value = t.total.toFixed(2); }
+  }
+  var pn=document.getElementById('qs-pay-note'); if (pn) pn.textContent = walk ? 'A walk-in pays the whole total — no balance can be left.' : 'Take a payment now (all or part), or use Bill on account to send it on their terms.';
+  // $0 lines, same rule and wording as the invoice editor (r652)
+  var z=(typeof _invZeroLines==='function') ? _invZeroLines(_qsUsedLines()) : [];
+  var zi={}; _qs.lines.forEach(function(li,i){ if (z.some(function(x){ return x.li===li; })) zi[i]=1; });
+  document.querySelectorAll('#qs-lines .qs-price').forEach(function(inp){ var i=+inp.getAttribute('data-i'); inp.style.borderColor = zi[i] ? '#e53935' : ''; inp.style.background = zi[i] ? '#fff5f5' : ''; });
+  var zw=document.getElementById('qs-zero-warn');
+  if (zw) { if (z.length) { zw.style.display=''; zw.textContent='⚠ '+z.length+(z.length>1?' lines bill':' line bills')+' $0.00 — add a price, or remove '+(z.length>1?'them':'it')+'.'; } else { zw.style.display='none'; } }
+}
+
+// Checks before anything is saved; returns the totals or null.
+async function _qsCheck(action){
+  if (!_qsWalkin() && !_qs.custId) { showToast('Pick a customer from the list, or tick Walk-in.','error',5000); return null; }
+  var used=_qsUsedLines(), t=_qsTotals();
+  if (!used.length || !(t.sub > 0)) { showToast('Add at least one item with a price.','error',5000); return null; }
+  if (typeof _invZeroOk==='function' && !(await _invZeroOk(action, used))) return null;
+  return t;
+}
+// Makes (once) the counter-sale invoice in the database; returns it or null. A retry after a failed payment reuses it.
+async function _qsSaveInvoice(t){
+  if (_qs.invId) { var ex=(DB.invoices||[]).find(function(i){ return i.id===_qs.invId; }); if (ex) return ex; }
+  if (typeof _staleSaveStop==='function' && _staleSaveStop()) return null;
+  var walk=_qsWalkin(), c=walk ? null : _qsCust();
+  var bt=(c && typeof _custBillTo==='function') ? _custBillTo(c) : {};
+  var wname=String((document.getElementById('qs-walkin-name')||{}).value||'').trim();
+  var name = walk ? (wname ? wname+' (walk-in)' : 'Walk-in customer') : (c.name||'');
+  if (!DB.invoices) DB.invoices=[];
+  var floor=(typeof _maxNum==='function') ? _maxNum(DB.invoices, function(i){ return i.num; }, /INV-(?:MSC-)?(\d+)/) : 0;
+  var n=await allocNumber('invoice', floor);
+  var inv={
+    id:'inv-'+Date.now(), num:'INV-'+n, type:'counter', counterSale:true, walkIn:walk,
+    status:'draft', date:_qsToday(),
+    terms: walk ? 'Due on Receipt' : (c.defaultTerms||'Net 30'), due:'',
+    customerId: c ? c.id : null,
+    brand: (typeof _defaultBrandForUser==='function') ? _defaultBrandForUser() : null,
+    job:{ name:'Counter sale', customer:name, address:'' },
+    billName:(bt.fromBillTo && bt.name) || name, billEmail: c ? (c.invoicingEmail||c.email||'') : '',
+    billAddr:bt.addr||'', billCity:bt.city||'', billState:bt.state||'', billZip:bt.zip||'',
+    items:_qsUsedLines().map(function(li,i){ var p=_qsR2(li.unitPrice); return { _id:'qs-'+i, desc:li.desc||'', cat:li.cat||'Material', qty:(li.qty==null?1:li.qty), unit:'ea', unitPrice:p, mc:p, cost:li.cost!=null?li.cost:null }; }),
+    subtotal:t.sub, taxRate:t.rate, taxAmt:t.tax, total:t.total, notes:''
+  };
+  if (typeof invDueFromTerms==='function') inv.due = invDueFromTerms(inv.date, inv.terms);
+  DB.invoices.push(inv);
+  var err = (typeof _pushInvoiceToCloud==='function') ? await _pushInvoiceToCloud(inv) : null;
+  if (err) {
+    DB.invoices = DB.invoices.filter(function(i){ return i.id!==inv.id; });
+    showToast('Could not save the sale: '+(err.message||err),'error',8000); return null;
+  }
+  _qs.invId = inv.id;
+  saveDB();
+  return inv;
+}
+async function qsTakePayment(){
+  var t=await _qsCheck('Take payment'); if (!t) return;
+  var walk=_qsWalkin();
+  var amt=_qsR2((document.getElementById('qs-pay-amount')||{}).value);
+  if (walk && Math.abs(amt - t.total) > 0.005) { amt = t.total; }   // a walk-in always pays the whole total
+  if (!(amt > 0)) { showToast('Enter the payment amount.','error',5000); return; }
+  if (amt > t.total + 0.005) { showToast('The payment ($'+amt.toFixed(2)+') is more than the total ($'+t.total.toFixed(2)+').','error',6000); return; }
+  var inv=await _qsSaveInvoice(t); if (!inv) return;
+  var ok=await _recordInvoicePayment(inv, { amount:amt, date:_qsToday(),
+    method:(document.getElementById('qs-pay-method')||{}).value||'cash',
+    reference:(document.getElementById('qs-pay-ref')||{}).value||'', notes:'Counter sale' });
+  if (!ok) {
+    // the sale is kept as a draft (not owed, not in the totals); pressing Take payment again uses the same invoice
+    showToast('Payment not recorded — the sale is saved as draft '+inv.num+'. Fix the problem and press Take payment again.','error',9000);
+    renderInvoicesPage(); return;
+  }
+  var done=(DB.invoices||[]).find(function(i){ return i.id===inv.id; }) || inv;
+  closeModal('modal-quick-sale');
+  renderInvoicesPage();
+  showToast('Counter sale '+done.num+' — '+(done.status==='paid' ? 'paid in full ✓' : 'payment recorded, balance on the account'),'success',6000);
+  if (typeof showConfirm==='function' && typeof invOpenPdf==='function') {
+    if (await showConfirm('Open '+done.num+' to print or save a copy for the customer?', { title:'Counter sale done', okLabel:'Open the invoice', cancelLabel:'No thanks' })) invOpenPdf(done);
+  }
+}
+async function qsBillOnAccount(){
+  if (_qsWalkin()) { showToast('A walk-in pays now — use Take payment.','error',5000); return; }
+  var t=await _qsCheck('Bill on account'); if (!t) return;
+  var inv=await _qsSaveInvoice(t); if (!inv) return;
+  closeModal('modal-quick-sale');
+  if (typeof goPage==='function') goPage('invoices');
+  renderInvoicesPage();
+  if (typeof reprintInvoice==='function') { try { reprintInvoice(inv.id); } catch(e){} }
+  showToast('Counter sale '+inv.num+' made on '+(inv.terms||'their terms')+' — check it, then "Print & mark sent" or Email','success',7000);
+}

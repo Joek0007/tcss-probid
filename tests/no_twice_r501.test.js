@@ -19,6 +19,7 @@ global._sb = { from: function(){ return { insert: async function(r){ inserts.pus
 global.saveDB = function(){}; global.closeModal = function(){}; global.renderInvoicesPage = function(){};
 global.DB = { invoices:[{ id:'i1', total:651.54 }], invoicePayments:[{ id:'p1', invoiceId:'i1', amount:651.54, paymentDate:'2026-09-29', reference:'157294' }], workOrders:[] };
 eval(slice(cal, 'savePaymentRecord').replace(/^function savePaymentRecord/, 'global.savePaymentRecord = async function'));
+eval(slice(cal, '_recordInvoicePayment').replace(/^function _recordInvoicePayment/, 'global._recordInvoicePayment = async function'));   // r653: the shared payment step
 function form(o){ els = {}; Object.keys(o).forEach(function(k){ els[k] = { value:o[k] }; }); }
 (async function(){
   form({ 'rp-invoice-id':'i1', 'rp-amount':'651.54', 'rp-date':'2026-09-29', 'rp-ref':'157294' });

@@ -503,48 +503,60 @@ function openRecordPayment(invId) {
 }
 
 async function savePaymentRecord() {
-  if (typeof hasPermission==='function' && !hasPermission('invoice.edit')) { showToast('You do not have permission to record payments','error',4000); return; }   // r418
-  // AZ-2 → r418: who may record a payment is the "Edit Invoices" switch (central matrix), enforced in the database too.
-  // r38 INV3: never record a payment on an OUT-OF-DATE build. The version-gate chokepoint suppresses
-  // the write and returns a benign {error:null}, which this cloud-first path would read as success —
-  // marking the invoice paid locally while the payment never reached the cloud, so it reverts to unpaid
-  // on the next pull (a money revert). Make the user refresh first so the payment actually persists.
-  if (typeof _writesBlocked === 'function' && _writesBlocked()) {
-    showToast('App is updating — please refresh the page, then record the payment.', 'error', 6000);
-    return;
-  }
   var invId  = (document.getElementById('rp-invoice-id')||{}).value;
   var amount = parseFloat((document.getElementById('rp-amount')||{}).value)||0;
   var date   = (document.getElementById('rp-date')||{}).value;
   if (!invId || !amount || !date) { showToast('Amount and date are required','error'); return; }
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) return;
-  // r501: a payment is recorded once, and payments never add up to more than the invoice (the database refuses both too —
-  // prod: legacy 71255's $651.54 was entered on 10/6 and again on 10/20, showing $1,303.08 paid on a $651.54 invoice).
-  var _refNew = String((document.getElementById('rp-ref')||{}).value||'').trim().toLowerCase();
-  var _prior = (DB.invoicePayments||[]).filter(function(p){ return p.invoiceId===invId; });
-  if (_prior.some(function(p){ return Math.abs(parseFloat(p.amount||0)-amount)<0.005 && (p.paymentDate||'')===date && String(p.reference||'').trim().toLowerCase()===_refNew; })) {
-    showToast('Already recorded: a payment of $'+amount.toFixed(2)+' on '+date+(_refNew?' (ref '+_refNew+')':'')+' is already on this invoice.','error',8000); return;
+  var ok = await _recordInvoicePayment(inv, {
+    amount: amount, date: date,
+    method: (document.getElementById('rp-method')||{}).value || 'check',
+    reference: (document.getElementById('rp-ref')||{}).value || '',
+    notes: (document.getElementById('rp-notes')||{}).value || ''
+  });
+  if (!ok) return;
+  closeModal('modal-record-payment');
+  renderInvoicesPage();
+}
+
+// r653: ONE way to record a payment on an invoice — Record Payment and the Quick sale both use it.
+// Checks (permission, out-of-date app, duplicate, more than owed) → cloud-first insert → invoice paid/partial (+ its
+// work order closed when paid in full) → pushed. Returns true only when the payment is recorded. (Moved unchanged from
+// savePaymentRecord, r418 / r38 / r501 / SF-2 / r41 / r648 rules kept.)
+async function _recordInvoicePayment(inv, p) {
+  if (typeof hasPermission==='function' && !hasPermission('invoice.edit')) { showToast('You do not have permission to record payments','error',4000); return false; }   // r418
+  // r38 INV3: never record a payment on an OUT-OF-DATE build (the version gate would fake a success).
+  if (typeof _writesBlocked === 'function' && _writesBlocked()) {
+    showToast('App is updating — please refresh the page, then record the payment.', 'error', 6000);
+    return false;
   }
-  var _paidSoFar = _prior.reduce(function(s,p){ return s+parseFloat(p.amount||0); },0);
+  if (!inv) return false;
+  var invId = inv.id, amount = parseFloat(p.amount)||0, date = p.date;
+  if (!amount || !date) { showToast('Amount and date are required','error'); return false; }
+  // r501: a payment is recorded once, and payments never add up to more than the invoice (the database refuses both too).
+  var _refNew = String(p.reference||'').trim().toLowerCase();
+  var _prior = (DB.invoicePayments||[]).filter(function(x){ return x.invoiceId===invId; });
+  if (_prior.some(function(x){ return Math.abs(parseFloat(x.amount||0)-amount)<0.005 && (x.paymentDate||'')===date && String(x.reference||'').trim().toLowerCase()===_refNew; })) {
+    showToast('Already recorded: a payment of $'+amount.toFixed(2)+' on '+date+(_refNew?' (ref '+_refNew+')':'')+' is already on this invoice.','error',8000); return false;
+  }
+  var _paidSoFar = _prior.reduce(function(s,x){ return s+parseFloat(x.amount||0); },0);
   if (amount > 0 && (inv.total||0) > 0 && _paidSoFar + amount > (inv.total||0) + 0.01) {
-    showToast('Too much: this invoice is $'+(inv.total||0).toFixed(2)+' and $'+_paidSoFar.toFixed(2)+' is already paid — the most you can record now is $'+Math.max(0,(inv.total||0)-_paidSoFar).toFixed(2)+'.','error',9000); return;
+    showToast('Too much: this invoice is $'+(inv.total||0).toFixed(2)+' and $'+_paidSoFar.toFixed(2)+' is already paid — the most you can record now is $'+Math.max(0,(inv.total||0)-_paidSoFar).toFixed(2)+'.','error',9000); return false;
   }
   var payment = {
     id:            'pmt-' + Date.now(),
     invoiceId:     invId,
     amount:        amount,
-    paymentMethod: (document.getElementById('rp-method')||{}).value || 'check',
-    reference:     (document.getElementById('rp-ref')||{}).value || '',
-    notes:         (document.getElementById('rp-notes')||{}).value || '',
+    paymentMethod: p.method || 'check',
+    reference:     p.reference || '',
+    notes:         p.notes || '',
     recordedBy:    (_currentUser && _currentUser.id) || null,
     recorderName:  (_currentUser && _currentUser.full_name) || 'Unknown',
     paymentDate:   date,
     createdAt:     new Date().toISOString()
   };
-  // SF-2: persist to the cloud FIRST and confirm it. Previously the invoice was marked
-  // paid and the "paid ✓" toast shown BEFORE this insert, so a failed/blocked write left
-  // the balance still owing to everyone else while this user believed it was paid.
+  // SF-2: persist to the cloud FIRST and confirm it — never mark paid on a failed write.
   if (_sb && _currentUser) {
     var r = await _sb.from('invoice_payments').insert({
       id:             payment.id,
@@ -560,18 +572,16 @@ async function savePaymentRecord() {
     if (r && r.error) {
       console.warn('[Payments] insert error:', r.error.message);
       showToast('Could not record payment: ' + r.error.message, 'error', 7000);
-      return; // do NOT mark the invoice paid on a failed write
+      return false;
     }
   }
-  // Confirmed in the cloud (or offline) — now update local state.
-  // r41: the insert above is cloud-first (we returned on error), so a payment we keep locally is
-  // already in the cloud — mark it synced so the full-replace payments pull preserves/drops correctly.
+  // r41: the insert above is cloud-first, so a payment we keep locally is already in the cloud.
   if (_sb && _currentUser && (typeof _writesBlocked!=='function' || !_writesBlocked())) payment._synced = true;
   inv = (DB.invoices||[]).find(function(i){ return i.id===invId; }) || inv;   // r648: a download during the insert can replace DB.invoices — update the copy the page holds now
   if (!DB.invoicePayments) DB.invoicePayments = [];
   DB.invoicePayments.push(payment);
-  var allPayments = DB.invoicePayments.filter(function(p){ return p.invoiceId===invId; });
-  var totalPaid   = allPayments.reduce(function(s,p){ return s+parseFloat(p.amount||0); }, 0);
+  var allPayments = DB.invoicePayments.filter(function(x){ return x.invoiceId===invId; });
+  var totalPaid   = allPayments.reduce(function(s,x){ return s+parseFloat(x.amount||0); }, 0);
   if (totalPaid >= (inv.total||0)) {
     inv.status   = 'paid';
     inv.paidDate = date;
@@ -586,12 +596,10 @@ async function savePaymentRecord() {
     var remaining = (inv.total||0) - totalPaid;
     showToast('Payment of $'+amount.toLocaleString('en-US',{minimumFractionDigits:2})+' recorded. Balance: $'+remaining.toLocaleString('en-US',{minimumFractionDigits:2}), 'success', 5000);
   }
-  // r38: push the invoice's status change (unpaid→partial/paid) to the cloud immediately, rather than
-  // waiting for the next changed-only sweep, so other devices and A/R reflect the payment at once.
+  // r38: push the invoice's status change at once so other devices and A/R see the payment.
   if (typeof _pushInvoiceToCloud === 'function') { try { _pushInvoiceToCloud(inv); } catch(e){} }
   saveDB();
-  closeModal('modal-record-payment');
-  renderInvoicesPage();
+  return true;
 }
 
 // ---- CUSTOMER PANEL COMMS TAB ----

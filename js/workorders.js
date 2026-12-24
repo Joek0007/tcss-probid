@@ -4032,6 +4032,16 @@ function _partsMarkupFor(customerId) {
   return 0;
 }
 
+// r653: what a catalog item SELLS for on an invoice (counter sale, invoice editor) — the same rule work-order parts bill
+// by: the MSRP when the item is priced by MSRP, otherwise cost + the parts markup (customer → Settings → 0).
+// (The catalog's mc/cost is OUR cost — the invoice editor used to put it in as the price.)
+function catalogSellUnit(item, customerId){
+  if (!item) return 0;
+  if (item.priceMode === 'msrp' && item.msrp != null && !isNaN(parseFloat(item.msrp))) return Math.round(parseFloat(item.msrp)*100)/100;
+  var cost = parseFloat(item.cost != null ? item.cost : item.mc) || 0;
+  return _sellUnit(cost, _partsMarkupFor(customerId));
+}
+
 // ---- CREATE INVOICE FROM WO ----
 // r649: Requested by — the picks are the customer's contacts (the same list the Contact box uses); any typed name is fine.
 function woReqByFill(){

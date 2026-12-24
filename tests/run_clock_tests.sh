@@ -309,3 +309,4 @@ node tests/invoice_from_wo_r649.test.js || exit 1
 node tests/invoice_tiles_overdue_r650.test.js || exit 1
 node tests/unvoid_relink_overdue_r651.test.js || exit 1
 node tests/invoice_zero_line_r652.test.js || exit 1
+node tests/quick_sale_r653.test.js || exit 1
