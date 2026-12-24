@@ -7,4 +7,5 @@ files.forEach(f=>{ const s=fs.readFileSync(f,'utf8'); let m; while((m=re.exec(s)
 ok('no state, zip or phone placeholder that looks like data'+(bad.length?' — '+bad.join(', '):''), bad.length===0);
 const H=fs.readFileSync('index.html','utf8');
 ok('customer window: State / Zip words', /id="m-cst[^>]*placeholder="State"/.test(H) && /id="m-czip[^>]*placeholder="Zip"/.test(H));
+ok('placeholders never take a box\'s capitals (r647)', /input::placeholder, textarea::placeholder \{ text-transform: none; \}/.test(H));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

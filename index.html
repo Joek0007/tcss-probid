@@ -1627,6 +1627,8 @@ th.q-sortable{cursor:pointer;user-select:none;white-space:nowrap}
 th.q-sortable:hover{color:#1565c0;background:#eef4fb}
 th.q-sortable .q-ind{display:inline-block;font-size:13px;font-weight:700;color:#1565c0;margin-left:4px;line-height:1}
 th.q-sortable.active{color:#1565c0;background:#eef4fb}
+/* r647 (Joe 12/23): a placeholder never takes a box's capitals — "STATE" read like a filled-in value (rule 211). Typed text still follows the box. */
+input::placeholder, textarea::placeholder { text-transform: none; }
 </style>
 </head>
 <body>
@@ -9538,7 +9540,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r646';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r647';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
