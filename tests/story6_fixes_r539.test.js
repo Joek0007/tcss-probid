@@ -40,8 +40,8 @@ if (mark) {
 const mk = W.slice(W.indexOf("r539 (Story 6): making the DRAFT"), W.indexOf("r539 (Story 6): making the DRAFT") + 600);
 ok(mk.length > 0 && !/setWOStatus\(wo, 'Invoiced', \{noSave:true, noPush:true\}\);/.test(W), 'making a draft invoice from a work order no longer closes the work order');
 const sfe = grab(Q, '_invSaveFromEditor', 'async function ') || grab(Q, '_invSaveFromEditor') || '';
-ok(/if \(mode === 'print' && typeof _invMarkWOSent === 'function'\) _invMarkWOSent\(invData, job\)/.test(sfe), 'Print (sent) marks the job; Save (draft) does not');
-ok(/_invMarkWOSent\(inv2\)/.test(Q), 'emailing the invoice marks the job');
+ok(/if \(mode === 'print' && typeof _invMarkWOSent === 'function'\) _invMarkWOSent\(invData, job(, 'print')?\)/.test(sfe), 'Print (sent) marks the job; Save (draft) does not');
+ok(/_invMarkWOSent\(inv2(, null, 'email')?\)/.test(Q), 'emailing the invoice marks the job');
 
 // 4) the open work order window shows the status the save stored
 ok(/_stEl\.value !== status\) _stEl\.value = status/.test(W), 'after Save, the open window\'s status matches what was saved (no stale NEW)');

@@ -10,7 +10,8 @@ console.log('── r406 Invoice Editor plain Save ──');
 
 const saveBtns = html.match(/<button data-save-main class="btn btn-primary[^"]*" onclick="saveInvoiceOnly\(\)">💾 Save<\/button>/g) || [];
 ok('💾 Save is the main (blue) button in the header AND the footer, marked for Ctrl+S', saveBtns.length === 2);
-ok('Print / Generate & Print stay, as secondary (outline) buttons', /<button class="btn btn-outline btn-sm" onclick="saveAndPrintInvoice\(\)">🖨 Print<\/button>/.test(html) && /<button class="btn btn-outline" onclick="saveAndPrintInvoice\(\)">🖨 Generate & Print<\/button>/.test(html));
+// r649: both Print buttons read "Print & mark sent" (relabelled per invoice status on open) — still secondary (outline)
+ok('Print buttons stay, as secondary (outline) buttons', (html.match(/<button class="btn btn-outline[^"]*inv-btn-print" onclick="saveAndPrintInvoice\(\)"[^>]*>🖨 Print (&amp;|&) mark sent<\/button>/g)||[]).length === 2);
 
 // run the real functions
 const src = qs.match(/function _invStatusAfter\(prevStatus, mode\) \{[\s\S]*?\nasync function _invSaveFromEditor\(mode\) \{[\s\S]*?\n\}\n\n\/\/ 💾 Save[\s\S]*?\nasync function saveAndPrintInvoice\(\) \{[\s\S]*?\n\}/);

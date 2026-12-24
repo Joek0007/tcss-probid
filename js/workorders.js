@@ -167,6 +167,7 @@ var _WO_STATUS_ALIASES = {
   'complete':'Open -- Ready For Office-Review',
   'completed':'Open -- Ready For Office-Review',
   'invoiced':'Invoice Sent (By E-MAIL)',
+  'invoiced (mailed)':'Invoice Sent (MAILED)',   // r649: a printed invoice
   'closed':'BILLED'
 };
 // Resolve any raw status string to a canonical configured id. Configured match (exact or
@@ -1328,7 +1329,7 @@ function openNewWorkOrder() {
   ['wo-customer-name','wo-customer-id','wo-vehicle-name','wo-vehicle-id','wo-description','wo-work-performed',
    'wo-ref-num','wo-site-addr','wo-site-city','wo-site-state','wo-site-zip','wo-site-id',
    'wo-internal-notes','wo-date-followup','wo-scheduled-date','wo-scheduled-time',
-   'wo-created-date','wo-closed-date'].forEach(function(id){
+   'wo-created-date','wo-closed-date','wo-requested-by'].forEach(function(id){   // r649: + Requested by
     var el=document.getElementById(id); if(!el) return;
     if(el.contentEditable==='true'){
       // Rich-text (contenteditable) fields ignore .value — clear via the RTF loader
@@ -1488,7 +1489,7 @@ function _applyWOPermissions(){
       var cb=document.getElementById('wo-btn-co');          if(cb)  cb.style.display=canCO?'':'none';
       if(!canEdit){
         // Plain inputs → read-only + greyed.
-        ['wo-site-addr','wo-site-city','wo-site-state','wo-site-zip','wo-ref-num','wo-po-number','wo-scheduled-date','wo-scheduled-time','wo-date-requested','wo-date-followup',
+        ['wo-site-addr','wo-site-city','wo-site-state','wo-site-zip','wo-ref-num','wo-po-number','wo-scheduled-date','wo-scheduled-time','wo-date-requested','wo-requested-by','wo-date-followup',
          'wo-bill-name','wo-bill-street','wo-bill-city','wo-bill-state','wo-bill-zip','wo-bill-email'].forEach(function(idv){   // r436: + Bill To
           var el=document.getElementById(idv); if(el){ try{el.readOnly=true;}catch(e){} el.style.background='#f5f5f5'; }
         });
@@ -1643,6 +1644,7 @@ function openWorkOrder(id) {
   woGeoRender(wo);   // GPS step 1: this job's location
   _woBillLoad(wo);   // r436
   sv('wo-date-requested', wo.dateRequested||'');
+  sv('wo-requested-by',   wo.requestedBy||'');   // r649
   sv('wo-date-followup',  wo.dateFollowup||'');
   sv('wo-scheduled-date', wo.scheduledDate||'');
   sv('wo-scheduled-time', wo.scheduledTime||'');
@@ -1854,6 +1856,7 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
     siteId:       gv('wo-site-id') || (function(){ try { var _st=(typeof siteForWO==='function') ? siteForWO({ customerId:gv('wo-customer-id'), siteAddr:gv('wo-site-addr'), siteCity:gv('wo-site-city'), siteState:gv('wo-site-state'), siteZip:gv('wo-site-zip') }) : null; return _st ? _st.id : ''; } catch(e){ return ''; } })(),   // r341; r571: no site picked → the customer's saved site at this address
     billTo:       _woBillRead(),      // r436: null = the customer's Bill To
     dateRequested:  gv('wo-date-requested'),
+    requestedBy:    gv('wo-requested-by'),   // r649: who asked for the work (prints on the WO and the invoice)
     dateFollowup:   gv('wo-date-followup'),
     scheduledDate:  gv('wo-scheduled-date'),
     scheduledTime:  gv('wo-scheduled-time'),
@@ -1938,6 +1941,7 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
     ['siteLat','siteLng','siteRadiusFt','siteGeofence','siteGeoSource','siteGeoAt'].forEach(function(k){ if (k in _existingWO) data[k]=_existingWO[k]; else delete data[k]; });   // GPS step 1: only the office moves a job's location
     delete data._geoErr;
     data.serviceType= _existingWO.serviceType; data.refNum   = _existingWO.refNum;
+    data.requestedBy = _existingWO.requestedBy || '';   // r649
     data.billTo     = _existingWO.billTo || null;   // r436
   }
   // r436: the Bill To is billing information — a person who can't see it (no wo.view_financial) never changes it.
@@ -2840,6 +2844,7 @@ function _woDocHTML(woId, pdRows){
   if (wo.serviceType) stripBits.push(field('Type', wo.serviceType));
   if (wo.priority && wo.priority!=='Normal') stripBits.push(field('Priority', wo.priority));
   if (techNames.length) stripBits.push(field(techNames.length>1?'Assigned techs':'Assigned', techNames.join(', ')));
+  if (wo.requestedBy) stripBits.push(field('Requested by', wo.requestedBy));   // r649
   if (wo.refNum) stripBits.push(field('PO / Ref #', wo.refNum));
 
   // Customer & job site box
@@ -4028,6 +4033,30 @@ function _partsMarkupFor(customerId) {
 }
 
 // ---- CREATE INVOICE FROM WO ----
+// r649: Requested by — the picks are the customer's contacts (the same list the Contact box uses); any typed name is fine.
+function woReqByFill(){
+  var dl=document.getElementById('wo-requested-by-list'); if(!dl) return;
+  var ctEl=document.getElementById('wo-contact-name');
+  var list=(ctEl && ctEl._woContacts) || [];
+  if (!list.length) { var cid=(document.getElementById('wo-customer-id')||{}).value||''; list=cid ? (DB.contacts||[]).filter(function(c){ return c && !c.deleted && c.customerId===cid; }) : []; }
+  var seen={};
+  dl.innerHTML=list.map(function(c){ var n=String(c.name||[c.firstName,c.lastName].filter(Boolean).join(' ')||'').trim(); if(!n||seen[n.toLowerCase()]) return ''; seen[n.toLowerCase()]=1; return '<option value="'+escHtml(n)+'">'; }).join('');
+}
+// r649: the day the work was finished = the last day labor was logged on it (time entries or manual labor); else the WO's closed date.
+function _woCompletedDate(wo){
+  if (!wo) return '';
+  var days=[];
+  try { (typeof _woTimeEntries==='function' ? _woTimeEntries(wo.id) : []).forEach(function(e){ if(e && e.date) days.push(String(e.date).slice(0,10)); }); } catch(e){}
+  (DB.woLabor||[]).forEach(function(l){ if(l && l.woId===wo.id && (l.date||l.workDate)) days.push(String(l.date||l.workDate).slice(0,10)); });
+  days=days.filter(function(d){ return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort();
+  return days.length ? days[days.length-1] : (wo.dateClosed ? String(wo.dateClosed).slice(0,10) : '');
+}
+// r649: the job site as one line for the invoice's Job site box ("street, city, ST zip").
+function _woSiteLine(wo){
+  if (!wo) return '';
+  var cityLine=[wo.siteCity, [wo.siteState, wo.siteZip].filter(Boolean).join(' ')].filter(function(x){ return String(x||'').trim(); }).join(', ');
+  return [wo.siteAddr, cityLine].filter(function(x){ return String(x||'').trim(); }).join(', ');
+}
 // r648: the tax rate a work order's invoice charges — the shared rule in core.js (docTaxRate).
 function _woInvTaxRate(wo){
   var _c=(DB.customers||[]).find(function(c){ return c.id===wo.customerId; })||null;
@@ -4132,7 +4161,10 @@ async function createWOInvoice() {
     quoteId:wo.quoteId||null,
     brand:(typeof _resolveInvoiceBrand==='function') ? _resolveInvoiceBrand({ quoteId:wo.quoteId||'', woId:woId }) : (wo.brand||null),
     woNum:wo.woNumber||'',   // r343: printed on the invoice (Dawn: 'we don't know what WO it was')
-    job:{ name:(typeof _invClean==='function'?_invClean(wo.description||''):(wo.description||'')), customer:wo.customerName||'' },
+    job:{ name:(typeof _invClean==='function'?_invClean(wo.description||''):(wo.description||'')), customer:wo.customerName||'', address:_woSiteLine(wo) },   // r649: + the job site (Dawn: 'no job site')
+    po:wo.refNum||'',                       // r649: the WO's PO / Reference # (was never carried — Customer PO printed blank)
+    requestedBy:wo.requestedBy||'',         // r649: who asked for the work
+    completedDate:_woCompletedDate(wo),     // r649: last labor day, else the WO's closed date
     billEmail:(_bt.fromWO && _bt.email) || (function(){ var c=(DB.customers||[]).find(function(x){return x.id===wo.customerId;}); return c?(c.invoicingEmail||c.email||''):''; })(),   // r436: the job's billing email when set
     billName:(_bt.fromBillTo&&_bt.name)||wo.customerName||_bt.name||'',   // r430: the account's Bill To name when set
     billAddr:_bt.addr||'', billCity:_bt.city||'', billState:_bt.state||'', billZip:_bt.zip||'',
@@ -4317,6 +4349,7 @@ async function _pushWOToCloudNow(wo) {
       labor_rate:    wo.laborRate||null,
       tax_rate:      wo.taxRate||null,
       date_requested:   wo.dateRequested||null,
+      ...(('requestedBy' in wo) ? { requested_by: wo.requestedBy || null } : {}),   // r649: omit-on-absent — an old copy can't wipe it
       scheduled_date:   wo.scheduledDate||null,
       scheduled_time:   wo.scheduledTime||null,
       ...(('scheduledDuration' in wo) ? { scheduled_duration: (wo.scheduledDuration!=null && wo.scheduledDuration!=='') ? wo.scheduledDuration : null } : {}),  /* stale client lacking the field must not null the duration */

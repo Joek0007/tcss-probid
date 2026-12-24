@@ -316,6 +316,23 @@ function _invApplyEditorPerms() {
     var src = document.getElementById('inv-source-chain');
     if (src) { note = document.createElement('div'); note.id = 'inv-viewonly-note'; note.style.cssText = 'font-size:12px;color:#8d6e63;margin-top:4px'; note.textContent = 'ℹ View only — you can preview this invoice; changes are made by the office.'; src.parentNode.appendChild(note); }
   } else if (can && note) note.remove();
+  _invEditorButtons();
+}
+// r649 (Dawn 12/23: "no option for draft — goes straight to an invoice"): the buttons say what they do. While the invoice
+// is a draft (or new), Save keeps it a draft; Print and Email send it (Print marks the WO mailed, Email by e-mail).
+function _invEditorButtons() {
+  var m = document.getElementById('modal-invoice'); if (!m) return;
+  var exId = (document.getElementById('inv-existing-id')||{}).value || '';
+  var inv = exId ? (DB.invoices||[]).find(function(i){ return i.id===exId; }) : null;
+  var isDraft = !inv || !inv.status || inv.status === 'draft';
+  m.querySelectorAll('.inv-btn-save').forEach(function(b){
+    b.textContent = isDraft ? '💾 Save draft' : '💾 Save';
+    b.title = isDraft ? 'Saves your changes and keeps it a draft — nothing is sent' : 'Saves your changes';
+  });
+  m.querySelectorAll('.inv-btn-print').forEach(function(b){
+    b.textContent = isDraft ? '🖨 Print & mark sent' : '🖨 Print';
+    b.title = isDraft ? 'Saves the invoice, opens it to print, and marks it sent' : 'Opens the invoice to print';
+  });
 }
 
 function emailInvoiceDirect() {
@@ -441,7 +458,14 @@ async function sendInvoiceConfirmed() {
       var _allTo = toList.concat(ccList).join(', ');
       showToast('✅ Invoice emailed to '+_allTo+' with PDF attachment','success',5000);
       var inv2 = (DB.invoices||[]).find(function(i){ return i.num===invNum; });
-      if (inv2) { inv2.emailedTo=_allTo; inv2.emailedAt=new Date().toISOString(); if (typeof _invMarkWOSent==='function') _invMarkWOSent(inv2); saveDB(); }   // r539
+      if (inv2) {
+        inv2.emailedTo=_allTo; inv2.emailedAt=new Date().toISOString();
+        // r649: an emailed draft is a sent invoice (prod INV-13024 / INV-13017 were emailed and stayed draft)
+        if (!inv2.status || inv2.status === 'draft') inv2.status = 'sent';
+        if (typeof _invMarkWOSent==='function') _invMarkWOSent(inv2, null, 'email');
+        if (typeof _pushInvoiceToCloud==='function') { try { _pushInvoiceToCloud(inv2); } catch(_pe){} }
+        saveDB();
+      }   // r539
       closeEmailInvoiceModal();
       setTimeout(function(){ if(typeof loadEmailEvents==='function') loadEmailEvents(true); }, 4000);
     } else {
@@ -4847,7 +4871,10 @@ function reprintInvoice(invId) {
   // r344: an older draft with terms but no due date (Dawn, INV-13017) gets one; the editor shows the terms it was saved with
   sv('inv-terms',      inv.terms||'Net 30');   // unchanged fallback (matches the printed invoice)
   sv('inv-due',        inv.due || ((typeof invDueFromTerms==='function') ? invDueFromTerms(inv.date||getTodayISO(), inv.terms||'Net 30') : ''));
-  sv('inv-po',         inv.po||'');
+  var _invWO = inv.woId ? (DB.workOrders||[]).find(function(w){ return w.id===inv.woId; }) : null;   // r649: older WO invoices fill blanks from their work order
+  sv('inv-po',         inv.po || (_invWO && _invWO.refNum) || '');
+  sv('inv-req-by',     inv.requestedBy || (_invWO && _invWO.requestedBy) || '');
+  sv('inv-completed',  inv.completedDate || ((_invWO && typeof _woCompletedDate==='function') ? _woCompletedDate(_invWO) : '') || '');
   sv('inv-tax',        inv.taxRate||0);
   sv('inv-notes',      inv.notes||'');
   sv('inv-job-id',     inv.jobId||'');
@@ -4900,7 +4927,7 @@ function reprintInvoice(invId) {
   sv('inv-bill-state', inv.billState||(_ib?_ib.state:(invCust&&invCust.state))||'');
   sv('inv-bill-zip',   inv.billZip||(_ib?_ib.zip:(invCust&&invCust.zip))||'');
   sv('inv-job-name',   invJob.name||'');
-  sv('inv-job-addr',   invJob.address||'');
+  sv('inv-job-addr',   invJob.address || ((_invWO && typeof _woSiteLine==='function') ? _woSiteLine(_invWO) : '') || '');   // r649
   sv('inv-job-num',    invJob.num||'');
   renderInvItemsEditor();
   refreshInvTotals();
@@ -4944,7 +4971,7 @@ function previewInvoice() {
 // r539 (Story 6): a work order is marked "Invoice Sent" when its invoice actually goes out (printed or emailed),
 // never when a draft is made or saved — a draft made early hid a not-yet-worked job from its techs (closed status).
 // Only moves an OPEN work order (a job already billed/closed keeps its status).
-function _invMarkWOSent(inv, job) {
+function _invMarkWOSent(inv, job, how) {
   try {
     if (!inv || typeof setWOStatus !== 'function') return;
     var woId = inv.woId || (job && job._isWO && job.id) || inv.jobId;
@@ -4952,7 +4979,14 @@ function _invMarkWOSent(inv, job) {
     if (!wo) return;
     var def = (typeof _getWOStatusDef === 'function') ? _getWOStatusDef(wo.status||'') : null;
     if (def && def.open === false) return;
-    setWOStatus(wo, 'Invoiced');
+    // r649 (Dawn 12/23): printed → "Invoice Sent (MAILED)", emailed → "Invoice Sent (By E-MAIL)". The mailed status is
+    // used only when the company's status list has it (looked up by alias, never minted); otherwise the emailed one.
+    var _sent = 'Invoiced';
+    if (how === 'print' && typeof _normalizeWOStatusId === 'function' && typeof _getWOStatuses === 'function') {
+      var _m = _normalizeWOStatusId('invoiced (mailed)');
+      if (_getWOStatuses().some(function(s){ return s && s.id === _m; })) _sent = _m;
+    }
+    setWOStatus(wo, _sent);
     wo.invoiceId = wo.invoiceId || inv.id; wo.invoiceNum = wo.invoiceNum || inv.num;
     if (job && job._isWO) job.status = wo.status;
   } catch(e){}
@@ -5000,7 +5034,7 @@ async function _invSaveFromEditor(mode) {
       job.invoiced=true; job.invoiceNum=invData.num;
     }
   }
-  if (mode === 'print' && typeof _invMarkWOSent === 'function') _invMarkWOSent(invData, job);   // r539: the bill went out → the job reads "Invoice Sent"
+  if (mode === 'print' && typeof _invMarkWOSent === 'function') _invMarkWOSent(invData, job, 'print');   // r649: printed = mailed   // r539: the bill went out → the job reads "Invoice Sent"
 
   // r411 (rule 89): the bill belongs to whoever sends it = the company of its letterhead (new AND edited invoices —
   // switching the letterhead moves the invoice to that company). Unknown letterhead → keep what it had.
@@ -5375,7 +5409,9 @@ function openInvoiceModal(job) {
   sv('inv-date',     today);
   sv('inv-due',      dueDate);
   sv('inv-terms',    terms);
-  sv('inv-po',       job.poNumber||'');
+  sv('inv-po',       job.poNumber || (wo && wo.refNum) || '');   // r649: + the WO's PO / Reference #
+  sv('inv-req-by',   (wo && wo.requestedBy) || '');
+  sv('inv-completed',(wo && typeof _woCompletedDate==='function') ? _woCompletedDate(wo) : '');
   sv('inv-tax',      docTaxRate(cust, [ (wo&&wo.taxRate), (quote&&quote.taxRate) ])   /* r648: one tax rule */);  // WS-4a: exempt→0, else customer default, else upstream/company
   sv('inv-notes',    (DB.settings&&DB.settings.invNotes) || (DB.settings&&DB.settings.payTerms) || '');
   sv('inv-job-id',   job.id||'');
@@ -5408,7 +5444,7 @@ function openInvoiceModal(job) {
 
   // Job info
   sv('inv-job-name', job.name||'');
-  sv('inv-job-addr', (wo&&wo.siteAddr) || job.address || '');
+  sv('inv-job-addr', ((wo && typeof _woSiteLine==='function') ? _woSiteLine(wo) : '') || (wo&&wo.siteAddr) || job.address || '');   // r649: street, city, state, zip
   sv('inv-job-num',  job.num||'');
 
   // Source chain display
@@ -5497,6 +5533,8 @@ function buildInvoiceData(job) {
     due:       gv('inv-due'),
     terms:     gv('inv-terms'),
     po:        gv('inv-po'),
+    requestedBy:   gv('inv-req-by'),     // r649
+    completedDate: gv('inv-completed'),  // r649
     taxRate:   taxRate,
     taxAmt:    taxAmt,
     subtotal:  subtotal,
@@ -5572,7 +5610,8 @@ function invDocHTML(inv, co, opts){
   var contact = [co.logoDataUrl ? e(co.cname||'') : '', e(co.caddr||''), [e(co.cphone||''), e(remitEmail||'')].filter(Boolean).join(' &nbsp;·&nbsp; '), co.clic ? 'License: '+e(co.clic) : ''].filter(Boolean).join('<br>');
 
   var meta = [['Invoice #', e(inv.num||''), true], ['Date', e(_invDateUS(inv.date)), false], ['Terms', e(inv.terms||''), false],
-              ['Due date', e(_invDueDisplay(inv)), true], ['Customer PO', e(inv.po||''), false], ['Work order', e(woNum), false]]
+              ['Due date', e(_invDueDisplay(inv)), true], ['Customer PO', e(inv.po||''), false], ['Work order', e(woNum), false],
+              ['Requested by', e(inv.requestedBy||''), false], ['Work completed', inv.completedDate ? e(_invDateUS(inv.completedDate)) : '', false]]   // r649
     .filter(function(r){ return r[1]; });
   var metaRows = meta.map(function(r, i){ var last = i === meta.length-1; var b = 'border-top:0;border-left:0;border-right:0;' + (last ? 'border-bottom:0;' : 'border-bottom:1px solid '+LINE+';');
     return '<tr><td style="padding:5px 9px;font-size:12px;background:'+SOFT+';color:'+MUTED+';'+b+'white-space:nowrap">'+r[0]+'</td>'
