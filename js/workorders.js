@@ -2858,7 +2858,7 @@ function _woDocHTML(woId, pdRows){
   if (canFin && !wo.vehicleId) {
     var bt = (typeof _woBillTo==='function') ? _woBillTo(wo) : null;
     var btLines = bt ? [bt.name, bt.addr, [bt.city, [bt.state, bt.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(function(x){ return String(x||'').trim(); }) : [];
-    var tax = (typeof resolveTaxRate==='function') ? resolveTaxRate({ customer:_cust, explicit: wo.taxRate }) : parseFloat(wo.taxRate)||0;
+    var tax = (typeof docTaxRate==='function') ? docTaxRate(_cust, [wo.taxRate]) : parseFloat(wo.taxRate)||0;   // r648: one tax rule (WO → customer → company)
     // r627 (Joe): the tax setting on its own bold line, level with Onsite contact — the office checks how the job will be taxed
     var taxTxt = (_cust && _cust.taxExempt) ? 'Exempt' : (tax ? (Math.round(tax*1000)/1000)+'%' : 'None');
     billBox = '<div class="box bill-box">'+
@@ -4028,6 +4028,12 @@ function _partsMarkupFor(customerId) {
 }
 
 // ---- CREATE INVOICE FROM WO ----
+// r648: the tax rate a work order's invoice charges — the shared rule in core.js (docTaxRate).
+function _woInvTaxRate(wo){
+  var _c=(DB.customers||[]).find(function(c){ return c.id===wo.customerId; })||null;
+  return (typeof docTaxRate==='function') ? docTaxRate(_c, [wo.taxRate]) : (parseFloat(wo.taxRate)||0);
+}
+
 async function createWOInvoice() {
   var woId=_woCurrentId; if(!woId) return;
   var wo=(DB.workOrders||[]).find(function(w){return w.id===woId;}); if(!wo) return;
@@ -4081,7 +4087,7 @@ async function createWOInvoice() {
   // Creating writes the invoice to the cloud AND marks the WO Invoiced (which locks it), so confirm FIRST, while
   // Cancel can still mean "nothing happened, back to the work order". The $0 case keeps its own stronger warning.
   if (subtotal > 0) {
-    var _sumTax = _r2w(subtotal*((parseFloat(wo.taxRate)||0)/100));
+    var _sumTax = _r2w(subtotal*(_woInvTaxRate(wo)/100));   // r648
     var _okCreate = (typeof showConfirm === 'function')
       ? await showConfirm('Create a draft invoice for this work order?\n\n'+
           'Labor: '+totalHrs.toFixed(2)+' hrs × $'+rate+'/hr = $'+laborAmt.toFixed(2)+'\n'+
@@ -4100,7 +4106,7 @@ async function createWOInvoice() {
       : confirm('No labor hours or expenses are logged on this work order yet, so this invoice will total $0.00.'+partsNote+'\n\nCreate the $0 draft anyway?');
     if (!_ok0) return;
   }
-  var taxRate=parseFloat(wo.taxRate)||0;
+  var taxRate=_woInvTaxRate(wo);   // r648: one tax rule (exempt → WO → customer → company) — was the WO box only, so blank = 0%
   var taxAmt=_r2w(subtotal*(taxRate/100));   // r314: snap to the cent (was storing e.g. 222.98799999999997)
   var total=_r2w(subtotal+taxAmt);
   // r314: bill-to comes from the CUSTOMER record (address + billing email) — previously only the name was set,

@@ -4784,7 +4784,8 @@ function _invItemsFromQuote(quote, invJob, inv) {
   var _fx = function(li){ return (typeof qLineIsFixed === 'function') && qLineIsFixed(li); };   // r644: fixed-price lines bill at their own price
   var totalMatCost = qItems.reduce(function(s,li){ return s + (_fx(li) ? 0 : _n(li.mc)*(_n(li.qty)||1)); },0);
   var fixedSellTot = qItems.reduce(function(s,li){ return s + (_fx(li) ? _n(li.fixedSell)*(_n(li.qty)||1) : 0); },0);
-  var matSell = (_n(quote.materialSell) || Math.max(0, _n(quote.sellBeforeTax) - _n(quote.laborSell))) - fixedSellTot;
+  var _eqSell = Math.round(_n(quote.equipmentCost)*100)/100, _pdSell = Math.round(_n(quote.perDiemCost)*100)/100;   // r648: pass-through, in the quote total
+  var matSell = (_n(quote.materialSell) || Math.max(0, _n(quote.sellBeforeTax) - _n(quote.laborSell) - _eqSell - _pdSell)) - fixedSellTot;
   var matMult = (totalMatCost > 0 && matSell > 0) ? matSell/totalMatCost : 1;
   qItems.forEach(function(li){
     var qty = _n(li.qty) || 1, mc = _n(li.mc), hrs = _n(li.lh)*qty, flat = _n(li.flatLabor)*qty;
@@ -4801,6 +4802,10 @@ function _invItemsFromQuote(quote, invJob, inv) {
     }
     if (flat > 0) freshItems.push({ desc:(li.desc?li.desc+' — ':'')+'Labor (flat)', cat:'Labor', qty:1, unitPrice:flat, mc:flat });   // r168
   });
+  // r648: the quote's equipment rental (delivery included) and per diem are in its total — bill them too, worded as the proposal words them.
+  // Before r648 they were dropped (prod Q-2100: invoice $87,223.51 vs quote $88,898.51 — exactly its $1,675 equipment).
+  if (freshItems.length && _eqSell > 0) freshItems.push({ desc:'Equipment Rental & Delivery', cat:'Equipment', qty:1, unitPrice:_eqSell, mc:_eqSell });
+  if (freshItems.length && _pdSell > 0) freshItems.push({ desc:'Per Diem / Travel', cat:'Expense', qty:1, unitPrice:_pdSell, mc:_pdSell });
   if (freshItems.length) return freshItems.map(function(li,i){ return Object.assign({},li,{_eid:i}); });
   return [{ _eid:0, desc:invJob.name||'Services Rendered', cat:'Labor', qty:1, unitPrice:parseFloat(inv.total||0), mc:parseFloat(inv.total||0) }];
 }
@@ -5029,23 +5034,13 @@ async function saveAndPrintInvoice() {if (typeof _staleSaveStop==='function' && 
 
 function markInvoicePaid(invId) {
   if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You do not have permission to change invoices','error',4000); return; }
+  // r648: "✓ Paid" records a real payment — the same window and save as Record Payment, prefilled with the balance,
+  // so a payment row exists and a paid-in-full invoice moves its work order to BILLED. Before r648 it only flipped
+  // the status (prod INV-13019: paid, no payment, WO-904528 still "Invoice Sent").
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) return;
-  inv.status = 'paid';
-  inv.paidDate = getTodayISO();
-  // Update linked job status
-  var job = (typeof _findJobOrWO==="function"?_findJobOrWO(inv.jobId):(DB.jobs||[]).find(function(j){return j.id===inv.jobId;}));
-  if (job) {
-    if (job._isWO && typeof setWOStatus==='function') {
-      var _pdWO=(DB.workOrders||[]).find(function(w){return w.id===job.id;});
-      if (_pdWO) { setWOStatus(_pdWO,'Closed'); job.status=_pdWO.status; } else { job.status='Closed'; }
-    } else { job.status='Closed'; }
-    job.invoicePaid=true;
-  }
-  saveDB();
-  renderInvoicesPage();
-  renderJobs();
-  showToast('Invoice '+inv.num+' marked as paid ✓','success');
+  if ((parseFloat(inv.total)||0) <= 0) { showToast('Nothing is owed on '+(inv.num||'this invoice')+' ($0.00) — there is no payment to record.','info',6000); return; }
+  if (typeof openRecordPayment==='function') openRecordPayment(invId);
 }
 
 async function voidInvoice(invId) {
@@ -5053,11 +5048,28 @@ async function voidInvoice(invId) {
   var inv = (DB.invoices||[]).find(function(i){ return i.id===invId; });
   if (!inv) { if (typeof fetchInvoiceById==='function') { fetchInvoiceById(invId).then(function(f){ if(f) voidInvoice(invId); }); } return; }
   if (!(await showConfirm('Void invoice '+(inv.num||'')+'? It stays on record (marked Void) instead of being deleted.', { title:'Void invoice', okLabel:'Void', danger:true }))) return;   // r368: in-app dialog
+  // r648: a download can replace DB.invoices while the confirm is open — void the copy the page holds NOW (r537 pattern).
+  // Before r648 the old copy was voided and pushed, then the current (still draft) copy was pushed over it, while the
+  // work order had already been reopened (staging INV-13063 / INV-13058).
+  inv = (DB.invoices||[]).find(function(i){ return i.id===invId; }) || inv;
+  if (inv.status === 'void') { renderInvoicesPage(); return; }
+  var _prev = { status:inv.status, voidedDate:inv.voidedDate, voidedBy:inv.voidedBy };
   inv.status = 'void';
   inv.voidedDate = getTodayISO();
   inv.voidedBy = (typeof _currentUser!=='undefined' && _currentUser) ? (_currentUser.email||_currentUser.id) : null;
+  if (typeof _sb!=='undefined' && _sb && typeof _currentUser!=='undefined' && _currentUser && typeof _pushInvoiceToCloud==='function') {
+    if (typeof _writesBlocked==='function' && _writesBlocked()) {
+      inv.status=_prev.status; inv.voidedDate=_prev.voidedDate; inv.voidedBy=_prev.voidedBy;
+      showToast('App is updating — please refresh the page, then void the invoice.','error',6000); return;
+    }
+    var _err = await _pushInvoiceToCloud(inv);
+    if (_err) {
+      inv.status=_prev.status; inv.voidedDate=_prev.voidedDate; inv.voidedBy=_prev.voidedBy;
+      showToast('Could not void '+(inv.num||'the invoice')+': '+(_err.message||_err),'error',7000); renderInvoicesPage(); return;
+    }
+  }
+  // r648: the work order is reopened only once the void is saved.
   if (inv.woId) { var _w=(DB.workOrders||[]).find(function(w){return w.id===inv.woId;}); if(_w && _w.invoiceId===inv.id){ setWOStatus(_w,'Open',{noSave:true,noPush:true}); _w.invoiceId=null; _w.invoiceNum=null; if(typeof _pushWOToCloud==='function') _pushWOToCloud(_w); } }
-  if (typeof _pushInvoiceToCloud==='function') _pushInvoiceToCloud(inv);
   saveDB();
   renderInvoicesPage();
   showToast('Invoice '+(inv.num||'')+' voided','info');
@@ -5364,7 +5376,7 @@ function openInvoiceModal(job) {
   sv('inv-due',      dueDate);
   sv('inv-terms',    terms);
   sv('inv-po',       job.poNumber||'');
-  sv('inv-tax',      resolveTaxRate({ customer:cust, fallbacks:[ (wo&&wo.taxRate), (quote&&quote.taxRate), (DB.settings&&DB.settings.taxRate) ] }));  // WS-4a: exempt→0, else customer default, else upstream/company
+  sv('inv-tax',      docTaxRate(cust, [ (wo&&wo.taxRate), (quote&&quote.taxRate) ])   /* r648: one tax rule */);  // WS-4a: exempt→0, else customer default, else upstream/company
   sv('inv-notes',    (DB.settings&&DB.settings.invNotes) || (DB.settings&&DB.settings.payTerms) || '');
   sv('inv-job-id',   job.id||'');
   sv('inv-wo-id',    (wo&&wo.id)||'');
@@ -5410,7 +5422,7 @@ function openInvoiceModal(job) {
   // Build line items — WO labor/expenses first, then quote, then blank
   var items = [];
   var laborRate = resolveLaborRate({ fallbacks:[ (wo&&wo.laborRate), (quote&&quote.laborRate) ] });  // WS-4a: → company default (100), not stray 125
-  var taxRate   = resolveTaxRate({ customer:cust, fallbacks:[ (wo&&wo.taxRate), (quote&&quote.taxRate), (DB.settings&&DB.settings.taxRate) ] });  // WS-4a
+  var taxRate   = docTaxRate(cust, [ (wo&&wo.taxRate), (quote&&quote.taxRate) ])   /* r648: one tax rule */;  // WS-4a
   sv('inv-tax', taxRate);
 
   if (wo) {

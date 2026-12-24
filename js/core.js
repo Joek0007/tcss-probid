@@ -159,6 +159,15 @@ function resolveTaxRate(opts){
   for (var i=0;i<fb.length;i++){ var f=_numOrNull(fb[i]); if (f!=null) return f; } // upstream / company fallbacks
   return 0;
 }
+// r648: ONE tax rule for work orders and their invoices (Joe, 2026-12-24): exempt customer → 0; else the rate on the
+// document (work order, then quote) when it is above 0; else the customer default; else the company rate (Settings).
+// A blank WO tax box saves as 0 / null, so 0 cannot mean "no tax" here — a customer that pays no tax is marked exempt.
+// Before r648 Create Invoice used the WO box only (0%), the WO print showed "None", and the editor used 7%.
+function docTaxRate(cust, docRates){
+  var pos = (docRates||[]).map(_numOrNull).filter(function(v){ return v!=null && v>0; });
+  var co = (typeof DB!=='undefined' && DB.settings) ? DB.settings.taxRate : null;
+  return resolveTaxRate({ customer:cust, explicit: pos.length ? pos[0] : null, fallbacks:[ co ] });
+}
 // Labor rate: explicit on the doc → ordered fallbacks → company setting → 100 (the canonical default; the
 // stray hardcoded 125 fallbacks are removed in favor of DB.settings.laborRate).
 function resolveLaborRate(opts){

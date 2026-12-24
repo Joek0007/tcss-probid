@@ -567,6 +567,7 @@ async function savePaymentRecord() {
   // r41: the insert above is cloud-first (we returned on error), so a payment we keep locally is
   // already in the cloud — mark it synced so the full-replace payments pull preserves/drops correctly.
   if (_sb && _currentUser && (typeof _writesBlocked!=='function' || !_writesBlocked())) payment._synced = true;
+  inv = (DB.invoices||[]).find(function(i){ return i.id===invId; }) || inv;   // r648: a download during the insert can replace DB.invoices — update the copy the page holds now
   if (!DB.invoicePayments) DB.invoicePayments = [];
   DB.invoicePayments.push(payment);
   var allPayments = DB.invoicePayments.filter(function(p){ return p.invoiceId===invId; });
