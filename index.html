@@ -205,6 +205,12 @@ body.nav-rail:not(.is-mobile) .nav-item .nav-icon{font-size:20px;width:auto;disp
 body.nav-rail:not(.is-mobile) .nav-item .nav-star,
 body.nav-rail:not(.is-mobile) .nav-item .nav-fav-grip{display:none!important}  /* grip + star shove the icon off-center in the rail */
 .page{display:none}.page.active{display:block}
+/* r655: tabs linking pages of one family (Leads | My Leads, Managed Services | Equipment Ledger | VOIP …) */
+#page-family-strip{display:flex;gap:0;flex-wrap:nowrap;overflow-x:auto;margin:0 0 16px;border-bottom:2px solid #e0e7ef;-webkit-overflow-scrolling:touch}
+#page-family-strip .pf-tab{background:none;border:none;border-bottom:3px solid transparent;margin-bottom:-2px;padding:8px 16px;font-size:13px;font-weight:600;color:#546e7a;cursor:pointer;border-radius:6px 6px 0 0;white-space:nowrap}
+#page-family-strip .pf-tab:hover{background:#f0f4f8;color:#1565c0}
+#page-family-strip .pf-tab.active{color:#1565c0;border-bottom-color:#1565c0;background:#e3f2fd}
+@media print{#page-family-strip{display:none!important}}
 .page-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap;gap:12px}
 .page-header h2{font-size:22px;font-weight:700;color:#0d1b2a}
 .card{background:#fff;border-radius:12px;padding:22px;box-shadow:0 3px 10px rgba(0,0,0,.07);margin-bottom:18px;border:1px solid rgba(13,27,42,.04)}
@@ -1740,57 +1746,58 @@ input::placeholder, textarea::placeholder { text-transform: none; }
     <div class="nav-group-title" data-group="⭐ Favorites">⭐ Favorites</div>
     <div id="nav-fav-items"></div>
   </div>
+  <!-- r655 (Joe 12/24, MAP-r655): headings named for the work inside them. My Leads, Job Templates, Equipment Ledger,
+       VOIP Invoices, Delivery Log, Audit Log and Recycle Bin open as tabs (_PAGE_FAMILIES, core.js); Scanner is Inventory's button.
+       Saved menus are keyed by heading TEXT: renaming a heading needs a line in _MENU_HEADING_MAP (core.js). -->
   <div class="nav-group">
-    <div class="nav-group-title">Sales</div>
+    <div class="nav-group-title">Sales &amp; Marketing</div>
     <a class="nav-item" data-page="leads" href="#/leads" style="display:none"><span class="nav-icon">🎯</span>Leads</a>
-    <a class="nav-item" data-page="myleads" href="#/myleads" style="display:none"><span class="nav-icon">💡</span>My Leads</a>
     <a class="nav-item" data-page="quotes" href="#/quotes"><span class="nav-icon">📋</span>Quotes</a>
     <a class="nav-item" data-page="catalog" href="#/catalog"><span class="nav-icon">📦</span>Price Catalog</a>
-    <a class="nav-item" data-page="templates" href="#/templates"><span class="nav-icon">📐</span>Job Templates</a>
   </div>
   <div class="nav-group">
-    <div class="nav-group-title">Operations</div>
+    <div class="nav-group-title">Accounts</div>
+    <a class="nav-item" data-page="customers" href="#/customers"><span class="nav-icon">👥</span>Customers</a>
+    <a class="nav-item" data-page="contacts" href="#/contacts"><span class="nav-icon">📞</span>Contacts</a>
+    <a class="nav-item" data-page="contracts" href="#/contracts"><span class="nav-icon">📄</span>Legal Contracts</a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-group-title">Service &amp; Scheduling</div>
     <a class="nav-item" data-page="workorders" href="#/workorders"><span class="nav-icon">🔨</span>Work Orders</a>
     <a class="nav-item" data-page="dispatch" href="#/dispatch"><span class="nav-icon">🗂</span>Dispatch Board</a>
-    <a class="nav-item" data-page="worktracking" href="#/worktracking"><span class="nav-icon">✅</span>Work Tracking</a>
     <a class="nav-item" data-page="calendar" href="#/calendar"><span class="nav-icon">📅</span>Calendar</a>
+    <a class="nav-item" data-page="worktracking" href="#/worktracking"><span class="nav-icon">✅</span>Work Tracking</a>
   </div>
   <div class="nav-group">
-    <div class="nav-group-title">Billing</div>
+    <div class="nav-group-title">Invoicing</div>
     <a class="nav-item" data-page="invoices" href="#/invoices"><span class="nav-icon">🧾</span>Invoices</a>
-    <a class="nav-item" data-page="contracts" href="#/contracts"><span class="nav-icon">📄</span>Legal Contracts</a>
     <a class="nav-item" data-page="recurring" href="#/recurring"><span class="nav-icon">🔄</span>Managed Services</a>
-    <a class="nav-item" data-page="equipment" href="#/equipment"><span class="nav-icon">📞</span>Equipment Ledger</a>
-    <a class="nav-item" data-page="voip" href="#/voip"><span class="nav-icon">☎️</span>VOIP Invoices</a>
-    <a class="nav-item" data-page="purchaseorders" href="#/purchaseorders"><span class="nav-icon">📦</span>Purchase Orders</a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-group-title">Purchasing</div>
     <a class="nav-item" data-page="rfq" href="#/rfq"><span class="nav-icon">📝</span>Request for Quote</a>
+    <a class="nav-item" data-page="purchaseorders" href="#/purchaseorders"><span class="nav-icon">📦</span>Purchase Orders</a>
+    <a class="nav-item" data-page="vendors" href="#/vendors"><span class="nav-icon">🏭</span>Vendors</a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-group-title">Inventory &amp; Equipment</div>
+    <a class="nav-item" data-page="inventory" href="#/inventory"><span class="nav-icon">📦</span>Inventory</a>
+    <a class="nav-item" data-page="tools" href="#/tools"><span class="nav-icon">🔧</span>Tools</a>
+    <a class="nav-item" data-page="vehicles" href="#/vehicles"><span class="nav-icon">🚚</span>Vehicles<span id="veh-nav-badge" style="display:none;background:#c62828;color:#fff;border-radius:10px;padding:0 6px;font-size:10px;font-weight:700;margin-left:auto"></span></a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-group-title">Time &amp; Payroll</div>
+    <a class="nav-item" data-page="field" href="#/field"><span class="nav-icon">⏱</span>Time Clock</a>
+    <a class="nav-item" data-page="timesheet" href="#/timesheet" id="nav-timesheet"><span class="nav-icon">📋</span>Timesheets</a>
     <a class="nav-item" data-page="expenses" href="#/expenses"><span class="nav-icon">💰</span>Expenses</a>
     <a class="nav-item" data-page="perdiem" href="#/perdiem"><span class="nav-icon">🧳</span>Per-Diem</a>
   </div>
   <div class="nav-group">
-    <div class="nav-group-title">Contacts</div>
-    <a class="nav-item" data-page="customers" href="#/customers"><span class="nav-icon">👥</span>Customers</a>
-    <a class="nav-item" data-page="vehicles" href="#/vehicles"><span class="nav-icon">🚚</span>Vehicles<span id="veh-nav-badge" style="display:none;background:#c62828;color:#fff;border-radius:10px;padding:0 6px;font-size:10px;font-weight:700;margin-left:auto"></span></a>
-    <a class="nav-item" data-page="contacts" href="#/contacts"><span class="nav-icon">📞</span>Contacts</a>
-    <a class="nav-item" data-page="team" href="#/team"><span class="nav-icon">👷</span>Team</a>
-    <a class="nav-item" data-page="vendors" href="#/vendors"><span class="nav-icon">🏭</span>Vendors</a>
-  </div>
-  <div class="nav-group">
-    <div class="nav-group-title">Field &amp; Time</div>
-    <a class="nav-item" data-page="field" href="#/field"><span class="nav-icon">⏱</span>Time Clock</a>
-    <a class="nav-item" data-page="timesheet" href="#/timesheet" id="nav-timesheet"><span class="nav-icon">📋</span>Timesheets</a>
-    <a class="nav-item" data-page="inventory" href="#/inventory"><span class="nav-icon">📦</span>Inventory</a>
-    <a class="nav-item" data-page="tools" href="#/tools"><span class="nav-icon">🔧</span>Tools</a>
-    <a class="nav-item" data-page="scanner" href="#/scanner"><span class="nav-icon">📷</span>Scanner</a>
-  </div>
-  <div class="nav-group">
-    <div class="nav-group-title">Office / Admin</div>
+    <div class="nav-group-title">Admin</div>
     <a class="nav-item" data-page="reports" href="#/reports"><span class="nav-icon">📈</span>Reports</a>
-    <a class="nav-item" data-page="auditlog" href="#/auditlog"><span class="nav-icon">📋</span>Audit Log</a>
-    <a class="nav-item" data-page="recyclebin" href="#/recyclebin"><span class="nav-icon">♻️</span>Recycle Bin</a>
-    <a class="nav-item" data-page="settings" href="#/settings"><span class="nav-icon">⚙️</span>Settings</a>
+    <a class="nav-item" data-page="team" href="#/team"><span class="nav-icon">👷</span>Team</a>
     <a class="nav-item" data-page="notifrules" href="#/notifrules"><span class="nav-icon">🔔</span>Notification Rules</a>
-    <a class="nav-item" data-page="notiflog" href="#/notiflog"><span class="nav-icon">📬</span>Delivery Log</a>
+    <a class="nav-item" data-page="settings" href="#/settings"><span class="nav-icon">⚙️</span>Settings</a>
   </div>
   <div class="nav-customize" id="nav-customize-btn" onclick="openCustomizeMenu()"><span class="nav-icon">⚙</span>Customize Menu</div>
 </div>
@@ -1842,6 +1849,9 @@ input::placeholder, textarea::placeholder { text-transform: none; }
 
 <div id="mobile-overlay" onclick="toggleMobileMenu()"></div>
 <div id="content">
+<!-- r655: tab strip for pages that open inside another page (_PAGE_FAMILIES, core.js). One holder above every page, so a
+     page that redraws its own content can never wipe it. -->
+<div id="page-family-strip" style="display:none"></div>
 
 <!-- DASHBOARD -->
 <div class="page active" id="page-dash">
@@ -4453,7 +4463,7 @@ input::placeholder, textarea::placeholder { text-transform: none; }
     <div style="display:flex;gap:8px">
       <button class="page-settings-btn" onclick="openSettingsDrawer('inventory')">⚙️ Settings</button>
       <button class="btn btn-outline btn-sm" onclick="openPriceBookImport()">📥 Import Price Book</button>
-      <button class="btn btn-outline btn-sm" onclick="goPage('scanner')">📷 Scanner</button>
+      <button class="btn btn-outline btn-sm" id="inv-btn-scanner" onclick="goPage('scanner')">📷 Scanner</button>
       <button class="btn btn-outline btn-sm" onclick="openReplenish()">🚚 Replenish Truck</button>
       <button class="btn btn-outline btn-sm" data-action="newInventoryItem">+ Add Item</button>
       <button class="btn btn-export btn-sm" data-action="exportInventoryCSV">⬇ Export</button>
@@ -5411,6 +5421,9 @@ input::placeholder, textarea::placeholder { text-transform: none; }
     <button class="ms-tab"        onclick="switchMsTab('integrations')"    data-tab="integrations">🔗 Integrations</button>
     <button class="ms-tab"        onclick="switchMsTab('notifications')"   data-tab="notifications">🔔 Notifications</button>
     <button class="ms-tab"        onclick="switchMsTab('leads')"           data-tab="leads">🎯 Leads</button>
+    <!-- r655: Audit Log and Recycle Bin open from here (their own pages; shown only to people who can open them) -->
+    <button class="ms-tab" id="ms-tab-go-auditlog"   onclick="goPage('auditlog')"   style="display:none;border-left:1px solid #e0e7ef">📋 Audit Log</button>
+    <button class="ms-tab" id="ms-tab-go-recyclebin" onclick="goPage('recyclebin')" style="display:none">♻️ Recycle Bin</button>
   </div>
 
   <style>
@@ -8464,7 +8477,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r648"></script>
+<script src="js/core.js?v=r655"></script>
 <script src="js/quotes.js?v=r654"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r641"></script>
@@ -8473,8 +8486,8 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/sites.js?v=r646"></script>
 <script src="js/windows.js?v=r592"></script>
 <script src="js/unsaved.js?v=r592"></script>
-<script src="js/leads.js?v=r617"></script>
-<script src="js/techleads.js?v=r399"></script>
+<script src="js/leads.js?v=r655"></script>
+<script src="js/techleads.js?v=r655"></script>
 <script src="js/settingsave.js?v=r618"></script>
 <script src="js/savekey.js?v=r405"></script>
 <script src="js/qq-selftest.js?v=r339"></script>
@@ -9592,7 +9605,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r654';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r655';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

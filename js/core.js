@@ -1456,11 +1456,58 @@ function _rerenderActivePage(){
 }
 window._rerenderActivePage = _rerenderActivePage;
 
+// r655 (MAP-r655): pages that open as tabs of another page. Each keeps its own page, route and permission — the strip only
+// links them. The first id is the parent (its menu item stays lit while any tab is open). A tab shows only to people who
+// can open that page (_canAccessPage); a family with one openable page shows no strip.
+var _PAGE_FAMILIES = {
+  leads:      ['leads','myleads'],
+  quotes:     ['quotes','templates'],
+  recurring:  ['recurring','equipment','voip'],
+  notifrules: ['notifrules','notiflog'],
+  settings:   ['settings','auditlog','recyclebin']
+};
+var _PAGE_FAMILY_LABELS = { leads:'🎯 Leads', myleads:'💡 My Leads', quotes:'📋 Quotes', templates:'📐 Templates', recurring:'🔄 Managed Services',
+  equipment:'📞 Equipment Ledger', voip:'☎️ VOIP Invoices', notifrules:'🔔 Notification Rules', notiflog:'📬 Delivery Log',
+  settings:'⚙️ Settings', auditlog:'📋 Audit Log', recyclebin:'♻️ Recycle Bin' };
+function _pageFamilyOf(id){
+  var k; for (k in _PAGE_FAMILIES) { if (_PAGE_FAMILIES[k].indexOf(id) >= 0) return k; }
+  return null;
+}
+// My Leads is a tab only where tech leads are set up (the same switch that showed its old menu item — techleads.js).
+function _pageFamilyCanShow(id){
+  if (!_canAccessPage(id)) return false;
+  if (id === 'myleads' && typeof window !== 'undefined' && window._tlkNavOn === false) return false;
+  return true;
+}
+function _pageFamilyApply(id){
+  var strip = (typeof document !== 'undefined') ? document.getElementById('page-family-strip') : null;
+  var fam = _pageFamilyOf(id);
+  // Settings keeps its own tab row; Audit Log and Recycle Bin are buttons at its end, shown by permission.
+  ['auditlog','recyclebin'].forEach(function(p){
+    var b = document.getElementById('ms-tab-go-' + p); if (b) b.style.display = _pageFamilyCanShow(p) ? '' : 'none';
+  });
+  // Inventory's Scanner button only for people who can open the Scanner (a PM could open Inventory and hit "no access").
+  var sb = document.getElementById('inv-btn-scanner'); if (sb) sb.style.display = _canAccessPage('scanner') ? '' : 'none';
+  if (fam && fam !== id) {   // light the parent's menu item while a tab page is open
+    document.querySelectorAll('.nav-item[data-page="'+fam+'"]').forEach(function(ni){ ni.classList.add('active'); });
+  }
+  if (!strip) return;
+  var members = fam ? _PAGE_FAMILIES[fam].filter(_pageFamilyCanShow) : [];
+  if (!fam || id === 'settings' || members.length < 2 || members.indexOf(id) < 0) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
+  strip.innerHTML = members.map(function(p){
+    return '<button type="button" class="pf-tab' + (p === id ? ' active' : '') + '" data-page="' + p + '" onclick="goPage(\'' + p + '\')">' +
+      (_PAGE_FAMILY_LABELS[p] || PAGE_TITLES[p] || p) + '</button>';
+  }).join('');
+  strip.style.display = '';
+}
+
 function goPage(id, _wtLeaveOk) {
   // r15: "Active Jobs" is retired — the Work Order is the unit. Any navigation to the old
   // jobs page (dashboard tiles, #/jobs hash, Back/Forward, deep links, stray callers) lands
   // on Work Orders instead, so nothing dead-ends on the removed listing.
   if (id === 'jobs') id = 'workorders';
+  // r655: one Leads menu item. Someone who may only GIVE leads (lead.submit, no Leads board) lands on My Leads — no new access.
+  if (id === 'leads' && !_canAccessPage('leads') && _canAccessPage('myleads')) id = 'myleads';
   // ACCESS GUARD — block navigation to a page this role/user can't access (hiding the nav
   // item is not enough; the page is still reachable by hash, Back/Forward, deep link or a
   // stray link). Redirect to the dashboard instead of rendering restricted content.
@@ -1538,6 +1585,7 @@ function goPage(id, _wtLeaveOk) {
   if (pg) pg.classList.add('active');
   if (typeof _listSearchReset === 'function') _listSearchReset(id);
   document.querySelectorAll('.nav-item[data-page="'+id+'"]').forEach(function(ni){ ni.classList.add('active'); });
+  if (typeof _pageFamilyApply === 'function') { try { _pageFamilyApply(id); } catch(e){} }   // r655: tab strip + parent menu item lit
   var tt = document.getElementById('topbar-title');
   if (tt) tt.textContent = PAGE_TITLES[id] || id;
   // Render page content
@@ -1748,7 +1796,74 @@ var _uiPrefsSaveTimer = null;
 var _menuChromeInit = false;
 var _menuAnimReady = false;
 
+// r655 (Joe 12/24, MAP-r655) — the left menu's headings and what opens as a tab inside another page.
+// _MENU_LAYOUT mirrors index.html's sidebar (tests/menu_regroup_r655 checks they match). Saved menus are keyed by heading
+// TEXT, so a renamed heading needs a line in _MENU_HEADING_MAP or people's saved order/collapsed headings are lost.
+var _MENU_LAYOUT = [
+  ['Sales & Marketing',     ['leads','quotes','catalog']],
+  ['Accounts',              ['customers','contacts','contracts']],
+  ['Service & Scheduling',  ['workorders','dispatch','calendar','worktracking']],
+  ['Invoicing',             ['invoices','recurring']],
+  ['Purchasing',            ['rfq','purchaseorders','vendors']],
+  ['Inventory & Equipment', ['inventory','tools','vehicles']],
+  ['Time & Payroll',        ['field','timesheet','expenses','perdiem']],
+  ['Admin',                 ['reports','team','notifrules','settings']]
+];
+// Old heading text → new. "Jobs" is from a menu older than r654 and still sits in some saved menus (prod 12/24).
+var _MENU_HEADING_MAP = { 'Sales':'Sales & Marketing', 'Contacts':'Accounts', 'Operations':'Service & Scheduling', 'Jobs':'Service & Scheduling',
+  'Billing':'Invoicing', 'Field & Time':'Time & Payroll', 'Office / Admin':'Admin' };
+// A page that opens as a tab of another page (no menu item of its own) → that page. Used for saved favorites/hidden.
+var _MENU_TAB_PARENT = { myleads:'leads', templates:'quotes', equipment:'recurring', voip:'recurring', scanner:'inventory',
+  notiflog:'notifrules', auditlog:'settings', recyclebin:'settings' };
+// Translate a saved menu (a person's row or the company default) from old heading names to the r655 ones. Pure and
+// idempotent: input already in the new names comes back unchanged. Done on read — the new names are written back the
+// next time that menu is saved; no SQL, nothing deleted.
+function _migrateMenuPrefs(p) {
+  if (!p || typeof p !== 'object') return p;
+  var isOld = function (k) { return Object.prototype.hasOwnProperty.call(_MENU_HEADING_MAP, k); };
+  var mapK = function (k) { return isOld(k) ? _MENU_HEADING_MAP[k] : k; };
+  var newHeads = _MENU_LAYOUT.map(function (h) { return h[0]; });
+  var headOf = {}; _MENU_LAYOUT.forEach(function (h) { h[1].forEach(function (id) { headOf[id] = h[0]; }); });
+  var so = Array.isArray(p.sectionOrder) ? p.sectionOrder : [], co = Array.isArray(p.collapsed) ? p.collapsed : [];
+  var io = (p.itemOrder && typeof p.itemOrder === 'object' && !Array.isArray(p.itemOrder)) ? p.itemOrder : {};
+  var favs = Array.isArray(p.favorites) ? p.favorites : [], hid = Array.isArray(p.hidden) ? p.hidden : [];
+  var isTab = function (id) { return Object.prototype.hasOwnProperty.call(_MENU_TAB_PARENT, id); };
+  var needs = so.some(isOld) || co.some(isOld) || Object.keys(io).some(isOld) || favs.some(isTab) || hid.some(isTab);
+  if (!needs) return p;
+  var out = {}; Object.keys(p).forEach(function (k) { out[k] = p[k]; });
+  var uniq = function (a) { var seen = {}; return a.filter(function (x) { if (seen[x]) return false; seen[x] = 1; return true; }); };
+  var known = function (k) { return newHeads.indexOf(k) >= 0 || k === '⭐ Favorites'; };
+  if (so.length) {
+    var o = uniq(so.map(mapK)).filter(known);
+    var after = function (anchor, k) { if (o.indexOf(k) >= 0) return; var i = o.indexOf(anchor); if (i < 0) o.push(k); else o.splice(i + 1, 0, k); };
+    after('Invoicing', 'Purchasing'); after('Purchasing', 'Inventory & Equipment');
+    newHeads.forEach(function (k) { if (o.indexOf(k) < 0) o.push(k); });
+    out.sectionOrder = o;
+  }
+  out.collapsed = uniq(co.map(mapK)).filter(known);
+  if (Object.keys(io).some(isOld)) {
+    // A new heading takes its saved order only from the old heading(s) it came from (Billing → Invoicing, Jobs/Operations →
+    // Service & Scheduling …); its other items follow in the default order. Purchasing and Inventory & Equipment have no
+    // single old heading, so they start in the default order. Keys already in new names are kept as they are.
+    var keyOrder = uniq(so.concat(Object.keys(io))).filter(function (k) { return Array.isArray(io[k]); });
+    var nio = {};
+    _MENU_LAYOUT.forEach(function (h) {
+      if (Array.isArray(io[h[0]])) { nio[h[0]] = io[h[0]].slice(); return; }
+      var got = [];
+      keyOrder.forEach(function (k) { if (isOld(k) && _MENU_HEADING_MAP[k] === h[0]) got = got.concat(io[k]); });
+      got = uniq(got).filter(function (id) { return headOf[id] === h[0]; });
+      if (got.length) nio[h[0]] = got.concat(h[1].filter(function (id) { return got.indexOf(id) < 0; }));
+    });
+    out.itemOrder = nio;
+  }
+  var toParent = function (id) { return isTab(id) ? _MENU_TAB_PARENT[id] : id; };
+  out.favorites = uniq(favs.map(toParent));
+  out.hidden = uniq(hid.map(toParent));
+  return out;
+}
+
 function _normUiPrefs(p) {
+  p = _migrateMenuPrefs(p || {});   // r655: old heading names → new
   p = p || {};
   var io = {};
   if (p.itemOrder && typeof p.itemOrder === 'object') {

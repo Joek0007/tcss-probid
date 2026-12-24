@@ -498,6 +498,7 @@ async function ldEnabledCompanies(force){
 async function ldApplyNav(force){
   var el = document.querySelector('.nav-item[data-page="leads"]'); if (!el) return;
   var cos = _ldCan('page.leads') ? await ldEnabledCompanies(force) : [];
+  el._ldBoard = cos.length > 0;   // r655: tlkApplyNav may still show this item for lead givers
   if (cos.length) el.style.removeProperty('display'); else el.style.setProperty('display', 'none', 'important');
   var g = el.closest('.nav-group');
   if (g) { var any = Array.prototype.some.call(g.querySelectorAll('.nav-item[data-page]'), function(x){ return x.style.display !== 'none'; }); g.style.display = any ? '' : 'none'; }

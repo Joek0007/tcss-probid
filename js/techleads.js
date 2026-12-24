@@ -26,10 +26,14 @@ async function tlkCompanies(force){
 }
 
 // Menu entry: lead.submit AND at least one of my companies has tech leads set up (rows are already limited to my companies).
+// r655: My Leads is no longer its own menu item — it's a tab of Leads. Someone who may only give leads sees the one
+// Leads item, and goPage('leads') takes them to My Leads (core.js). window._tlkNavOn also decides the My Leads tab.
 async function tlkApplyNav(force){
-  var el = document.querySelector('.nav-item[data-page="myleads"]'); if (!el) return;
+  var el = document.querySelector('.nav-item[data-page="leads"]'); if (!el) return;
   var on = _tlkCan() && (await tlkCompanies(force)).length > 0;
-  if (on) el.style.removeProperty('display'); else el.style.setProperty('display', 'none', 'important');
+  window._tlkNavOn = on;
+  var board = el._ldBoard === true;   // ldApplyNav already showed it for the Leads board
+  if (board || on) el.style.removeProperty('display'); else el.style.setProperty('display', 'none', 'important');
   var g = el.closest('.nav-group');
   if (g) { var any = Array.prototype.some.call(g.querySelectorAll('.nav-item[data-page]'), function(x){ return x.style.display !== 'none'; }); g.style.display = any ? '' : 'none'; }
   if (typeof renderMobileNav === 'function') renderMobileNav();

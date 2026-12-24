@@ -311,3 +311,4 @@ node tests/unvoid_relink_overdue_r651.test.js || exit 1
 node tests/invoice_zero_line_r652.test.js || exit 1
 node tests/quick_sale_r653.test.js || exit 1
 node tests/customer_counts_r654.test.js || exit 1
+node tests/menu_regroup_r655.test.js || exit 1

@@ -36,7 +36,8 @@ ok('PAGE_TITLES has myleads', /myleads:'My Leads'/.test(core));
 ok('page → permission map (core) myleads = lead.submit', /'myleads':'lead\.submit'/.test(core));
 ok('page → permission map (auth menu) myleads = lead.submit', /'myleads':'lead\.submit'/.test(auth));
 ok('goPage draws the My Leads page', /if \(id==='myleads'\)\s*\{ if \(typeof renderMyLeadsPage==='function'\) renderMyLeadsPage\(\); \}/.test(core));
-ok('menu item + page shell exist, hidden until set up', /data-page="myleads"[^>]*style="display:none"/.test(html) && /id="page-myleads"/.test(html) && /id="myleads-body"/.test(html));
+// r655: My Leads is a tab of Leads, not its own menu item — the one Leads item (hidden until set up) leads givers to it.
+ok('page shell exists; the Leads menu item (hidden until set up) is the one entry', !/class="nav-item[^"]*" data-page="myleads"/.test(html) && /class="nav-item" data-page="leads"[^>]*style="display:none"/.test(html) && /id="page-myleads"/.test(html) && /id="myleads-body"/.test(html));
 ok('the menu follows the Leads switch (ldApplyNav → tlkApplyNav) and needs a tech-leads person', /tlkApplyNav\(force\)/.test(leads) && /s\.module_enabled && (s\.tech_enabled && )?s\.tech_assignee/.test(tl));
 ok('script loaded with a ?v= token', /<script src="js\/techleads\.js\?v=r\d+"><\/script>/.test(html));
 ok('WO header button, shown per WO', /id="wo-btn-techlead"[^>]*onclick="tlkFromWO\(\)"[^>]*display:none/.test(html) && /tlkWOButton\(id\)/.test(wo));
