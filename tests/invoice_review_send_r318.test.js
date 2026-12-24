@@ -28,13 +28,14 @@ var built=0;
 function _invEmailBuild(){ built++; return { invoiceHTML:'<div id="INV-HTML">invoice body</div>', co:{cname:'Total Communications Systems & Solutions, Inc.',_isDCC:false},
   invNum:'INV-13010', billName:BILLNAME, billEmail:BILLEMAIL, remitEmail:'invoicing@tcss.com', grandTotal:222.99, pdfName:'TCSS-INV-13010.pdf' }; }
 var BILLNAME='Ridge Funeral Home', BILLEMAIL='';
+var _invZeroOk=function(){ return Promise.resolve(true); };   // r652: the $0-line check (its own test: invoice_zero_line_r652) says go ahead
 eval([slice('_parseEmails'), slice('_validEmail'), slice('_invEmailDefaultTo'), slice('emailInvoiceDirect'), slice('closeEmailInvoiceModal')].join(';\n'));
 
-(function(){
+(async function(){
   var full=slice('emailInvoiceDirect');
   ok('emailInvoiceDirect never calls prompt() (no blind/bare address prompt)', full.indexOf('prompt(')<0);
   ok('emailInvoiceDirect never posts to Mailgun itself', full.indexOf('api.mailgun.net')<0 && full.indexOf('fetch(')<0);
-  emailInvoiceDirect();
+  await emailInvoiceDirect();   // r652: async (the $0-line check runs first)
   ok('opens the Review & Send modal', els['modal-email-invoice'].style.display==='flex');
   ok('nothing was sent on open', fetchCalls.length===0);
   ok('preview shows the built invoice HTML', /INV-HTML/.test(els['ei-preview'].srcdoc));

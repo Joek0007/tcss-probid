@@ -46,7 +46,7 @@ ok('editor print passes print', /_invMarkWOSent\(invData, job, 'print'\)/.test(Q
 ok('email sets a draft to sent and pushes it', /if \(!inv2\.status \|\| inv2\.status === 'draft'\) inv2\.status = 'sent';/.test(Q) && /_invMarkWOSent\(inv2, null, 'email'\)/.test(Q) && /_pushInvoiceToCloud\(inv2\)/.test(Q));
 
 // buttons
-const btnSrc = cut(Q,'function _invEditorButtons','function emailInvoiceDirect');
+const btnSrc = cut(Q,'function _invEditorButtons','async function emailInvoiceDirect');
 function btns(status){ const save={textContent:'',title:''}, pr={textContent:'',title:''};
   const m={ querySelectorAll:(s)=> s==='.inv-btn-save'?[save]:[pr] };
   const c={ document:{getElementById:(id)=> id==='modal-invoice'?m:(id==='inv-existing-id'?{value:status===null?'':'i1'}:null)}, DB:{invoices:status===null?[]:[{id:'i1',status}]} };

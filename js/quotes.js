@@ -335,8 +335,9 @@ function _invEditorButtons() {
   });
 }
 
-function emailInvoiceDirect() {
+async function emailInvoiceDirect() {
   if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You do not have permission to send invoices','error',4000); return; }
+  if (typeof _invZeroOk==='function' && !(await _invZeroOk('Email'))) return;   // r652
   var s = DB.settings||{};
   if (typeof mailKeySet==='function' && !mailKeySet()) { showToast('Email sending key not set — go to Settings → Email sending','error',4000); return; }   // r497
   var modal = document.getElementById('modal-email-invoice');
@@ -5108,6 +5109,7 @@ async function saveInvoiceOnly() {if (typeof _staleSaveStop==='function' && _sta
 // 🖨 Print / Generate & Print — unchanged behaviour: save, close, print
 async function saveAndPrintInvoice() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof _invCan==='function' && !_invCan('invoice.edit')) { showToast('You can view invoices but not change them (no "Edit Invoices" permission)','error',4000); return; }
+  if (typeof _invZeroOk==='function' && !(await _invZeroOk('Print & mark sent'))) return;   // r652: a $0 line is asked about before it goes out
   var invData = await _invSaveFromEditor('print');
   closeModal('modal-invoice');
   renderInvoicesPage();
@@ -5290,6 +5292,38 @@ async function invCopyQuoteLines() {
   showToast('Copied ' + _invItems.length + ' line(s) from ' + (q.num||'the quote') + ' — press Save to keep them', 'info', 4000);
 }
 
+// r652 (audit item 12): a line that bills $0 is flagged while editing, and Print & mark sent / Email ask before it goes
+// to the customer. Comment lines are never counted. Same amount rule as the editor's own line total (price × qty, qty blank = 1).
+function _invLineAmount(li){ return (parseFloat(li.unitPrice||li.mc||0)||0) * (parseFloat(li.qty||1)||0); }
+function _invZeroLines(items){
+  return (items||[]).map(function(li, i){ return { li:li, i:i }; })
+    .filter(function(x){ return x.li && !x.li.isComment && !(_invLineAmount(x.li) > 0.004); });
+}
+function _invZeroWarnPaint(){
+  var z = _invZeroLines(_invItems);
+  var el = document.getElementById('inv-zero-warn');
+  if (el) {
+    if (!z.length) { el.style.display = 'none'; el.innerHTML = ''; }
+    else {
+      var names = z.slice(0,3).map(function(x){ var d = String(x.li.desc||'').replace(/<[^>]*>/g,'').trim(); return d ? '“'+escHtml(d.length>40 ? d.slice(0,40)+'…' : d)+'”' : 'line '+(x.i+1)+' (no description)'; }).join(', ') + (z.length>3 ? ' and '+(z.length-3)+' more' : '');
+      el.style.display = '';
+      el.innerHTML = '⚠ '+z.length+' line'+(z.length>1?'s bill':' bills')+' $0.00: '+names+'. Add a price, or remove '+(z.length>1?'them':'it')+' if it shouldn\'t be on the invoice.';
+    }
+  }
+  var zi = {}; z.forEach(function(x){ zi[x.i] = 1; });
+  document.querySelectorAll('#inv-items-rows .inv-price-in').forEach(function(inp){
+    var i = +inp.getAttribute('data-i'); inp.style.borderColor = zi[i] ? '#e53935' : '#e0e7ef'; inp.style.background = zi[i] ? '#fff5f5' : '';
+  });
+}
+// r652: before an invoice goes out (Print & mark sent, Email). true = go ahead.
+async function _invZeroOk(action){
+  var z = _invZeroLines(_invItems);
+  if (!z.length || typeof showConfirm !== 'function') return true;
+  var names = z.slice(0,5).map(function(x){ var d = String(x.li.desc||'').replace(/<[^>]*>/g,'').trim(); return '• '+(d || 'Line '+(x.i+1)+' (no description)'); }).join('\n');
+  return await showConfirm(z.length+' line'+(z.length>1?'s':'')+' on this invoice bill $0.00:\n\n'+names+(z.length>5?'\n…and '+(z.length-5)+' more':'')+'\n\nThe customer will see '+(z.length>1?'them':'it')+' at $0.00. '+action+' anyway?',
+    { title:'$0 line on the invoice', okLabel: action+' anyway', cancelLabel:'Go back and fix' });
+}
+
 function renderInvItemsEditor() {
   _invSyncCopyQuoteBtn();
   _populateCatalogDatalist();
@@ -5297,6 +5331,7 @@ function renderInvItemsEditor() {
   if (!rows) return;
   if (!_invItems.length) {
     rows.innerHTML = '<div style="padding:16px;text-align:center;color:#90a4ae;font-size:13px">No line items yet — click + Add Line Item</div>';
+    _invZeroWarnPaint();
     return;
   }
   var _itemRows = _invItems.map(function(li,i) {
@@ -5318,7 +5353,7 @@ function renderInvItemsEditor() {
         'oninput="updateInvItem('+i+',\'qty\',this.value)" '+
         'style="border:1px solid #e0e7ef;border-radius:4px;padding:5px 8px;font-size:12px;width:100%;text-align:center">'+
       // Unit Price
-      '<input type="number" value="'+parseFloat(li.unitPrice||li.mc||0).toFixed(2)+'" min="0" step="0.01" '+
+      '<input type="number" class="inv-price-in" data-i="'+i+'" value="'+parseFloat(li.unitPrice||li.mc||0).toFixed(2)+'" min="0" step="0.01" '+
         'oninput="updateInvItem('+i+',\'unitPrice\',this.value)" '+
         'style="border:1px solid #e0e7ef;border-radius:4px;padding:5px 8px;font-size:12px;width:100%;text-align:right">'+
       // Line total (read only)
@@ -5327,7 +5362,9 @@ function renderInvItemsEditor() {
       '<button onclick="removeInvItem('+i+')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:18px;padding:0 4px;line-height:1">×</button>'+
     '</div>';
   }).join('');
-  rows.innerHTML = _invMaterialsControl() + _invPartsMarkupControl() + _itemRows;   // r521: materials one line / itemized
+  rows.innerHTML = _invMaterialsControl() + _invPartsMarkupControl() + _itemRows   // r521: materials one line / itemized
+    + '<div id="inv-zero-warn" style="display:none;margin:6px 12px 2px;padding:7px 10px;border:1px solid #ffcdd2;background:#fff5f5;color:#b71c1c;border-radius:6px;font-size:12px"></div>';   // r652
+  _invZeroWarnPaint();
 }
 
 // r521 (Dawn 12/17 + Joe: "sometimes we just lump it together and we don't itemize"): materials as ONE line or itemized.
@@ -5419,6 +5456,7 @@ function updateInvItem(idx, field, val) {
     lineTotals[idx].textContent = fmt(lt);
   }
   refreshInvTotals();
+  _invZeroWarnPaint();   // r652
 }
 
 function removeInvItem(idx) {
