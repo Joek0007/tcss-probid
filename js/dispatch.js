@@ -1855,6 +1855,10 @@ var _MS_TAB_PERM = { company:'settings.company', workorders:'settings.company', 
 function _applyMsTabPerms() {
   var first = null;
   document.querySelectorAll('.ms-tab').forEach(function(b){
+    // r656: a button that OPENS another page (Audit Log, Recycle Bin — r655) shows only to people who can open that page.
+    // r655 shipped them with no data-tab, so this loop read "no rule = allowed" and showed them to back office.
+    var go = b.getAttribute('data-go-page');
+    if (go) { b.style.display = (typeof _canAccessPage === 'function' && _canAccessPage(go)) ? '' : 'none'; return; }
     var t = b.getAttribute('data-tab');
     var perm = _MS_TAB_PERM[t];
     var ok = !perm || typeof hasPermission!=='function' || hasPermission(perm);

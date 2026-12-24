@@ -1488,8 +1488,10 @@ function _pageFamilyApply(id){
   });
   // Inventory's Scanner button only for people who can open the Scanner (a PM could open Inventory and hit "no access").
   var sb = document.getElementById('inv-btn-scanner'); if (sb) sb.style.display = _canAccessPage('scanner') ? '' : 'none';
-  if (fam && fam !== id) {   // light the parent's menu item while a tab page is open
-    document.querySelectorAll('.nav-item[data-page="'+fam+'"]').forEach(function(ni){ ni.classList.add('active'); });
+  // Light the parent's menu item while a tab page is open — and Inventory while the Scanner (its button) is open (r656).
+  var litParent = (fam && fam !== id) ? fam : (id === 'scanner' ? 'inventory' : null);
+  if (litParent) {
+    document.querySelectorAll('.nav-item[data-page="'+litParent+'"]').forEach(function(ni){ ni.classList.add('active'); });
   }
   if (!strip) return;
   var members = fam ? _PAGE_FAMILIES[fam].filter(_pageFamilyCanShow) : [];
