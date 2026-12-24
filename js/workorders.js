@@ -4046,8 +4046,8 @@ function woReqByFill(){
 function _woCompletedDate(wo){
   if (!wo) return '';
   var days=[];
-  try { (typeof _woTimeEntries==='function' ? _woTimeEntries(wo.id) : []).forEach(function(e){ if(e && e.date) days.push(String(e.date).slice(0,10)); }); } catch(e){}
-  (DB.woLabor||[]).forEach(function(l){ if(l && l.woId===wo.id && (l.date||l.workDate)) days.push(String(l.date||l.workDate).slice(0,10)); });
+  try { (typeof _woTimeEntries==='function' ? _woTimeEntries(wo.id) : []).forEach(function(e){ if(e && e.date && (parseFloat(e.hours)||0) > 0) days.push(String(e.date).slice(0,10)); }); } catch(e){}   // r650: a 0-hour entry isn't work
+  (DB.woLabor||[]).forEach(function(l){ if(l && l.woId===wo.id && (l.date||l.workDate) && (parseFloat(l.hours)||0) > 0) days.push(String(l.date||l.workDate).slice(0,10)); });
   days=days.filter(function(d){ return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort();
   return days.length ? days[days.length-1] : (wo.dateClosed ? String(wo.dateClosed).slice(0,10) : '');
 }
@@ -4224,7 +4224,7 @@ async function createWOInvoice() {
   goPage('invoices');
   // #9/#7: open the editable invoice so tax + item selection happen before Save & Print.
   if (typeof reprintInvoice === 'function') { try { reprintInvoice(inv.id); } catch(e){} }
-  showToast('Draft invoice '+inv.num+' created — set tax / adjust items, then Save & Print','success',6000);
+  showToast('Draft invoice '+inv.num+' created — check it, then "Save draft" to keep working or "Print & mark sent" when it goes out','success',7000);   // r650: the buttons\' own words
 }
 
 // ---- SETTINGS ----

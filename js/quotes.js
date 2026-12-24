@@ -465,6 +465,7 @@ async function sendInvoiceConfirmed() {
         if (typeof _invMarkWOSent==='function') _invMarkWOSent(inv2, null, 'email');
         if (typeof _pushInvoiceToCloud==='function') { try { _pushInvoiceToCloud(inv2); } catch(_pe){} }
         saveDB();
+        if (typeof _invEditorButtons==='function') _invEditorButtons();   // r650: the open editor stops saying "Save draft"
       }   // r539
       closeEmailInvoiceModal();
       setTimeout(function(){ if(typeof loadEmailEvents==='function') loadEmailEvents(true); }, 4000);
@@ -4655,6 +4656,59 @@ function _invSortVal(inv, f){
     default: return '';
   }
 }
+// r650: ONE "late" rule for an invoice, the same as the overdue alert (fn_inv_overdue_list) and the page totals
+// (invoice_page_totals): not draft / void / paid, more than $0 still owed; "Due on Receipt" → late after the invoice
+// date + Settings "count as late after (days)" (default 30); other terms → after the due date.
+function _invIsoAddDays(iso, n){ var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso||'')); if(!m) return ''; var d=new Date(Date.UTC(+m[1], +m[2]-1, +m[3]+n)); return d.toISOString().slice(0,10); }
+function _invBalance(inv){ var paid=(DB.invoicePayments||[]).filter(function(p){ return p.invoiceId===inv.id; }).reduce(function(s,p){ return s+(parseFloat(p.amount)||0); },0); return (parseFloat(inv.total)||0)-paid; }
+function invIsLate(inv, today, balance){
+  if (!inv) return false;
+  var st = inv.status || 'draft';
+  if (st==='paid' || st==='void' || st==='draft') return false;
+  if (!((parseFloat(inv.total)||0) > 0)) return false;
+  if (balance != null && !(balance > 0.005)) return false;
+  var days = parseInt(((typeof DB!=='undefined' && DB.settings) || {}).invoiceDueOnReceiptDays, 10); if (!(days >= 1)) days = 30;
+  var re = /^\d{4}-\d{2}-\d{2}$/, eff = '';
+  if (/receipt/i.test(inv.terms||'')) { var base = re.test(inv.date||'') ? inv.date : (re.test(inv.due||'') ? inv.due : ''); if (base) eff = _invIsoAddDays(base, days); }
+  else if (re.test(inv.due||'')) eff = inv.due;
+  return !!eff && eff < today;
+}
+// r650: the tiles — the server's numbers for every invoice the person may read; the loaded set until it answers.
+var _invTilesCache = null, _invTilesSeq = 0, _invTilesTimer = null;
+function _invTilesLocal(invs, today){
+  var t = { n:0, out:0, paid:0, over:0 };
+  invs.forEach(function(i){
+    var st = i.status || 'draft'; if (st==='draft' || st==='void') return;
+    var tot = parseFloat(i.total)||0, bal = _invBalance(i);
+    t.n++;
+    if (st==='paid') t.paid += tot; else { t.out += Math.max(bal, 0); t.paid += Math.min(Math.max(tot-bal,0), tot); }
+    if (invIsLate(i, today, bal)) t.over++;
+  });
+  return t;
+}
+function _invTilesShow(t){
+  function setS(id,v){ var el=document.getElementById(id); if(el) el.textContent=v; }
+  setS('invp-total',  (t.n||0).toLocaleString());
+  setS('invp-unpaid', '$'+Math.round(t.out||0).toLocaleString());
+  setS('invp-paid',   '$'+Math.round(t.paid||0).toLocaleString());
+  setS('invp-overdue',(t.over||0).toLocaleString());
+}
+function _invTilesFetch(co, today){
+  if (typeof _sb==='undefined' || !_sb || typeof _currentUser==='undefined' || !_currentUser) return;
+  var seq = ++_invTilesSeq, key = co+'|'+today;
+  clearTimeout(_invTilesTimer);
+  _invTilesTimer = setTimeout(async function(){
+    try {
+      var r = await _sb.rpc('invoice_page_totals', { p_co: co || null, p_today: today });
+      if (seq !== _invTilesSeq || !r || r.error || !r.data || !r.data[0]) return;   // an older answer or no server function → keep the local numbers
+      var x = r.data[0];
+      var t = { n:+x.n||0, out:+x.outstanding||0, paid:+x.paid||0, over:+x.overdue||0 };
+      _invTilesCache = { key:key, t:t };
+      if (document.getElementById('invp-total')) _invTilesShow(t);
+    } catch(e){}
+  }, 400);
+}
+
 function renderInvoicesPage() {
   var search = ((document.getElementById('invp-search')||{}).value||'').toLowerCase();
   var filter = (document.getElementById('invp-filter')||{}).value||'';
@@ -4685,21 +4739,16 @@ function renderInvoicesPage() {
   var _co = _coSel ? _coSel.value : '';
   if (_co) invs = invs.filter(function(i){ return ((i.brand==='DCC') ? 'DCC' : 'TCSS') === _co; });
 
-  // Enrich with overdue status
+  // r650: overdue = the alert's rule (invIsLate): never a draft, void, paid or $0 invoice; "Due on Receipt" gets the grace days
   invs = invs.map(function(inv){
-    var isOverdue = inv.status!=='paid' && inv.due && inv.due < today;
-    return Object.assign({}, inv, {isOverdue: isOverdue});
+    return Object.assign({}, inv, {isOverdue: invIsLate(inv, today, _invBalance(inv))});
   });
 
-  // Summary
-  var unpaid  = invs.filter(function(i){ return i.status!=='paid'; }).reduce(function(s,i){ return s+(i.total||0); },0);
-  var paid    = invs.filter(function(i){ return i.status==='paid'; }).reduce(function(s,i){ return s+(i.total||0); },0);
-  var overdue = invs.filter(function(i){ return i.isOverdue; }).length;
-  function setS(id,v){ var el=document.getElementById(id); if(el) el.textContent=v; }
-  setS('invp-total',  invs.length);
-  setS('invp-unpaid', '$'+Math.round(unpaid).toLocaleString());
-  setS('invp-paid',   '$'+Math.round(paid).toLocaleString());
-  setS('invp-overdue',overdue);
+  // r650: the tiles count EVERY invoice the person may read (server, invoice_page_totals), not only the loaded ones —
+  // prod showed 474 / $1,042,809 with 12,158 invoices in the database. Drafts and voids are left out; Outstanding takes
+  // payments off. Until the server answers (or offline) the same rules run on the loaded set.
+  _invTilesShow((_invTilesCache && _invTilesCache.key===(_co||'')+'|'+today) ? _invTilesCache.t : _invTilesLocal(invs, today));
+  _invTilesFetch(_co||'', today);
 
   // Search + filter
   if (search) invs = invs.filter(function(i){
@@ -4707,7 +4756,8 @@ function renderInvoicesPage() {
            (i.job&&(i.job.customer||'').toLowerCase().includes(search))||
            (i.job&&(i.job.name||'').toLowerCase().includes(search));
   });
-  if (filter==='sent')    invs = invs.filter(function(i){ return i.status!=='paid'; });
+  if (filter==='sent')    invs = invs.filter(function(i){ return i.status!=='paid' && i.status!=='void' && i.status!=='draft'; });   // r650: Unpaid = sent and owing
+  if (filter==='draft')   invs = invs.filter(function(i){ return !i.status || i.status==='draft'; });   // r650
   if (filter==='paid')    invs = invs.filter(function(i){ return i.status==='paid'; });
   if (filter==='overdue') invs = invs.filter(function(i){ return i.isOverdue; });
 
@@ -4744,13 +4794,14 @@ function renderInvoicesPage() {
     var isPaid    = inv.status==='paid';
     var isPartial = inv.status==='partial';
     var isVoid    = inv.status==='void';
-    var isOverdue = inv.isOverdue && !isVoid;
+    var isDraft   = !inv.status || inv.status==='draft';   // r650: a draft hasn't gone out — it reads "Draft", never Unpaid / Overdue
+    var isOverdue = inv.isOverdue && !isVoid && !isDraft;
     var payments  = (DB.invoicePayments||[]).filter(function(p){ return p.invoiceId===inv.id; });
     var totalPaid = payments.reduce(function(s,p){ return s+parseFloat(p.amount||0); }, 0);
     var balance   = (inv.total||0) - totalPaid;
-    var statusBg  = isVoid?'#eceff1':isPaid?'#e8f5e9':isPartial?'#e3f2fd':isOverdue?'#ffebee':'#fff3e0';
-    var statusCol = isVoid?'#78909c':isPaid?'#2e7d32':isPartial?'#1565c0':isOverdue?'#c62828':'#e65100';
-    var statusLbl = isVoid?'⊘ Void':isPaid?'✓ Paid':isPartial?('⬛ Partial ($'+balance.toLocaleString('en-US',{minimumFractionDigits:2})+' due)'):isOverdue?'⚠ Overdue':'Unpaid';
+    var statusBg  = isVoid?'#eceff1':isDraft?'#f1f3f5':isPaid?'#e8f5e9':isPartial?'#e3f2fd':isOverdue?'#ffebee':'#fff3e0';
+    var statusCol = isVoid?'#78909c':isDraft?'#546e7a':isPaid?'#2e7d32':isPartial?'#1565c0':isOverdue?'#c62828':'#e65100';
+    var statusLbl = isVoid?'⊘ Void':isDraft?'✎ Draft':isPaid?'✓ Paid':isPartial?('⬛ Partial ($'+balance.toLocaleString('en-US',{minimumFractionDigits:2})+' due)'):isOverdue?'⚠ Overdue':'Unpaid';
 
     return '<div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr 0.8fr 0.8fr 300px;gap:12px;padding:12px 14px;border-bottom:1px solid #f0f0f0;align-items:center;cursor:pointer" onclick="reprintInvoice(\''+inv.id+'\')">'+
       '<div>'+
@@ -4763,7 +4814,7 @@ function renderInvoicesPage() {
         '<div style="font-size:11px;color:#546e7a">'+escHtml((inv.job&&inv.job.customer)||'')+'</div>'+
       '</div>'+
       '<div style="font-size:12px;color:#546e7a">'+escHtml(inv.date||'')+'</div>'+
-      '<div style="font-size:12px;color:'+(isOverdue?'#c62828':'#546e7a')+'">'+escHtml(inv.due||'—')+'</div>'+
+      '<div style="font-size:12px;color:'+(isOverdue?'#c62828':'#546e7a')+'">'+escHtml(inv.due||'—')+'</div>'+   /* r650: red only when truly late */
       '<div>'+
         '<div style="font-weight:700;font-size:14px;color:#0d1b2a">'+fmt(inv.total||0)+'</div>'+
         '<span style="background:'+statusBg+';color:'+statusCol+';border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700">'+statusLbl+'</span>'+

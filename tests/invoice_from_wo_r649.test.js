@@ -7,9 +7,9 @@ const cut=(s,a,b)=>s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)));
 // helpers run for real
 const helpers = cut(W,'function _woCompletedDate','// r648: the tax rate');
 function ctx(extra){ const c=Object.assign({ DB:{woLabor:[]}, _woTimeEntries:()=>[] }, extra||{}); vm.createContext(c); vm.runInContext(helpers,c); return c; }
-let c=ctx({ _woTimeEntries:()=>[{date:'2026-12-20'},{date:'2026-12-23'},{date:''}], DB:{woLabor:[{woId:'w1',date:'2026-12-21'}]} });
+let c=ctx({ _woTimeEntries:()=>[{date:'2026-12-20',hours:2},{date:'2026-12-23',hours:1},{date:'',hours:1}], DB:{woLabor:[{woId:'w1',date:'2026-12-21',hours:1}]} });
 ok('completed = last labor day (Dawn WO-904511: 12/23)', c._woCompletedDate({id:'w1',dateClosed:'2026-12-24'})==='2026-12-23');
-c=ctx({ DB:{woLabor:[{woId:'w1',date:'2026-12-26'}]}, _woTimeEntries:()=>[{date:'2026-12-23'}] });
+c=ctx({ DB:{woLabor:[{woId:'w1',date:'2026-12-26',hours:3}]}, _woTimeEntries:()=>[{date:'2026-12-23',hours:1}] });
 ok('manual labor counts too', c._woCompletedDate({id:'w1'})==='2026-12-26');
 c=ctx();
 ok('no labor → the WO closed date', c._woCompletedDate({id:'w1',dateClosed:'2026-12-23T10:00:00Z'})==='2026-12-23');
