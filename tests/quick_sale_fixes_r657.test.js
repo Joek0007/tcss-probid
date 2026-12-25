@@ -63,7 +63,7 @@ ok(editable({ type: 'counter' }, true, false) === false, 'DCC not set up → not
 ok(/if \(invCounterBrandEditable\(_invPrior\)\) \{\s*try \{ auditLog\('invoice_company_changed'/.test(q) && /\} else \{ invData\.brand = _invPrior\.brand \|\| _priorBrand; \}/.test(q), 'save checks again on the saved copy, logs a real change, otherwise keeps the old company');
 
 // ---- 5 + 6. contract rows, title bars
-ok(/#rc-line-items > table > tbody > tr\.rc-li-row:nth-child\(even of \.rc-li-row\),\.page table:has/.test(html) && /,#rc-line-items > table > tbody > tr\.rc-li-row\{border-bottom:1px solid #c5cfdb!important\}/.test(html), 'contract line rows are in the central zebra rule (stripe + line)');
+ok(/#rc-line-items > table > tbody > tr\.rc-li-row:nth-child\(even of \.rc-li-row\),(tr\.rc-view-li:nth-child\(even of \.rc-view-li\),)?\.page table:has/.test(html) && /,#rc-line-items > table > tbody > tr\.rc-li-row(,tr\.rc-view-li)?\{border-bottom:1px solid #c5cfdb!important\}/.test(html), 'contract line rows are in the central zebra rule (stripe + line)');   // r658: the VIEW rows (rc-view-li) join the same rule
 ok((html.match(/body\.dark-mode #rc-line-items > table > tbody > tr\.rc-li-row/g) || []).length === 2, 'and in its dark-mode lines');
 ok(/\.modal-overlay \.modal-head,\.modal-overlay \.modal-header,\.modal-overlay \[data-win-head\]\{background:#eef3f9!important/.test(html), 'every window title bar has the light tint (beats the inline #fff ones)');
 ok(/body\.dark-mode \.modal-overlay \.modal-head,body\.dark-mode \.modal-overlay \.modal-header,body\.dark-mode \.modal-overlay \[data-win-head\]\{background:#1c2633!important/.test(html), 'dark-mode title bars have their own tint');

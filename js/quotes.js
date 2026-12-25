@@ -5009,6 +5009,7 @@ function reprintInvoice(invId) {
   refreshInvTotals();
   openModal('modal-invoice');
   _invApplyEditorPerms();   // r418: view-only without "Edit Invoices"
+  if (typeof _invPaintLetterhead==='function') _invPaintLetterhead();   // r658: the page's letterhead follows the brand just set
   // Prev/next arrows — step through invoices by number
   if (typeof showDocNav === 'function') showDocNav('invoice', invId, reprintInvoice, null, 'modal-invoice');
 }
@@ -5368,36 +5369,35 @@ function renderInvItemsEditor() {
   var rows = document.getElementById('inv-items-rows');
   if (!rows) return;
   if (!_invItems.length) {
-    rows.innerHTML = '<div style="padding:16px;text-align:center;color:#90a4ae;font-size:13px">No line items yet — click + Add Line Item</div>';
+    rows.innerHTML = '<div style="padding:14px;text-align:center;color:#8a94a3;font-size:12.5px">No line items yet — click + Add Line Item</div>';
     _invZeroWarnPaint();
     return;
   }
   var _itemRows = _invItems.map(function(li,i) {
     var lineTotal = (parseFloat(li.unitPrice||li.mc||0)) * (parseFloat(li.qty||1));
-    return '<div style="display:grid;grid-template-columns:3fr 1fr 1fr 1fr 70px 36px;gap:4px;padding:8px 12px;border-top:1px solid #f0f4f8;align-items:center">'+
+    return '<div class="inv-li-grid inv-li-row'+(i%2?' inv-li-alt':'')+'">'+   // r658: paper-invoice row (Look B) — same fields and handlers
       // Description with catalog autocomplete
       '<input value="'+escHtml(li.desc||'')+'" list="inv-catalog-dl" '+
         'oninput="updateInvItem('+i+',\'desc\',this.value)" '+
         'onchange="invPickFromCatalog('+i+',this.value)" '+
-        'placeholder="Description or search catalog..." '+
-        'style="border:1px solid #e0e7ef;border-radius:4px;padding:5px 8px;font-size:12px;width:100%">'+
+        'placeholder="Description or search catalog..." aria-label="Description">'+
       // Category
-      '<select onchange="updateInvItem('+i+',\'cat\',this.value)" style="border:1px solid #e0e7ef;border-radius:4px;padding:5px;font-size:11px;width:100%">'+
+      '<select onchange="updateInvItem('+i+',\'cat\',this.value)" aria-label="Category">'+
         (function(){ var _cats=['Labor','Material','Equipment','Expense','Other']; if (li.cat && _cats.indexOf(li.cat)<0) _cats=[li.cat].concat(_cats);   /* r492: an older line's own category shows as it is, not as Labor */
           return _cats.map(function(c){return '<option'+(li.cat===c?' selected':'')+'>'+c+'</option>';}).join(''); })()+
       '</select>'+
       // Qty
       '<input type="number" value="'+(li.qty||1)+'" min="0.01" step="0.01" '+
-        'oninput="updateInvItem('+i+',\'qty\',this.value)" '+
-        'style="border:1px solid #e0e7ef;border-radius:4px;padding:5px 8px;font-size:12px;width:100%;text-align:center">'+
+        'oninput="updateInvItem('+i+',\'qty\',this.value)" aria-label="Qty" '+
+        'style="text-align:right">'+
       // Unit Price
       '<input type="number" class="inv-price-in" data-i="'+i+'" value="'+parseFloat(li.unitPrice||li.mc||0).toFixed(2)+'" min="0" step="0.01" '+
-        'oninput="updateInvItem('+i+',\'unitPrice\',this.value)" '+
-        'style="border:1px solid #e0e7ef;border-radius:4px;padding:5px 8px;font-size:12px;width:100%;text-align:right">'+
+        'oninput="updateInvItem('+i+',\'unitPrice\',this.value)" aria-label="Rate" '+
+        'style="text-align:right">'+
       // Line total (read only)
-      '<div class="inv-line-total" style="text-align:right;font-size:12px;font-weight:700;color:#1565c0;padding-right:4px">'+fmt(lineTotal)+'</div>'+
+      '<div class="inv-line-total">'+fmt(lineTotal)+'</div>'+
       // Remove
-      '<button onclick="removeInvItem('+i+')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:18px;padding:0 4px;line-height:1">×</button>'+
+      '<button type="button" class="inv-li-x" onclick="removeInvItem('+i+')" aria-label="Remove line" title="Remove line">×</button>'+
     '</div>';
   }).join('');
   rows.innerHTML = _invMaterialsControl() + _invPartsMarkupControl() + _itemRows   // r521: materials one line / itemized
@@ -5522,18 +5522,37 @@ function refreshInvTotals() {
   var stEl=document.getElementById('inv-subtotal-display'); if(stEl) stEl.textContent=fmt(subtotal);
   var txRow=document.getElementById('inv-tax-row');        if(txRow) txRow.style.display=taxRate>0?'flex':'none';
   var txEl=document.getElementById('inv-tax-display');     if(txEl)  txEl.textContent=fmt(taxAmt);
-  var pmtRow=document.getElementById('inv-payments-row');  if(pmtRow) pmtRow.style.display=payments>0?'flex':'none';
+  var pmtRow=document.getElementById('inv-payments-row');  if(pmtRow) pmtRow.style.display='none';   // r658: each payment has its own line below (like the printout); the sum row stays for older code
+  var itRow=document.getElementById('inv-invtotal-row');   if(itRow) itRow.style.display=payments>0?'flex':'none';   // r658: "Invoice total" before the payments, as invDocHTML prints it
+  var itEl=document.getElementById('inv-invtotal-display'); if(itEl) itEl.textContent=fmt(_r2(subtotal + taxAmt));
   var pmtEl=document.getElementById('inv-payments-display'); if(pmtEl) pmtEl.textContent='-'+fmt(payments);
   // r657: one line per payment saying how it was paid (date · Cash / Check #…) under Payments Applied
   var pmtList=document.getElementById('inv-payments-list');
   if(pmtList){
     var _pl = invId ? (DB.invoicePayments||[]).filter(function(p){return p.invoiceId===invId;}) : [];
     pmtList.innerHTML = _pl.map(function(p){ var d=(typeof _invDateUS==='function')?_invDateUS(p.paymentDate||''):(p.paymentDate||''); var how=invPayHow(p);
-      return '<div style="display:flex;justify-content:space-between;font-size:12px;color:#2e7d32;padding:2px 0 2px 10px"><span>'+escHtml((d?d.slice(0,5)+' · ':'')+(how||'Payment'))+'</span><span>-'+fmt(parseFloat(p.amount)||0)+'</span></div>'; }).join('');
+      return '<div class="inv-pay-line"><span>'+escHtml(['Payment received'+(d?' '+d.slice(0,5):''), how].filter(Boolean).join(' · '))+'</span><span>−'+fmt(parseFloat(p.amount)||0)+'</span></div>'; }).join('');
     pmtList.style.display = _pl.length ? '' : 'none';
   }
   var totEl=document.getElementById('inv-total-display');  if(totEl)  totEl.textContent=fmt(total);
+  _invPaintLetterhead();   // r658
 }
+
+// r658 (MAP-r658): the editor's page shows the issuing company's own letterhead and remit line — the same _invCoRemit()
+// and _invRemitText() the printed invoice and the PDF use, so switching Issue under (TCSS/DCC) shows the right company.
+function _invPaintLetterhead(){
+  var lh = document.getElementById('inv-letterhead'), rl = document.getElementById('inv-remit-line');
+  if (!lh && !rl) return;
+  try {
+    var cr = _invCoRemit({ brand: (typeof _currentInvBrand==='function' ? _currentInvBrand() : '') });
+    var co = cr.co || {}, e = escHtml;
+    var head = co.logoDataUrl ? '<img src="'+co.logoDataUrl+'" alt="'+e(co.cname||'')+'">' : '<div class="inv-lh-name">'+e(co.cname||'')+'</div>';
+    var contact = [co.logoDataUrl ? e(co.cname||'') : '', e(co.caddr||''), [e(co.cphone||''), e(cr.remitEmail||'')].filter(Boolean).join(' &nbsp;·&nbsp; '), co.clic ? 'License: '+e(co.clic) : ''].filter(Boolean).join('<br>');
+    if (lh) lh.innerHTML = head + '<div>'+contact+'</div>';
+    if (rl) rl.textContent = _invRemitText({ num: ((document.getElementById('inv-num')||{}).value||'').trim() }, co);
+  } catch(err) { if (lh) lh.innerHTML = ''; if (rl) rl.textContent = ''; }
+}
+window._invPaintLetterhead = _invPaintLetterhead;
 
 // ---- OPEN INVOICE MODAL ----
 // r223: fire a customer's module alert (office roles only) — shared by the invoice + PO triggers so they
@@ -5687,6 +5706,7 @@ function openInvoiceModal(job) {
   initInvItemsEditor(items);
   openModal('modal-invoice');
   _invApplyEditorPerms();   // r418: view-only without "Edit Invoices"
+  if (typeof _invPaintLetterhead==='function') _invPaintLetterhead();   // r658: the page's letterhead follows the brand just set
 }
 
 function buildInvoiceData(job) {

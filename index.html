@@ -3087,7 +3087,7 @@ input::placeholder, textarea::placeholder { text-transform: none; }
   </div>
 </div>
 <div class="modal-overlay" id="modal-invoice" style="align-items:flex-start;padding:20px 0;overflow-y:auto">
-  <div class="modal-box" style="max-width:1100px;width:98%;margin:0 auto">
+  <div class="modal-box" style="max-width:920px;width:98%;margin:0 auto">
     <div class="modal-head" style="position:sticky;top:0;z-index:10;background:#fff">
       <div>
         <h3>🧾 Invoice Editor</h3>
@@ -3101,96 +3101,103 @@ input::placeholder, textarea::placeholder { text-transform: none; }
         <button class="close-btn" data-action="closeModal" data-modal="modal-invoice">×</button>
       </div>
     </div>
-    <div class="modal-body" style="padding:20px">
-      <!-- Header fields -->
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px">
-        <div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Invoice #</label><input id="inv-num" placeholder="INV-0001" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></div>
-        <div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Invoice Date</label><input id="inv-date" type="date" onchange="invSyncDue()" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></div>
-        <div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Due Date</label><input id="inv-due" type="date" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></div>
-      </div>
+    <div class="modal-body inv-desk">
+      <!-- r658 (Joe 12/24, MAP-r658): the editor IS the paper invoice (Look B) — a letter page at the printed invoice's own sizes
+           (invDocHTML / .sheet: 816 x 1056, 44/48 margins, 10.5px labels, 12–12.5px values). Layout only: every id and handler is unchanged. -->
       <!-- r214: brand override — shown only when a DCC profile is configured. Pre-set to the inherited brand (quote → WO → TCSS); switch to override -->
-      <div id="inv-brand-row" style="display:none;background:#f3e5f5;border:1px solid #e1bee7;border-radius:8px;padding:8px 12px;margin-bottom:16px">
-        <label style="font-size:11px;font-weight:700;color:#6a1b9a;text-transform:uppercase;letter-spacing:.4px;display:block;margin-bottom:4px">Issue under</label>
-        <select id="inv-brand" onchange="if(typeof onInvBrandChange==='function')onInvBrandChange()" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:14px">
+      <div id="inv-brand-row" class="inv-brand-bar" style="display:none">
+        <label for="inv-brand" class="inv-brand-lbl">Issue under</label>
+        <select id="inv-brand" onchange="if(typeof onInvBrandChange==='function')onInvBrandChange()">
           <option value="TCSS">TCSS (default)</option>
           <option value="DCC">DCC</option>
         </select>
-        <div id="inv-brand-locked" style="display:none;font-size:14px;font-weight:700;color:#6a1b9a;padding:6px 2px">Issued under: TCSS</div>
-        <div id="inv-brand-note" style="font-size:11px;color:#8e24aa;margin-top:4px">This invoice carries the selected company's name, logo and remit-to. Defaults from the quote or work order — change it here to override.</div>
+        <div id="inv-brand-locked" style="display:none;font-size:13px;font-weight:700;color:#6a1b9a">Issued under: TCSS</div>
+        <div id="inv-brand-note" class="inv-brand-note">This invoice carries the selected company's name, logo and remit-to. Defaults from the quote or work order — change it here to override.</div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px">
-        <div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Payment Terms</label>
-          <select id="inv-terms" onchange="invSyncDue()" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px">
-            <option value="Due on Receipt">Due on Receipt</option>
-            <option value="Net 15">Net 15</option>
-            <option value="Net 30">Net 30</option>
-            <option value="Net 45">Net 45</option>
-            <option value="Net 60">Net 60</option>
-            <option value="50% Deposit / 50% on Completion">50% Deposit / 50% on Completion</option>
-            <option value="Progress Billing">Progress Billing</option>
-          </select>
-        </div>
-        <div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">PO Number</label><input id="inv-po" placeholder="Customer PO #" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></div>
-        <div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Tax Rate %</label><input id="inv-tax" type="number" min="0" max="20" step="0.1" value="0" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px" oninput="refreshInvTotals()"></div>
-      </div>
-      <!-- Billing address -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
-        <div>
-          <label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Bill To — Customer Name</label>
-          <input id="inv-bill-name" placeholder="Customer / Company Name" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
-          <div style="position:relative;margin-bottom:4px">
-            <input id="inv-bill-email" type="email" placeholder="&#128196; Invoicing email (auto-filled from customer)" style="width:100%;padding:8px 8px 8px 28px;border:1.5px solid #1565c0;border-radius:6px;font-size:12px;background:#f0f4ff;box-sizing:border-box">
-            <span style="position:absolute;left:8px;top:50%;transform:translateY(-50%);font-size:12px;pointer-events:none">&#128231;</span>
-          </div>
-          <input id="inv-bill-addr" placeholder="Street Address" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
-          <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:4px">
-            <input id="inv-bill-city" placeholder="City" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-            <input id="inv-bill-state" placeholder="State" maxlength="2" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;text-transform:uppercase">
-            <input id="inv-bill-zip" placeholder="Zip" style="padding:7px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+      <div class="inv-paper" data-nofit>
+        <div class="inv-top">
+          <div id="inv-letterhead" class="inv-letterhead"></div>
+          <div class="inv-metawrap">
+            <div class="inv-word">INVOICE</div>
+            <div class="inv-meta">
+              <label for="inv-num">Invoice #</label><div><input id="inv-num" placeholder="INV-0001" style="font-weight:700" oninput="if(typeof _invPaintLetterhead==='function')_invPaintLetterhead()"></div>
+              <label for="inv-date">Date</label><div><input id="inv-date" type="date" onchange="invSyncDue()"></div>
+              <label for="inv-terms">Terms</label><div>
+                <select id="inv-terms" onchange="invSyncDue()">
+                  <option value="Due on Receipt">Due on Receipt</option>
+                  <option value="Net 15">Net 15</option>
+                  <option value="Net 30">Net 30</option>
+                  <option value="Net 45">Net 45</option>
+                  <option value="Net 60">Net 60</option>
+                  <option value="50% Deposit / 50% on Completion">50% Deposit / 50% on Completion</option>
+                  <option value="Progress Billing">Progress Billing</option>
+                </select></div>
+              <label for="inv-due">Due</label><div><input id="inv-due" type="date"></div>
+              <label for="inv-po">Customer PO</label><div><input id="inv-po" placeholder="PO #"></div>
+            </div>
           </div>
         </div>
-        <div>
-          <label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Job / Project Info</label>
-          <input id="inv-job-name" placeholder="Job name / project description" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
-          <input id="inv-job-addr" placeholder="Job site address" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;margin-bottom:4px">
-          <input id="inv-job-num" placeholder="Job # or Quote #" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-          <!-- r649: from the work order — who asked for the work and when it was finished; both print on the invoice -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">
-            <div><label for="inv-req-by" style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Requested by</label><input id="inv-req-by" placeholder="Name" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></div>
-            <div><label for="inv-completed" style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Work completed</label><input id="inv-completed" type="date" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px"></div>
+        <div class="inv-boxes">
+          <div class="inv-box">
+            <div class="inv-box-h">Bill to</div>
+            <div class="inv-box-b">
+              <input id="inv-bill-name" placeholder="Customer / company name" aria-label="Bill to — customer name" style="font-weight:700">
+              <input id="inv-bill-addr" placeholder="Street address" aria-label="Bill to — street address">
+              <div class="inv-csz">
+                <input id="inv-bill-city" placeholder="City" aria-label="City">
+                <input id="inv-bill-state" placeholder="State" maxlength="2" aria-label="State" style="text-transform:uppercase">
+                <input id="inv-bill-zip" placeholder="Zip" aria-label="Zip">
+              </div>
+              <input id="inv-bill-email" type="email" placeholder="Invoicing email (auto-filled from customer)" aria-label="Invoicing email">
+            </div>
+          </div>
+          <div class="inv-box">
+            <div class="inv-box-h">Job site</div>
+            <div class="inv-box-b">
+              <input id="inv-job-name" placeholder="Job name / project description" aria-label="Job name" style="font-weight:700">
+              <input id="inv-job-addr" placeholder="Job site address" aria-label="Job site address">
+              <input id="inv-job-num" placeholder="Job # or quote #" aria-label="Job # or quote #">
+              <!-- r649: from the work order — who asked for the work and when it was finished; both print on the invoice -->
+              <div class="inv-two">
+                <div><label for="inv-req-by" class="inv-mini">Requested by</label><input id="inv-req-by" placeholder="Name"></div>
+                <div><label for="inv-completed" class="inv-mini">Work completed</label><input id="inv-completed" type="date"></div>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-      <!-- Line items editor -->
-      <div style="margin-bottom:16px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <label style="font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase;letter-spacing:.5px">Line Items</label>
-          <span style="display:flex;gap:8px;align-items:center">
-            <button id="inv-copy-quote-btn" class="btn btn-outline btn-sm" style="display:none" onclick="invCopyQuoteLines()" title="Replace these lines with the linked quote's lines">📋 Copy lines from quote</button>   <!-- r411 -->
-            <button class="btn btn-outline btn-sm" onclick="addInvLineItem()">+ Add Line Item</button>
-          </span>
-        </div>
-        <div id="inv-items-editor" style="border:1px solid #e0e7ef;border-radius:8px;overflow:hidden">
-        <!-- Catalog datalist — permanent location so inputs can reference it -->
-        <datalist id="inv-catalog-dl"></datalist>
-        <div style="display:grid;grid-template-columns:3fr 1fr 1fr 1fr 80px 36px;gap:4px;background:#f8f9fa;padding:8px 12px;font-size:10px;font-weight:700;color:#90a4ae;text-transform:uppercase;letter-spacing:.4px">
-            <div>Description</div><div style="text-align:center">Category</div><div style="text-align:center">Qty</div><div style="text-align:right">Unit Price</div><div style="text-align:right">Total</div><div></div>
+        <!-- Line items editor -->
+        <div class="inv-lines">
+          <div id="inv-items-editor" class="inv-items">
+            <!-- Catalog datalist — permanent location so inputs can reference it -->
+            <datalist id="inv-catalog-dl"></datalist>
+            <div class="inv-li-grid inv-li-head"><div>Description</div><div>Category</div><div style="text-align:right">Qty</div><div style="text-align:right">Rate</div><div style="text-align:right">Amount</div><div></div></div>
+            <div id="inv-items-rows"></div>
           </div>
-          <div id="inv-items-rows"></div>
-        </div>
-        <!-- Totals -->
-        <div style="margin-top:12px;display:flex;justify-content:flex-end">
-          <div style="width:280px">
-            <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid #f0f0f0"><span style="color:#546e7a">Subtotal</span><span id="inv-subtotal-display" style="font-weight:600">$0.00</span></div>
-            <div id="inv-tax-row" style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid #f0f0f0;display:none"><span style="color:#546e7a">Tax</span><span id="inv-tax-display" style="font-weight:600">$0.00</span></div>
-            <div id="inv-payments-row" style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid #f0f0f0;display:none"><span style="color:#2e7d32">Payments Applied</span><span id="inv-payments-display" style="font-weight:600;color:#2e7d32">-$0.00</span></div>
-            <div id="inv-payments-list" style="display:none;border-bottom:1px solid #f0f0f0;padding-bottom:4px"></div>
-            <div style="display:flex;justify-content:space-between;padding:10px 0 0;font-size:18px;font-weight:900;color:#1565c0;border-top:2px solid #1565c0;margin-top:4px"><span>Total Due</span><span id="inv-total-display">$0.00</span></div>
+          <div class="inv-lines-actions">
+            <button type="button" class="inv-link" onclick="addInvLineItem()">+ Add Line Item</button>
+            <button type="button" id="inv-copy-quote-btn" class="inv-link" style="display:none" onclick="invCopyQuoteLines()" title="Replace these lines with the linked quote's lines">📋 Copy lines from quote</button>   <!-- r411 -->
           </div>
         </div>
-      </div>
-      <div><label style="font-size:11px;font-weight:700;color:#546e7a;display:block;margin-bottom:3px">Notes / Payment Instructions</label>
-        <textarea id="inv-notes" rows="2" placeholder="e.g. Please make checks payable to TCSS. Thank you for your business!" style="width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:6px;font-size:13px;resize:vertical"></textarea>
+        <div class="inv-bottom">
+          <div class="inv-notes">
+            <label for="inv-notes" class="inv-lbl">Notes / payment instructions</label>
+            <textarea id="inv-notes" rows="3" placeholder="e.g. Please make checks payable to TCSS. Thank you for your business!"></textarea>
+            <div class="inv-taxline"><label for="inv-tax" class="inv-lbl">Tax rate %</label><input id="inv-tax" type="number" min="0" max="20" step="0.1" value="0" oninput="refreshInvTotals()"></div>
+          </div>
+          <!-- Totals -->
+          <div class="inv-totals">
+            <div class="inv-tr"><span>Subtotal</span><span id="inv-subtotal-display">$0.00</span></div>
+            <div id="inv-tax-row" class="inv-tr" style="display:none"><span>Tax</span><span id="inv-tax-display">$0.00</span></div>
+            <div id="inv-invtotal-row" class="inv-tr inv-tr-top" style="display:none"><span>Invoice total</span><span id="inv-invtotal-display">$0.00</span></div>
+            <div id="inv-payments-row" class="inv-tr" style="display:none"><span>Payments applied</span><span id="inv-payments-display">-$0.00</span></div>
+            <div id="inv-payments-list" style="display:none"></div>
+            <div class="inv-balance"><span>Balance due</span><span id="inv-total-display">$0.00</span></div>
+          </div>
+        </div>
+        <div class="inv-foot">
+          <div id="inv-remit-line" class="inv-remit"></div>
+          <div class="inv-thanks">Thank you for your business.</div>
+        </div>
       </div>
       <input type="hidden" id="inv-job-id">
       <input type="hidden" id="inv-existing-id">
@@ -7285,6 +7292,71 @@ input::placeholder, textarea::placeholder { text-transform: none; }
    three title bars that set background:#fff inline. */
 .modal-overlay .modal-head,.modal-overlay .modal-header,.modal-overlay [data-win-head]{background:#eef3f9!important;border-bottom:1px solid #d6e2ef!important}
 body.dark-mode .modal-overlay .modal-head,body.dark-mode .modal-overlay .modal-header,body.dark-mode .modal-overlay [data-win-head]{background:#1c2633!important;border-bottom-color:#2f3d4f!important}
+/* r658 (Joe 12/24, MAP-r658): the invoice editor is the paper invoice (Look B). Sizes copy invDocHTML / its .sheet so what you
+   type looks like what prints: letter page 816 x 1056 (8.5 x 11 in), 44/48 margins, 10.5px caps labels, 12–12.5px values,
+   ink #1b3a63, lines #c9d1dc, soft #f1f4f8. Fields carry a faint tint so you can see where to type. Dark mode keeps the page
+   white, like paper (it beats the dark-mode input rule by its id). */
+#modal-invoice .inv-desk{background:#e4e9f0;padding:16px}
+#modal-invoice .inv-paper{width:816px;max-width:100%;min-height:1056px;box-sizing:border-box;margin:0 auto;background:#fff;color:#1a202c;font-family:Arial,Helvetica,sans-serif;padding:44px 48px;box-shadow:0 1px 4px rgba(0,0,0,.12);display:flex;flex-direction:column}
+#modal-invoice .inv-paper input,#modal-invoice .inv-paper select,#modal-invoice .inv-paper textarea{width:100%;box-sizing:border-box;border:1px solid transparent!important;border-radius:3px;padding:2px 5px;margin:0;font-family:inherit;font-size:12.5px;line-height:18px;height:22px;min-height:0;color:#1a202c!important;background:#f5f8fc!important}
+#modal-invoice .inv-paper textarea{height:auto!important;min-height:56px!important;padding:4px 6px!important;font-size:12px!important;line-height:1.5!important;resize:vertical}   /* !important: a script styles this box inline */
+#modal-invoice .inv-paper select{padding:1px 2px}
+#modal-invoice .inv-paper input:hover,#modal-invoice .inv-paper select:hover,#modal-invoice .inv-paper textarea:hover{border-color:#90a4ae!important}
+#modal-invoice .inv-paper input:focus,#modal-invoice .inv-paper select:focus,#modal-invoice .inv-paper textarea:focus{border-color:#1565c0!important;outline:none;background:#fff!important}
+#modal-invoice .inv-paper input::placeholder,#modal-invoice .inv-paper textarea::placeholder{color:#8a94a3}
+#modal-invoice .inv-lbl,#modal-invoice .inv-box-h{font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#4a5363}
+#modal-invoice .inv-mini{display:block;font-size:10px;font-weight:700;color:#4a5363;margin:2px 0 1px}
+#modal-invoice .inv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
+#modal-invoice .inv-letterhead{min-width:0;font-size:12px;line-height:1.5;color:#4a5363}
+#modal-invoice .inv-letterhead .inv-lh-name{font-size:18px;font-weight:800;color:#1a202c;margin:0 0 6px;line-height:1.2}
+#modal-invoice .inv-letterhead img{display:block;max-height:46px;max-width:230px;width:auto;height:auto;margin:0 0 8px}
+#modal-invoice .inv-metawrap{width:250px;flex:none}
+#modal-invoice .inv-word{font-size:22px;font-weight:800;letter-spacing:3px;text-align:right;color:#1b3a63;margin:0 0 8px}
+#modal-invoice .inv-meta{display:grid;grid-template-columns:86px minmax(0,1fr);border:1px solid #c9d1dc}
+#modal-invoice .inv-meta>label{margin:0;font-weight:400;background:#f1f4f8;color:#4a5363;font-size:12px;padding:4px 6px 4px 9px;border-bottom:1px solid #c9d1dc;white-space:nowrap;display:flex;align-items:center}
+#modal-invoice .inv-meta>div{padding:2px 4px;border-bottom:1px solid #c9d1dc}
+#modal-invoice .inv-meta>label:nth-last-of-type(1),#modal-invoice .inv-meta>div:last-child{border-bottom:0}
+#modal-invoice .inv-meta input,#modal-invoice .inv-meta select{font-size:12px;text-align:right;height:21px;min-height:0}
+#modal-invoice .inv-boxes{display:flex;gap:20px;margin-top:20px}
+#modal-invoice .inv-box{flex:1;min-width:0;border:1px solid #c9d1dc}
+#modal-invoice .inv-box-h{background:#f1f4f8;padding:5px 10px;border-bottom:1px solid #c9d1dc}
+#modal-invoice .inv-box-b{padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+#modal-invoice .inv-csz{display:grid;grid-template-columns:minmax(0,2fr) 52px minmax(0,1fr);gap:4px}
+#modal-invoice .inv-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#modal-invoice .inv-lines{margin-top:20px}
+#modal-invoice .inv-items{border:1px solid #c9d1dc}
+#modal-invoice .inv-li-grid{display:grid;grid-template-columns:minmax(0,1fr) 96px 56px 82px 84px 24px;gap:4px;align-items:center}
+#modal-invoice .inv-li-head{background:#1b3a63;color:#fff;padding:7px 6px 7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}
+#modal-invoice .inv-li-row{padding:4px 6px;border-top:1px solid #e3e7ee;font-size:12.5px}
+#modal-invoice .inv-li-alt{background:#fafbfc}
+#modal-invoice .inv-line-total{text-align:right;font-size:12.5px;padding-right:4px;white-space:nowrap}
+#modal-invoice .inv-li-x{background:none;border:0;color:#c62828;cursor:pointer;font-size:15px;padding:0;line-height:1}
+#modal-invoice .inv-lines-actions{display:flex;gap:14px;align-items:center}
+#modal-invoice .inv-link{border:0;background:none;color:#1565c0;font-size:12px;font-weight:700;padding:5px 0;cursor:pointer}
+#modal-invoice .inv-link:hover{text-decoration:underline}
+#modal-invoice .inv-bottom{display:flex;gap:24px;margin-top:12px;align-items:flex-start}
+#modal-invoice .inv-notes{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+#modal-invoice .inv-taxline{display:flex;align-items:center;gap:6px;margin-top:4px}
+#modal-invoice .inv-taxline input{width:58px;text-align:right}
+#modal-invoice .inv-totals{width:280px;flex:none;border:1px solid #c9d1dc}
+#modal-invoice .inv-tr{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;font-size:12.5px}
+#modal-invoice .inv-tr>span:first-child{color:#4a5363}
+#modal-invoice .inv-tr>span:last-child{white-space:nowrap}
+#modal-invoice .inv-tr-top{border-top:1px solid #e3e7ee}
+#modal-invoice .inv-pay-line{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;font-size:12.5px;color:#2e7d32}
+#modal-invoice .inv-balance{display:flex;justify-content:space-between;align-items:center;background:#1b3a63;color:#fff;padding:8px 10px}
+#modal-invoice .inv-balance>span:first-child{font-size:13px;font-weight:700}
+#modal-invoice .inv-balance>span:last-child{font-size:16px;font-weight:800;white-space:nowrap}
+#modal-invoice .inv-foot{margin-top:auto;padding-top:22px}
+#modal-invoice .inv-remit{padding-top:8px;border-top:1px solid #c9d1dc;font-size:10.5px;line-height:1.4;color:#4a5363}
+#modal-invoice .inv-thanks{margin-top:12px;text-align:center;font-size:11.5px;color:#4a5363}
+#modal-invoice .inv-brand-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:816px;max-width:100%;box-sizing:border-box;margin:0 auto 10px;background:#f3e5f5;border:1px solid #e1bee7;border-radius:6px;padding:6px 10px}
+#modal-invoice .inv-brand-lbl{font-size:11px;font-weight:700;color:#6a1b9a;text-transform:uppercase;letter-spacing:.4px}
+#modal-invoice .inv-brand-bar select{width:auto;padding:4px 6px;border:1px solid #ce93d8;border-radius:4px;font-size:13px;background:#fff}
+#modal-invoice .inv-brand-note{font-size:11px;color:#8e24aa;flex:1;min-width:200px}
+body.dark-mode #modal-invoice .inv-desk{background:#141a22}
+@media (max-width:880px){#modal-invoice .inv-desk{padding:8px}#modal-invoice .inv-paper{min-height:0;padding:20px 16px}}
+@media (max-width:640px){#modal-invoice .inv-top,#modal-invoice .inv-boxes,#modal-invoice .inv-bottom{flex-direction:column;align-items:stretch}#modal-invoice .inv-metawrap,#modal-invoice .inv-totals{width:auto}#modal-invoice .inv-word{text-align:left}#modal-invoice .inv-items{overflow-x:auto}#modal-invoice .inv-li-head,#modal-invoice #inv-items-rows{min-width:560px}}
 .modal-overlay .win-max{position:fixed!important;left:8px!important;top:8px!important;right:8px!important;bottom:8px!important;width:auto!important;max-width:none!important;height:auto!important;max-height:none!important;margin:0!important}
 body.win-dragging, body.win-dragging *{user-select:none!important}
 .win-max-btn{margin-left:auto;margin-right:4px}   /* r591: sits right next to the ✕ even in a two-item title bar */
@@ -7297,15 +7369,15 @@ body.win-dragging, body.win-dragging *{user-select:none!important}
    Rules: a new list page adds its row selector HERE; never style rows one-off (no inline onmouseover backgrounds,
    no whole-row tints that hide the stripe). The hover is !important because ":nth-child(even of .x)" outranks a plain
    ":hover" (r583) and some rows carry their own tint (old quotes, r582). Warning tints still show when not hovered. */
-.page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,.page .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child),#vendor-list-body > .ven-row,#po-list-body > .po-row,.page .contract-row,.page .rc-list-row,#rc-line-items > table > tbody > tr.rc-li-row{border-bottom:1px solid #c5cfdb!important}
-#rc-line-items > table > tbody > tr.rc-li-row:nth-child(even of .rc-li-row),.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),.page .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child),#vendor-list-body > .ven-row:nth-child(even of .ven-row),#po-list-body > .po-row:nth-child(even of .po-row),.page .contract-row:nth-child(even of .contract-row),.page .rc-list-row:nth-child(even of .rc-list-row){background:#f3f6fa}
+.page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,.page .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child),#vendor-list-body > .ven-row,#po-list-body > .po-row,.page .contract-row,.page .rc-list-row,#rc-line-items > table > tbody > tr.rc-li-row,tr.rc-view-li{border-bottom:1px solid #c5cfdb!important}
+#rc-line-items > table > tbody > tr.rc-li-row:nth-child(even of .rc-li-row),tr.rc-view-li:nth-child(even of .rc-view-li),.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),.page .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child),#vendor-list-body > .ven-row:nth-child(even of .ven-row),#po-list-body > .po-row:nth-child(even of .po-row),.page .contract-row:nth-child(even of .contract-row),.page .rc-list-row:nth-child(even of .rc-list-row){background:#f3f6fa}
 .page table:has(> thead) > tbody > tr:hover,#wo-list-body > .wo-list-row:hover,.page .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover,#vendor-list-body > .ven-row:hover,#po-list-body > .po-row:hover,.page .contract-row:hover,.page .rc-list-row:hover{background:#d3e5fd!important;box-shadow:inset 4px 0 0 #1565c0}
 /* a table row draws the bar on its first cell; the old general rule "tr:hover td{background:#fafbfc}" must not paint the cells */
 .page table:has(> thead) > tbody > tr:hover{box-shadow:none}
 .page table:has(> thead) > tbody > tr:hover > td{background:transparent}
 .page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #1565c0}
-body.dark-mode #rc-line-items > table > tbody > tr.rc-li-row,body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode .page .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child),body.dark-mode #vendor-list-body > .ven-row,body.dark-mode #po-list-body > .po-row,body.dark-mode .page .contract-row,body.dark-mode .page .rc-list-row{border-bottom-color:#333!important}
-body.dark-mode #rc-line-items > table > tbody > tr.rc-li-row:nth-child(even of .rc-li-row),body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode .page .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child),body.dark-mode #vendor-list-body > .ven-row:nth-child(even of .ven-row),body.dark-mode #po-list-body > .po-row:nth-child(even of .po-row),body.dark-mode .page .contract-row:nth-child(even of .contract-row),body.dark-mode .page .rc-list-row:nth-child(even of .rc-list-row){background:#232323}
+body.dark-mode #rc-line-items > table > tbody > tr.rc-li-row,body.dark-mode tr.rc-view-li,body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode .page .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child),body.dark-mode #vendor-list-body > .ven-row,body.dark-mode #po-list-body > .po-row,body.dark-mode .page .contract-row,body.dark-mode .page .rc-list-row{border-bottom-color:#333!important}
+body.dark-mode #rc-line-items > table > tbody > tr.rc-li-row:nth-child(even of .rc-li-row),body.dark-mode tr.rc-view-li:nth-child(even of .rc-view-li),body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode .page .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child),body.dark-mode #vendor-list-body > .ven-row:nth-child(even of .ven-row),body.dark-mode #po-list-body > .po-row:nth-child(even of .po-row),body.dark-mode .page .contract-row:nth-child(even of .contract-row),body.dark-mode .page .rc-list-row:nth-child(even of .rc-list-row){background:#232323}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode .page .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover,body.dark-mode #vendor-list-body > .ven-row:hover,body.dark-mode #po-list-body > .po-row:hover,body.dark-mode .page .contract-row:hover,body.dark-mode .page .rc-list-row:hover{background:#2b3a4f!important;box-shadow:inset 4px 0 0 #64b5f6}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover{box-shadow:none}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #64b5f6}
@@ -8489,7 +8561,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r656"></script>
-<script src="js/quotes.js?v=r657"></script>
+<script src="js/quotes.js?v=r658"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r641"></script>
 <script src="js/attention.js?v=r608"></script>
@@ -8531,7 +8603,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
 <script src="js/recyclebin.js?v=r382"></script>
 <script src="js/contracts.js?v=r579"></script>
-  <script src="js/recurring.js?v=r584"></script>
+  <script src="js/recurring.js?v=r658"></script>
   <script src="js/equipment.js?v=r561"></script>
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
@@ -9616,7 +9688,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r657';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r658';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

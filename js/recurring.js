@@ -2364,7 +2364,7 @@ function openRCDetail(id) {
     +'<thead><tr style="background:#f5f7fa"><th style="padding:6px 8px;text-align:left;font-size:10px;color:#90a4ae;text-transform:uppercase">Description</th><th style="padding:6px 8px;text-align:center;font-size:10px;color:#90a4ae">Qty</th><th style="padding:6px 8px;text-align:right;font-size:10px;color:#90a4ae;text-transform:uppercase">Unit</th><th style="padding:6px 8px;text-align:right;font-size:10px;color:#90a4ae;text-transform:uppercase">Total</th></tr></thead>'
     +'<tbody>'
     +(c.lineItems||[]).map(function(i){
-      return '<tr style="border-bottom:1px solid #f0f0f0">'
+      return '<tr class="rc-view-li">'   // r658: striped by the central zebra rule (Joe 12/24 — the contract you click into)
         +'<td style="padding:6px 8px">'+escHtml(i.desc||'')+'</td>'
         +'<td style="padding:6px 8px;text-align:center">'+parseFloat(i.qty||1)+'</td>'
         +'<td style="padding:6px 8px;text-align:right">$'+parseFloat(i.unitPrice||0).toFixed(2)+'</td>'
