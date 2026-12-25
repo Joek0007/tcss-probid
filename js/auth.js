@@ -2615,6 +2615,7 @@ async function _syncAllFromCloudImpl(silent) {
 
     // 14. Invoice Payments
     try {
+      var _pmtFetchStart = Date.now();   // r657: a payment recorded while this download runs is not in its rows — keep it
       var { data: pmtRows, error: pmte } = await _sbSelectAll(function(){ return _sb.from('invoice_payments').select('*').order('created_at', { ascending: false }); });
       if (pmte) { errors.push('invoice_payments: '+pmte.message); }
       else if (pmtRows) {
@@ -2627,7 +2628,12 @@ async function _syncAllFromCloudImpl(silent) {
         // full-replace can't drop it. recordPayment is cloud-first today (so this is a safety net), but it
         // future-proofs any offline capture and keeps payments consistent with the other child tables.
         var _pmtHave = {}; _mappedPmt.forEach(function(p){ if(p&&p.id) _pmtHave[p.id]=1; });
-        _prevPmt.forEach(function(p){ if(p&&p.id&&!_pmtHave[p.id]&&_pmtDel.indexOf(String(p.id))<0&&p._synced!==true) _mappedPmt.push(p); });
+        // r657 (Joe's prod counter sale INV-13030, 12/24): payments are saved cloud-first and marked _synced at once, so the
+        // old "keep only unsynced" rule dropped a payment taken WHILE this download ran (its rows predate it) — the invoice
+        // then showed no payment until the next download. Keep anything not in the rows that is unsynced OR was recorded
+        // after this download started (2 s margin).
+        var _pmtRecent = function(p){ var t = Date.parse(p && p.createdAt || ''); return !isNaN(t) && t >= _pmtFetchStart - 2000; };
+        _prevPmt.forEach(function(p){ if(p&&p.id&&!_pmtHave[p.id]&&_pmtDel.indexOf(String(p.id))<0&&(p._synced!==true||_pmtRecent(p))) _mappedPmt.push(p); });
         DB.invoicePayments = _mappedPmt;
       }
     } catch(e) { errors.push('invoice_payments: '+e.message); }

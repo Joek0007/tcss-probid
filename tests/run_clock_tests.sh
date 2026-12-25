@@ -313,3 +313,4 @@ node tests/quick_sale_r653.test.js || exit 1
 node tests/customer_counts_r654.test.js || exit 1
 node tests/menu_regroup_r655.test.js || exit 1
 node tests/settings_go_buttons_r656.test.js || exit 1
+node tests/quick_sale_fixes_r657.test.js || exit 1

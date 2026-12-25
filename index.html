@@ -3184,6 +3184,7 @@ input::placeholder, textarea::placeholder { text-transform: none; }
             <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid #f0f0f0"><span style="color:#546e7a">Subtotal</span><span id="inv-subtotal-display" style="font-weight:600">$0.00</span></div>
             <div id="inv-tax-row" style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid #f0f0f0;display:none"><span style="color:#546e7a">Tax</span><span id="inv-tax-display" style="font-weight:600">$0.00</span></div>
             <div id="inv-payments-row" style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid #f0f0f0;display:none"><span style="color:#2e7d32">Payments Applied</span><span id="inv-payments-display" style="font-weight:600;color:#2e7d32">-$0.00</span></div>
+            <div id="inv-payments-list" style="display:none;border-bottom:1px solid #f0f0f0;padding-bottom:4px"></div>
             <div style="display:flex;justify-content:space-between;padding:10px 0 0;font-size:18px;font-weight:900;color:#1565c0;border-top:2px solid #1565c0;margin-top:4px"><span>Total Due</span><span id="inv-total-display">$0.00</span></div>
           </div>
         </div>
@@ -7280,6 +7281,10 @@ input::placeholder, textarea::placeholder { text-transform: none; }
 /* r590 (Joe 12/19): windows move by the title bar, fill the screen with ▢ / double-click, and don't close on a backdrop click (js/windows.js) */
 @media (min-width:700px){ .modal-overlay .modal-head, .modal-overlay .modal-header, .modal-overlay [data-win-head]{cursor:move;user-select:none} .modal-overlay .modal-head button, .modal-overlay .modal-header button, .modal-overlay .modal-head input, .modal-overlay .modal-head select, .modal-overlay .modal-head a{cursor:pointer} }
 .modal-overlay.win-moved-ov{background:rgba(0,0,0,.12)!important}
+/* r657 (Joe 12/24): a light tint on every window's title bar — the bar you drag to move it (r590). !important beats the
+   three title bars that set background:#fff inline. */
+.modal-overlay .modal-head,.modal-overlay .modal-header,.modal-overlay [data-win-head]{background:#eef3f9!important;border-bottom:1px solid #d6e2ef!important}
+body.dark-mode .modal-overlay .modal-head,body.dark-mode .modal-overlay .modal-header,body.dark-mode .modal-overlay [data-win-head]{background:#1c2633!important;border-bottom-color:#2f3d4f!important}
 .modal-overlay .win-max{position:fixed!important;left:8px!important;top:8px!important;right:8px!important;bottom:8px!important;width:auto!important;max-width:none!important;height:auto!important;max-height:none!important;margin:0!important}
 body.win-dragging, body.win-dragging *{user-select:none!important}
 .win-max-btn{margin-left:auto;margin-right:4px}   /* r591: sits right next to the ✕ even in a two-item title bar */
@@ -7292,15 +7297,15 @@ body.win-dragging, body.win-dragging *{user-select:none!important}
    Rules: a new list page adds its row selector HERE; never style rows one-off (no inline onmouseover backgrounds,
    no whole-row tints that hide the stripe). The hover is !important because ":nth-child(even of .x)" outranks a plain
    ":hover" (r583) and some rows carry their own tint (old quotes, r582). Warning tints still show when not hovered. */
-.page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,.page .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child),#vendor-list-body > .ven-row,#po-list-body > .po-row,.page .contract-row,.page .rc-list-row{border-bottom:1px solid #c5cfdb!important}
-.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),.page .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child),#vendor-list-body > .ven-row:nth-child(even of .ven-row),#po-list-body > .po-row:nth-child(even of .po-row),.page .contract-row:nth-child(even of .contract-row),.page .rc-list-row:nth-child(even of .rc-list-row){background:#f3f6fa}
+.page table:has(> thead) > tbody > tr > td,#wo-list-body > .wo-list-row,.page .cust-card,#cont-tbl > .cont-card,#invp-list > div:not(:first-child),#vendor-list-body > .ven-row,#po-list-body > .po-row,.page .contract-row,.page .rc-list-row,#rc-line-items > table > tbody > tr.rc-li-row{border-bottom:1px solid #c5cfdb!important}
+#rc-line-items > table > tbody > tr.rc-li-row:nth-child(even of .rc-li-row),.page table:has(> thead) > tbody > tr:nth-child(even),#wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),.page .cust-card:nth-child(even of .cust-card),#cont-tbl > .cont-card:nth-child(even of .cont-card),#invp-list > div:nth-child(odd):not(:first-child),#vendor-list-body > .ven-row:nth-child(even of .ven-row),#po-list-body > .po-row:nth-child(even of .po-row),.page .contract-row:nth-child(even of .contract-row),.page .rc-list-row:nth-child(even of .rc-list-row){background:#f3f6fa}
 .page table:has(> thead) > tbody > tr:hover,#wo-list-body > .wo-list-row:hover,.page .cust-card:hover,#cont-tbl > .cont-card:hover,#invp-list > div:not(:first-child):hover,#vendor-list-body > .ven-row:hover,#po-list-body > .po-row:hover,.page .contract-row:hover,.page .rc-list-row:hover{background:#d3e5fd!important;box-shadow:inset 4px 0 0 #1565c0}
 /* a table row draws the bar on its first cell; the old general rule "tr:hover td{background:#fafbfc}" must not paint the cells */
 .page table:has(> thead) > tbody > tr:hover{box-shadow:none}
 .page table:has(> thead) > tbody > tr:hover > td{background:transparent}
 .page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #1565c0}
-body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode .page .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child),body.dark-mode #vendor-list-body > .ven-row,body.dark-mode #po-list-body > .po-row,body.dark-mode .page .contract-row,body.dark-mode .page .rc-list-row{border-bottom-color:#333!important}
-body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode .page .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child),body.dark-mode #vendor-list-body > .ven-row:nth-child(even of .ven-row),body.dark-mode #po-list-body > .po-row:nth-child(even of .po-row),body.dark-mode .page .contract-row:nth-child(even of .contract-row),body.dark-mode .page .rc-list-row:nth-child(even of .rc-list-row){background:#232323}
+body.dark-mode #rc-line-items > table > tbody > tr.rc-li-row,body.dark-mode .page table:has(> thead) > tbody > tr > td,body.dark-mode #wo-list-body > .wo-list-row,body.dark-mode .page .cust-card,body.dark-mode #cont-tbl > .cont-card,body.dark-mode #invp-list > div:not(:first-child),body.dark-mode #vendor-list-body > .ven-row,body.dark-mode #po-list-body > .po-row,body.dark-mode .page .contract-row,body.dark-mode .page .rc-list-row{border-bottom-color:#333!important}
+body.dark-mode #rc-line-items > table > tbody > tr.rc-li-row:nth-child(even of .rc-li-row),body.dark-mode .page table:has(> thead) > tbody > tr:nth-child(even),body.dark-mode #wo-list-body > .wo-list-row:nth-child(even of .wo-list-row),body.dark-mode .page .cust-card:nth-child(even of .cust-card),body.dark-mode #cont-tbl > .cont-card:nth-child(even of .cont-card),body.dark-mode #invp-list > div:nth-child(odd):not(:first-child),body.dark-mode #vendor-list-body > .ven-row:nth-child(even of .ven-row),body.dark-mode #po-list-body > .po-row:nth-child(even of .po-row),body.dark-mode .page .contract-row:nth-child(even of .contract-row),body.dark-mode .page .rc-list-row:nth-child(even of .rc-list-row){background:#232323}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover,body.dark-mode #wo-list-body > .wo-list-row:hover,body.dark-mode .page .cust-card:hover,body.dark-mode #cont-tbl > .cont-card:hover,body.dark-mode #invp-list > div:not(:first-child):hover,body.dark-mode #vendor-list-body > .ven-row:hover,body.dark-mode #po-list-body > .po-row:hover,body.dark-mode .page .contract-row:hover,body.dark-mode .page .rc-list-row:hover{background:#2b3a4f!important;box-shadow:inset 4px 0 0 #64b5f6}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover{box-shadow:none}
 body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-shadow:inset 4px 0 0 #64b5f6}
@@ -7820,6 +7825,12 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
           <input id="qs-walkin-name" placeholder="Name (optional)" style="display:none;margin-top:4px"></div>
       </div>
       <div id="qs-cust-note" style="font-size:12px;color:#546e7a;margin:-4px 0 10px"></div>
+      <!-- r657: what this sale bills to (from the customer record) and which company issues it -->
+      <div id="qs-billto" style="display:none;font-size:12px;color:#37474f;background:#f5f8fc;border:1px solid #dde6f0;border-radius:8px;padding:8px 10px;margin:0 0 10px"></div>
+      <div id="qs-brand-wrap" style="display:none;margin:0 0 10px;font-size:12px;color:#37474f;align-items:center;gap:8px">
+        <label for="qs-brand" style="margin:0;font-weight:700">Issue under</label>
+        <select id="qs-brand" onchange="qsRefresh()" style="width:auto;min-width:160px;padding:5px 8px"></select>
+      </div>
       <div id="qs-lines"></div>
       <button class="btn btn-outline btn-sm" type="button" onclick="qsAddLine()" style="margin-top:6px">+ Add line</button>
       <!-- r654: the warning's place is always kept (visibility, not display), so nothing below it moves when it appears -->
@@ -8478,7 +8489,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r656"></script>
-<script src="js/quotes.js?v=r654"></script>
+<script src="js/quotes.js?v=r657"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r641"></script>
 <script src="js/attention.js?v=r608"></script>
@@ -8525,7 +8536,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r654"></script>
+  <script src="js/auth.js?v=r657"></script>
   <script src="js/accessreport.js?v=r620"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
@@ -9605,7 +9616,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r656';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r657';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

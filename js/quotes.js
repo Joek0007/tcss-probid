@@ -114,6 +114,27 @@ window._resolvePOBrand=_resolvePOBrand;
 // (r214) Brand of the invoice currently open in the modal. The override picker (#inv-brand) is the
 // source of truth: openInvoiceModal/editInvoice pre-set it to _resolveInvoiceBrand (quote→WO→TCSS),
 // and a permitted user may flip it. When the picker is absent, fall back to the inheritance chain.
+// r657 (Joe 12/24): a counter sale has no work order or quote to decide its company, so a wrong pick can be fixed — only by
+// someone with invoice.edit, only until the invoice has been emailed, and every change goes in the audit log. Invoices
+// from a work order or quote stay locked (r522).
+function invCounterBrandEditable(inv){
+  if (!inv || !(inv.type==='counter' || inv.counterSale)) return false;
+  if (inv.woId || inv.quoteId) return false;
+  if (inv.emailedAt) return false;
+  if (!(DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname)) return false;
+  return (typeof hasPermission !== 'function') || hasPermission('invoice.edit');
+}
+window.invCounterBrandEditable = invCounterBrandEditable;
+function _invCounterBrandOpen(inv){
+  window._invBrandAtOpen = inv ? ((inv.brand==='DCC') ? 'DCC' : 'TCSS') : null;
+  if (!invCounterBrandEditable(inv)) return;
+  var row=document.getElementById('inv-brand-row'), sel=document.getElementById('inv-brand'), locked=document.getElementById('inv-brand-locked'), note=document.getElementById('inv-brand-note');
+  if (row) row.style.display='';
+  if (sel) { sel.value = window._invBrandAtOpen; sel.style.display=''; }
+  if (locked) locked.style.display='none';
+  if (note) { note.textContent='Counter sale: you can change the company until it is emailed. The change is logged.'; note.style.display=''; }
+}
+window._invCounterBrandOpen = _invCounterBrandOpen;
 function _currentInvBrand(){
   function gv(id){ var el=document.getElementById(id); return el?(el.value||'').trim():''; }
   var sel=document.getElementById('inv-brand');
@@ -4938,6 +4959,7 @@ function reprintInvoice(invId) {
   // r214: brand override picker — pre-set to the saved invoice's brand (or quote→WO→TCSS), gated by permission.
   // r522: a saved invoice's company is fixed — read-only label for everyone.
   if(typeof _brandLockFor==='function') _brandLockFor('inv', _resolveInvoiceBrand({ invId:inv.id, quoteId:inv.quoteId, woId:inv.woId }), 'Fixed when this invoice was made.');
+  if(typeof _invCounterBrandOpen==='function') _invCounterBrandOpen(inv);   // r657: a counter sale may change company until emailed
   // r223/r224: fire the customer's Invoice Alert when opening an existing invoice. Resolve the customer by
   // bill name, then FALL BACK to the linked job's customer / customerName — imported invoices often have an
   // empty billName with the customer on inv.job.customer, which a bill-name-only lookup missed (caught live).
@@ -5065,6 +5087,14 @@ async function _invSaveFromEditor(mode) {
       if (_invPrior && _invPrior._synced === true) invData._coExisting = true;
       var _keepCreated = _invPrior && _invPrior.createdAt;
       invData = Object.assign({}, _invPrior, invData);   // r407: keep every field the form doesn't hold
+      // r657: the company changes only on a counter sale that may still change (checked again here, on the saved copy);
+      // anything else keeps the company it was made under. A real change is audited.
+      var _priorBrand = (_invPrior && _invPrior.brand === 'DCC') ? 'DCC' : 'TCSS';
+      if (_invPrior && invData.brand && invData.brand !== _priorBrand) {
+        if (invCounterBrandEditable(_invPrior)) {
+          try { auditLog('invoice_company_changed','invoice',existingId,{ old:_priorBrand, new:invData.brand, note:(_invPrior.num||existingId)+' counter sale: issued under '+_priorBrand+' → '+invData.brand }); } catch(e){}
+        } else { invData.brand = _invPrior.brand || _priorBrand; }
+      }
       if (_keepCreated) invData.createdAt = _keepCreated;
       invData.status = _invStatusAfter(_invPrior && _invPrior.status, mode);   // r407
       invData.id=existingId; DB.invoices[idx]=invData;
@@ -5494,6 +5524,14 @@ function refreshInvTotals() {
   var txEl=document.getElementById('inv-tax-display');     if(txEl)  txEl.textContent=fmt(taxAmt);
   var pmtRow=document.getElementById('inv-payments-row');  if(pmtRow) pmtRow.style.display=payments>0?'flex':'none';
   var pmtEl=document.getElementById('inv-payments-display'); if(pmtEl) pmtEl.textContent='-'+fmt(payments);
+  // r657: one line per payment saying how it was paid (date · Cash / Check #…) under Payments Applied
+  var pmtList=document.getElementById('inv-payments-list');
+  if(pmtList){
+    var _pl = invId ? (DB.invoicePayments||[]).filter(function(p){return p.invoiceId===invId;}) : [];
+    pmtList.innerHTML = _pl.map(function(p){ var d=(typeof _invDateUS==='function')?_invDateUS(p.paymentDate||''):(p.paymentDate||''); var how=invPayHow(p);
+      return '<div style="display:flex;justify-content:space-between;font-size:12px;color:#2e7d32;padding:2px 0 2px 10px"><span>'+escHtml((d?d.slice(0,5)+' · ':'')+(how||'Payment'))+'</span><span>-'+fmt(parseFloat(p.amount)||0)+'</span></div>'; }).join('');
+    pmtList.style.display = _pl.length ? '' : 'none';
+  }
   var totEl=document.getElementById('inv-total-display');  if(totEl)  totEl.textContent=fmt(total);
 }
 
@@ -5710,6 +5748,18 @@ function _invDueDisplay(inv){
   if (!t || /receipt/i.test(t)) return 'Due on receipt';
   return '';   // other terms (e.g. "50% deposit") — the Terms row says it; no due date is invented
 }
+// r657 (Joe 12/24: "it doesn't show on the invoice what the payment was"): how a payment was made, from its method and
+// reference — "Cash", "Check #1234", "Card · ref 88A1". Used by the document (Preview / Print / PDF / email) and the editor.
+function invPayHow(p){
+  if (!p) return '';
+  var m = String(p.paymentMethod || p.method || '').trim().toLowerCase(), ref = String(p.reference || '').trim();
+  var names = { cash:'Cash', check:'Check', cheque:'Check', card:'Card', credit:'Card', 'credit card':'Card', ach:'ACH', wire:'Wire', zelle:'Zelle', other:'Other' };
+  var label = names[m] || (m ? m.charAt(0).toUpperCase() + m.slice(1) : '');
+  if (!ref) return label;
+  if (label === 'Check') return 'Check #' + ref.replace(/^#/, '');
+  return (label ? label + ' · ' : '') + 'ref ' + ref;
+}
+window.invPayHow = invPayHow;
 function invDocHTML(inv, co, opts){
   inv = inv || {}; co = co || {}; opts = opts || {};
   function e(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -5787,7 +5837,7 @@ function invDocHTML(inv, co, opts){
   var tr = function(l, v, top){ var b = 'border:0;' + (top ? 'border-top:1px solid #e3e7ee;' : ''); return '<tr><td style="padding:6px 10px;font-size:12.5px;color:'+MUTED+';'+b+'">'+l+'</td><td style="padding:6px 10px;font-size:12.5px;text-align:right;color:'+TXT+';white-space:nowrap;'+b+'">'+v+'</td></tr>'; };
   var tot = tr('Subtotal', m(subtotal))
     + (taxAmt ? tr('Tax'+(taxRate ? ' ('+(typeof pctTax==='function' ? pctTax(taxRate) : taxRate+'%')+')' : ''), m(taxAmt)) : '')
-    + (pays.length ? tr('Invoice total', m(total), true) + pays.map(function(p){ var d = _invDateUS(p.paymentDate||p.date||''); return tr('Payment received'+(d ? ' '+e(d.slice(0,5)) : ''), m(-(parseFloat(p.amount)||0))); }).join('') : '')
+    + (pays.length ? tr('Invoice total', m(total), true) + pays.map(function(p){ var d = _invDateUS(p.paymentDate||p.date||''); var how = (typeof invPayHow==='function') ? invPayHow(p) : ''; return tr('Payment received'+(d ? ' '+e(d.slice(0,5)) : '')+(how ? ' · '+e(how) : ''), m(-(parseFloat(p.amount)||0))); }).join('') : '')
     + '<tr><td colspan="2" style="padding:0;border:0;background:'+INK+'"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
     + '<td style="padding:8px 10px;border:0;font-size:13px;font-weight:700;color:#ffffff">Balance due</td>'
     + '<td style="padding:8px 10px;border:0;font-size:16px;font-weight:800;text-align:right;color:#ffffff;white-space:nowrap">'+m(balance)+'</td></tr></table></td></tr>';
@@ -10206,6 +10256,16 @@ function _qsToday(){ return (typeof getTodayISO==='function') ? getTodayISO() : 
 function _qsWalkin(){ var el=document.getElementById('qs-walkin'); return !!(el && el.checked); }
 function _qsCust(){ return _qs.custId ? (DB.customers||[]).find(function(c){ return c.id===_qs.custId; }) || null : null; }
 function _qsLineAmt(li){ return (typeof _invLineAmount==='function') ? _invLineAmount(li) : (parseFloat(li.unitPrice||0)||0)*(parseFloat(li.qty||1)||0); }
+// r657: the company a counter sale is issued under. Account customer → the CUSTOMER's company (r522 rule, the same
+// _woCompanyFor a work order uses); walk-in → the pick in the window (defaults to the person's home company).
+function _qsDccOn(){ return !!(DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname); }
+function _qsBrand(){
+  if (!_qsWalkin()) { var c=_qsCust(); if (!c) return null; return (typeof _woCompanyFor==='function' ? _woCompanyFor({ customerId:c.id }) : null) || 'TCSS'; }
+  var sel=document.getElementById('qs-brand');
+  if (_qsDccOn() && sel && (sel.value==='DCC' || sel.value==='TCSS')) return sel.value;
+  return (typeof _defaultBrandForUser==='function' ? _defaultBrandForUser() : null) || 'TCSS';
+}
+function _qsBrandName(b){ return b==='DCC' ? ((DB.settings && DB.settings.dccBrand && DB.settings.dccBrand.cname) || 'DCC') : 'TCSS'; }
 function _qsUsedLines(){ return _qs.lines.filter(function(li){ return String(li.desc||'').trim() || (parseFloat(li.unitPrice)||0) > 0; }); }
 function _qsTotals(){
   var sub = _qsR2(_qsUsedLines().reduce(function(s,li){ return s + _qsLineAmt(li); }, 0));
@@ -10235,6 +10295,8 @@ function qsOpen(){
   var cu=document.getElementById('qs-customer'); if (cu) cu.disabled=false;
   var wn=document.getElementById('qs-walkin-name'); if (wn) wn.style.display='none';
   var m=document.getElementById('qs-pay-method'); if (m) m.value='cash';
+  var bs=document.getElementById('qs-brand');   // r657: walk-in company pick
+  if (bs) { bs.innerHTML = '<option value="TCSS">TCSS</option><option value="DCC">'+escHtml(_qsBrandName('DCC'))+'</option>'; bs.value = (typeof _defaultBrandForUser==='function' && _defaultBrandForUser()==='DCC') ? 'DCC' : 'TCSS'; }
   qsRender();
   openModal('modal-quick-sale');
 }
@@ -10294,6 +10356,22 @@ function qsRefresh(){
   var cn=document.getElementById('qs-cust-note');
   if (cn) cn.textContent = walk ? 'Walk-in: pays the full amount now. Tax at the company rate.' : (c ? ('Account · terms '+(c.defaultTerms||'Net 30')+(c.taxExempt?' · tax exempt':'')) : 'Pick a customer, or tick Walk-in.');
   var bill=document.getElementById('qs-bill-btn'); if (bill) bill.style.display = walk ? 'none' : '';
+  // r657 (Joe 12/24: an address and contact he "never typed" appeared — they were the customer record's own): show what the
+  // sale bills to and which company issues it BEFORE it is made.
+  var bx=document.getElementById('qs-billto');
+  if (bx) {
+    if (!walk && c) {
+      var bt=(typeof _custBillTo==='function') ? _custBillTo(c) : {};
+      var line2=[bt.addr, [bt.city, [bt.state, bt.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+      var ct = c.defaultContactId ? (DB.contacts||[]).find(function(x){ return String(x.id)===String(c.defaultContactId); }) : null;
+      bx.innerHTML = '<b>Bills to:</b> '+escHtml(bt.name||c.name||'')+(line2?' · '+escHtml(line2):' · <i>no address on file</i>')+
+        (ct && ct.name ? ' · contact '+escHtml(ct.name) : '')+(bt.email ? ' · '+escHtml(bt.email) : '')+
+        (_qsDccOn() ? '<br><b>Issued under:</b> '+escHtml(_qsBrandName(_qsBrand()))+' <span style="color:#78909c">— from the customer</span>' : '')+
+        ' &nbsp;<a href="#" onclick="event.preventDefault();if(typeof editCustomer===\'function\')editCustomer(\''+escHtml(String(c.id))+'\')" style="color:#1565c0">Edit customer</a>';
+      bx.style.display='';
+    } else { bx.style.display='none'; bx.innerHTML=''; }
+  }
+  var bw=document.getElementById('qs-brand-wrap'); if (bw) bw.style.display = (walk && _qsDccOn()) ? 'flex' : 'none';
   var amt=document.getElementById('qs-pay-amount');
   if (amt) {
     if (walk) { amt.value = t.total.toFixed(2); amt.readOnly = true; }
@@ -10333,7 +10411,7 @@ async function _qsSaveInvoice(t){
     status:'draft', date:_qsToday(),
     terms: walk ? 'Due on Receipt' : (c.defaultTerms||'Net 30'), due:'',
     customerId: c ? c.id : null,
-    brand: (typeof _defaultBrandForUser==='function') ? _defaultBrandForUser() : null,
+    brand: _qsBrand(),   // r657: customer's company (account) or the pick (walk-in) — was the PERSON's home company
     job:{ name:'Counter sale', customer:name, address:'' },
     billName:(bt.fromBillTo && bt.name) || name, billEmail: c ? (c.invoicingEmail||c.email||'') : '',
     billAddr:bt.addr||'', billCity:bt.city||'', billState:bt.state||'', billZip:bt.zip||'',
