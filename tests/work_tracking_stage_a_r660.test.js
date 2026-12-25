@@ -35,9 +35,10 @@ ok(/await wtLinkWorkOrder\(proj\.work_order_id, proj\.id\)/.test(grab(wt, 'wtCre
 ok(/showToast\('Project not created: '[^;]*12000\)/.test(grab(wt, 'wtCreateProject')), 'a failed create says so and stays on screen');
 {
   let woUpd = null, projUpd = null;
-  const sb = { from: t => ({ update: v => ({ eq: (c, id) => { if (t === 'work_orders') woUpd = { v, id }; else projUpd = { v, id }; return Promise.resolve({ error: null }); } }) }) };
+  // r661: the project update now asks for the changed row back (.select) and checks it via _wtMustChange
+  const sb = { from: t => ({ update: v => ({ eq: (c, id) => { if (t === 'work_orders') woUpd = { v, id }; else projUpd = { v, id }; const r = Promise.resolve({ error: null, data: [{ id }] }); r.select = () => Promise.resolve({ error: null, data: [{ id }] }); return r; } }) }) };
   const DB = { workOrders: [{ id: 'wo-9', wtProjectId: null }] };
-  const fn = new Function('DB', '_sb', 'saveDB', grab(wt, 'wtLinkWorkOrder') + '; return wtLinkWorkOrder;')(DB, sb, () => {});
+  const fn = new Function('DB', '_sb', 'saveDB', grab(wt, '_wtMustChange') + grab(wt, 'wtLinkWorkOrder') + '; return wtLinkWorkOrder;')(DB, sb, () => {});
   fn('wo-9', 'p-1').then(() => {
     ok(DB.workOrders[0].wtProjectId === 'p-1' && woUpd && woUpd.v.wt_project_id === 'p-1' && projUpd && projUpd.v.work_order_id === 'wo-9', 'one link, both ways (work_orders.wt_project_id + wt_projects.work_order_id)');
     rest();

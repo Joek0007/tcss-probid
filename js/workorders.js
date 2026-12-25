@@ -5494,10 +5494,15 @@ async function wtOpenFromWorkOrder() {
   if (!wo) { showToast('Save the work order first','warning'); return; }
 
   // Check if a WT project already exists for this WO/job
+  // r661: the link is wo.wtProjectId ↔ wt_projects.work_order_id (r660). The old job_id/name match
+  // never found r660 projects and offered to make a duplicate.
   var existing = (DB.wtProjects||[]).find(function(p){
-    return p.job_id === wo.id || p.job_id === wo.jobId ||
-           (p.name && wo.description && p.name.toLowerCase() === wo.description.toLowerCase().substring(0,50));
+    return (wo.wtProjectId && p.id === wo.wtProjectId) || p.work_order_id === wo.id;
   });
+  if (!existing && wo.wtProjectId) {
+    // Linked, but this device hasn't got the project (or the server doesn't let this login see it)
+    showToast('This work order is linked to a Work Tracking project you can\'t open from this login.','warning',8000); return;
+  }
 
   if (existing) {
     // Open the existing project in Work Tracking

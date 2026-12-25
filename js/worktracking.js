@@ -1428,6 +1428,17 @@ function wtCoSelectStatus(status, color, bg) {
 // ─── FIELD VIEW ───────────────────────────────────────────────────────────────
 // ─── FIELD VIEW — IMPROVED ────────────────────────────────────────────────────
 
+// r661: structure / team changes follow the permission matrix (wt.create), never a hard-coded role list.
+function wtCanManage() { return typeof hasPermission!=='function' || hasPermission('wt.create'); }
+function _wtDenyManage() { if (wtCanManage()) return false; showToast('You do not have permission to change this project\'s setup or team','error'); return true; }
+// r661: an update/delete the server's rules refuse comes back with NO error and 0 rows. Every
+// Work Tracking change asks for the changed rows back (.select('id')) and stops here if none came back,
+// so a refused change is reported as refused instead of "saved".
+function _wtMustChange(res, what) {
+  if (res && res.error) throw res.error;
+  if (!res || !res.data || !res.data.length) throw new Error('The server did not save '+(what||'this change')+' — your login is not allowed to change it.');
+  return res.data;
+}
 function wtIsFieldTech() {
   // Matches the actual Supabase user_role enum values for field technicians
   var r = _currentUser ? _currentUser.role : '';
@@ -1897,11 +1908,11 @@ async function wtUndoComplete(itemId, phId) {
   var d = wtProjData();
   try {
     if (_sb) {
-      var { error } = await _sb.from('wt_checkoffs')
+      _wtMustChange(await _sb.from('wt_checkoffs')
         .delete()
         .eq('item_id', itemId)
-        .eq('phase', phId);
-      if (error) throw error;
+        .eq('phase', phId)
+        .select('id'), 'the undo');   // r661
     }
     // Remove from local cache
     if (d.checkoffs) {
@@ -2221,14 +2232,14 @@ async function wtSubmitResolve(rwId) {
   if (!note.trim()) { showToast('Resolution note is required', 'warning'); return; }
   if (!_wtResolvePhoto) { showToast('Photo confirmation is required', 'warning'); return; }
   try {
-    var { error } = await _sb.from('wt_reworks').update({
+    var _rwRes = await _sb.from('wt_reworks').update({
       status: 'resolved',
       resolved_by: wtCurrentUserId(), resolved_by_name: wtCurrentUserName(),
       resolved_at: new Date().toISOString(),
       resolution_photo: _wtResolvePhoto, // TODO: upload to storage
       resolution_note: note,
-    }).eq('id', rwId);
-    if (error) throw error;
+    }).eq('id', rwId).select('id');
+    _wtMustChange(_rwRes, 'the rework sign-off');
     var d = WT.data[WT.proj.id];
     if (d) { var rw = d.reworks.find(function(r){ return r.id===rwId; }); if (rw) rw.status='resolved'; }
     document.getElementById('wt-resolve-modal').remove();
@@ -2396,13 +2407,13 @@ async function wtSubmitFlagResolve(flagId) {
   if (!note.trim()) { showToast('Note is required', 'warning'); return; }
   if (!window._rflPhoto) { showToast('Photo is required', 'warning'); return; }
   try {
-    await _sb.from('wt_flags').update({
+    _wtMustChange(await _sb.from('wt_flags').update({
       status: 'resolved',
       resolved_by: wtCurrentUserId(), resolved_by_name: wtCurrentUserName(),
       resolved_at: new Date().toISOString(),
       resolution_photo: window._rflPhoto,
       resolution_note: note,
-    }).eq('id', flagId);
+    }).eq('id', flagId).select('id'), 'the flag resolution');
     var d = WT.data[WT.proj.id];
     if (d) { var fl = d.flags.find(function(f){ return f.id===flagId; }); if (fl) fl.status='resolved'; }
     document.getElementById('wt-resolve-flag-modal').remove();
@@ -3108,12 +3119,14 @@ async function wtAbwCreate() {
 
 
 async function wtAddBuilding() {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   wtOpenAddBuildingWizard();
 }
 
 
 
 async function wtAddFloor(bldgId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var existingFloors = (d.floors||[]).filter(function(f){ return f.building_id===bldgId; });
   var nextNum = existingFloors.length + 1;
@@ -3132,6 +3145,7 @@ async function wtAddFloor(bldgId) {
 }
 
 async function wtAddRoom(floorId, bldgId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var name = (await showPrompt('Add room', 'Room / Unit name (e.g. "Unit 204B", "Laundry Room"):', {}));   // r369: in-app dialog
   if (!name) return;
   var unitType = (await showPrompt('Add room', 'Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', { value: '2BR' }));   // r369: in-app dialog
@@ -3779,7 +3793,9 @@ function wtShowWizard() {
 // customer was never filled in). The pick is kept in _wiz.proj.jobId (the work order's id) and saved as work_order_id.
 function _wtWOLabel(w){
   if (!w) return '';
-  return [w.woNumber||'', w.customerName||'', (w.description||'').slice(0,60)].filter(Boolean).join(' · ');
+  // r661: WO descriptions are rich text — show words, not <p> tags
+  var desc = String(w.description||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+  return [w.woNumber||'', w.customerName||'', desc.slice(0,60)].filter(Boolean).join(' · ');
 }
 function wtWizWOMatches(q){
   q = String(q||'').trim().toLowerCase();
@@ -3959,7 +3975,7 @@ function wtWizStep3() {
     '</div>'+
 
     // Building completion overview
-    wtWizBldgProgress()+
+    '<div id="wiz-bldg-progress">'+wtWizBldgProgress()+'</div>'+   // r661: redrawn on each type tap
 
     '<div style="display:flex;justify-content:space-between;margin-top:12px">'+
       '<button class="btn btn-outline" onclick="_wiz.step=2;wtShowWizard()">← Back</button>'+
@@ -4036,6 +4052,8 @@ function wtWizSetType(ri, typeId) {
       btn.style.color = sel?'#fff':td.color;
     });
   }
+  // r661: the "N/M typed" summary follows each tap (it stayed at 0/4)
+  var _pg = document.getElementById('wiz-bldg-progress'); if (_pg) _pg.innerHTML = wtWizBldgProgress();
   // Auto-save after type assignment
   clearTimeout(wtWizSetType._t);
   wtWizSetType._t = setTimeout(wtWizSaveDraft, 800);
@@ -4685,7 +4703,7 @@ async function wtLinkWorkOrder(woId, projId){
   if (typeof _sb !== 'undefined' && _sb) {
     var r = await _sb.from('work_orders').update({ wt_project_id: projId || null }).eq('id', woId);
     if (r && r.error) throw r.error;
-    if (projId) { var r2 = await _sb.from('wt_projects').update({ work_order_id: woId }).eq('id', projId); if (r2 && r2.error) throw r2.error; }
+    if (projId) { _wtMustChange(await _sb.from('wt_projects').update({ work_order_id: woId }).eq('id', projId).select('id'), 'the project link'); }
   }
   if (typeof saveDB === 'function') saveDB();
 }
@@ -4991,7 +5009,7 @@ function wtRenderAssignmentPanel() {
               '<div style="font-size:11px;color:#90a4ae">'+escHtml(a.role_on_project||'tech')+'</div>'+
             '</div>'+
           '</div>'+
-          (wtIsVerifyRole()
+          (wtCanManage()
             ?'<button onclick="wtRemoveAssignment(\''+a.id+'\')" '+
               'style="padding:4px 8px;font-size:11px;border:1px solid #ffcdd2;border-radius:6px;background:#fff;color:#c62828;cursor:pointer">Remove</button>'
             :'')+
@@ -5002,7 +5020,7 @@ function wtRenderAssignmentPanel() {
   return '<div class="card" style="margin-bottom:16px">'+
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">'+
       '<div style="font-size:14px;font-weight:800;color:#0d1b2a">👥 Assigned Techs</div>'+
-      (wtIsVerifyRole()
+      (wtCanManage()
         ?'<button onclick="wtOpenAssignModal()" class="btn btn-outline btn-sm">+ Assign</button>'
         :'')+
     '</div>'+
@@ -5012,6 +5030,7 @@ function wtRenderAssignmentPanel() {
 
 // ── Assign tech modal ─────────────────────────────────────────────────────────
 function wtOpenAssignModal() {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var assigned = (d.assignments||[]).map(function(a){ return a.assigned_to_name||''; });
   var team = (DB.team||[]).filter(function(m){
@@ -5053,6 +5072,7 @@ function wtOpenAssignModal() {
 }
 
 async function wtSaveAssignments() {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var projId = WT.proj ? WT.proj.id : null;
   if (!projId) return;
@@ -5076,7 +5096,7 @@ async function wtSaveAssignments() {
 
     // Remove unchecked
     for (var ri=0; ri<toRemove.length; ri++) {
-      if (_sb) await _sb.from('wt_assignments').delete().eq('id', toRemove[ri].id);
+      if (_sb) _wtMustChange(await _sb.from('wt_assignments').delete().eq('id', toRemove[ri].id).select('id'), 'the removal of '+(toRemove[ri].assigned_to_name||'a tech'));
     }
 
     // Add new
@@ -5123,11 +5143,11 @@ async function wtSaveAssignments() {
 }
 
 async function wtRemoveAssignment(assignmentId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   if (!(await showConfirm('Remove this tech from the project?', { title:'Remove tech', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
   try {
     if (_sb) {
-      var { error } = await _sb.from('wt_assignments').delete().eq('id', assignmentId);
-      if (error) throw error;
+      _wtMustChange(await _sb.from('wt_assignments').delete().eq('id', assignmentId).select('id'), 'the removal');
     }
     var d = wtProjData();
     if (d.assignments) {
@@ -5205,12 +5225,13 @@ function wtUpdateNotificationBell() {
 
 // ─── EDIT / DELETE LAYER ──────────────────────────────────────────────────────
 async function wtEditProject() {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   if (!WT.proj) return;
   var name = (await showPrompt('Edit project', 'Project name:', { value: WT.proj.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
   var cust = (await showPrompt('Edit project', 'Customer name:', { value: WT.proj.customer_name||'' }));   // r369: in-app dialog
   try {
-    await _sb.from('wt_projects').update({ name:name.trim(), customer_name:cust||null, updated_at:new Date().toISOString() }).eq('id',WT.proj.id);
+    _wtMustChange(await _sb.from('wt_projects').update({ name:name.trim(), customer_name:cust||null, updated_at:new Date().toISOString() }).eq('id',WT.proj.id).select('id'), 'the project');
     WT.proj.name = name.trim(); WT.proj.customer_name = cust||null;
     var idx = (DB.wtProjects||[]).findIndex(function(p){ return p.id===WT.proj.id; });
     if (idx>=0) { DB.wtProjects[idx].name=name.trim(); DB.wtProjects[idx].customer_name=cust||null; saveDB(); }
@@ -5220,13 +5241,14 @@ async function wtEditProject() {
 }
 
 async function wtEditBuilding(bldgId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var b = (d.buildings||[]).find(function(x){ return x.id===bldgId; });
   if (!b) return;
   var name = (await showPrompt('Edit building', 'Building name:', { value: b.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
   try {
-    await _sb.from('wt_buildings').update({ name:name.trim() }).eq('id',bldgId);
+    _wtMustChange(await _sb.from('wt_buildings').update({ name:name.trim() }).eq('id',bldgId).select('id'), 'the building name');
     b.name = name.trim();
     wtRenderBuildingView();
     showToast('Building renamed','success');
@@ -5249,6 +5271,7 @@ async function _wtDelCheckoffsForItems(itemIds) {
 // must NOT remove local state, or the row resurrects on reload. On a blocked/failed
 // delete we reload from the cloud (the source of truth for this module) and warn.
 async function wtDeleteBuilding(bldgId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var b = (d.buildings||[]).find(function(x){ return x.id===bldgId; });
   if (!b) return;
@@ -5276,13 +5299,14 @@ async function wtDeleteBuilding(bldgId) {
 }
 
 async function wtEditFloor(floorId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var f = (d.floors||[]).find(function(x){ return x.id===floorId; });
   if (!f) return;
   var name = (await showPrompt('Edit floor', 'Floor name:', { value: f.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
   try {
-    await _sb.from('wt_floors').update({ name:name.trim() }).eq('id',floorId);
+    _wtMustChange(await _sb.from('wt_floors').update({ name:name.trim() }).eq('id',floorId).select('id'), 'the floor name');
     f.name = name.trim();
     wtRenderBuildingView();
     showToast('Floor renamed','success');
@@ -5290,6 +5314,7 @@ async function wtEditFloor(floorId) {
 }
 
 async function wtDeleteFloor(floorId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var f = (d.floors||[]).find(function(x){ return x.id===floorId; });
   if (!f) return;
@@ -5317,6 +5342,7 @@ async function wtDeleteFloor(floorId) {
 }
 
 async function wtEditRoom(roomId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var r = (d.rooms||[]).find(function(x){ return x.id===roomId; });
   if (!r) return;
@@ -5324,7 +5350,7 @@ async function wtEditRoom(roomId) {
   if (!name || !name.trim()) return;
   var utype = (await showPrompt('Edit room', 'Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', { value: r.unit_type||'' }));   // r369: in-app dialog
   try {
-    await _sb.from('wt_rooms').update({ name:name.trim(), room_number:name.trim(), unit_type:utype||null }).eq('id',roomId);
+    _wtMustChange(await _sb.from('wt_rooms').update({ name:name.trim(), room_number:name.trim(), unit_type:utype||null }).eq('id',roomId).select('id'), 'the room');
     r.name = name.trim(); r.room_number = name.trim(); r.unit_type = utype||null;
     wtRenderFloorView();
     showToast('Room updated','success');
@@ -5332,6 +5358,7 @@ async function wtEditRoom(roomId) {
 }
 
 async function wtDeleteRoom(roomId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var r = (d.rooms||[]).find(function(x){ return x.id===roomId; });
   if (!r || !(await showConfirm('Delete room "'+r.name+'" and all its items?', { title:'Delete room', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
@@ -5353,13 +5380,14 @@ async function wtDeleteRoom(roomId) {
 }
 
 async function wtEditItem(itemId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var item = (d.items||[]).find(function(x){ return x.id===itemId; });
   if (!item) return;
   var name = (await showPrompt('Edit item', 'Item name:', { value: item.name }));   // r369: in-app dialog
   if (!name || !name.trim()) return;
   try {
-    await _sb.from('wt_items').update({ name:name.trim(), updated_at:new Date().toISOString() }).eq('id',itemId);
+    _wtMustChange(await _sb.from('wt_items').update({ name:name.trim(), updated_at:new Date().toISOString() }).eq('id',itemId).select('id'), 'the item');
     item.name = name.trim();
     wtRenderRoomView();
     showToast('Item updated','success');
@@ -5367,6 +5395,7 @@ async function wtEditItem(itemId) {
 }
 
 async function wtDeleteItem(itemId) {
+  if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var item = (d.items||[]).find(function(x){ return x.id===itemId; });
   if (!item || !(await showConfirm('Delete item "'+item.name+'"?', { title:'Delete item', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
@@ -5438,14 +5467,14 @@ function wtRenderDashboard() {
         '</div>'+
           wtRenderAssignmentPanel()+
         '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
-          (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtEditProject()">✏ Edit</button>' : '')+
+          (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtEditProject()">✏ Edit</button>' : '')+
           '<button class="btn btn-outline btn-sm" onclick="wtNav(\'field\')">📱 Field View</button>'+
-          (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'confirm\')">✅ Confirm</button>' : '')+
-          (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'reworks\')">🔄 Reworks</button>' : '')+
+          ((typeof hasPermission!=='function'||hasPermission('wt.confirm')) ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'confirm\')">✅ Confirm</button>' : '')+
+          ((typeof hasPermission!=='function'||hasPermission('wt.rework')||hasPermission('wt.confirm')) ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'reworks\')">🔄 Reworks</button>' : '')+
           '<button class="btn btn-outline btn-sm" onclick="wtNav(\'flags\')">🚩 Flags</button>'+
           (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'reports\')">📈 Reports</button>' : '')+
-          (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenAssignModal()">&#x1F465; Team</button>' : '')+
-          (!wtIsFieldTech() ? '<button class="btn btn-primary btn-sm" onclick="wtAddBuilding()">+ Building</button>' : '')+
+          (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenAssignModal()">&#x1F465; Team</button>' : '')+
+          (wtCanManage() ? '<button class="btn btn-primary btn-sm" onclick="wtAddBuilding()">+ Building</button>' : '')+
         '</div>'+
       '</div>'+
       '<div style="margin-top:16px;display:flex;gap:6px">'+
@@ -5950,10 +5979,9 @@ async function wtApplyRenumber() {
     for (var i=0; i<_wtRn.rooms.length; i++) {
       var r = _wtRn.rooms[i];
       var newName = r.newName.trim() || r.currentName;
-      var { error } = await _sb.from('wt_rooms').update({
+      _wtMustChange(await _sb.from('wt_rooms').update({
         name: newName, room_number: newName, sort_order: i
-      }).eq('id', r.id);
-      if (error) throw error;
+      }).eq('id', r.id).select('id'), 'room '+newName);
       // Update local cache
       var cached = (WT.data[WT.proj.id].rooms||[]).find(function(x){ return x.id===r.id; });
       if (cached) { cached.name=newName; cached.room_number=newName; cached.sort_order=i; }
