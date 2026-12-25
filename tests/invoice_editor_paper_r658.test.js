@@ -36,6 +36,7 @@ ok(/#modal-invoice \.inv-paper\{width:816px;max-width:100%;min-height:1056px;[^}
 ok(/#modal-invoice \.inv-metawrap\{width:250px/.test(html) && /td style="vertical-align:top;width:250px;padding:0;border:0"><div style="font-size:22px/.test(q), 'INVOICE block is 250 wide, as printed');
 ok(/#modal-invoice \.inv-totals\{width:280px/.test(html) && /width:280px;padding:0;border:0"><table/.test(q), 'totals box is 280 wide, as printed');
 ok(/#modal-invoice \.inv-paper input,[^{]*\{[^}]*font-size:12\.5px/.test(html) && /#modal-invoice \.inv-li-head\{[^}]*font-size:10\.5px/.test(html), 'fields 12.5px, header caps 10.5px — the printout\'s sizes');
+ok(/#modal-invoice \.inv-pay-line>span:last-child\{white-space:nowrap\}/.test(html), 'r659: a payment amount never splits across two lines');
 ok(/body\.dark-mode #modal-invoice \.inv-desk/.test(html) && /#modal-invoice \.inv-paper input,[^{]*\{[^}]*background:#f5f8fc!important/.test(html), 'dark mode keeps the page like paper');
 ok(/@media \(max-width:640px\)\{#modal-invoice \.inv-top,#modal-invoice \.inv-boxes,#modal-invoice \.inv-bottom\{flex-direction:column/.test(html), 'phone: blocks stack, line table scrolls');
 
