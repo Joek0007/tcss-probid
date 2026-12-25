@@ -869,11 +869,30 @@ function wtNavBar() {
   '</div>';
 }
 
+// r660: opening the project list asks the server for this person's projects, so a tech assigned a minute ago sees
+// the project now, not after the next full sync. Redraws only when the list changed.
+var _wtRefreshing = false;
+async function wtRefreshProjects(){
+  if (_wtRefreshing || typeof _sb === 'undefined' || !_sb || (typeof navigator!=='undefined' && navigator.onLine===false)) return;
+  _wtRefreshing = true;
+  try {
+    var r = await _sb.from('wt_projects').select('*').in('status',['active','paused']).order('created_at',{ ascending:false });
+    if (r && !r.error && r.data) {
+      var before = (DB.wtProjects||[]).map(function(p){ return p.id+'|'+(p.updated_at||''); }).join(',');
+      DB.wtProjects = r.data;
+      var after = r.data.map(function(p){ return p.id+'|'+(p.updated_at||''); }).join(',');
+      if (before !== after && (WT.view === 'list' || !WT.proj)) wtRenderProjectList();
+    }
+  } catch(e) { console.warn('wtRefreshProjects', e); }
+  finally { _wtRefreshing = false; }
+}
+
 function renderWorkTracking() {
   wtScrollTop();
   wtFlushOfflineQueue();
   if (WT.view === 'list' || !WT.proj) {
     wtRenderProjectList();
+    wtRefreshProjects();
   } else {
     wtRenderCurrentView();
   }
@@ -1922,7 +1941,7 @@ async function wtQuickComplete(itemId, phId) {
   try {
     await wtSaveCheckoff(payload);
     wtRenderFieldItems();
-    showToast('✓ '+escHtml(WT_PHASES.find(function(p){return p.id===phId;})||{short:phId}).short+' marked complete', 'success');
+    showToast('✓ '+(item.name||'Item')+' — '+((WT_PHASES.find(function(p){return p.id===phId;})||{label:phId}).label)+' marked complete', 'success');   // r660: read "undefined marked complete" (misplaced bracket)
   } catch(e) {
     showToast('Error: '+e.message, 'error');
   }
@@ -2091,7 +2110,9 @@ function wtOpenReworkModal(itemId) {
   _wtReworkTarget = itemId || null;
   var d = wtProjData();
   var teamOptions = (DB.team||[]).map(function(m){ return '<option value="'+m.id+'">'+escHtml(m.name)+'</option>'; }).join('');
-  var itemOptions = !itemId ? (d.items||[]).map(function(i){ return '<option value="'+i.id+'">'+escHtml(i.name)+'</option>'; }).join('') : '';
+  // r660: name the room — "Cat6 Outlet — Living Room" alone was the same line in every unit
+  var _rmNo = {}; (d.rooms||[]).forEach(function(r){ _rmNo[r.id] = r.room_number || r.name || ''; });
+  var itemOptions = !itemId ? (d.items||[]).map(function(i){ var rn=_rmNo[i.room_id]; return '<option value="'+i.id+'">'+escHtml((rn?rn+' · ':'')+(i.name||''))+'</option>'; }).join('') : '';
 
   var html = '<div class="modal-overlay open" id="wt-rework-modal" onclick="if(event.target===this)document.getElementById(\'wt-rework-modal\').remove()">'+
     '<div class="modal-box sm">'+
@@ -2141,12 +2162,16 @@ async function wtSaveRework() {
 
   try {
     await wtCreateRework(itemId, null, desc, cat, fault);
-    // Update assignment on rework
-    if (assignId && WT.data[WT.proj.id]) {
+    // r660: severity is always saved (it was saved only when someone was assigned), and the assignee's LOGIN comes from
+    // their name on the server (the list's value is a team id, which is not a login id).
+    if (WT.data[WT.proj.id]) {
       var rw = WT.data[WT.proj.id].reworks[0];
       if (rw) {
-        rw.assigned_to = assignId; rw.assigned_to_name = assignName;
-        await _sb.from('wt_reworks').update({ assigned_to:assignId, assigned_to_name:assignName, severity:sev, category:cat, fault:fault }).eq('id',rw.id);
+        var upd = { severity:sev, category:cat, fault:fault };
+        if (assignId) { upd.assigned_to = null; upd.assigned_to_name = assignName; rw.assigned_to_name = assignName; }
+        var ru = await _sb.from('wt_reworks').update(upd).eq('id',rw.id).select().single();
+        if (ru && ru.error) throw ru.error;
+        if (ru && ru.data) Object.assign(rw, ru.data);
       }
     }
     document.getElementById('wt-rework-modal').remove();
@@ -2282,7 +2307,7 @@ function wtAddFlag(itemId, roomId) {
           '<label style="cursor:pointer;display:inline-block;padding:8px 14px;background:#f5f7fa;border:2px dashed #ccc;border-radius:8px;font-size:13px;color:#546e7a">'+
             '📸 Add Photo <input type="file" accept="image/*" multiple onchange="wtFlagAddPhotos(this)" style="display:none">'+
           '</label></div>'+
-        '<button class="btn btn-primary" style="width:100%" onclick="wtSubmitFlag(\''+itemId+'\',\''+roomId+'\')">Submit Flag</button>'+
+        '<button class="btn btn-primary" style="width:100%" onclick="wtSubmitFlag('+(itemId?'\''+itemId+'\'':'null')+','+(roomId?'\''+roomId+'\'':'null')+')">Submit Flag</button>'+   // r660: an empty item/room is null, not the word 'null'
       '</div>'+
     '</div>'+
   '</div>';
@@ -2309,6 +2334,9 @@ function wtFlagAddPhotos(input) {
 }
 
 async function wtSubmitFlag(itemId, roomId) {
+  // r660: before r660 the button passed the TEXT 'null', which the database refused as an id — no flag could be saved
+  function _id(x){ return (x && x!=='null' && x!=='undefined') ? x : null; }
+  itemId = _id(itemId); roomId = _id(roomId);
   var desc  = (document.getElementById('flag-desc')||{}).value||'';
   var title = (document.getElementById('flag-title')||{}).value||'';
   var bldgId = (document.getElementById('flag-bldg')||{}).value||null;
@@ -3746,17 +3774,51 @@ function wtShowWizard() {
 }
 
 // ─── STEP 1: BASICS ───────────────────────────────────────────────────────────
+// r660 (MAP-r660): the work order is found by TYPING (WO number, customer or description) — the old list held every
+// work order (4,725 on staging) by job name only, and its inline onchange had clashing quotes (it threw, so the
+// customer was never filled in). The pick is kept in _wiz.proj.jobId (the work order's id) and saved as work_order_id.
+function _wtWOLabel(w){
+  if (!w) return '';
+  return [w.woNumber||'', w.customerName||'', (w.description||'').slice(0,60)].filter(Boolean).join(' · ');
+}
+function wtWizWOMatches(q){
+  q = String(q||'').trim().toLowerCase();
+  if (!q) return [];
+  var words = q.split(/\s+/);
+  return (DB.workOrders||[]).filter(function(w){
+    var hay = ((w.woNumber||'')+' '+(w.customerName||'')+' '+(w.description||'')).toLowerCase();
+    return words.every(function(x){ return hay.indexOf(x) >= 0; });
+  }).sort(function(a,b){ return String(b.dateOpened||b.createdAt||'').localeCompare(String(a.dateOpened||a.createdAt||'')); }).slice(0,20);
+}
+function wtWizWOSearch(q){
+  var box = document.getElementById('wiz-wo-results'); if (!box) return;
+  var list = wtWizWOMatches(q);
+  if (!String(q||'').trim()) { box.innerHTML=''; box.style.display='none'; return; }
+  box.style.display='block';
+  box.innerHTML = list.length ? list.map(function(w){
+    return '<div class="wiz-wo-opt" data-wo="'+escHtml(w.id)+'" onclick="wtWizPickWO(this.getAttribute(\'data-wo\'))" style="padding:8px 10px;cursor:pointer;border-bottom:1px solid #eef2f6;font-size:13px">'+escHtml(_wtWOLabel(w))+'</div>';
+  }).join('') : '<div style="padding:8px 10px;font-size:13px;color:#90a4ae">No work order matches</div>';
+}
+function wtWizPickWO(woId){
+  var w = (DB.workOrders||[]).find(function(x){ return x.id===woId; });
+  _wiz.proj.jobId = w ? w.id : '';
+  var inp = document.getElementById('wiz-wo-search'); if (inp) inp.value = w ? _wtWOLabel(w) : '';
+  var box = document.getElementById('wiz-wo-results'); if (box) { box.innerHTML=''; box.style.display='none'; }
+  var clr = document.getElementById('wiz-wo-clear'); if (clr) clr.style.display = w ? '' : 'none';
+  var cust = document.getElementById('wiz-cust');
+  if (w && cust && w.customerName) { cust.value = w.customerName; _wiz.proj.customerName = w.customerName; }
+  var nm = document.getElementById('wiz-name');
+  if (w && nm && !nm.value.trim()) nm.value = w.description || w.woNumber || '';
+}
 function wtWizStep1() {
-  var jobOpts=(typeof _getActiveWOsAsJobs==="function"?_getActiveWOsAsJobs():(DB.jobs||[])).map(function(j){
-    return '<option value="'+j.id+'"'+(j.id===_wiz.proj.jobId?' selected':'')+'>'+
-      escHtml(j.name||'')+(j.customerName?' — '+escHtml(j.customerName):'')+'</option>';
-  }).join('');
+  var curWO = _wiz.proj.jobId ? (DB.workOrders||[]).find(function(x){ return x.id===_wiz.proj.jobId; }) : null;
   return '<h4 style="margin:0 0 20px;font-size:16px;font-weight:800">Project Basics</h4>'+
     '<div style="margin-bottom:14px"><label class="wiz-label">PROJECT NAME *</label>'+
       '<input id="wiz-name" class="form-control" placeholder="e.g. Smith Properties Phase 2" value="'+escHtml(_wiz.proj.name||'')+'"></div>'+
-    '<div style="margin-bottom:14px"><label class="wiz-label">LINK TO WORK ORDER <span style="font-weight:400;text-transform:none">(optional — connects tracking to a work order)</span></label>'+
-      '<select id="wiz-job" class="form-control" onchange="var j=typeof _findJobOrWO==="function"?_findJobOrWO(this.value):(DB.jobs||[]).find(function(x){return x.id===this.value});if(j&&j.customerName)document.getElementById(\'wiz-cust\').value=j.customerName||\'\'">'+
-        '<option value="">— None —</option>'+jobOpts+'</select></div>'+
+    '<div style="margin-bottom:14px;position:relative"><label class="wiz-label" for="wiz-wo-search">LINK TO WORK ORDER <span style="font-weight:400;text-transform:none">(optional — the techs on that work order see this project)</span></label>'+
+      '<div style="display:flex;gap:6px"><input id="wiz-wo-search" class="form-control" autocomplete="off" placeholder="Type a WO number, customer or description" value="'+escHtml(_wtWOLabel(curWO))+'" oninput="_wiz.proj.jobId=\'\';wtWizWOSearch(this.value)">'+
+      '<button type="button" id="wiz-wo-clear" class="btn btn-outline btn-sm" style="'+(curWO?'':'display:none')+'" onclick="wtWizPickWO(\'\')">Clear</button></div>'+
+      '<div id="wiz-wo-results" style="display:none;position:absolute;left:0;right:0;z-index:5;max-height:260px;overflow-y:auto;background:#fff;border:1px solid #c9d1dc;border-radius:6px;box-shadow:0 6px 18px rgba(16,42,80,.12)"></div></div>'+
     '<div style="margin-bottom:20px"><label class="wiz-label">CUSTOMER NAME</label>'+
       '<input id="wiz-cust" class="form-control" placeholder="Customer / Property name" value="'+escHtml(_wiz.proj.customerName||'')+'"></div>'+
     '<div style="margin-bottom:24px"><label class="wiz-label">PROJECT TYPE</label>'+
@@ -3799,8 +3861,8 @@ function wtWizS2Render() {
     return '<div style="display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #e0e0e0;border-radius:10px;margin-bottom:8px;background:#fff">'+
       '<input value="'+escHtml(b.name)+'" oninput="_wiz.buildings['+bi+'].name=this.value" '+
         'placeholder="e.g. North Tower, Clubhouse" '+
-        'style="flex:1;font-size:14px;font-weight:700;border:none;border-bottom:2px solid #1565c0;padding:4px 0;background:transparent;color:#0d1b2a">'+
-      '<select oninput="_wiz.buildings['+bi+'].type=this.value" style="font-size:12px;padding:6px 8px;border:1px solid #e0e0e0;border-radius:6px">'+typeOpts+'</select>'+
+        'aria-label="Building name" style="flex:1 1 220px;min-width:0;font-size:14px;font-weight:700;border:none;border-bottom:2px solid #1565c0;padding:4px 0;background:transparent;color:#0d1b2a">'+
+      '<select aria-label="Building type" oninput="_wiz.buildings['+bi+'].type=this.value" style="flex:none;width:auto;max-width:45%;font-size:12px;padding:6px 8px;border:1px solid #e0e0e0;border-radius:6px">'+typeOpts+'</select>'+   // r660: the global select width:100% squeezed the name box to nothing
       (_wiz.buildings.length>1
         ?'<button onclick="_wiz.buildings.splice('+bi+',1);document.getElementById(\'wiz-s2-list\').innerHTML=wtWizS2Render()" '+
           'style="padding:5px 10px;font-size:12px;border:1px solid #ffcdd2;border-radius:6px;background:#fff;color:#c62828;cursor:pointer">✕</button>'
@@ -4104,11 +4166,8 @@ function wtWizGenRooms2() {
     rooms.push({ id:'r_'+Date.now()+'_'+i, number:rnum, unitType:oldTypes[rnum]||null });
   }
   fl.rooms=rooms;
-  var el=document.getElementById('wiz-roster-wrap');
-  if(el) el.innerHTML=wtWizRosterHtml();
-  var bar=document.getElementById('wiz-gen-bar');
-  if(bar) bar.innerHTML=wtWizGenBarHtml(fl);
   wtWizSaveDraft();
+  wtWizRefreshStep3();   // r660: redraw the whole step — the floor tabs kept saying "Floor 1 (0)" after rooms were generated
 }
 
 function wtWizApplyPrefix() {
@@ -4471,7 +4530,7 @@ async function wtWizNext(fromStep) {
     var name=(document.getElementById('wiz-name')||{}).value||'';
     if(!name.trim()){ showToast('Project name is required','warning'); return; }
     _wiz.proj.name=name.trim();
-    _wiz.proj.jobId=(document.getElementById('wiz-job')||{}).value||'';
+    /* r660: _wiz.proj.jobId is set by wtWizPickWO (typed search), not read from a list */
     _wiz.proj.customerName=(document.getElementById('wiz-cust')||{}).value||'';
   } else if (fromStep===2) {
     if(!_wiz.buildings.length){ showToast('Add at least one building','warning'); return; }
@@ -4508,7 +4567,7 @@ async function wtCreateProject() {
     var tmpls=wtGetTemplates();
     // 1. Create project
     var { data:proj, error:pe } = await _sb.from('wt_projects').insert({
-      name:_wiz.proj.name, job_id:_wiz.proj.jobId||null,
+      name:_wiz.proj.name, work_order_id:_wiz.proj.jobId||null,   // r660: work orders have TEXT ids — job_id (uuid) refused every one
       customer_name:_wiz.proj.customerName||null,
       structure_type:_wiz.proj.structureType,
       systems:_wiz.proj.systems, status:'active',
@@ -4560,6 +4619,7 @@ async function wtCreateProject() {
           (tpl.areas||[]).forEach(function(area){
             (area.items||[]).forEach(function(ai){
               var ci=wtCatalogItem(ai.catalog_id); if(!ci) return;
+              if (!wtItemFitsSystems(ci.item_type, _wiz.proj.systems)) return;   // r660: the Systems step decides what is made
               for(var q=0;q<(ai.qty||1);q++){
                 itemIns.push({
                   room_id:rRec.id, building_id:bRec.id, project_id:proj.id,
@@ -4587,6 +4647,9 @@ async function wtCreateProject() {
     // 3. Save to local DB
     if(!DB.wtProjects) DB.wtProjects=[];
     DB.wtProjects.unshift(proj);
+    // r660: ONE link — the work order points back at its project (work_orders.wt_project_id), so the WO screen's
+    // Phases tab and the techs on that work order find it.
+    if (proj.work_order_id) { try { await wtLinkWorkOrder(proj.work_order_id, proj.id); } catch(_l) { console.warn('wtLinkWorkOrder', _l); } }
     saveDB();
     wtWizClearDraft();
 
@@ -4598,9 +4661,33 @@ async function wtCreateProject() {
 
   } catch(e) {
     console.error('wtCreateProject error:',e);
-    showToast('Error: '+(e.message||String(e)),'error');
+    showToast('Project not created: '+(e.message||String(e)),'error',12000);   // r660: was gone in seconds — the wizard looked stuck
     if(btn){ btn.disabled=false; btn.textContent='🚀 Create Project'; }
   }
+}
+
+// r660: which system a catalog item belongs to (the wizard's Systems step). Nothing picked → every item is kept.
+var WT_ITEM_SYSTEMS = {
+  outlet:['structured_wiring'], tv_drop:['structured_wiring','clubhouse_av'], panel:['structured_wiring'], backbone_cat6:['structured_wiring'],
+  ap:['wireless_ap'], door_controller:['access_control','gate_access'], deadbolt:['deadbolts'], fiber_run:['fiber_interbuilding'],
+  speaker:['clubhouse_av'], control_pad:['clubhouse_av'], camera:['perimeter_cameras']
+};
+function wtItemFitsSystems(itemType, systems){
+  if (!systems || !systems.length) return true;
+  var sys = WT_ITEM_SYSTEMS[itemType];
+  if (!sys) return true;   // an item type with no system (a company's own catalog item) is never dropped
+  return sys.some(function(x){ return systems.indexOf(x) >= 0; });
+}
+// r660: link a work order and a project both ways (work_orders.wt_project_id + wt_projects.work_order_id).
+async function wtLinkWorkOrder(woId, projId){
+  var wo = (DB.workOrders||[]).find(function(w){ return w.id===woId; });
+  if (wo) { wo.wtProjectId = projId || null; }
+  if (typeof _sb !== 'undefined' && _sb) {
+    var r = await _sb.from('work_orders').update({ wt_project_id: projId || null }).eq('id', woId);
+    if (r && r.error) throw r.error;
+    if (projId) { var r2 = await _sb.from('wt_projects').update({ work_order_id: woId }).eq('id', projId); if (r2 && r2.error) throw r2.error; }
+  }
+  if (typeof saveDB === 'function') saveDB();
 }
 
 // Legacy shim
@@ -4873,35 +4960,17 @@ function _wtWOAssignedToMe(woId) {
 }
 
 // ── Check if current user may access a project ───────────────────────────────
+// r660 (MAP-r660): THE SERVER decides (app_wt_can_see: "View All WT Projects", assigned to the project, or on its work
+// order), and the download gives each person exactly those projects. Before r660 the browser decided — by role name
+// and by a work-order link that could never be saved — so the assigned tech saw nothing while the server handed every
+// login everything. A project on this device is a project this person may open.
 function wtIsAssigned(projId) {
-  // Blanket access via toggle — owners, and any role granted "View All WT Projects".
-  if (_currentUser && _currentUser.role === 'owner') return true;
-  if (typeof hasPermission==='function' && hasPermission('wt.viewall')) return true;
-
-  var proj = (DB.wtProjects||[]).find(function(p){ return p.id===projId; });
-  // Access flows from the linked work order: assigned to that WO ⇒ access the project.
-  if (proj && _wtWOAssignedToMe(proj.jobId)) return true;
-
-  // Fallback: directly assigned on the WT project itself.
-  var d = WT.data[projId];
-  if (d && d.assignments && d.assignments.length) {
-    var myName = wtCurrentUserName().toLowerCase();
-    var myId   = wtCurrentUserId();
-    if (d.assignments.some(function(a){
-      return a.assigned_to === myId || (a.assigned_to_name||'').toLowerCase() === myName;
-    })) return true;
-  }
-  return false;
+  return (DB.wtProjects||[]).some(function(p){ return p.id===projId; });
 }
 
-// ── Project list — filter to what this user may access ───────────────────────
+// ── Project list — what the server gave this person ─────────────────────────
 function wtGetVisibleProjects() {
-  var all = DB.wtProjects || [];
-  // Blanket-access roles (owner + wt.viewall holders) see everything.
-  if (_currentUser && _currentUser.role === 'owner') return all;
-  if (typeof hasPermission==='function' && hasPermission('wt.viewall')) return all;
-  // Everyone else: only projects whose linked WO they're on, or they're assigned to.
-  return all.filter(function(p){ return wtIsAssigned(p.id); });
+  return DB.wtProjects || [];
 }
 
 // ── Assignment panel on project dashboard ─────────────────────────────────────
@@ -5012,12 +5081,13 @@ async function wtSaveAssignments() {
 
     // Add new
     var newAssignments = [];
+    var noLogin = [];
     for (var ai=0; ai<toAdd.length; ai++) {
       var techName = toAdd[ai];
       var teamMember = (DB.team||[]).find(function(m){ return m.name===techName; });
       var rec = {
         project_id:       projId,
-        assigned_to:      (teamMember&&teamMember.userId) ? teamMember.userId : wtCurrentUserId(), // fallback to assigner
+        assigned_to:      null,   // r660: the database fills in the tech's login from their name (team ids are not login ids) — never the assigner
         assigned_to_name: techName,
         assigned_by:      wtCurrentUserId(),
         role_on_project:  (teamMember&&teamMember.role)||'tech',
@@ -5027,8 +5097,9 @@ async function wtSaveAssignments() {
         var { data:newRec, error } = await _sb.from('wt_assignments').insert(rec).select().single();
         if (error) throw error;
         newAssignments.push(newRec);
-        // Create notification for the assigned tech
-        await wtNotifyAssignment(newRec, techName);
+        // Create notification for the assigned tech (r660: only when they have a ProBid login — never to the assigner)
+        if (newRec && newRec.assigned_to) await wtNotifyAssignment(newRec, techName);
+        else noLogin.push(techName);
         // Send SMS
         sendAssignmentSMS(techName, WT.proj ? WT.proj.name : 'a project', null);
       }
@@ -5041,7 +5112,8 @@ async function wtSaveAssignments() {
 
     document.getElementById('wt-assign-modal').remove();
     wtRenderDashboard();
-    showToast('👥 Assignments saved — '+checked.length+' tech'+(checked.length>1?'s':'')+' assigned', 'success');
+    showToast('👥 Assignments saved — '+checked.length+' tech'+(checked.length>1?'s':'')+' assigned'+
+      (noLogin.length ? '. No ProBid login, so no alert was sent to: '+noLogin.join(', ') : ''), noLogin.length ? 'warning' : 'success', noLogin.length ? 9000 : 3000);
 
   } catch(e) {
     console.error('wtSaveAssignments:', e);
@@ -5071,7 +5143,7 @@ async function wtRemoveAssignment(assignmentId) {
 
 // ── Notifications ─────────────────────────────────────────────────────────────
 async function wtNotifyAssignment(assignment, techName) {
-  if (!_sb || !WT.proj) return;
+  if (!_sb || !WT.proj || !assignment || !assignment.assigned_to) return;   // r660: no login → no bell (it used to go to the assigner)
   try {
     await _sb.from('wt_notifications').insert({
       user_id:    assignment.assigned_to,

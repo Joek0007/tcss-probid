@@ -2501,6 +2501,14 @@ async function _syncAllFromCloudImpl(silent) {
           DB.team.forEach(function(m){ var h = _myH[String(m.id)]; if (h) { m.hireDate = h.hire; m.showVacation = h.sv; m.showPTO = h.sp; } });
         }
       } catch(e) { errors.push('team names: '+e.message); }
+      // r660 (MAP-r660): a field device gets the Work Tracking projects THE SERVER allows it — the ones the tech is
+      // assigned to or whose work order they are on (app_wt_can_see). Before r660 this download sat in the office-only
+      // block below, so an assigned tech's list was always empty ("No projects assigned to you").
+      try {
+        var _wtF = await _sbSelectAll(function(){ return _sb.from('wt_projects').select('*').in('status',['active','paused']).order('created_at', { ascending: false }); });
+        if (_wtF.error) { errors.push('wt_projects: '+_wtF.error.message); }
+        else if (_wtF.data) { DB.wtProjects = _wtF.data; }
+      } catch(e) { errors.push('wt_projects: '+e.message); }
     }
 
     if (_fullPull) { // r409: everything below stays office-only, as before

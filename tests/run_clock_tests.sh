@@ -315,3 +315,4 @@ node tests/menu_regroup_r655.test.js || exit 1
 node tests/settings_go_buttons_r656.test.js || exit 1
 node tests/quick_sale_fixes_r657.test.js || exit 1
 node tests/invoice_editor_paper_r658.test.js || exit 1
+node tests/work_tracking_stage_a_r660.test.js || exit 1

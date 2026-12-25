@@ -2538,6 +2538,8 @@ function renderWOTrackingTab(woId) {
   var el = document.getElementById('wo-form-wrap');
   var projId = wo.wtProjectId || (el && el.getAttribute('data-wt-project')) || '';
   var proj = projId ? (DB.wtProjects||[]).find(function(p){ return p.id===projId; }) : null;
+  // r660: a project made in Work Tracking for this work order carries work_order_id — the same link, seen from this side
+  if (!proj) proj = (DB.wtProjects||[]).find(function(p){ return p.work_order_id === woId; }) || null;
 
   // No project linked
   if (!proj && _phLocked) {
@@ -2660,19 +2662,30 @@ function woLinkWTProject() {
   if (!sel || !sel.value) { showToast('Select a project first','warning',2000); return; }
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (!wo) return;
-  wo.wtProjectId = sel.value;
+  var projId = sel.value;
+  wo.wtProjectId = projId;
   var el = document.getElementById('wo-form-wrap');
-  if (el) el.setAttribute('data-wt-project', sel.value);
+  if (el) el.setAttribute('data-wt-project', projId);
   saveDB();
+  // r660: the project points back at the work order too (one link, both ways) — the techs on this WO then see it
+  if (typeof wtLinkWorkOrder === 'function') {
+    wtLinkWorkOrder(wo.id, projId).then(function(){ showToast('Work Tracking project linked','success',2000); })
+      .catch(function(e){ showToast('Link not saved: '+(e && e.message || e),'error',8000); });
+  } else { showToast('Work Tracking project linked','success',2000); }
   switchWOTab('tracking');
-  showToast('Work Tracking project linked','success',2000);
 }
 
 function woUnlinkWTProject() {
   if (typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked(_woCurrentId, 'its project link')) return;   // r448
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (!wo) return;
+  var oldProj = wo.wtProjectId;
   wo.wtProjectId = null;
+  // r660: clear both sides of the link
+  if (oldProj && typeof _sb !== 'undefined' && _sb) {
+    _sb.from('wt_projects').update({ work_order_id: null }).eq('id', oldProj).eq('work_order_id', wo.id).then(function(){});
+    _sb.from('work_orders').update({ wt_project_id: null }).eq('id', wo.id).then(function(){});
+  }
   var el = document.getElementById('wo-form-wrap');
   if (el) el.setAttribute('data-wt-project','');
   saveDB();

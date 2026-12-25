@@ -3419,171 +3419,8 @@ input::placeholder, textarea::placeholder { text-transform: none; }
   <button onclick="closeQRScanner()" style="margin-top:20px;background:rgba(255,255,255,.15);color:#fff;border:2px solid rgba(255,255,255,.4);border-radius:12px;padding:12px 28px;font-size:15px;font-weight:700;cursor:pointer">Cancel</button>
 </div>
 
-<!-- WT: NEW PROJECT WIZARD MODAL -->
-<div class="modal-overlay" id="modal-wt-project">
-  <div class="modal-box" style="max-width:600px">
-    <div class="modal-head">
-      <h3>🏗 New Project Setup</h3>
-      <button class="close-btn" data-action="closeModal" data-modal="modal-wt-project">×</button>
-    </div>
-    <div class="modal-body">
-      <!-- Step indicator -->
-      <div style="display:flex;align-items:center;gap:6px;margin-bottom:18px">
-        <div class="wt-step-dot active" id="wtp-dot-1">1</div>
-        <div class="wt-step-line" id="wtp-line-1"></div>
-        <div class="wt-step-dot" id="wtp-dot-2">2</div>
-        <div class="wt-step-line" id="wtp-line-2"></div>
-        <div class="wt-step-dot" id="wtp-dot-3">3</div>
-        <div class="wt-step-line" id="wtp-line-3"></div>
-        <div class="wt-step-dot" id="wtp-dot-4">4</div>
-      </div>
-
-      <!-- Step 1: Basic info -->
-      <div id="wtp-step-1">
-        <div style="font-weight:700;font-size:15px;margin-bottom:12px">Project Information</div>
-        <label>Project Name *</label>
-        <input id="wtp-name" placeholder="e.g. Smithfield Commons Phase 2">
-        <div class="form-row cols2" style="margin-top:10px">
-          <div><label>Customer</label><input id="wtp-customer" list="wtp-cust-list" placeholder="Customer name"><datalist id="wtp-cust-list"></datalist></div>
-          <div><label>Linked Work Order (optional)</label><select id="wtp-job-link"><option value="">— None —</option></select></div>
-        </div>
-        <div class="form-row cols2" style="margin-top:10px">
-          <div><label>Start Date</label><input id="wtp-start" type="date"></div>
-          <div><label>Lead Tech</label><input id="wtp-lead" list="wtp-team-list" placeholder="Lead tech name"><datalist id="wtp-team-list"></datalist></div>
-        </div>
-        <div style="margin-top:10px"><label>Project Address</label><input id="wtp-address" placeholder="Job site address"></div>
-      </div>
-
-      <!-- Step 2: Buildings -->
-      <div id="wtp-step-2" style="display:none">
-        <div style="font-weight:700;font-size:15px;margin-bottom:4px">Buildings & Structures</div>
-        <div style="font-size:12px;color:#546e7a;margin-bottom:12px">Add each building, network closet, or common area on this project.</div>
-        <div id="wtp-building-entries"></div>
-        <button class="btn btn-outline btn-sm" style="width:100%;margin-top:8px;padding:12px" onclick="addWTPBuilding()">+ Add Building / Structure</button>
-      </div>
-
-      <!-- Step 3: Systems -->
-      <div id="wtp-step-3" style="display:none">
-        <div style="font-weight:700;font-size:15px;margin-bottom:4px">Systems on this Project</div>
-        <div style="font-size:12px;color:#546e7a;margin-bottom:12px">Check all systems being installed. Each adds standard work items to the project.</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-          <label class="wt-system-check"><input type="checkbox" id="sys-cat6"> Cat6 Data Outlets</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-coax"> Coax / Cable TV</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-wifi"> Wireless AP Wiring</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-fiber"> Interbuilding Fiber</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-access"> Access Control</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-cameras"> IP Cameras</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-intercoms"> Intercoms</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-audio"> Distributed Audio</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-tv"> TV Installs</label>
-          <label class="wt-system-check"><input type="checkbox" id="sys-deadbolts"> Electronic Deadbolts</label>
-        </div>
-      </div>
-
-      <!-- Step 4: Confirm -->
-      <div id="wtp-step-4" style="display:none">
-        <div style="font-weight:700;font-size:15px;margin-bottom:12px">Confirm Project Setup</div>
-        <div id="wtp-confirm-summary" style="background:#f8f9fa;border-radius:10px;padding:14px;font-size:13px;line-height:1.8"></div>
-        <div style="background:#e3f2fd;border-radius:8px;padding:10px;margin-top:10px;font-size:12px;color:#1565c0">
-          ✓ Project structure will be created. You can add rooms and items after setup.
-        </div>
-      </div>
-    </div>
-    <div class="modal-foot" style="justify-content:space-between">
-      <button class="btn btn-ghost btn-sm" id="wtp-back-btn" onclick="wtpStepBack()" style="display:none">← Back</button>
-      <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-wt-project" id="wtp-cancel-btn">Cancel</button>
-      <button class="btn btn-primary" id="wtp-next-btn" onclick="wtpStepNext()">Next →</button>
-    </div>
-  </div>
-</div>
-
-<!-- WT: ADD BUILDING MODAL -->
-<div class="modal-overlay" id="modal-wt-building">
-  <div class="modal-box">
-    <div class="modal-head">
-      <h3>🏢 Add Building / Structure</h3>
-      <button class="close-btn" data-action="closeModal" data-modal="modal-wt-building">×</button>
-    </div>
-    <div class="modal-body">
-      <label>Building Name *</label>
-      <input id="wtb-name" placeholder="e.g. Building 1, Clubhouse, IDF-A">
-      <div class="form-row cols2" style="margin-top:10px">
-        <div>
-          <label>Type</label>
-          <select id="wtb-type">
-            <option value="residential">Residential Building</option>
-            <option value="clubhouse">Clubhouse</option>
-            <option value="amenity">Amenity / Common Area</option>
-            <option value="idf">IDF / Network Closet</option>
-            <option value="other">Other</option>
-          </select>
-        </div>
-        <div>
-          <label>Number of Floors</label>
-          <input id="wtb-floors" type="number" min="1" max="20" value="3">
-        </div>
-      </div>
-      <div class="form-row cols2" style="margin-top:10px">
-        <div><label>Units per Floor</label><input id="wtb-units" type="number" min="1" max="50" value="8" placeholder="e.g. 8"></div>
-        <div><label>Unit Types (comma-separated)</label><input id="wtb-unit-types" placeholder="e.g. 1BR, 2BR, 3BR"></div>
-      </div>
-      <div style="margin-top:10px">
-        <label>Notes</label>
-        <input id="wtb-notes" placeholder="Any special details about this building">
-      </div>
-      <input type="hidden" id="wtb-project-id">
-      <input type="hidden" id="wtb-id">
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-wt-building">Cancel</button>
-      <button data-save-main class="btn btn-primary" onclick="saveWTBuilding()">Save Building</button>
-    </div>
-  </div>
-</div>
-
-<!-- WT: ADD ROOM / FLOOR MODAL -->
-<div class="modal-overlay" id="modal-wt-room">
-  <div class="modal-box">
-    <div class="modal-head">
-      <h3>🚪 Add Rooms to Floor</h3>
-      <button class="close-btn" data-action="closeModal" data-modal="modal-wt-room">×</button>
-    </div>
-    <div class="modal-body">
-      <div style="font-size:13px;color:#546e7a;margin-bottom:12px" id="wtr-context"></div>
-      <label>Room Numbers / Names *</label>
-      <input id="wtr-rooms" placeholder="e.g. 101,102,103,104 or 101-108">
-      <div style="font-size:11px;color:#90a4ae;margin-top:4px">Comma-separated or range. System will auto-generate items based on project systems.</div>
-      <div class="form-row cols2" style="margin-top:10px">
-        <div><label>Room Type</label>
-          <select id="wtr-type">
-            <option value="unit">Residential Unit</option>
-            <option value="common">Common Area</option>
-            <option value="closet">Network Closet / IDF</option>
-            <option value="office">Office</option>
-            <option value="other">Other</option>
-          </select>
-        </div>
-        <div><label>Unit Layout (optional)</label>
-          <select id="wtr-layout">
-            <option value="">— Select —</option>
-            <option value="studio">Studio</option>
-            <option value="1br">1 Bedroom</option>
-            <option value="2br">2 Bedroom</option>
-            <option value="3br">3 Bedroom</option>
-            <option value="4br">4 Bedroom</option>
-          </select>
-        </div>
-      </div>
-      <input type="hidden" id="wtr-building-id">
-      <input type="hidden" id="wtr-floor">
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-wt-room">Cancel</button>
-      <button class="btn btn-primary" onclick="saveWTRooms()">Add Rooms & Generate Items</button>
-    </div>
-  </div>
-</div>
-
+<!-- r660: the old Phase-1 Work Tracking windows (project / building / room / check-off / rework) were removed here —
+     nothing used them, and their duplicate field ids (rw-desc) made the real Log Rework window read an empty box. -->
 <!-- PROPOSAL SECTION EDITOR MODAL -->
 <div class="modal-overlay" id="modal-section-editor">
   <div class="modal-box">
@@ -3599,75 +3436,6 @@ input::placeholder, textarea::placeholder { text-transform: none; }
     <div class="modal-foot">
       <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-section-editor">Cancel</button>
       <button data-save-main class="btn btn-primary" onclick="saveSectionEditor()">💾 Save &amp; Return to Quote</button>
-    </div>
-  </div>
-</div>
-
-<!-- WT: CHECK-OFF MODAL -->
-<div class="modal-overlay" id="modal-wt-checkoff">
-  <div class="modal-box">
-    <div class="modal-head">
-      <h3 id="wt-checkoff-title">✅ Complete Item</h3>
-      <button class="close-btn" data-action="closeModal" data-modal="modal-wt-checkoff">×</button>
-    </div>
-    <div class="modal-body">
-      <div id="wt-checkoff-body"></div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-wt-checkoff">Cancel</button>
-      <button class="btn btn-success" onclick="submitWTCheckoff()">✓ Mark Complete</button>
-    </div>
-  </div>
-</div>
-
-<!-- WT: REWORK MODAL -->
-<div class="modal-overlay" id="modal-wt-rework">
-  <div class="modal-box">
-    <div class="modal-head">
-      <h3>🔄 Log Rework</h3>
-      <button class="close-btn" data-action="closeModal" data-modal="modal-wt-rework">×</button>
-    </div>
-    <div class="modal-body">
-      <div class="form-row cols2">
-        <div><label>Category</label>
-          <select id="rw-category">
-            <option value="inspection">Inspection Failure</option>
-            <option value="complaint">Customer Complaint</option>
-            <option value="qc">Internal QC</option>
-            <option value="damage">Damage</option>
-            <option value="other">Other</option>
-          </select>
-        </div>
-        <div><label>Severity</label>
-          <select id="rw-severity">
-            <option value="critical">🔴 Critical</option>
-            <option value="standard">🟡 Standard</option>
-            <option value="minor">🟢 Minor</option>
-          </select>
-        </div>
-      </div>
-      <div style="margin-top:10px"><label>Item / Location *</label><input id="rw-location" placeholder="e.g. Building 2 / Floor 3 / Room 304 / LR outlet"></div>
-      <div class="form-row cols2" style="margin-top:10px">
-        <div><label>Original Tech</label><input id="rw-orig-tech" list="rw-team-list" placeholder="Who did the original work"></div>
-        <div><label>Assigned To</label><input id="rw-assign-tech" list="rw-team-list" placeholder="Who does the rework"><datalist id="rw-team-list"></datalist></div>
-      </div>
-      <div style="margin-top:10px"><label>Fault Attribution</label>
-        <div style="display:flex;gap:10px;margin-top:6px">
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;font-size:13px">
-            <input type="radio" name="rw-fault" value="original" id="rw-fault-original" checked> Original Work (counts against tech)
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
-            <input type="radio" name="rw-fault" value="external"> External Cause
-          </label>
-        </div>
-      </div>
-      <div style="margin-top:10px"><label>Description *</label><textarea id="rw-desc" rows="3" style="width:100%;padding:10px;border:1px solid #e0e0e0;border-radius:8px;font-size:13px;box-sizing:border-box" placeholder="What needs to be fixed and why..."></textarea></div>
-      <input type="hidden" id="rw-project-id">
-      <input type="hidden" id="rw-item-id">
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost btn-sm" data-action="closeModal" data-modal="modal-wt-rework">Cancel</button>
-      <button class="btn btn-warning" onclick="saveRework()">Log Rework</button>
     </div>
   </div>
 </div>
@@ -8587,10 +8355,10 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/vehicles.js?v=r561"></script>
 <script src="js/dispatch.js?v=r656"></script>
 <script src="js/permissions.js?v=r620"></script>
-<script src="js/worktracking.js?v=r645"></script>
+<script src="js/worktracking.js?v=r660"></script>
 <script src="js/payroll.js?v=r621"></script>
 <script src="js/calendar.js?v=r653"></script>
-<script src="js/workorders.js?v=r653"></script>
+<script src="js/workorders.js?v=r660"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
 <script src="js/purchaseorders.js?v=r579"></script>
@@ -8609,7 +8377,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r657"></script>
+  <script src="js/auth.js?v=r660"></script>
   <script src="js/accessreport.js?v=r620"></script>
   <script>
     // Register the service worker so the app LOADS with no signal (field techs offline).
@@ -9689,7 +9457,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r659';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r660';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
