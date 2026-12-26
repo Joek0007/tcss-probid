@@ -1436,6 +1436,10 @@ function wtIsFieldTech() {
   return r === 'helper_tech' || r === 'field' || r === 'field_tech';
 }
 
+// r668: the search a tech typed is kept for THAT job only — another job's Field View starts empty
+function _wtFieldSearchFor(proj) {
+  return (proj && WT.fieldSearchProj === proj.id) ? (WT.fieldSearch || '') : '';
+}
 // r668: every element that can scroll the Field View (the window, the app's content pane) — saved and put back
 function _wtFieldScrollSave() {
   var list = [document.scrollingElement || document.documentElement];
@@ -1529,7 +1533,7 @@ function wtRenderFieldView() {
       '<button onclick="wtToggleMyItems()" id="wt-myitems-btn" '+
         'style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid '+(WT.fieldMyItems?'#7b1fa2':'#e0e0e0')+';border-radius:20px;background:'+(WT.fieldMyItems?'#f3e5f5':'#fff')+';color:'+(WT.fieldMyItems?'#7b1fa2':'#546e7a')+';cursor:pointer;white-space:nowrap">'+
         '👤 My Items</button>'+
-      '<input id="wt-field-search" placeholder="🔍 Search..." value="'+escHtml(_wasField ? (WT.fieldSearch||'') : '')+'" oninput="WT.fieldSearch=this.value;wtRenderFieldItems()" '+
+      '<input id="wt-field-search" placeholder="🔍 Search..." value="'+escHtml(_wtFieldSearchFor(WT.proj))+'" oninput="WT.fieldSearch=this.value;WT.fieldSearchProj=(WT.proj&&WT.proj.id)||null;wtRenderFieldItems()" '+
         'style="flex:1;min-width:120px;padding:8px 12px;border:2px solid #e0e0e0;border-radius:20px;font-size:14px">'+
     '</div>'+
 
@@ -1540,7 +1544,6 @@ function wtRenderFieldView() {
     // ── Item list ────────────────────────────────────────────────────
     '<div id="wt-field-items"></div>';
 
-  if (!_wasField) WT.fieldSearch = '';
   wtRenderFieldItems();
   if (_keep) _wtFieldScrollRestore(_keep);
   wtUpdateOnlineBadge();

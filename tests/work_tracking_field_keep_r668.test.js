@@ -7,8 +7,10 @@ function grab(name) { const m = new RegExp('function ' + name + '\\s*\\(').exec(
 console.log('r668 Field View keeps search + scroll');
 const fv = grab('wtRenderFieldView');
 ok(/var _wasField = WT\.view === 'field';/.test(fv) && fv.indexOf('_wasField = WT.view') < fv.indexOf("WT.view = 'field'"), 'knows whether it is redrawing the same screen (checked before the view is set)');
-ok(/value="'\+escHtml\(_wasField \? \(WT\.fieldSearch\|\|''\) : ''\)\+'"/.test(fv) && /oninput="WT\.fieldSearch=this\.value;wtRenderFieldItems\(\)"/.test(fv), 'the search box keeps what was typed (escaped) and remembers each keystroke');
-ok(/if \(!_wasField\) WT\.fieldSearch = '';\n  wtRenderFieldItems\(\);\n  if \(_keep\) _wtFieldScrollRestore\(_keep\);/.test(fv), 'opening Field View fresh starts with an empty search; a redraw puts the scroll back after the list is drawn');
+ok(/value="'\+escHtml\(_wtFieldSearchFor\(WT\.proj\)\)\+'"/.test(fv) && /WT\.fieldSearch=this\.value;WT\.fieldSearchProj=\(WT\.proj&&WT\.proj\.id\)\|\|null;/.test(fv), 'the search box keeps what was typed (escaped), remembered with the job it was typed on');
+ok(/wtRenderFieldItems\(\);\n  if \(_keep\) _wtFieldScrollRestore\(_keep\);/.test(fv), 'a redraw puts the scroll back after the list is drawn');
+{ const vm0 = require('vm'); const c0 = { WT: { fieldSearch: 'Floor 2', fieldSearchProj: 'p1' } }; vm0.createContext(c0); vm0.runInContext(grab('_wtFieldSearchFor'), c0);
+  ok(c0._wtFieldSearchFor({ id:'p1' }) === 'Floor 2' && c0._wtFieldSearchFor({ id:'p2' }) === '' && c0._wtFieldSearchFor(null) === '', 'same job keeps the search; another job starts empty'); }
 // run the scroll helpers on fake elements
 const vm = require('vm');
 const main = { scrollHeight: 2000, clientHeight: 800, scrollTop: 640, parentElement: null };
