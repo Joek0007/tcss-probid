@@ -704,15 +704,19 @@ async function wtLoadProjectData(projId) {
   if (!_sb) return;
   WT.loading = true;
   try {
-    var [bRes, fRes, rRes, iRes, coRes, rwRes, flRes, asRes] = await Promise.all([
+    // r662 (rule 216): the server returns at most 1,000 rows per request — a 96-unit job has ~1,440 items, so the big
+    // tables are read page by page (each ordered by a unique column so pages never skip or repeat a row).
+    var _all = function(build){ return (typeof _sbSelectAll==='function') ? _sbSelectAll(build) : build(); };
+    var [bRes, fRes, rRes, iRes, coRes, rwRes, flRes, asRes, akRes] = await Promise.all([
       _sb.from('wt_buildings').select('*').eq('project_id', projId).order('sort_order'),
-      _sb.from('wt_floors').select('*').eq('project_id', projId).order('sort_order'),
-      _sb.from('wt_rooms').select('*').eq('project_id', projId).order('sort_order'),
-      _sb.from('wt_items').select('*').eq('project_id', projId).order('sort_order'),
-      _sb.from('wt_checkoffs').select('*').eq('project_id', projId),
+      _all(function(){ return _sb.from('wt_floors').select('*').eq('project_id', projId).order('sort_order').order('id'); }),
+      _all(function(){ return _sb.from('wt_rooms').select('*').eq('project_id', projId).order('sort_order').order('id'); }),
+      _all(function(){ return _sb.from('wt_items').select('*').eq('project_id', projId).order('sort_order').order('id'); }),
+      _all(function(){ return _sb.from('wt_checkoffs').select('*').eq('project_id', projId).order('id'); }),
       _sb.from('wt_reworks').select('*').eq('project_id', projId).order('created_at', {ascending:false}),
       _sb.from('wt_flags').select('*').eq('project_id', projId).order('created_at', {ascending:false}),
       _sb.from('wt_assignments').select('*').eq('project_id', projId),
+      _sb.from('wt_acknowledgements').select('*').eq('project_id', projId).order('acked_at', {ascending:false}).limit(1),   // r662
     ]);
     WT.data[projId] = {
       buildings: bRes.data  || [],
@@ -722,7 +726,10 @@ async function wtLoadProjectData(projId) {
       checkoffs: coRes.data || [],
       reworks:   rwRes.data || [],
       flags:     flRes.data || [], assignments: (typeof asRes!=="undefined"?asRes.data:[]) || [],
+      lastAck:   (akRes && !akRes.error && akRes.data && akRes.data[0]) || null,   // r662: the office's last stamp
     };
+    var _ld = [['items',iRes],['check-offs',coRes],['rooms',rRes]].filter(function(x){ return x[1] && x[1].error; });
+    if (_ld.length) showToast('Some project data did not load ('+_ld.map(function(x){ return x[0]; }).join(', ')+') — refresh to try again','error',9000);
   } finally {
     WT.loading = false;
   }
@@ -745,6 +752,7 @@ async function wtSaveCheckoff(co, skipQueue) {
     .upsert(co, { onConflict:'item_id,phase' })
     .select().single();
   if (error) throw error;
+  WT.rollupAt = 0;   // r662: the list/dashboard numbers changed — re-read them next time they show
   // Update local cache
   var d = WT.data[co.project_id];
   if (d) {
@@ -817,9 +825,10 @@ function wtCurrentUserId() {
   return _currentUser ? _currentUser.id : null;
 }
 
+// r662: was a hard-coded role list (back office could confirm in the app after the server stopped allowing it).
+// Confirming follows the permission matrix, the same key the server checks (rule 222).
 function wtIsVerifyRole() {
-  var r = _currentUser ? _currentUser.role : '';
-  return r==='owner'||r==='lead_tech'||r==='manager'||r==='back_office';
+  return typeof hasPermission!=='function' || hasPermission('wt.confirm');
 }
 
 // ─── MAIN PAGE ENTRY ─────────────────────────────────────────────────────────
@@ -1249,7 +1258,7 @@ function openWTCheckoffModal(itemId, phase) {
               '</div>'+
               '<div style="display:flex;gap:8px">'+
                 '<button class="btn btn-primary" style="flex:1;padding:14px;font-size:14px" onclick="wtSubmitCheckoff()">Submit</button>'+
-                (!wtIsFieldTech()&&co&&(co.status==='complete'||co.status==='in_progress')&&canVerify
+                (!wtIsFieldTech()&&co&&(co.status==='complete'||co.status==='in_progress')&&canVerify&&!wtIsMyCheckoff(co)   // r662: never your own
                   ? '<button class="btn btn-success" style="flex:1" onclick="wtConfirmCheckoff(\''+itemId+'\',\''+phase+'\')" >&#x2705; Confirm</button>'
                   : '')+
                 (!wtIsFieldTech()&&co&&co.status!=='rejected'&&co.status!=='confirmed'&&(typeof hasPermission==='function'&&hasPermission('wt.confirm'))
@@ -1347,28 +1356,7 @@ async function wtSubmitCheckoff() {
   }
 }
 
-async function wtConfirmCheckoff(itemId, phase) {
-  if (typeof hasPermission==='function' && !hasPermission('wt.confirm')) { showToast('You do not have permission to confirm check-offs','error'); return; }
-  var co = wtGetCheckoff(itemId, phase);
-  if (!co || !co.id) return;
-  try {
-    var payload = {
-      item_id: itemId, phase: phase,
-      project_id: WT.proj.id,
-      status: 'confirmed',
-      confirmed_by: wtCurrentUserId(),
-      confirmed_by_name: wtCurrentUserName(),
-      confirmed_at: new Date().toISOString(),
-    };
-    Object.assign(co, payload);
-    await wtSaveCheckoff(Object.assign({}, co, payload));
-    closeWTCheckoffModal();
-    wtRenderCurrentView();
-    showToast('✅ Check-off confirmed and locked', 'success');
-  } catch(e) {
-    showToast('Error: '+e.message, 'error');
-  }
-}
+/* r662: wtConfirmCheckoff lives with the confirm screen below (one copy — this older one changed the screen before the server answered) */
 
 async function wtUnlockCheckoff(itemId, phase) {
   if (typeof hasPermission==='function' && !hasPermission('wt.reopen')) { showToast('You do not have permission to reopen confirmed check-offs','error'); return; }
@@ -1961,76 +1949,154 @@ async function wtQuickComplete(itemId, phId) {
 
 
 // ─── CONFIRM VIEW ─────────────────────────────────────────────────────────────
+// r662 (MAP-r662, Joe 12/24 #2): the LEAD confirms what OTHERS checked off — never their own (the server refuses it,
+// trg_wt_checkoff_confirm) — and the OFFICE acknowledges what was confirmed since its last look (wt_acknowledgements).
+function wtIsMyCheckoff(co) {
+  var me = wtCurrentUserId();
+  return !!(me && co && Array.isArray(co.checked_by) && co.checked_by.some(function(t){ return t && t.user_id === me; }));
+}
+function _wtPlaceLabel(d, item) {
+  var room = item ? (d.rooms||[]).find(function(r){ return r.id===item.room_id; }) : null;
+  var bldg = item ? (d.buildings||[]).find(function(b){ return b.id===item.building_id; }) : null;
+  var fl = room ? (d.floors||[]).find(function(f){ return f.id===room.floor_id; }) : null;
+  return { bldg:bldg, floor:fl, room:room, group:[bldg&&bldg.name, fl&&fl.name].filter(Boolean).join(' · ') };
+}
+function wtConfirmedSinceAck(d) {
+  var since = d.lastAck ? (d.lastAck.through_at || d.lastAck.acked_at) : null;
+  return (d.checkoffs||[]).filter(function(c){ return c.status==='confirmed' && (!since || (c.confirmed_at && c.confirmed_at > since)); });
+}
 function wtRenderConfirmView() {
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'confirm';
   var d = wtProjData();
+  var canConfirm = typeof hasPermission!=='function' || hasPermission('wt.confirm');
+  var canAck = typeof hasPermission!=='function' || hasPermission('wt.acknowledge');
   var pending = (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; });
-
-  el.innerHTML = wtNavBar()+
-    '<div class="card" style="margin-bottom:12px">'+
-      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">'+
-        '<div class="card-title" style="margin:0">✅ Pending Confirmation</div>'+
-        (pending.length ? '<button class="btn btn-success btn-sm" onclick="wtConfirmAllVisible()">Confirm All ('+pending.length+')</button>' : '')+
+  var others = pending.filter(function(c){ return !wtIsMyCheckoff(c); });
+  // group by building · floor · phase
+  var groups = {}, order = [];
+  pending.forEach(function(co){
+    var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
+    var pl = _wtPlaceLabel(d, item), ph = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
+    var key = (pl.group||'—') + ' · ' + (ph.label||co.phase);
+    if (!groups[key]) { groups[key] = []; order.push(key); }
+    groups[key].push({ co:co, item:item, pl:pl, ph:ph });
+  });
+  var leadCard = !canConfirm ? '' :
+    '<div class="card" style="margin-bottom:12px;padding:0;overflow:hidden">'+
+      '<div style="padding:14px 16px;border-bottom:1px solid #eef2f6;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'+
+        '<div><div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#e65100">CONFIRM</div>'+
+          '<div style="font-size:16px;font-weight:800;color:#0d1b2a">Waiting for confirmation · '+pending.length+'</div>'+
+          '<div style="font-size:12px;color:#546e7a">You confirm what others checked off. Your own check-offs are confirmed by another lead or a manager.</div></div>'+
+        (others.length ? '<button class="btn btn-success" style="min-height:44px" onclick="wtConfirmAllVisible()">Confirm all '+others.length+' from others</button>' : '')+
       '</div>'+
-      '<p style="font-size:12px;color:#546e7a;margin:0">Check-offs awaiting lead tech or back office confirmation. Once confirmed, the record is locked — only back office can reopen.</p>'+
-    '</div>'+
-    (!pending.length
-      ? '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">🎉 Nothing pending — all caught up!</div>'
-      : pending.map(function(co){
-          var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
-          var room = item ? (d.rooms||[]).find(function(r){ return r.id===item.room_id; }) : null;
-          var bldg = item ? (d.buildings||[]).find(function(b){ return b.id===item.building_id; }) : null;
-          var ph   = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
-          var techs = Array.isArray(co.checked_by) ? co.checked_by.map(function(t){ return t.user_name||''; }).join(', ') : '';
-          return '<div class="card" style="margin-bottom:10px;border-left:3px solid '+ph.color+'">'+
-            '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">'+
-              '<div>'+
-                '<div style="font-size:14px;font-weight:700;color:#0d1b2a">'+escHtml((item&&item.name)||'Unknown item')+'</div>'+
-                '<div style="font-size:12px;color:#546e7a">'+
-                  (bldg?escHtml(bldg.name)+' · ':'')+
-                  (room?escHtml(room.name)+' · ':'')+
-                  '<span style="color:'+ph.color+';font-weight:700">'+escHtml(ph.label||co.phase)+'</span>'+
-                '</div>'+
-                '<div style="font-size:12px;color:#90a4ae;margin-top:4px">By: '+escHtml(techs)+'</div>'+
-                (co.note?'<div style="font-size:12px;color:#546e7a;margin-top:4px;font-style:italic">'+escHtml(co.note)+'</div>':'')+
-              '</div>'+
-              '<div style="display:flex;gap:6px;flex-shrink:0">'+
-                '<button class="btn btn-success btn-sm" onclick="wtConfirmCheckoff(\''+co.item_id+'\',\''+co.phase+'\')">✅ Confirm</button>'+
-                '<button class="btn btn-outline btn-sm" onclick="wtRejectCheckoffPrompt(\''+co.item_id+'\',\''+co.phase+'\')">Reject</button>'+
-              '</div>'+
-            '</div>'+
-          '</div>';
-        }).join('')
-    );
+      (!pending.length ? '<div style="text-align:center;padding:32px;color:#90a4ae">🎉 Nothing waiting — all caught up!</div>' :
+        order.map(function(key){
+          return '<div style="padding:8px 16px 4px;font-size:11px;font-weight:700;color:#546e7a;letter-spacing:.05em;text-transform:uppercase;background:#fafbfc;border-top:1px solid #eef2f6">'+escHtml(key)+'</div>'+
+            groups[key].map(function(g){
+              var mine = wtIsMyCheckoff(g.co);
+              var techs = Array.isArray(g.co.checked_by) ? g.co.checked_by.map(function(t){ return t.user_name||''; }).filter(Boolean).join(', ') : '';
+              var when = g.co.checked_at ? new Date(g.co.checked_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '';
+              return '<div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #f0f3f6;flex-wrap:wrap'+(mine?';background:#fafbfc':'')+'">'+
+                '<div style="flex:1;min-width:200px"><div style="font-size:14px;font-weight:700;color:'+(mine?'#607d8b':'#0d1b2a')+'">'+
+                  escHtml(((g.pl.room&&g.pl.room.name)?g.pl.room.name+' · ':'')+((g.item&&g.item.name)||'Unknown item'))+'</div>'+
+                  '<div style="font-size:12px;color:#607d8b">Checked off by '+(mine?'<b>you</b>':escHtml(techs||'—'))+(when?' · '+escHtml(when):'')+
+                    ((g.co.photos&&g.co.photos.length)?' · '+g.co.photos.length+' photo'+(g.co.photos.length>1?'s':''):'')+'</div>'+
+                  (g.co.note?'<div style="font-size:12px;color:#546e7a;font-style:italic">'+escHtml(g.co.note)+'</div>':'')+'</div>'+
+                (mine
+                  ? '<div style="font-size:12px;font-weight:700;color:#607d8b;border:1px solid #cfd8e3;border-radius:6px;padding:10px 12px">Your own</div>'
+                  : '<button class="btn btn-success btn-sm" style="min-height:40px" onclick="wtConfirmCheckoff(\''+g.co.item_id+'\',\''+g.co.phase+'\')">Confirm</button>'+
+                    '<button class="btn btn-outline btn-sm" style="min-height:40px;color:#c62828;border-color:#ffcdd2" onclick="wtRejectCheckoffPrompt(\''+g.co.item_id+'\',\''+g.co.phase+'\')">Send back</button>')+
+              '</div>';
+            }).join('');
+        }).join(''))+
+    '</div>';
+  var since = wtConfirmedSinceAck(d);
+  var ackGroups = {}, ackOrder = [];
+  since.forEach(function(co){
+    var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
+    var pl = _wtPlaceLabel(d, item), ph = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
+    var key = (pl.group||'—') + ' · ' + (ph.label||co.phase);
+    if (!ackGroups[key]) { ackGroups[key] = { n:0, by:{} }; ackOrder.push(key); }
+    ackGroups[key].n++; if (co.confirmed_by_name) ackGroups[key].by[co.confirmed_by_name] = 1;
+  });
+  var la = d.lastAck;
+  var ackCard = !canAck ? '' :
+    '<div class="card" style="margin-bottom:12px;padding:0;overflow:hidden">'+
+      '<div style="padding:14px 16px;border-bottom:1px solid #eef2f6">'+
+        '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#1565c0">OFFICE</div>'+
+        '<div style="font-size:16px;font-weight:800;color:#0d1b2a">Confirmed since your last look · '+since.length+'</div>'+
+        '<div style="font-size:12px;color:#546e7a">'+(la ? 'Last acknowledged '+escHtml(new Date(la.acked_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+' by '+escHtml(la.user_name||'—') : 'Not acknowledged yet')+'</div>'+
+      '</div>'+
+      (since.length
+        ? ackOrder.map(function(k){ var g = ackGroups[k];
+            return '<div style="display:flex;justify-content:space-between;align-items:center;padding:9px 16px;border-top:1px solid #f0f3f6;font-size:13px">'+
+              '<div><b>'+escHtml(k)+'</b><div style="font-size:12px;color:#546e7a">confirmed by '+escHtml(Object.keys(g.by).join(', ')||'—')+'</div></div>'+
+              '<div style="font-size:16px;font-weight:800">'+g.n+'</div></div>'; }).join('')+
+          '<div style="padding:12px 16px;border-top:1px solid #eef2f6"><button class="btn btn-primary" style="min-height:44px;width:100%" onclick="wtAcknowledge()">Acknowledge '+since.length+' confirmed</button>'+
+          '<div style="font-size:12px;color:#546e7a;margin-top:6px">This stamps your name and the time. It doesn\'t lock anything — it moves your "since last look" mark.</div></div>'
+        : '<div style="text-align:center;padding:24px;color:#90a4ae">Nothing new since your last look.</div>')+
+    '</div>';
+  el.innerHTML = wtNavBar() + (leadCard || ackCard ? leadCard + ackCard :
+    '<div class="card" style="text-align:center;padding:32px;color:#90a4ae">You don\'t have permission to confirm or acknowledge on this project.</div>');
+}
+
+async function wtAcknowledge() {
+  if (typeof hasPermission==='function' && !hasPermission('wt.acknowledge')) { showToast('You do not have permission to acknowledge','error'); return; }
+  var d = wtProjData(), since = wtConfirmedSinceAck(d);
+  if (!since.length) return;
+  try {
+    var r = await _sb.from('wt_acknowledgements').insert({ project_id: WT.proj.id, confirmed_count: since.length }).select().single();
+    if (r.error) throw r.error;
+    d.lastAck = r.data;
+    wtRenderConfirmView();
+    showToast('Acknowledged '+since.length+' confirmed check-off'+(since.length>1?'s':''), 'success');
+  } catch(e) { showToast('Not acknowledged: '+(e.message||e), 'error', 9000); }
+}
+
+// r662: save FIRST, change the screen only after the server agrees (r661 changed it before — a refused confirm showed
+// as confirmed). The server stamps who/when and refuses your own work.
+async function wtConfirmCheckoff(itemId, phase) {
+  if (typeof hasPermission==='function' && !hasPermission('wt.confirm')) { showToast('You do not have permission to confirm check-offs','error'); return; }
+  var co = wtGetCheckoff(itemId, phase);
+  if (!co || !co.id) return;
+  if (wtIsMyCheckoff(co)) { showToast('You can\'t confirm your own work — another lead or a manager confirms it','warning',7000); return; }
+  if (!WT.online) { showToast('Confirming needs a connection — try again when you\'re online','warning'); return; }
+  try {
+    await wtConfirmCheckoff_silent(itemId, phase);
+    closeWTCheckoffModal();
+    wtRenderCurrentView();
+    showToast('✅ Check-off confirmed and locked', 'success');
+  } catch(e) {
+    showToast('Not confirmed: '+(e.message||e), 'error', 9000);
+  }
 }
 
 async function wtConfirmAllVisible() {
   if (typeof hasPermission==='function' && !hasPermission('wt.confirm')) { showToast('You do not have permission to confirm check-offs','error'); return; }
+  if (!WT.online) { showToast('Confirming needs a connection — try again when you\'re online','warning'); return; }
   var d = wtProjData();
-  var pending = (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; });
+  var pending = (d.checkoffs||[]).filter(function(c){ return c.status==='complete' && !wtIsMyCheckoff(c); });
   if (!pending.length) return;
-  if (!(await showConfirm('Confirm all '+pending.length+' pending check-offs?', { title:'Confirm check-offs', okLabel:'Confirm' }))) return;   // r369: in-app dialog
+  if (!(await showConfirm('Confirm all '+pending.length+' check-offs from others?', { title:'Confirm check-offs', okLabel:'Confirm' }))) return;   // r369: in-app dialog
   showSpinner('Confirming…');
+  var ok = 0, failed = [];
   try {
     for (var co of pending) {
-      await wtConfirmCheckoff_silent(co.item_id, co.phase);
+      try { await wtConfirmCheckoff_silent(co.item_id, co.phase); ok++; }
+      catch(e) { failed.push(e.message||String(e)); }   // r662: one refusal doesn't stop the rest
     }
-    wtRenderConfirmView();
-    showToast('✅ All '+pending.length+' check-offs confirmed', 'success');
   } finally { hideSpinner(); }
+  wtRenderConfirmView();
+  if (failed.length) showToast(ok+' confirmed, '+failed.length+' not confirmed: '+failed[0], 'error', 10000);
+  else showToast('✅ All '+ok+' check-offs confirmed', 'success');
 }
 
 async function wtConfirmCheckoff_silent(itemId, phase) {
   var co = wtGetCheckoff(itemId, phase);
   if (!co) return;
-  var payload = Object.assign({}, co, {
-    status: 'confirmed',
-    confirmed_by: wtCurrentUserId(),
-    confirmed_by_name: wtCurrentUserName(),
-    confirmed_at: new Date().toISOString(),
-  });
-  await wtSaveCheckoff(payload);
+  var saved = await wtSaveCheckoff(Object.assign({}, co, { status: 'confirmed' }), true);   // server fills confirmed_by / _name / _at
+  if (saved) Object.assign(co, saved);
 }
 
 // ─── REWORKS VIEW ─────────────────────────────────────────────────────────────
@@ -2965,6 +3031,148 @@ function wtAbwStep3() {
       '<button class="btn btn-primary" onclick="wtAbwNext(3)">Next &#x2192; Review</button></div>';
 }
 
+// ─── r662: COMMERCIAL AREAS (MAP-r662) ───────────────────────────────────────
+// A commercial floor holds AREAS (a wt_rooms row each: name = area, unit_type = area type) with a typed COUNT per
+// catalog item. Items are made from the counts. Area types are a company Settings list (DB.settings.wtAreaTypes),
+// never a hardwired vocabulary.
+var WT_DEFAULT_AREA_TYPES = ['Office','Production','Warehouse','IDF / MDF','Common area','Exterior','Other'];
+function wtAreaTypes(){
+  var l = (DB.settings && Array.isArray(DB.settings.wtAreaTypes)) ? DB.settings.wtAreaTypes.filter(function(x){ return String(x||'').trim(); }) : [];
+  return l.length ? l : WT_DEFAULT_AREA_TYPES.slice();
+}
+function wtWizAreaCols(){
+  var cat = wtGetCatalog();
+  if (!Array.isArray(_wiz.proj.areaCols) || !_wiz.proj.areaCols.length) {
+    var pick = function(type){ var c = cat.find(function(x){ return x.item_type===type; }); return c ? c.id : null; };
+    _wiz.proj.areaCols = ['outlet','ap','camera','fiber_run'].map(pick).filter(Boolean);
+  }
+  _wiz.proj.areaCols = _wiz.proj.areaCols.filter(function(id){ return !!wtCatalogItem(id); });
+  return _wiz.proj.areaCols;
+}
+function wtWizAreaItemCount(r){
+  var n = 0, c = (r && r.counts) || {};
+  Object.keys(c).forEach(function(k){ var v = parseInt(c[k],10); if (v > 0 && wtCatalogItem(k)) n += v; });
+  return n;
+}
+function _wtWizAreaSummary(fl){
+  var n = (fl.rooms||[]).reduce(function(a,r){ return a + wtWizAreaItemCount(r); }, 0);
+  return (fl.rooms||[]).length + ' area' + ((fl.rooms||[]).length===1?'':'s') + ' · ' + n + ' item' + (n===1?'':'s') + ' on this floor';
+}
+function wtWizStep3Commercial(b, fl) {
+  var cols = wtWizAreaCols(), types = wtAreaTypes(), cat = wtGetCatalog();
+  var th = 'padding:7px 8px;font-size:11px;font-weight:700;color:#546e7a;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid #e0e6ed;background:#f5f7fa';
+  var td = 'padding:5px 6px;border-bottom:1px solid #eef2f6';
+  var rows = (fl.rooms||[]).map(function(r, ri){
+    if (!r.counts) r.counts = {};
+    return '<tr>'+
+      '<td style="'+td+'"><input aria-label="Area name" value="'+escHtml(r.number||'')+'" placeholder="e.g. East office wing" oninput="wtWizAreaSet('+ri+',\'number\',this.value)" class="form-control" style="min-height:0;height:34px"></td>'+
+      '<td style="'+td+'"><select aria-label="Area type" onchange="wtWizAreaSet('+ri+',\'unitType\',this.value)" class="form-control" style="min-height:0;height:34px">'+
+        '<option value="">— type —</option>'+types.map(function(t){ return '<option'+(r.unitType===t?' selected':'')+'>'+escHtml(t)+'</option>'; }).join('')+
+        ((r.unitType && types.indexOf(r.unitType)<0) ? '<option selected>'+escHtml(r.unitType)+'</option>' : '')+
+      '</select></td>'+
+      cols.map(function(cid){
+        return '<td style="'+td+'"><input aria-label="'+escHtml((wtCatalogItem(cid)||{}).name||'')+' count" type="number" min="0" step="1" value="'+escHtml(r.counts[cid]!=null?String(r.counts[cid]):'')+'" oninput="wtWizAreaCount('+ri+',\''+cid+'\',this.value)" class="form-control" style="min-height:0;height:34px;text-align:right"></td>';
+      }).join('')+
+      '<td style="'+td+';text-align:center"><button type="button" aria-label="Remove area" onclick="wtWizAreaDel('+ri+')" style="width:34px;height:34px;border:1px solid #ffcdd2;border-radius:6px;background:#fff;color:#c62828;cursor:pointer">✕</button></td>'+
+    '</tr>';
+  }).join('');
+  var unused = cat.filter(function(c){ return cols.indexOf(c.id) < 0; });
+  return '<h4 style="margin:0 0 4px;font-size:16px;font-weight:800">Floor &amp; Area Setup</h4>'+
+    '<p style="font-size:13px;color:#546e7a;margin:0 0 14px">Name each area from your plans, pick its type, and type how many of each item go there.</p>'+
+    _wtWizS3Head(b, fl)+
+    '<div style="overflow-x:auto;border:1px solid #e0e6ed;border-radius:8px;margin-bottom:10px">'+
+      '<table style="width:100%;border-collapse:separate;border-spacing:0;font-size:13px">'+
+        '<thead><tr><th scope="col" style="'+th+';text-align:left;min-width:180px">Area</th><th scope="col" style="'+th+';text-align:left;min-width:130px">Type</th>'+
+          cols.map(function(cid){ var ci = wtCatalogItem(cid)||{};
+            return '<th scope="col" style="'+th+';text-align:right;min-width:90px">'+escHtml(ci.name||cid)+
+              ' <button type="button" aria-label="Remove column '+escHtml(ci.name||'')+'" onclick="wtWizAreaDelCol(\''+cid+'\')" style="border:none;background:none;color:#90a4ae;cursor:pointer;padding:0 2px">✕</button></th>'; }).join('')+
+          '<th scope="col" style="'+th+'"><span style="position:absolute;left:-9999px">Remove</span></th></tr></thead>'+
+        '<tbody>'+(rows || '<tr><td colspan="'+(cols.length+3)+'" style="padding:24px;text-align:center;color:#90a4ae">No areas yet — add the first one below.</td></tr>')+'</tbody>'+
+      '</table></div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">'+
+      '<button type="button" onclick="wtWizAreaAdd()" style="padding:8px 16px;font-size:13px;color:#2e7d32;background:#e8f5e9;border:2px dashed #a5d6a7;border-radius:8px;cursor:pointer;font-weight:700">+ Add area</button>'+
+      (unused.length ? '<select aria-label="Add an item column" onchange="if(this.value){wtWizAreaAddCol(this.value);}" class="form-control" style="width:auto;min-height:0;height:38px"><option value="">+ Item column…</option>'+
+        unused.map(function(c){ return '<option value="'+escHtml(c.id)+'">'+escHtml(c.name)+'</option>'; }).join('')+'</select>' : '')+
+      '<button type="button" onclick="wtWizAreaCopyFloor()" style="padding:8px 14px;font-size:12px;border:1px solid #e0e0e0;border-radius:8px;background:#fff;cursor:pointer">📋 Copy areas to a new floor</button>'+
+      '<button type="button" onclick="wtOpenAreaTypeManager()" style="padding:8px 14px;font-size:12px;border:none;background:none;color:#1565c0;cursor:pointer">⚙ Area types</button>'+
+    '</div>'+
+    '<div id="wiz-area-summary" style="font-size:13px;color:#546e7a;margin-bottom:12px">'+_wtWizAreaSummary(fl)+'</div>'+
+    '<div style="display:flex;justify-content:space-between;margin-top:12px">'+
+      '<button class="btn btn-outline" onclick="_wiz.step=2;wtShowWizard()">← Back</button>'+
+      '<button class="btn btn-primary" onclick="wtWizNext(3)">Next → Systems</button></div>';
+}
+function _wtWizCurFloor(){ var b=_wiz.buildings[_wiz.s3bldg]; return b && b.floors[_wiz.s3floor]; }
+function wtWizAreaSet(ri, field, val){
+  var fl=_wtWizCurFloor(); if(!fl||!fl.rooms[ri]) return;
+  fl.rooms[ri][field] = val;
+  wtWizSaveDraft();
+}
+function wtWizAreaCount(ri, cid, val){
+  var fl=_wtWizCurFloor(); if(!fl||!fl.rooms[ri]) return;
+  if (!fl.rooms[ri].counts) fl.rooms[ri].counts = {};
+  var n = parseInt(val,10);
+  if (val==='' || isNaN(n) || n < 0) delete fl.rooms[ri].counts[cid]; else fl.rooms[ri].counts[cid] = n;
+  var sm=document.getElementById('wiz-area-summary'); if (sm) sm.textContent = _wtWizAreaSummary(fl);
+  wtWizSaveDraft();
+}
+function wtWizAreaAdd(){
+  var fl=_wtWizCurFloor(); if(!fl) return;
+  fl.rooms.push({ id:'r_'+Date.now(), number:'', unitType:'', counts:{} });
+  wtWizSaveDraft(); wtWizRefreshStep3();
+}
+function wtWizAreaDel(ri){
+  var fl=_wtWizCurFloor(); if(!fl) return;
+  fl.rooms.splice(ri,1); wtWizSaveDraft(); wtWizRefreshStep3();
+}
+function wtWizAreaAddCol(cid){
+  var cols = wtWizAreaCols(); if (cols.indexOf(cid) < 0 && wtCatalogItem(cid)) cols.push(cid);
+  wtWizSaveDraft(); wtWizRefreshStep3();
+}
+async function wtWizAreaDelCol(cid){
+  var used = _wiz.buildings.some(function(b){ return (b.floors||[]).some(function(f){ return (f.rooms||[]).some(function(r){ return r.counts && r.counts[cid] > 0; }); }); });
+  if (used && !(await showConfirm('Some areas have a count in this column. Remove the column and those counts?', { title:'Remove column', okLabel:'Remove', danger:true }))) return;
+  _wiz.proj.areaCols = wtWizAreaCols().filter(function(x){ return x!==cid; });
+  _wiz.buildings.forEach(function(b){ (b.floors||[]).forEach(function(f){ (f.rooms||[]).forEach(function(r){ if (r.counts) delete r.counts[cid]; }); }); });
+  wtWizSaveDraft(); wtWizRefreshStep3();
+}
+function wtWizAreaCopyFloor(){
+  var b=_wiz.buildings[_wiz.s3bldg], fl=_wtWizCurFloor(); if(!b||!fl) return;
+  var n = b.floors.length + 1;
+  b.floors.push({ id:'f_'+Date.now(), name:'Floor '+n, floorNum:n,
+    rooms: fl.rooms.map(function(r,i){ return { id:'r_'+Date.now()+'_'+i, number:r.number, unitType:r.unitType, counts:JSON.parse(JSON.stringify(r.counts||{})) }; }) });
+  _wiz.s3floor = b.floors.length - 1;
+  wtWizSaveDraft(); wtWizRefreshStep3();
+  showToast('Copied '+fl.rooms.length+' area'+(fl.rooms.length===1?'':'s')+' to Floor '+n,'success');
+}
+function wtOpenAreaTypeManager(){
+  if (_wtDenyManage()) return;
+  var list = wtAreaTypes();
+  var html = '<div class="modal-overlay open" id="wt-at-modal" onclick="if(event.target===this)this.remove()" style="z-index:10002">'+
+    '<div class="modal-box sm"><div class="modal-head"><h3>Area types</h3>'+
+      '<button class="btn-icon" aria-label="Close" onclick="document.getElementById(\'wt-at-modal\').remove()">✕</button></div>'+
+    '<div class="modal-body"><p style="font-size:13px;color:#546e7a;margin:0 0 10px">One per line. Shared by everyone in the company.</p>'+
+      '<textarea id="wt-at-text" class="form-control" rows="9" style="width:100%">'+escHtml(list.join('\n'))+'</textarea>'+
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-outline" onclick="document.getElementById(\'wt-at-modal\').remove()">Cancel</button>'+
+      '<button class="btn btn-primary" data-save-main onclick="wtSaveAreaTypes()">Save</button></div></div></div></div>';
+  var e=document.getElementById('wt-at-modal'); if(e) e.remove();
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+async function wtSaveAreaTypes(){
+  if (_wtDenyManage()) return;
+  var raw = (document.getElementById('wt-at-text')||{}).value || '';
+  var seen = {}, list = raw.split('\n').map(function(x){ return x.trim(); }).filter(function(x){ var k=x.toLowerCase(); if(!x||seen[k]) return false; seen[k]=1; return true; });
+  if (!list.length) { showToast('Keep at least one area type','warning'); return; }
+  if (!DB.settings) DB.settings = {};
+  DB.settings.wtAreaTypes = list; saveDB();
+  try {
+    var r = (typeof _pushSettingsToCloud==='function') ? await _pushSettingsToCloud() : null;
+    if (r && r.error) throw r.error;
+    showToast('Area types saved','success');
+  } catch(e) { showToast('Saved on this device, but not to the server: '+(e.message||e),'error',9000); }
+  var m=document.getElementById('wt-at-modal'); if(m) m.remove();
+  if (document.getElementById('wt-wizard-modal') && _wiz.step===3) wtWizRefreshStep3();
+}
+
 // ─── STEP 4: REVIEW & CREATE ─────────────────────────────────────────────────
 function wtAbwStep4() {
   var totalRooms=0,typedRooms=0,totalItems=0;
@@ -3755,7 +3963,7 @@ async function openNewProjectWizard() {
     wtWizClearDraft(); // clear incompatible old draft silently
   }
   _wiz = { step:1, totalSteps:5,
-    proj:{ name:'', jobId:'', customerName:'', structureType:'multi', systems:[] },
+    proj:{ name:'', jobId:'', customerName:'', structureType:'multi', systems:[], shape:'apartments', startDate:'', targetDate:'', budgetHours:null, areaCols:null },
     buildings:[], s3bldg:0, s3floor:0 };
   wtShowWizard();
 }
@@ -3825,6 +4033,24 @@ function wtWizPickWO(woId){
   if (w && cust && w.customerName) { cust.value = w.customerName; _wiz.proj.customerName = w.customerName; }
   var nm = document.getElementById('wiz-name');
   if (w && nm && !nm.value.trim()) nm.value = w.description || w.woNumber || '';
+  // r662: budget hours start from the WO's quote when it has labor hours (prod 12/25: no linked WO has any yet)
+  var bh = document.getElementById('wiz-budget'), qh = wtQuoteHoursForWO(w);
+  if (bh && qh && !bh.value) { bh.value = qh; _wiz.proj.budgetHours = qh; }
+}
+function wtQuoteHoursForWO(w){
+  if (!w || !w.quoteId) return null;
+  var q = (DB.quotes||[]).find(function(x){ return x.id===w.quoteId; });
+  var h = q ? parseFloat(q.totalLaborHours) : NaN;
+  return (h > 0) ? Math.round(h*10)/10 : null;
+}
+function wtWizSetShape(shape){
+  _wiz.proj.shape = (shape==='commercial') ? 'commercial' : 'apartments';
+  document.querySelectorAll('[data-shape]').forEach(function(el){
+    var on = el.getAttribute('data-shape')===_wiz.proj.shape;
+    el.style.border = '2px solid '+(on?'#1565c0':'#e0e0e0'); el.style.background = on?'#e3f2fd':'#fff';
+    var h = el.firstChild; if (h) h.style.color = on?'#1565c0':'#0d1b2a';
+  });
+  wtWizSaveDraft();
 }
 function wtWizStep1() {
   var curWO = _wiz.proj.jobId ? (DB.workOrders||[]).find(function(x){ return x.id===_wiz.proj.jobId; }) : null;
@@ -3837,6 +4063,23 @@ function wtWizStep1() {
       '<div id="wiz-wo-results" style="display:none;position:absolute;left:0;right:0;z-index:5;max-height:260px;overflow-y:auto;background:#fff;border:1px solid #c9d1dc;border-radius:6px;box-shadow:0 6px 18px rgba(16,42,80,.12)"></div></div>'+
     '<div style="margin-bottom:20px"><label class="wiz-label">CUSTOMER NAME</label>'+
       '<input id="wiz-cust" class="form-control" placeholder="Customer / Property name" value="'+escHtml(_wiz.proj.customerName||'')+'"></div>'+
+    // r662 (MAP-r662): dates drive the list's On track / Behind; budget hours are internal (team copy + list)
+    '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px">'+
+      '<div><label class="wiz-label" for="wiz-start">START DATE</label><input id="wiz-start" type="date" class="form-control" value="'+escHtml(_wiz.proj.startDate||'')+'"></div>'+
+      '<div><label class="wiz-label" for="wiz-target">TARGET FINISH</label><input id="wiz-target" type="date" class="form-control" value="'+escHtml(_wiz.proj.targetDate||'')+'"></div>'+
+      '<div><label class="wiz-label" for="wiz-budget">BUDGET HOURS <span style="font-weight:400;text-transform:none">(internal)</span></label><input id="wiz-budget" type="number" min="0" step="0.5" class="form-control" placeholder="From the quote, or type" value="'+escHtml(_wiz.proj.budgetHours!=null?String(_wiz.proj.budgetHours):'')+'"></div>'+
+    '</div>'+
+    '<div style="margin-bottom:14px"><label class="wiz-label">JOB TYPE — HOW IS THE WORK LAID OUT?</label>'+
+      '<div style="display:flex;gap:10px">'+
+        [['apartments','Apartments','Buildings → floors → units. Pick a unit type and its items are made for you.'],
+         ['commercial','Commercial','Buildings → floors → areas you name. You type how many of each item.']].map(function(t){
+          var s=(_wiz.proj.shape||'apartments')===t[0];
+          return '<button type="button" data-shape="'+t[0]+'" onclick="wtWizSetShape(\''+t[0]+'\')" '+
+            'style="flex:1;text-align:left;padding:14px;border:2px solid '+(s?'#1565c0':'#e0e0e0')+';border-radius:10px;cursor:pointer;background:'+(s?'#e3f2fd':'#fff')+'">'+
+            '<div style="font-size:15px;font-weight:800;color:'+(s?'#1565c0':'#0d1b2a')+';margin-bottom:4px">'+t[1]+'</div>'+
+            '<div style="font-size:12px;color:#546e7a;line-height:1.4">'+t[2]+'</div></button>';
+        }).join('')+
+      '</div></div>'+
     '<div style="margin-bottom:24px"><label class="wiz-label">PROJECT TYPE</label>'+
       '<div style="display:flex;gap:10px">'+
         [['multi','🏘 Multi-Building','Multiple buildings on one project'],
@@ -3893,19 +4136,9 @@ function wtWizS2Add() {
 }
 
 // ─── STEP 3: FLOOR & ROOM ROSTER ─────────────────────────────────────────────
-function wtWizStep3() {
-  if (!_wiz.buildings.length) { _wiz.step=2; wtShowWizard(); return ''; }
-  _wiz.s3bldg = Math.max(0,Math.min(_wiz.s3bldg,_wiz.buildings.length-1));
-  var b = _wiz.buildings[_wiz.s3bldg];
-  if (!b.floors) b.floors=[];
-  if (!b.floors.length) b.floors.push({ id:'f_'+Date.now(), name:'Floor 1', floorNum:1, rooms:[] });
-  _wiz.s3floor = Math.max(0,Math.min(_wiz.s3floor,b.floors.length-1));
-  var fl = b.floors[_wiz.s3floor];
-  var untyped = fl.rooms.filter(function(r){ return !r.unitType; }).length;
-
-  return '<h4 style="margin:0 0 4px;font-size:16px;font-weight:800">Floor & Room Setup</h4>'+
-    '<p style="font-size:13px;color:#546e7a;margin:0 0 14px">Generate room numbers from your plans, then tap to assign each room\'s type.</p>'+
-
+// r662: building tabs + floor tabs + name row — one copy for both job types
+function _wtWizS3Head(b, fl) {
+  return ''+
     // Building tabs (only if multi-building)
     (_wiz.buildings.length>1
       ?'<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">'+
@@ -3950,7 +4183,24 @@ function wtWizStep3() {
           'oninput="_wiz.buildings[_wiz.s3bldg].floors[_wiz.s3floor].name=this.value;wtWizSaveDraft()" '+
           'style="font-size:14px;font-weight:700;border:none;border-bottom:2px solid #e0e0e0;padding:4px 0;background:transparent;color:#0d1b2a;width:120px" placeholder="Floor name">'+
       '</div>'+
-    '</div>'+
+    '</div>';
+}
+
+function wtWizStep3() {
+  if (!_wiz.buildings.length) { _wiz.step=2; wtShowWizard(); return ''; }
+  _wiz.s3bldg = Math.max(0,Math.min(_wiz.s3bldg,_wiz.buildings.length-1));
+  var b = _wiz.buildings[_wiz.s3bldg];
+  if (!b.floors) b.floors=[];
+  if (!b.floors.length) b.floors.push({ id:'f_'+Date.now(), name:'Floor 1', floorNum:1, rooms:[] });
+  _wiz.s3floor = Math.max(0,Math.min(_wiz.s3floor,b.floors.length-1));
+  var fl = b.floors[_wiz.s3floor];
+  if (_wiz.proj.shape === 'commercial') return wtWizStep3Commercial(b, fl);   // r662
+  var untyped = fl.rooms.filter(function(r){ return !r.unitType; }).length;
+
+  return '<h4 style="margin:0 0 4px;font-size:16px;font-weight:800">Floor & Room Setup</h4>'+
+    '<p style="font-size:13px;color:#546e7a;margin:0 0 14px">Generate room numbers from your plans, then tap to assign each room\'s type.</p>'+
+
+    _wtWizS3Head(b, fl)+   // r662: shared with the Commercial areas step
 
     // Generate bar — refreshable div
     '<div id="wiz-gen-bar">'+wtWizGenBarHtml(fl)+'</div>'+
@@ -4501,22 +4751,27 @@ function wtWizStep5() {
       totalRooms+=f.rooms.length;
       f.rooms.forEach(function(r){
         if(r.unitType){ typedRooms++; }
+        if (_wiz.proj.shape === 'commercial') { totalItems += wtWizAreaItemCount(r); return; }   // r662: counts, not templates
         var tpl=r.unitType?tmpls.find(function(t){ return t.unit_type===r.unitType; }):null;
         if(tpl) totalItems+=(tpl.areas||[]).reduce(function(s,a){ return s+(a.items||[]).reduce(function(s2,i){ return s2+i.qty; },0); },0);
       });
     });
   });
-  var untyped=totalRooms-typedRooms;
+  var untyped=(_wiz.proj.shape === 'commercial') ? 0 : totalRooms-typedRooms;   // r662: a commercial area needs counts, not a type
+  var isCom = _wiz.proj.shape === 'commercial';
   return '<h4 style="margin:0 0 6px;font-size:16px;font-weight:800">Review & Create</h4>'+
     '<p style="font-size:13px;color:#546e7a;margin:0 0 16px">Confirm everything before the wizard generates your project.</p>'+
     // Project summary
     '<div class="card" style="background:#f9fbff;margin-bottom:12px">'+
       '<div style="font-size:16px;font-weight:800;color:#0d1b2a;margin-bottom:4px">'+escHtml(_wiz.proj.name)+'</div>'+
       (_wiz.proj.customerName?'<div style="font-size:13px;color:#546e7a">'+escHtml(_wiz.proj.customerName)+'</div>':'')+
+      '<div style="font-size:12px;color:#546e7a;margin-top:4px">'+(isCom?'Commercial':'Apartments')+
+        (_wiz.proj.startDate?' · starts '+escHtml(_wiz.proj.startDate):'')+(_wiz.proj.targetDate?' · target '+escHtml(_wiz.proj.targetDate):' · no target date')+
+        (_wiz.proj.budgetHours!=null?' · budget '+escHtml(String(_wiz.proj.budgetHours))+' h':'')+'</div>'+
     '</div>'+
     // Counts grid
     '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px">'+
-      [['🏗',_wiz.buildings.length,'Buildings'],['🏢',_wiz.buildings.reduce(function(s,b){ return s+b.floors.length; },0),'Floors'],['🚪',totalRooms,'Rooms'],['📋','~'+totalItems,'Items']].map(function(r){
+      [['🏗',_wiz.buildings.length,'Buildings'],['🏢',_wiz.buildings.reduce(function(s,b){ return s+b.floors.length; },0),'Floors'],['🚪',totalRooms,isCom?'Areas':'Rooms'],['📋',(isCom?'':'~')+totalItems,'Items']].map(function(r){
         return '<div style="text-align:center;padding:12px;background:#fff;border:1px solid #e0e0e0;border-radius:8px">'+
           '<div style="font-size:11px;color:#546e7a">'+r[0]+' '+r[2]+'</div>'+
           '<div style="font-size:22px;font-weight:900;color:#0d1b2a">'+r[1]+'</div></div>';
@@ -4550,6 +4805,12 @@ async function wtWizNext(fromStep) {
     _wiz.proj.name=name.trim();
     /* r660: _wiz.proj.jobId is set by wtWizPickWO (typed search), not read from a list */
     _wiz.proj.customerName=(document.getElementById('wiz-cust')||{}).value||'';
+    _wiz.proj.startDate=(document.getElementById('wiz-start')||{}).value||'';
+    _wiz.proj.targetDate=(document.getElementById('wiz-target')||{}).value||'';
+    var _bh=(document.getElementById('wiz-budget')||{}).value;
+    _wiz.proj.budgetHours=(_bh===''||_bh==null||isNaN(parseFloat(_bh)))?null:parseFloat(_bh);
+    if (_wiz.proj.startDate && _wiz.proj.targetDate && _wiz.proj.targetDate < _wiz.proj.startDate) { showToast('Target finish is before the start date','warning'); return; }
+    if (!_wiz.proj.shape) _wiz.proj.shape='apartments';
   } else if (fromStep===2) {
     if(!_wiz.buildings.length){ showToast('Add at least one building','warning'); return; }
     // Ensure all buildings have at least one floor initialized
@@ -4589,6 +4850,11 @@ async function wtCreateProject() {
       customer_name:_wiz.proj.customerName||null,
       structure_type:_wiz.proj.structureType,
       systems:_wiz.proj.systems, status:'active',
+      // r662: job type, dates, internal budget, and the letterhead company (from the linked work order)
+      job_shape:(_wiz.proj.shape==='commercial'?'commercial':'apartments'),
+      start_date:_wiz.proj.startDate||null, target_date:_wiz.proj.targetDate||null,
+      budget_hours:(_wiz.proj.budgetHours!=null?_wiz.proj.budgetHours:null),
+      brand:wtBrandForWO(_wiz.proj.jobId),
       created_by:wtCurrentUserId(), created_by_name:wtCurrentUserName(),
     }).select().single();
     if(pe) throw pe;
@@ -4619,7 +4885,7 @@ async function wtCreateProject() {
         // Batch insert rooms
         var roomIns=wf.rooms.map(function(r,ri){
           return { floor_id:fRec.id, building_id:bRec.id, project_id:proj.id,
-            name:r.number||('Room '+(ri+1)), room_number:r.number||null,
+            name:r.number||((_wiz.proj.shape==='commercial'?'Area ':'Room ')+(ri+1)), room_number:r.number||null,
             unit_type:r.unitType||null, sort_order:ri };
         });
         var { data:roomRecs, error:re }=await _sb.from('wt_rooms').insert(roomIns).select();
@@ -4628,7 +4894,8 @@ async function wtCreateProject() {
 
         // Generate items from templates
         var itemIns=[];
-        for(var ri2=0;ri2<wf.rooms.length;ri2++){
+        if (_wiz.proj.shape === 'commercial') itemIns = wtItemsFromCounts(wf.rooms, roomRecs, bRec.id, proj.id);   // r662
+        else for(var ri2=0;ri2<wf.rooms.length;ri2++){
           var wr=wf.rooms[ri2], rRec=roomRecs[ri2];
           if(!wr.unitType) continue;
           var tpl=tmpls.find(function(t){ return t.unit_type===wr.unitType; });
@@ -4706,6 +4973,34 @@ async function wtLinkWorkOrder(woId, projId){
     if (projId) { _wtMustChange(await _sb.from('wt_projects').update({ work_order_id: woId }).eq('id', projId).select('id'), 'the project link'); }
   }
   if (typeof saveDB === 'function') saveDB();
+}
+
+// r662: one item row per counted catalog item (commercial). Typed counts are explicit, so the Systems step does not
+// drop them (r660's filter is for template-made apartment items).
+function wtItemsFromCounts(rooms, roomRecs, buildingId, projectId){
+  var out = [];
+  (rooms||[]).forEach(function(r, ri){
+    var rec = roomRecs[ri]; if (!rec) return;
+    var sort = 0, area = r.number || rec.name || ('Area '+(ri+1));
+    Object.keys(r.counts||{}).forEach(function(cid){
+      var n = parseInt(r.counts[cid],10), ci = wtCatalogItem(cid);
+      if (!ci || !(n > 0)) return;
+      for (var q=0; q<n; q++) out.push({
+        room_id:rec.id, building_id:buildingId, project_id:projectId,
+        name:ci.name+(n>1?' #'+(q+1):'')+' — '+area,
+        category:ci.category, item_type:ci.item_type,
+        cable_count:ci.cable_count||0, cable_types:ci.cable_types||[], outlet_type:ci.outlet_type||null,
+        phases_required:['rough_in','rough_in_verify','devicing','testing','final_verify'],
+        sort_order:sort++
+      });
+    });
+  });
+  return out;
+}
+// r662: the project prints on the linked work order's company letterhead (TCSS / DCC …), never a hardwired company
+function wtBrandForWO(woId){
+  var w = woId ? (DB.workOrders||[]).find(function(x){ return x.id===woId; }) : null;
+  return (w && (w.brand || w.ownerCo)) || null;
 }
 
 // Legacy shim
@@ -4995,7 +5290,7 @@ function wtGetVisibleProjects() {
 function wtRenderAssignmentPanel() {
   var d = wtProjData();
   var assignments = d.assignments || [];
-  if (!assignments.length && !wtIsVerifyRole()) return '';
+  if (!assignments.length && !wtCanManage()) return '';   // r662: the empty panel is only useful to people who can assign
 
   var items = assignments.length
     ? assignments.map(function(a){
@@ -5227,17 +5522,45 @@ function wtUpdateNotificationBell() {
 async function wtEditProject() {
   if (_wtDenyManage()) return;   // r661: matrix, not role list
   if (!WT.proj) return;
-  var name = (await showPrompt('Edit project', 'Project name:', { value: WT.proj.name }));   // r369: in-app dialog
-  if (!name || !name.trim()) return;
-  var cust = (await showPrompt('Edit project', 'Customer name:', { value: WT.proj.customer_name||'' }));   // r369: in-app dialog
+  // r662: one details window (name, customer, dates, budget) instead of two prompts
+  var p = WT.proj, v = function(x){ return escHtml(x==null?'':String(x)); };
+  var html = '<div class="modal-overlay open" id="wt-edit-modal" onclick="if(event.target===this)this.remove()" style="z-index:10002">'+
+    '<div class="modal-box sm"><div class="modal-head"><h3>Project details</h3>'+
+      '<button class="btn-icon" aria-label="Close" onclick="document.getElementById(\'wt-edit-modal\').remove()">✕</button></div>'+
+    '<div class="modal-body" style="display:flex;flex-direction:column;gap:12px">'+
+      '<div><label class="wiz-label" for="wte-name">PROJECT NAME</label><input id="wte-name" class="form-control" value="'+v(p.name)+'"></div>'+
+      '<div><label class="wiz-label" for="wte-cust">CUSTOMER</label><input id="wte-cust" class="form-control" value="'+v(p.customer_name)+'"></div>'+
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+
+        '<div><label class="wiz-label" for="wte-start">START DATE</label><input id="wte-start" type="date" class="form-control" value="'+v(p.start_date)+'"></div>'+
+        '<div><label class="wiz-label" for="wte-target">TARGET FINISH</label><input id="wte-target" type="date" class="form-control" value="'+v(p.target_date)+'"></div>'+
+      '</div>'+
+      '<div><label class="wiz-label" for="wte-budget">BUDGET HOURS <span style="font-weight:400;text-transform:none">(internal)</span></label><input id="wte-budget" type="number" min="0" step="0.5" class="form-control" value="'+v(p.budget_hours)+'"></div>'+
+      '<div style="font-size:12px;color:#546e7a">Job type: <b>'+(p.job_shape==='commercial'?'Commercial':'Apartments')+'</b></div>'+
+      '<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-outline" onclick="document.getElementById(\'wt-edit-modal\').remove()">Cancel</button>'+
+      '<button class="btn btn-primary" id="wte-save" data-save-main onclick="wtSaveProjectDetails()">Save</button></div>'+
+    '</div></div></div>';
+  var e=document.getElementById('wt-edit-modal'); if(e) e.remove();
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+async function wtSaveProjectDetails() {
+  if (_wtDenyManage()) return;
+  var g = function(id){ return ((document.getElementById(id)||{}).value||'').trim(); };
+  var name = g('wte-name'); if (!name) { showToast('Project name is required','warning'); return; }
+  var start = g('wte-start') || null, target = g('wte-target') || null, bh = g('wte-budget');
+  if (start && target && target < start) { showToast('Target finish is before the start date','warning'); return; }
+  var upd = { name:name, customer_name:g('wte-cust')||null, start_date:start, target_date:target,
+              budget_hours:(bh===''||isNaN(parseFloat(bh)))?null:parseFloat(bh), updated_at:new Date().toISOString() };
+  var btn=document.getElementById('wte-save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try {
-    _wtMustChange(await _sb.from('wt_projects').update({ name:name.trim(), customer_name:cust||null, updated_at:new Date().toISOString() }).eq('id',WT.proj.id).select('id'), 'the project');
-    WT.proj.name = name.trim(); WT.proj.customer_name = cust||null;
-    var idx = (DB.wtProjects||[]).findIndex(function(p){ return p.id===WT.proj.id; });
-    if (idx>=0) { DB.wtProjects[idx].name=name.trim(); DB.wtProjects[idx].customer_name=cust||null; saveDB(); }
+    var rows = _wtMustChange(await _sb.from('wt_projects').update(upd).eq('id',WT.proj.id).select('*'), 'the project');
+    Object.assign(WT.proj, rows[0]);
+    var idx = (DB.wtProjects||[]).findIndex(function(x){ return x.id===WT.proj.id; });
+    if (idx>=0) { Object.assign(DB.wtProjects[idx], rows[0]); saveDB(); }
+    WT.rollupAt = 0;
+    var m=document.getElementById('wt-edit-modal'); if(m) m.remove();
     wtRenderDashboard();
     showToast('Project updated','success');
-  } catch(e) { showToast('Error: '+e.message,'error'); }
+  } catch(e) { showToast('Not saved: '+(e.message||e),'error',9000); if(btn){ btn.disabled=false; btn.textContent='Save'; } }
 }
 
 async function wtEditBuilding(bldgId) {
@@ -5414,39 +5737,132 @@ async function wtDeleteItem(itemId) {
 }
 
 // ─── PROJECT LIST — UPDATED (adds Catalog + Template buttons) ─────────────────
+// r662 (MAP-r662): the project list is a roll-up — every active project's % (confirmed phases ÷ all phases), target,
+// last activity and status, from ONE server call (wt_projects_rollup: each person's rules decide what they get;
+// hours only with wt.viewall). The dashboard card shows the top 5 of the same list.
+function wtRollupStatus(p, r, now) {
+  now = now || new Date();
+  var pct = (r && r.phases_total) ? Math.min(100, Math.round(r.phases_confirmed / r.phases_total * 100)) : 0;
+  var day = 86400000, today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  var d = function(x){ if (!x) return null; var a = String(x).slice(0,10).split('-'); return new Date(+a[0], +a[1]-1, +a[2]).getTime(); };
+  var start = d(p.start_date), target = d(p.target_date);
+  var last = r && r.last_activity ? new Date(r.last_activity).getTime() : null;
+  var idleDays = last ? Math.floor((now.getTime() - last) / day) : null;
+  var expected = null;
+  if (start != null && target != null && target > start) expected = Math.max(0, Math.min(100, (today - start) / (target - start) * 100));
+  var st;
+  if (r && r.phases_total && pct >= 100) st = { key:'done', label:'Done', color:'#2e7d32', bg:'#e8f5e9' };
+  else if (target != null && (today > target || (expected != null && pct < Math.floor(expected)))) st = { key:'behind', label:'Behind', color:'#c62828', bg:'#ffebee' };
+  else if (idleDays != null && idleDays >= 5 && (start == null || today >= start)) st = { key:'idle', label:'Idle '+idleDays+' days', color:'#8a5a00', bg:'#fff8e1' };
+  else if (target == null) st = { key:'no_target', label:'No target date', color:'#546e7a', bg:'#eceff1' };
+  else st = { key:'on_track', label:'On track', color:'#2e7d32', bg:'#e8f5e9' };
+  st.pct = pct; st.expected = expected == null ? null : Math.round(expected); st.idleDays = idleDays;
+  return st;
+}
+function wtLoadRollup(force) {
+  if (!_sb) return Promise.resolve(null);
+  if (!force && WT.rollupAt && (Date.now() - WT.rollupAt) < 60000) return Promise.resolve(WT.rollup);
+  if (WT._rollupP) return WT._rollupP;
+  WT._rollupP = _sb.rpc('wt_projects_rollup').then(function(res){
+    WT._rollupP = null;
+    if (res.error) { console.warn('wt_projects_rollup', res.error.message); return null; }
+    var m = {}; (res.data||[]).forEach(function(r){ m[r.project_id] = r; });
+    WT.rollup = m; WT.rollupAt = Date.now();
+    return m;
+  }, function(e){ WT._rollupP = null; console.warn('wt_projects_rollup', e); return null; });
+  return WT._rollupP;
+}
+function _wtFmtWhen(ts) {
+  if (!ts) return '—';
+  var t = new Date(ts), now = new Date(), days = Math.floor((now - t) / 86400000);
+  var same = t.toDateString() === now.toDateString();
+  if (same) return 'Today ' + t.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  if (days < 1 || (days === 1 && new Date(now - 86400000).toDateString() === t.toDateString())) return 'Yesterday';
+  return days + ' days ago';
+}
+function _wtFmtDate(x) {
+  if (!x) return 'Not set';
+  var a = String(x).slice(0,10).split('-'); var dt = new Date(+a[0], +a[1]-1, +a[2]);
+  return dt.toLocaleDateString([], {month:'short', day:'numeric'}) + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '');
+}
+function wtRollupRows(projects) {
+  var rm = WT.rollup || {};
+  return (projects||[]).filter(function(p){ return (p.status||'active') !== 'complete' && p.status !== 'archived'; }).map(function(p){
+    var r = rm[p.id] || null;
+    return { p:p, r:r, st:wtRollupStatus(p, r) };
+  }).sort(function(a,b){
+    var w = { behind:0, idle:1, no_target:2, on_track:3, done:4 };
+    return (w[a.st.key]-w[b.st.key]) || String((b.r&&b.r.last_activity)||'').localeCompare(String((a.r&&a.r.last_activity)||''));
+  });
+}
 function wtRenderProjectList() {
   var el = document.getElementById('wt-main'); if (!el) return;
+  WT.view = 'list';
   var projects = (typeof wtGetVisibleProjects==='function') ? wtGetVisibleProjects() : (DB.wtProjects || []);
+  var canCreate = typeof hasPermission!=='function' || hasPermission('wt.create');
+  var showHours = typeof hasPermission!=='function' || hasPermission('wt.viewall');
+  var rows = wtRollupRows(projects);
+  var loaded = !!WT.rollup;
+  var kpi = function(label, val, color){ return '<div class="card" style="margin:0;padding:12px 14px"><div style="font-size:11px;font-weight:700;color:'+(color||'#546e7a')+';letter-spacing:.05em">'+label+'</div><div style="font-size:26px;font-weight:800;color:'+(color||'#0d1b2a')+'">'+val+'</div></div>'; };
+  var sum = function(k){ return rows.reduce(function(a,x){ return a + ((x.r && x.r[k]) || 0); }, 0); };
+  var th = 'text-align:left;padding:10px 12px;font-size:11px;font-weight:700;color:#546e7a;letter-spacing:.05em;text-transform:uppercase;background:#f5f7fa;border-bottom:1px solid #e6ebf0';
+  var td = 'padding:11px 12px;border-bottom:1px solid #eef2f6;vertical-align:middle;font-size:13.5px';
   el.innerHTML =
-    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px">'+
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:12px">'+
       '<h2 style="margin:0;font-size:22px;font-weight:800;color:#0d1b2a">✅ Work Tracking</h2>'+
       '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
         '<span id="wt-online-badge" style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;background:#f5f5f5"></span>'+
-        (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenCatalogManager()">🔌 Item Catalog</button>' : '')+
-        (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenTemplateManager()">📋 Room Templates</button>' : '')+
-        ((typeof hasPermission!=='function' || hasPermission('wt.create')) ? '<button class="btn btn-primary" onclick="openNewProjectWizard()">+ New Project</button>' : '')+
+        (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenCatalogManager()">🔌 Item Catalog</button>' : '')+
+        (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenTemplateManager()">📋 Room Templates</button>' : '')+
+        (canCreate ? '<button class="btn btn-primary" onclick="openNewProjectWizard()">+ New Project</button>' : '')+
       '</div>'+
     '</div>'+
     (!projects.length
-      ? ((typeof hasPermission!=='function' || hasPermission('wt.create'))
-          // Can create → invite them to build the first project.
+      ? (canCreate
           ? '<div class="card" style="text-align:center;padding:60px 20px;color:#90a4ae">'+
               '<div style="font-size:48px;margin-bottom:16px">🏗</div>'+
               '<div style="font-size:18px;font-weight:700;margin-bottom:8px">No projects yet</div>'+
               '<div style="font-size:14px;margin-bottom:24px">Build your first project with the guided wizard — it generates every room and item automatically.</div>'+
               '<button class="btn btn-primary" onclick="openNewProjectWizard()">+ Create First Project</button>'+
             '</div>'
-          // Field tech with nothing assigned → explain, no create button.
           : '<div class="card" style="text-align:center;padding:60px 20px;color:#90a4ae">'+
               '<div style="font-size:48px;margin-bottom:16px">📋</div>'+
               '<div style="font-size:18px;font-weight:700;margin-bottom:8px">No projects assigned to you</div>'+
               '<div style="font-size:14px">Projects appear here once you\'re assigned to their work order. Check with your office if you expected to see one.</div>'+
             '</div>')
-      : '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px">'+
-          projects.map(wtProjectCard).join('')+
-        '</div>'
+      : '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px">'+
+          kpi('ACTIVE PROJECTS', rows.length)+
+          kpi('BEHIND TARGET', loaded ? rows.filter(function(x){ return x.st.key==='behind'; }).length : '…', '#c62828')+
+          kpi('WAITING TO CONFIRM', loaded ? sum('waiting_confirm') : '…')+
+          kpi('OPEN ISSUES', loaded ? sum('open_issues') : '…')+
+        '</div>'+
+        '<div style="overflow-x:auto;border-radius:10px;box-shadow:0 1px 3px rgba(13,27,42,.1);background:#fff">'+
+          '<table style="width:100%;border-collapse:separate;border-spacing:0;min-width:760px">'+
+            '<thead><tr><th scope="col" style="'+th+';width:30%">Project</th><th scope="col" style="'+th+'">Type</th><th scope="col" style="'+th+';width:20%">Progress</th><th scope="col" style="'+th+'">Target</th><th scope="col" style="'+th+'">Last activity</th>'+
+              (showHours ? '<th scope="col" style="'+th+';text-align:right">Hours</th>' : '')+'<th scope="col" style="'+th+'">Status</th></tr></thead>'+
+            '<tbody>'+rows.map(function(x){
+              var p = x.p, r = x.r, st = x.st;
+              var wo = p.work_order_id ? (DB.workOrders||[]).find(function(w){ return w.id===p.work_order_id; }) : null;
+              var sub = [wo && wo.woNumber, p.customer_name].filter(Boolean).join(' · ');
+              var hrs = '—';
+              if (r && (r.actual_hours != null || r.budget_hours != null)) {
+                var a = r.actual_hours != null ? Number(r.actual_hours) : 0, b = r.budget_hours != null ? Number(r.budget_hours) : null;
+                hrs = '<span style="font-weight:700'+(b!=null&&a>b?';color:#c62828':'')+'">'+a.toLocaleString()+'</span>'+(b!=null?' / '+b.toLocaleString()+' h':' h · no budget');
+              }
+              return '<tr style="cursor:pointer" onclick="wtOpenProject(\''+p.id+'\')">'+
+                '<th scope="row" style="'+td+';text-align:left"><div style="font-weight:800;color:#0d1b2a">'+escHtml(p.name||'')+'</div>'+(sub?'<div style="font-size:12px;color:#546e7a;font-weight:400">'+escHtml(sub)+'</div>':'')+'</th>'+
+                '<td style="'+td+'">'+(p.job_shape==='commercial'?'Commercial':'Apartments')+'</td>'+
+                '<td style="'+td+'">'+(r ? '<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:#edf0f4;border-radius:4px"><div style="width:'+st.pct+'%;height:8px;background:#1565c0;border-radius:4px"></div></div><b>'+st.pct+'%</b></div>' : '<span style="color:#90a4ae">'+(loaded?'—':'…')+'</span>')+'</td>'+
+                '<td style="'+td+'">'+escHtml(_wtFmtDate(p.target_date))+'</td>'+
+                '<td style="'+td+'">'+escHtml(r ? _wtFmtWhen(r.last_activity) : '…')+'</td>'+
+                (showHours ? '<td style="'+td+';text-align:right;white-space:nowrap">'+hrs+'</td>' : '')+
+                '<td style="'+td+'">'+(r ? '<span style="font-size:11.5px;font-weight:700;color:'+st.color+';background:'+st.bg+';border-radius:10px;padding:4px 9px;white-space:nowrap">'+escHtml(st.label)+'</span>' : '')+'</td>'+
+              '</tr>';
+            }).join('')+'</tbody></table></div>'+
+        '<div style="font-size:12px;color:#546e7a;margin-top:8px;line-height:1.5">% = confirmed phases out of all phases. Behind = below a straight line from start date to target finish. Idle = no check-off for 5+ days.</div>'
     );
   wtUpdateOnlineBadge();
+  if (!loaded || (Date.now() - (WT.rollupAt||0)) > 60000) wtLoadRollup().then(function(m){ if (m && WT.view === 'list' && document.getElementById('wt-main')) wtRenderProjectList(); });
 }
 
 // ─── UPDATED DASHBOARD (adds Edit button) ─────────────────────────────────────

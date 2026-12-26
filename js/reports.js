@@ -2042,30 +2042,26 @@ function renderDash() {
   // ── Project Progress ───────────────────────────────────────────────────────
   var wtEl = document.getElementById('dash-wt-projects');
   if (wtEl) {
-    var activeWTP = wtProjects.filter(function(p){ return p.status==='active'; }).slice(0,4);
-    if (!activeWTP.length) {
-      wtEl.innerHTML = '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No active projects</div>';
-    } else {
-      wtEl.innerHTML = activeWTP.map(function(p){
-        var d = (typeof WT!=='undefined'&&WT.data&&WT.data[p.id]) || {};
-        var items = d.items||[];
-        var done  = items.filter(function(i){ return typeof wtItemPct==='function'&&(typeof wtItemPct==='function'&&wtItemPct(i)===100); }).length;
-        var pct   = items.length ? Math.round(done/items.length*100) : 0;
-        var phases = (d.checkoffs||[]);
-        var riDone = phases.filter(function(c){ return c.phase==='rough_in'&&c.status==='confirmed'; }).length;
-        var riTot  = items.length;
-        return '<div class="dash-wt-row" style="cursor:pointer" onclick="goPage(\'worktracking\')">'+
-          '<div style="display:flex;justify-content:space-between;margin-bottom:4px">'+
-            '<div style="font-size:13px;font-weight:700;color:#0d1b2a">'+escHtml(p.name)+'</div>'+
-            '<div style="font-size:12px;font-weight:700;color:'+(pct===100?'#2e7d32':'#1565c0')+'">'+pct+'%</div>'+
+    // r662 (MAP-r662): the same roll-up as the Work Tracking list (wt_projects_rollup), top 5 by status. r661 drew
+    // from WT.data (empty until a project was opened, so 0%) with a hard-coded "D: 0/0 T: 0/0".
+    var _wtRender = function(){
+      var vis = (typeof wtGetVisibleProjects==='function') ? wtGetVisibleProjects() : wtProjects;
+      var rows = (typeof wtRollupRows==='function') ? wtRollupRows(vis).slice(0,5) : [];
+      if (!rows.length) { wtEl.innerHTML = '<div style="color:#90a4ae;font-size:13px;padding:8px 0">No active projects</div>'; return; }
+      wtEl.innerHTML = rows.map(function(x){
+        var pct = x.st.pct, c = x.st.key==='behind' ? '#c62828' : (pct===100 ? '#2e7d32' : '#1565c0');
+        return '<div class="dash-wt-row" style="cursor:pointer" onclick="goPage(\'worktracking\');setTimeout(function(){ if(typeof wtOpenProject===\'function\') wtOpenProject(\''+x.p.id+'\'); },300)">'+
+          '<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px">'+
+            '<div style="font-size:13px;font-weight:700;color:#0d1b2a">'+escHtml(x.p.name||'')+'</div>'+
+            '<div style="font-size:12px;font-weight:700;color:'+c+'">'+(x.r?pct+'%':'…')+'</div>'+
           '</div>'+
-          '<div style="background:#e0e0e0;border-radius:3px;height:5px">'+
-            '<div style="background:'+(pct===100?'#2e7d32':'#1565c0')+';height:5px;border-radius:3px;width:'+pct+'%;transition:width .4s"></div>'+
-          '</div>'+
-          '<div style="font-size:10px;color:#90a4ae;margin-top:3px">R: '+riDone+'/'+riTot+' &nbsp; D: 0/0 &nbsp; T: 0/0</div>'+
+          '<div style="background:#e0e0e0;border-radius:3px;height:5px"><div style="background:'+c+';height:5px;border-radius:3px;width:'+pct+'%;transition:width .4s"></div></div>'+
+          '<div style="font-size:11px;color:'+(x.r?x.st.color:'#90a4ae')+';margin-top:3px;font-weight:600">'+(x.r?escHtml(x.st.label)+(x.p.target_date?' · target '+escHtml(typeof _wtFmtDate==='function'?_wtFmtDate(x.p.target_date):x.p.target_date):''):'Loading…')+'</div>'+
         '</div>';
       }).join('');
-    }
+    };
+    _wtRender();
+    if (typeof wtLoadRollup==='function') wtLoadRollup().then(function(m){ if (m) _wtRender(); });
   }
 
   // ── Tools Overview ─────────────────────────────────────────────────────────

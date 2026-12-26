@@ -9,7 +9,9 @@ console.log('── r369 no native dialogs in Work Tracking ──');
 const natives = [];
 wt.split('\n').forEach((l, i) => { const t = l.replace(/\/\/.*$/, ''); if (/(^|[^.\w$])(confirm|prompt|alert)\(/.test(t)) natives.push(i + 1 + ': ' + t.trim().slice(0, 60)); });
 ok('only the 2 guarded fallbacks remain (time-off deny reason + unpaid-days confirm)', natives.length === 2 && natives.every(n => /_pyAskText|showConfirm/.test(n)));
-ok('34 call sites converted', (wt.match(/\/\/ r369: in-app dialog/g) || []).length === 34);
+// r662: Edit project's two prompts (name, customer) became one details window (wtEditProject → wtSaveProjectDetails), so 32 markers remain;
+// the 'no native dialogs' check above is what guards the rule.
+ok('34 call sites converted (32 left after r662 turned Edit project into a window)', (wt.match(/\/\/ r369: in-app dialog/g) || []).length === 32 && /function wtSaveProjectDetails\(/.test(wt));
 ok('edit prompts keep the current value as the default', /await showPrompt\('Edit building', 'Building name:', \{ value: b\.name \}\)/.test(wt) && /await showPrompt\('Edit room', 'Room name \/ number:', \{ value: r\.name \}\)/.test(wt));
 ok('a prompt with no default gets an empty box', /await showPrompt\('Add room', 'Room \/ Unit name \(e\.g\. "Unit 204B", "Laundry Room"\):', \{\}\)/.test(wt));
 ok('"Clear all data" still asks twice', (wt.slice(wt.indexOf('async function clearData'), wt.indexOf('async function clearData') + 900).match(/await showConfirm\(/g) || []).length === 2);
