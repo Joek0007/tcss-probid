@@ -789,11 +789,12 @@ function wtGetCheckoff(itemId, phase) {
 }
 
 function wtItemPct(item) {
-  // Returns 0-100 based on how many phases are confirmed/complete
+  // r667 (Story 9): 0-100 by CONFIRMED phases only — the same rule as the project list, dashboard and progress report
+  // (live 12/25 this screen said 2% / RI 8% while the list and report said 0% for the same work).
   var phases = (item.phases_required || ['rough_in','rough_in_verify','devicing','testing','final_verify']);
   var done = phases.filter(function(ph){
     var co = wtGetCheckoff(item.id, ph);
-    return co && (co.status==='confirmed' || co.status==='complete');
+    return co && co.status==='confirmed';
   }).length;
   return Math.round((done / phases.length) * 100);
 }
@@ -812,7 +813,7 @@ function wtPhasePct(phase, buildingId) {
   if (!items.length) return 0;
   var done = items.filter(function(i){
     var co = wtGetCheckoff(i.id, phase);
-    return co && (co.status==='confirmed'||co.status==='complete');
+    return co && co.status==='confirmed';   // r667: confirmed only (same rule as the report)
   }).length;
   return Math.round((done/items.length)*100);
 }
@@ -1200,8 +1201,10 @@ function openWTCheckoffModal(itemId, phase) {
   var locked = co && co.status==='confirmed';
 
   var existingCheckers = '';
+  // r667 (Story 9): the tech never saw WHY his work was sent back
+  if (co && co.status==='rejected') existingCheckers += wtRejectedNoteHTML(co);
   if (co && Array.isArray(co.checked_by) && co.checked_by.length) {
-    existingCheckers = '<div style="margin-bottom:12px;padding:10px;background:#f5f7fa;border-radius:8px">'+
+    existingCheckers += '<div style="margin-bottom:12px;padding:10px;background:#f5f7fa;border-radius:8px">'+
       '<div style="font-size:11px;font-weight:700;color:#546e7a;margin-bottom:6px">ALREADY CHECKED BY</div>'+
       co.checked_by.map(function(t){
         return '<div style="font-size:13px;font-weight:600;color:#0d1b2a">✓ '+escHtml(t.user_name||'')+'<span style="font-size:11px;color:#90a4ae;margin-left:8px">'+(t.checked_at?new Date(t.checked_at).toLocaleString():'')+'</span></div>';
@@ -1642,6 +1645,25 @@ function wtItemPhaseCount(item) {
   return { done: done, confirmed: confirmed, total: phases.length };
 }
 
+// r667 (Story 9): typing a unit number ("202") found nothing — search covered item names only
+function wtFieldSearchText(d, i) {
+  var room = (d.rooms||[]).find(function(r){ return r.id===i.room_id; });
+  var floor = room ? (d.floors||[]).find(function(f){ return f.id===room.floor_id; }) : null;
+  var bldg = (d.buildings||[]).find(function(b){ return b.id===i.building_id; });
+  return [i.name, room && room.room_number, room && room.name, floor && floor.name, bldg && bldg.name].filter(Boolean).join(' ').toLowerCase();
+}
+// r667 (Story 9): Field View listed Floor 2 before Floor 1 (groups came out in item order) — sort by the plan's order
+function _wtSortKeys(keys, list, numField) {
+  var by = {}; (list||[]).forEach(function(x){ by[x.id] = x; });
+  return keys.slice().sort(function(a, b){
+    var A = by[a], B = by[b];
+    if (!A || !B) return A ? -1 : B ? 1 : 0;
+    var sa = A.sort_order != null ? A.sort_order : 1e9, sb = B.sort_order != null ? B.sort_order : 1e9;
+    if (sa !== sb) return sa - sb;
+    var na = String((numField && A[numField]) || A.name || ''), nb = String((numField && B[numField]) || B.name || '');
+    return na.localeCompare(nb, undefined, { numeric:true });
+  });
+}
 function wtRenderFieldItems() {
   var el = document.getElementById('wt-field-items'); if (!el) return;
   var d = wtProjData();
@@ -1659,7 +1681,7 @@ function wtRenderFieldItems() {
       var room = (d.rooms||[]).find(function(r){ return r.id===i.room_id; });
       if (!room || room.floor_id !== floorFilter) return false;
     }
-    if (search && i.name.toLowerCase().indexOf(search) < 0) return false;
+    if (search && wtFieldSearchText(d, i).indexOf(search) < 0) return false;   // r667: unit number, floor, building too
     if (myOnly) {
       var touched = (d.checkoffs||[]).some(function(c){
         return c.item_id===i.id && Array.isArray(c.checked_by) &&
@@ -1694,10 +1716,10 @@ function wtRenderFieldItems() {
 
   var html = '';
 
-  Object.keys(bldgMap).forEach(function(bId){
+  _wtSortKeys(Object.keys(bldgMap), d.buildings).forEach(function(bId){
     var bldg = (d.buildings||[]).find(function(b){ return b.id===bId; });
 
-    Object.keys(bldgMap[bId]).forEach(function(fId){
+    _wtSortKeys(Object.keys(bldgMap[bId]), d.floors, 'floor_number').forEach(function(fId){
       var floor = (d.floors||[]).find(function(f){ return f.id===fId; });
 
       // ── Floor section header with progress bar ─────────────────
@@ -1740,7 +1762,7 @@ function wtRenderFieldItems() {
         // Rooms
         '<div style="border:1px solid #e0e0e0;border-radius:0 0 10px 10px;overflow:hidden">';
 
-      var roomKeys = Object.keys(bldgMap[bId][fId]);
+      var roomKeys = _wtSortKeys(Object.keys(bldgMap[bId][fId]), d.rooms, 'room_number');
       roomKeys.forEach(function(rId, rIdx){
         var room = (d.rooms||[]).find(function(r){ return r.id===rId; });
         var rItems = bldgMap[bId][fId][rId];
@@ -1840,10 +1862,10 @@ function wtBigPhaseButton(item, phId) {
 
   // ── Rejected ──────────────────────────────────────────────────────────────
   if (st === 'rejected') {
-    return '<button onclick="openWTCheckoffModal(\''+item.id+'\',\''+phId+'\')" '+
+    return wtRejectedNoteHTML(co) + '<button onclick="openWTCheckoffModal(\''+item.id+'\',\''+phId+'\')" '+
       'style="width:100%;padding:14px;border:2px solid #c62828;border-radius:12px;'+
       'background:#ffebee;color:#c62828;font-size:14px;font-weight:700;cursor:pointer">'+
-      '❌ Rejected — tap to resubmit</button>';
+      '❌ Sent back — fix it, then tap to resubmit</button>';
   }
 
   // ── Verify phases — always open modal ─────────────────────────────────────
@@ -1859,6 +1881,13 @@ function wtBigPhaseButton(item, phId) {
 
   // ── Complete (awaiting confirmation) ──────────────────────────────────────
   if (st === 'complete') {
+    // r667 (Story 9): Undo only on YOUR OWN unconfirmed check-off (or with wt.reopen) — the same rule the server enforces
+    // (live 12/25 the helper had Undo on the lead's work and the server let anyone delete anyone's check-off).
+    if (!wtCanUndoCheckoff(co)) {
+      var who = (co && Array.isArray(co.checked_by) ? co.checked_by.map(function(t){ return t && t.user_name; }).filter(Boolean).join(', ') : '') || 'another tech';
+      return '<div style="padding:14px;background:#e3f2fd;border:2px solid #1565c0;border-radius:12px;'+
+        'color:#1565c0;font-size:14px;font-weight:700;text-align:center">&#x2714; Submitted · '+escHtml(who)+'</div>';
+    }
     return '<div style="display:flex;gap:8px">'+
       '<div style="flex:1;padding:14px;background:#e3f2fd;border:2px solid #1565c0;border-radius:12px;'+
         'color:#1565c0;font-size:14px;font-weight:700;text-align:center">'+
@@ -1891,6 +1920,7 @@ async function wtUndoComplete(itemId, phId) {
   // in the UI). Gated by wt.checkoff so anyone who can check off can undo before
   // confirmation; reopening a CONFIRMED item is the supervisory wt.reopen path.
   if (typeof hasPermission==='function' && !hasPermission('wt.checkoff')) { showToast('You do not have permission to change check-offs','error'); return; }
+  if (!wtCanUndoCheckoff(wtGetCheckoff(itemId, phId))) { showToast('Only the tech who checked it off can undo it, and only before it is confirmed','warning',7000); return; }
   // Remove the checkoff entirely — as if nothing was done
   if (!(await showConfirm('Mark this item as not done? The check-off will be removed.', { title:'Mark not done', okLabel:'Mark not done', danger:true }))) return;   // r369: in-app dialog
   var d = wtProjData();
@@ -1954,6 +1984,20 @@ async function wtQuickComplete(itemId, phId) {
 function wtIsMyCheckoff(co) {
   var me = wtCurrentUserId();
   return !!(me && co && Array.isArray(co.checked_by) && co.checked_by.some(function(t){ return t && t.user_id === me; }));
+}
+// r667: who may undo a check-off — the same rule as the server's trg_wt_checkoff_guard
+function wtCanUndoCheckoff(co) {
+  if (!co) return false;
+  if (typeof hasPermission === 'function' && hasPermission('wt.reopen')) return true;
+  return co.status !== 'confirmed' && wtIsMyCheckoff(co);
+}
+// r667: the sent-back note a tech sees (reason, who, when)
+function wtRejectedNoteHTML(co) {
+  if (!co || co.status !== 'rejected') return '';
+  var when = co.rejected_at ? new Date(co.rejected_at).toLocaleString([], { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : '';
+  return '<div style="margin-bottom:8px;padding:10px 12px;background:#fff5f5;border-left:4px solid #c62828;border-radius:8px;font-size:13px;color:#7f1d1d;text-align:left">'+
+    '<div style="font-weight:800;margin-bottom:2px">Sent back'+(co.rejected_by_name ? ' by '+escHtml(co.rejected_by_name) : '')+(when ? ' · '+escHtml(when) : '')+'</div>'+
+    '<div>'+escHtml(co.rejection_reason || 'No reason given')+'</div></div>';
 }
 function _wtPlaceLabel(d, item) {
   var room = item ? (d.rooms||[]).find(function(r){ return r.id===item.room_id; }) : null;
@@ -2097,6 +2141,10 @@ async function wtConfirmCheckoff_silent(itemId, phase) {
   if (!co) return;
   var saved = await wtSaveCheckoff(Object.assign({}, co, { status: 'confirmed' }), true);   // server fills confirmed_by / _name / _at
   if (saved) Object.assign(co, saved);
+  // r667: the server closes this check-off's sent-back rework (trg_wt_rework_autoresolve) — show the same here
+  var d = wtProjData();
+  (d && d.reworks || []).forEach(function(rw){ if (co.id && rw.checkoff_id === co.id && rw.status !== 'resolved') rw.status = 'resolved'; });
+  if (typeof WT !== 'undefined') WT.rollupAt = 0;
 }
 
 // ─── REWORKS VIEW ─────────────────────────────────────────────────────────────
@@ -2378,7 +2426,10 @@ function wtAddFlag(itemId, roomId) {
         '<div style="margin-bottom:12px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">DESCRIPTION *</label>'+
           '<textarea id="flag-desc" rows="3" class="form-control" placeholder="Describe the issue — what, where, how bad..."></textarea></div>'+
         (!itemId&&!roomId ? '<div style="margin-bottom:12px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">LOCATION (optional)</label>'+
-          '<select id="flag-bldg" class="form-control"><option value="">— Select building —</option>'+bldgOptions+'</select></div>' : '')+
+          '<select id="flag-bldg" class="form-control" onchange="wtFlagLocChanged(\'bldg\')"><option value="">— Building —</option>'+bldgOptions+'</select>'+
+          // r667 (Story 9): building only — a tech couldn't say which unit; floor + unit now (saved as floor_id / room_id)
+          '<select id="flag-floor" class="form-control" style="margin-top:6px" onchange="wtFlagLocChanged(\'floor\')" disabled><option value="">— Floor —</option></select>'+
+          '<select id="flag-room" class="form-control" style="margin-top:6px" disabled><option value="">— Unit / area —</option></select></div>' : '')+
         '<div style="margin-bottom:16px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:6px">PHOTOS</label>'+
           '<div id="flag-photo-list" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>'+
           '<label style="cursor:pointer;display:inline-block;padding:8px 14px;background:#f5f7fa;border:2px dashed #ccc;border-radius:8px;font-size:13px;color:#546e7a">'+
@@ -2394,6 +2445,23 @@ function wtAddFlag(itemId, roomId) {
   window._wtFlagPhotos = [];
 }
 
+function wtFlagLocChanged(level) {
+  var d = wtProjData();
+  var bId = (document.getElementById('flag-bldg')||{}).value || '';
+  var fSel = document.getElementById('flag-floor'), rSel = document.getElementById('flag-room');
+  if (!fSel || !rSel) return;
+  if (level === 'bldg') {
+    var floors = (d.floors||[]).filter(function(f){ return f.building_id === bId; });
+    floors = _wtSortKeys(floors.map(function(f){ return f.id; }), d.floors, 'floor_number').map(function(id){ return floors.find(function(f){ return f.id===id; }); });
+    fSel.innerHTML = '<option value="">— Floor —</option>' + floors.map(function(f){ return '<option value="'+f.id+'">'+escHtml(f.name||'')+'</option>'; }).join('');
+    fSel.disabled = !bId || !floors.length;
+  }
+  var fId = fSel.value || '';
+  var rooms = (d.rooms||[]).filter(function(r){ return fId && r.floor_id === fId; });
+  rooms = _wtSortKeys(rooms.map(function(r){ return r.id; }), d.rooms, 'room_number').map(function(id){ return rooms.find(function(r){ return r.id===id; }); });
+  rSel.innerHTML = '<option value="">— Unit / area —</option>' + rooms.map(function(r){ return '<option value="'+r.id+'">'+escHtml(r.room_number || r.name || '')+'</option>'; }).join('');
+  rSel.disabled = !rooms.length;
+}
 function wtFlagAddPhotos(input) {
   if (!input.files) return;
   Array.from(input.files).forEach(function(file){
@@ -2417,6 +2485,8 @@ async function wtSubmitFlag(itemId, roomId) {
   var desc  = (document.getElementById('flag-desc')||{}).value||'';
   var title = (document.getElementById('flag-title')||{}).value||'';
   var bldgId = (document.getElementById('flag-bldg')||{}).value||null;
+  var floorId = (document.getElementById('flag-floor')||{}).value||null;
+  if (!roomId) roomId = (document.getElementById('flag-room')||{}).value||null;
   if (!desc.trim()) { showToast('Description is required', 'warning'); return; }
 
   var flag = {
@@ -2424,6 +2494,7 @@ async function wtSubmitFlag(itemId, roomId) {
     item_id:      itemId||null,
     room_id:      roomId||null,
     building_id:  bldgId||null,
+    floor_id:     floorId||null,
     is_freeform:  !itemId&&!roomId,
     title:        title||null,
     description:  desc,
@@ -2948,6 +3019,7 @@ function wtAbwCopyFloorModal() {
       '<button class="btn-icon" onclick="document.getElementById(\'wt-abw-cpfl\').remove()">&#x2715;</button></div>'+
     '<div class="modal-body">'+
       '<p style="font-size:13px;color:#546e7a;margin:0 0 12px">Copy <strong>'+escHtml(fl.name)+'</strong> ('+fl.rooms.length+' rooms) to:</p>'+
+      _wtRenumberBoxHTML('abw-cp-renum')+
       (others.length?others.map(function(f){
         return '<label style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f0f0;cursor:pointer">'+
           '<input type="checkbox" data-abwfid="'+f.id+'" style="width:16px;height:16px">'+
@@ -2968,16 +3040,17 @@ function wtAbwDoCopyFloor() {
   var srcFl=_wtABW.bldg.floors[_wtABW.s2floor];if(!srcFl)return;
   var srcRooms=JSON.parse(JSON.stringify(srcFl.rooms));
   var count=0;
+  var renum=!!(document.getElementById('abw-cp-renum')||{}).checked, srcNum=_wtFloorNum(srcFl, _wtABW.s2floor);
   document.querySelectorAll('#wt-abw-cpfl [data-abwfid]:checked').forEach(function(cb){
     var fid=cb.getAttribute('data-abwfid');
     var tgt=_wtABW.bldg.floors.find(function(f){return f.id===fid;});
-    if(tgt){tgt.rooms=srcRooms.map(function(r){return Object.assign({},r,{id:'r_'+Date.now()+'_'+Math.random()});});count++;}
+    if(tgt){tgt.rooms=_wtCopyRoomsTo(srcRooms, srcNum, _wtFloorNum(tgt, _wtABW.bldg.floors.indexOf(tgt)), renum);count++;}
   });
   var newCount=parseInt((document.getElementById('abw-cp-new')||{}).value)||0;
   for(var i=0;i<newCount;i++){
     var n=_wtABW.bldg.floors.length+1;
     _wtABW.bldg.floors.push({id:'f_'+Date.now()+'_'+i,name:'Floor '+n,floorNum:n,
-      rooms:srcRooms.map(function(r){return Object.assign({},r,{id:'r_'+Date.now()+'_'+Math.random()});})});
+      rooms:_wtCopyRoomsTo(srcRooms, srcNum, n, renum)});
     count++;
   }
   document.getElementById('wt-abw-cpfl').remove();
@@ -4560,6 +4633,29 @@ function wtWizDoSetAll(typeId, unassignedOnly) {
   if(el) el.innerHTML=wtWizRosterHtml();
 }
 
+// r667 (Story 9): Copy Floor copied unit numbers exactly (floor 2 came out 101–106) and renumbering afterwards wiped the
+// unit types. Renumber while copying: the floor part of each number follows the target floor (101 on Floor 1 → 201 on
+// Floor 2, 1203 on Floor 12 → 1303 on Floor 13). Numbers that don't start with the source floor's number stay as they are.
+function wtRenumberForFloor(num, srcFloor, dstFloor) {
+  var m = /^(\D*)(\d+)(\D*)$/.exec(String(num == null ? '' : num));
+  var sf = String(srcFloor || ''), df = String(dstFloor || '');
+  if (!m || !sf || !df) return num;
+  var digits = m[2];
+  if (digits.indexOf(sf) !== 0 || digits.length - sf.length < 2) return num;
+  return m[1] + df + digits.slice(sf.length) + m[3];
+}
+function _wtFloorNum(f, idx) { return (f && (f.floorNum || f.floor_number)) || (idx + 1); }
+function _wtCopyRoomsTo(srcRooms, srcNum, dstNum, renumber) {
+  return srcRooms.map(function(r){
+    var c = Object.assign({}, r, { id:'r_'+Date.now()+'_'+Math.random() });
+    if (renumber && c.number != null) c.number = wtRenumberForFloor(c.number, srcNum, dstNum);
+    return c;
+  });
+}
+function _wtRenumberBoxHTML(id) {
+  return '<label style="display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;font-weight:600;color:#0d1b2a;cursor:pointer">'+
+    '<input type="checkbox" id="'+id+'" checked style="width:16px;height:16px"> Renumber units for each floor (101 → 201) — unit types are kept</label>';
+}
 // Copy Floor — copy current floor's room roster to other floors
 function wtWizCopyFloorModal() {
   var b=_wiz.buildings[_wiz.s3bldg], fl=b&&b.floors[_wiz.s3floor];
@@ -4571,7 +4667,7 @@ function wtWizCopyFloorModal() {
         '<button class="btn-icon" onclick="document.getElementById(\'wt-cpfl-modal\').remove()">✕</button></div>'+
       '<div class="modal-body">'+
         '<p style="font-size:13px;color:#546e7a;margin:0 0 4px">Copy <strong>'+escHtml(fl.name)+'</strong> ('+fl.rooms.length+' rooms) to:</p>'+
-        '<p style="font-size:11px;color:#90a4ae;margin:0 0 14px">Room numbers and types will be copied exactly.</p>'+
+        _wtRenumberBoxHTML('cp-renum')+
         (otherFloors.length
           ?'<div style="margin-bottom:14px">'+
               otherFloors.map(function(f){
@@ -4599,12 +4695,13 @@ function wtWizDoCopyFloor() {
   if(!fl) return;
   var srcRooms=JSON.parse(JSON.stringify(fl.rooms));
   var copyCount=0;
+  var renum=!!(document.getElementById('cp-renum')||{}).checked, srcNum=_wtFloorNum(fl, _wiz.s3floor);
   // Copy to checked floors
   document.querySelectorAll('#wt-cpfl-modal [data-fid]:checked').forEach(function(cb){
     var fid=cb.getAttribute('data-fid');
     var target=b.floors.find(function(f){ return f.id===fid; });
     if(target){
-      target.rooms=srcRooms.map(function(r){ return Object.assign({},r,{id:'r_'+Date.now()+'_'+Math.random()}); });
+      target.rooms=_wtCopyRoomsTo(srcRooms, srcNum, _wtFloorNum(target, b.floors.indexOf(target)), renum);
       copyCount++;
     }
   });
@@ -4614,7 +4711,7 @@ function wtWizDoCopyFloor() {
     var n=b.floors.length+1;
     b.floors.push({
       id:'f_'+Date.now()+'_'+i, name:'Floor '+n, floorNum:n,
-      rooms:srcRooms.map(function(r){ return Object.assign({},r,{id:'r_'+Date.now()+'_'+Math.random()}); })
+      rooms:_wtCopyRoomsTo(srcRooms, srcNum, n, renum)
     });
     copyCount++;
   }

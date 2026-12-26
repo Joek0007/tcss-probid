@@ -35,7 +35,7 @@ const rd = vm.runInContext('wtReportData(__a[0], __a[1], { now: __a[2], rollup: 
 ok(rd.total === 15 && rd.done === 2 && rd.pct === 13, 'overall % = confirmed phases ÷ all phases (2 of 15 = 13%)');
 ok(rd.byPhase[0].done === 2 && rd.byPhase[0].total === 3 && rd.byPhase[0].pct === 67 && rd.byPhase[2].done === 0, 'each phase counts only confirmed check-offs (a checked-off-but-unconfirmed item doesn\'t count)');
 ok(rd.weekPct === 7 && rd.doneWeek.length === 1 && rd.doneWeek[0] === 'Bldg A · Floor 1 — Rough-In (1)', 'this week = confirmed in the last 7 days, by place and phase');
-ok(rd.issues.length === 2 && /Drywall closed/.test(rd.issues[0].text) && rd.issues[0].where === '102' && /^Rework: /.test(rd.issues[1].text), 'open issues = open flags + open reworks (resolved left out), with their room');
+ok(rd.issues.length === 2 && /Drywall closed/.test(rd.issues[0].text) && rd.issues[0].where === '102' && /^Rework \(our fault\): /.test(rd.issues[1].text) && rd.issues[1].internal === true, 'open issues = open flags + open reworks (resolved left out), with their room');
 ok(rd.next === 'Finish Building B rough-in\nTest floor 1', 'next week is the project\'s own typed note (never invented)');
 ok(rd.tiles.length === 1 && rd.tiles[0].rooms[0].level === 1 && rd.tiles[0].rooms[1].level === 0 && rd.roomsDone === 0 && rd.roomsTotal === 2, 'tiles: a room\'s colour = the furthest phase EVERY item in it has confirmed');
 ok(rd.areaRows.length === 1 && rd.areaRows[0].pct.rough_in === 67 && rd.areaRows[0].pct.devicing === 0 && rd.areaRows[0].overall === 13, 'building/floor table from the same rows');
@@ -67,7 +67,7 @@ ok(/_pdfFromDiv\(div, \{ blocks:'tbody tr,\[data-pb-keep\]'/.test(grab(rpt, 'wtR
 const eo = grab(rpt, 'wtReportEmailOpen'), es = grab(rpt, 'wtReportEmailSend');
 ok(/id="wtm-bcc" class="form-control" value=""/.test(eo), 'email opens with BCC empty');
 ok(/mgSend\(fd, 'wt_report'\)/.test(es) && /'v:probid_type', 'wt_report'/.test(es) && /attachment', new File\(\[pdf\.output\('blob'\)\]/.test(es) && /NOT sent: /.test(es), 'email goes through the server as wt_report with the PDF attached; a failure says NOT sent');
-ok(/x\.co && x\.co\._isDCC/.test(es) && /h:Reply-To/.test(es), 'a DCC report goes out under DCC\'s name with DCC reply-to (verified sending address kept)');
+ok(/x\.co && x\.co\.cname && mc\.fromAddr/.test(es) && /h:Reply-To/.test(es), 'the report goes out under the project company\'s name with its reply-to (r667: every company, not only DCC)');
 ok(/wtRollupRows\(vis\)\.filter\(function\(x\)\{ return !!x\.r; \}\)/.test(rep) && !/wtItemPct\(i\)===100/.test(rep.slice(rep.indexOf('Avg project %'), rep.indexOf('Avg project %') + 900)), 'the dashboard Avg Project % tile uses the roll-up (was 0% from empty data)');
 // server
 const sqlP = path.join(__dirname, '..', 'migrations', 'r664-wt-report-email.sql');

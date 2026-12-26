@@ -84,14 +84,18 @@ function wtReportData(proj, d, opts) {
     if (!wk[k]) { wk[k] = 0; wkOrder.push(k); } wk[k]++;
   });
   var doneWeek = wkOrder.map(function(k){ return k + ' (' + wk[k] + ')'; });
-  // open issues: open flags + open reworks
+  // open issues: open flags + open reworks.
+  // r667 (Joe 12/25): the customer copy lists issues NOT caused by our own people (site issues / flags, reworks with an
+  // external cause); a rework that is our fault (fault = original_tech) is internal = team copy only.
   var issues = [];
+  var floorOf = {}; (d.floors || []).forEach(function(f){ floorOf[f.id] = f; });
   (d.flags || []).forEach(function(f){ if ((f.status || 'open') === 'resolved') return;
-    var r = f.room_id && roomOf[f.room_id];
-    issues.push({ where: r ? (r.room_number || r.name) : '', text: (f.title ? f.title + ' — ' : '') + (f.description || '') }); });
+    var r = f.room_id && roomOf[f.room_id], fl = !r && f.floor_id && floorOf[f.floor_id];
+    issues.push({ where: r ? (r.room_number || r.name) : (fl ? fl.name : ''), text: (f.title ? f.title + ' — ' : '') + (f.description || ''), internal: false }); });
   (d.reworks || []).forEach(function(w){ if ((w.status || 'open') === 'resolved') return;
     var it = items.find(function(i){ return i.id === w.item_id; }), r = it && roomOf[it.room_id];
-    issues.push({ where: r ? (r.room_number || r.name) : '', text: 'Rework: ' + (w.description || '') }); });
+    var ours = w.fault === 'original_tech';
+    issues.push({ where: r ? (r.room_number || r.name) : '', text: (ours ? 'Rework (our fault): ' : 'Rework: ') + (w.description || ''), internal: ours }); });
   // team copy
   var who = {}, whoOrder = [];
   var bump = function(n, k){ if (!n) return; if (!who[n]) { who[n] = { name:n, checked:0, confirmed:0 }; whoOrder.push(n); } who[n][k]++; };
@@ -135,6 +139,7 @@ function wtReportHTML(proj, rd, opts) {
                             : '<div style="font-size:22px;font-weight:800;color:' + TXT + '">' + e(co.cname || '') + '</div>';
   var contact = [co.logoDataUrl ? e(co.cname || '') : '', e(co.caddr || ''), [e(co.cphone || ''), e(co.cemail || '')].filter(Boolean).join(' · ')].filter(Boolean).join('<br>');
   var lbl = 'font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:' + INK;
+  var issues = (rd.issues || []).filter(function(i){ return team || !i.internal; });   // r667: our-fault reworks = team copy only
   var hours = '';
   if (team) {
     var a = rd.team.actualHours, b = rd.team.budgetHours;
@@ -150,7 +155,7 @@ function wtReportHTML(proj, rd, opts) {
         '<div>' + (rd.team.lastAck ? 'Office acknowledged ' + e(new Date(rd.team.lastAck.acked_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })) + ' by ' + e(rd.team.lastAck.user_name || '') : 'Office has not acknowledged yet') + '</div>' +
         '<div>' + hours + '</div>' +
       '</div></div>';
-  var issuesHTML = rd.issues.length ? rd.issues.slice(0, 6).map(function(i){ return '<div>' + (i.where ? '<b>' + e(i.where) + '</b> ' : '') + e(i.text) + '</div>'; }).join('') + (rd.issues.length > 6 ? '<div>+ ' + (rd.issues.length - 6) + ' more</div>' : '') : '<div style="color:#5b6575">None open</div>';
+  var issuesHTML = issues.length ? issues.slice(0, 6).map(function(i){ return '<div>' + (i.where ? '<b>' + e(i.where) + '</b> ' : '') + e(i.text) + '</div>'; }).join('') + (issues.length > 6 ? '<div>+ ' + (issues.length - 6) + ' more</div>' : '') : '<div style="color:#5b6575">None open</div>';
   var weekHTML = rd.doneWeek.length ? rd.doneWeek.slice(0, 6).map(function(x){ return '<div>' + e(x) + '</div>'; }).join('') + (rd.doneWeek.length > 6 ? '<div>+ ' + (rd.doneWeek.length - 6) + ' more</div>' : '') : '<div style="color:#5b6575">Nothing confirmed this week</div>';
   var nextHTML = rd.next ? e(rd.next).replace(/\n/g, '<br>') : '<div style="color:#5b6575">—</div>';
   var stLine = rd.status && rd.status.label ? rd.status.label : '';
@@ -174,7 +179,7 @@ function wtReportHTML(proj, rd, opts) {
       '<div style="padding:18px 48px 26px">' +
         '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">' +
           kpi(proj.job_shape === 'commercial' ? 'Areas fully done' : 'Units fully done', rd.roomsDone + ' <span style="font-size:13px;color:#5b6575;font-weight:600">of ' + rd.roomsTotal + '</span>') +
-          kpi('This week', '+' + rd.weekPct + '%') + kpi('Open issues', rd.issues.length) + kpi('Weeks left', rd.weeksLeft == null ? '—' : rd.weeksLeft) +
+          kpi('This week', '+' + rd.weekPct + '%') + kpi('Open issues', issues.length) + kpi('Weeks left', rd.weeksLeft == null ? '—' : rd.weeksLeft) +
         '</div>' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 6px"><div style="' + lbl + '">Every ' + (proj.job_shape === 'commercial' ? 'area' : 'unit') + ' at a glance</div><div style="font-size:10.5px;color:#5b6575">color = furthest phase confirmed in every item</div></div>' +
         rd.tiles.map(function(f){
@@ -222,7 +227,7 @@ function wtReportHTML(proj, rd, opts) {
       '</tbody></table></div>' +
     '<div data-pb-keep style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;font-size:11.5px;line-height:1.45;margin-top:16px">' +
       '<div><div style="' + lbl + ';margin-bottom:4px">Done this week</div>' + weekHTML + '</div>' +
-      '<div><div style="' + lbl + ';margin-bottom:4px">Open issues (' + rd.issues.length + ')</div>' + issuesHTML + '</div>' +
+      '<div><div style="' + lbl + ';margin-bottom:4px">Open issues (' + issues.length + ')</div>' + issuesHTML + '</div>' +
       '<div><div style="' + lbl + ';margin-bottom:4px">Next week</div>' + nextHTML + '</div></div>' +
     teamBox + footer + '</div>';
 }
@@ -369,7 +374,9 @@ async function wtReportEmailSend() {
     if (mc.missing) throw new Error(mc.missing);
     var pdf = await wtReportPdf(x);
     var fd = new FormData();
-    if (x.co && x.co._isDCC) { fd.append('from', (x.co.cname || '') + ' <' + mc.fromAddr + '>'); if (x.co.cemail) fd.append('h:Reply-To', x.co.cemail); }
+    // r667 (Story 9): every company's report goes out under that company's name (TCSS reports came as "TCSS Invoicing" —
+    // the mail default), on the verified sending address, with replies to the company's own email.
+    if (x.co && x.co.cname && mc.fromAddr) { fd.append('from', String(x.co.cname).replace(/[<>"]/g, '') + ' <' + mc.fromAddr + '>'); if (x.co.cemail) fd.append('h:Reply-To', x.co.cemail); }
     else fd.append('from', mc.from);
     fd.append('to', to.join(','));
     if (cc.length) fd.append('cc', cc.join(','));
