@@ -326,3 +326,4 @@ node tests/work_tracking_field_keep_r668.test.js || exit 1
 node tests/work_tracking_r670.test.js || exit 1
 node tests/work_tracking_r671.test.js || exit 1
 node tests/alert_budget_bcc_r673.test.js || exit 1
+node tests/notifrules_settings_save_r674.test.js || exit 1

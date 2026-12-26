@@ -102,8 +102,11 @@
   }
   function evt(k){ for(var i=0;i<EVENTS.length;i++){ if(EVENTS[i].key===k) return EVENTS[i]; } return EVENTS[0]; }
   function initials(s){ var w=(s||'?').replace(/[^A-Za-z ]/g,'').split(' ').filter(Boolean).slice(0,2).map(function(x){return x[0];}).join('').toUpperCase(); return w||'•'; }
-  function sVal(k,d){ return (window.DB && DB.settings && DB.settings[k]!=null) ? DB.settings[k] : d; }
-  function sSet(k,v){ if(!window.DB) return; if(!DB.settings) DB.settings={}; DB.settings[k]=v; try{ if(typeof saveDB==='function') saveDB(); }catch(e){} try{ if(typeof _pushSettingsToSupabase==='function') _pushSettingsToSupabase(); }catch(e){} }
+  // r674: DB is a LEXICAL global (window.DB is undefined) — the old window.DB guard made these do nothing since they were
+  // written: the master kill switch never switched, the overnight text-hold times and the alert email budget never saved.
+  function _db(){ return (typeof DB !== 'undefined' && DB) ? DB : null; }
+  function sVal(k,d){ var D=_db(); return (D && D.settings && D.settings[k]!=null) ? D.settings[k] : d; }
+  function sSet(k,v){ var D=_db(); if(!D) return; if(!D.settings) D.settings={}; D.settings[k]=v; try{ if(typeof saveDB==='function') saveDB(); }catch(e){} try{ if(typeof _pushSettingsToSupabase==='function') _pushSettingsToSupabase(); }catch(e){} }
 
   // recipient catalog — team + roles pulled LIVE from the app
   function catalog(){
