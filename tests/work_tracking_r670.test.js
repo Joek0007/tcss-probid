@@ -10,7 +10,7 @@ const ctx = { console, Array, Object, String, JSON, hasPermission: k => !!perms[
   wtGetCheckoff: (i, p) => cos[i + '|' + p] || null };
 vm.createContext(ctx);
 const m = /var WT_PHASES = \[[\s\S]*?\];/.exec(wt); vm.runInContext(m[0].replace('var WT_PHASES', 'WT_PHASES'), ctx);
-['wtCanVerify','wtIsVerifyPhase','wtBigPhaseButton','wtUnitIssuesHTML','wtUnitPendingItems','wtUnitDoneButtonHTML'].forEach(n => { const src = grab(n); if (!src) ok(false, n + ' exists'); else vm.runInContext(src, ctx); });
+['wtCanVerify','wtIsVerifyPhase','wtPriorWorkPhase','wtPriorWorkDone','wtBigPhaseButton','wtUnitIssuesHTML','wtUnitPendingItems','wtUnitDoneButtonHTML'].forEach(n => { const src = grab(n); if (!src) ok(false, n + ' exists'); else vm.runInContext(src, ctx); });
 ctx.wtCanUndoCheckoff = () => true; ctx.wtRejectedNoteHTML = () => ''; ctx.WT_ST = { pending:{ bg:'', border:'', color:'' } };
 
 // 1. who verifies
@@ -23,7 +23,7 @@ const item = { id:'i1', name:'Cat6' };
 const helperBtn = ctx.wtBigPhaseButton(item, 'rough_in_verify');
 ok(/🔒 Lead verifies/.test(helperBtn) && !/onclick/.test(helperBtn), 'helper sees a locked "Lead verifies" box with nothing to tap');
 cos['i1|rough_in_verify'] = { status:'complete' }; ok(/Verified by the lead/.test(ctx.wtBigPhaseButton(item, 'rough_in_verify')), 'and "Verified by the lead" once done'); delete cos['i1|rough_in_verify'];
-perms['wt.confirm'] = true; ok(/openWTCheckoffModal/.test(ctx.wtBigPhaseButton(item, 'rough_in_verify')), 'a lead gets the verify button'); delete perms['wt.confirm'];
+perms['wt.confirm'] = true; ok(/wtTapVerify\('i1','rough_in_verify'\)/.test(ctx.wtBigPhaseButton(item, 'rough_in_verify')), 'a lead gets the verify button (r671: through wtTapVerify, which opens the window)'); delete perms['wt.confirm'];
 ok(/if \(wtIsVerifyPhase\(phase\) && !wtCanVerify\(\)\) \{ showToast\('Verification is done by a lead or manager'/.test(grab('openWTCheckoffModal')), 'the check-off window refuses a non-verifier');
 ok(/\|\| \(!!ph\.isVerify && !wtCanVerify\(\)\)/.test(grab('wtSmallPhaseButton')), 'the small phase buttons lock too');
 

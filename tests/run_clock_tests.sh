@@ -324,3 +324,4 @@ node tests/work_tracking_report_r666.test.js || exit 1
 node tests/work_tracking_field_r667.test.js || exit 1
 node tests/work_tracking_field_keep_r668.test.js || exit 1
 node tests/work_tracking_r670.test.js || exit 1
+node tests/work_tracking_r671.test.js || exit 1

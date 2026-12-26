@@ -1231,6 +1231,19 @@ body.dark-mode .ts-stat{background:#252525!important}
 body.dark-mode .wt-building-card{background:#1e1e1e!important;border-color:#333!important}
 body.dark-mode .wt-building-header{background:#151515!important;border-color:#2a2a2a!important}
 body.dark-mode .wt-room-chip{background:#252525!important;border-color:#444!important;color:#a0a0a0!important}
+/* r671 (Story 10): Work Tracking in dark mode — its screens are drawn with inline light colours, so unit numbers and
+   item names were dark text on a dark page. Lift the text, darken the white panels; the report preview (#wt-rpt-preview)
+   stays paper-white because it is what gets printed. */
+body.dark-mode #wt-main :is([style*="color:#0d1b2a"],[style*="color:#263238"],[style*="color:#37474f"],[style*="color:#1a202c"],[style*="color:#5d4037"],.wt-item-name):not(#wt-rpt-preview *){color:#e8eef3!important}
+body.dark-mode #wt-main :is([style*="color:#546e7a"],[style*="color:#607d8b"],[style*="color:#90a4ae"],[style*="color:#78909c"],.wt-item-detail):not(#wt-rpt-preview *){color:#a9b7c2!important}
+body.dark-mode #wt-main :is([style*="background:#fff;"],[style*="background:#fff'"],[style*="background: #fff;"],[style*="background:#ffffff"],[style*="background:#f5f7fa"],[style*="background:#fafbfc"],[style*="background:#fafafa"],[style*="background:#f8f8f8"],[style*="background:#f5f5f5"],[style*="background:#e9edf2"]):not(#wt-rpt-preview, #wt-rpt-preview *){background:#1e1e1e!important}
+body.dark-mode #wt-main :is([style*="border:1px solid #e0e0e0"],[style*="border:2px solid #e0e0e0"],[style*="border-top:1px solid #f"],[style*="border-bottom:1px solid #e"],[style*="border:1px solid #e6ebf0"]):not(#wt-rpt-preview *){border-color:#3a3a3a!important}
+body.dark-mode #wt-main table th:not(#wt-rpt-preview *){background:#151515!important;color:#a9b7c2!important}
+body.dark-mode #wt-main .card{background:#1e1e1e;color:#e0e0e0}
+body.dark-mode #wt-main [style*="background:#e3f2fd"]:not(#wt-rpt-preview *){background:#14304d!important;color:#cfe6ff!important}
+body.dark-mode #wt-main [style*="background:#fff8e1"]:not(#wt-rpt-preview *),body.dark-mode #wt-queue-banner{background:#3a2e10!important;color:#ffe9b3!important}
+body.dark-mode #topbar{background:#111!important;border-color:#222!important}
+body.dark-mode #topbar .page-title{color:#e0e0e0!important}
 body.dark-mode .top-bar{background:#111!important;border-color:#222!important}
 body.dark-mode .app-content{background:#121212!important}
 body.dark-mode .page{background:#121212!important}
@@ -1276,10 +1289,17 @@ body.dark-mode .notif-item.unread .notif-item-title{color:#e8eef5}
 .geo-morning-btn{background:#fff;color:#1565c0;border:none;border-radius:10px;padding:10px 20px;font-weight:700;font-size:15px;cursor:pointer;touch-action:manipulation}
 .geo-morning-dismiss{background:rgba(255,255,255,.2);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer}
 
-/* ===== OFFLINE ENHANCED ===== */
-.offline-header-bar{display:none;background:#e65100;color:#fff;text-align:center;padding:6px;font-size:12px;font-weight:700;position:sticky;top:0;z-index:900}
-body.offline .offline-header-bar{display:block}
-body.offline .top-bar{border-top:3px solid #e65100}
+/* ===== OFFLINE — r671 (Story 10, Joe on his phone 12/26): the only sign was a small "Offline" word in the top bar.
+   Now, app-wide while offline: a pink-red border round the screen and a bar under the top bar saying the work is
+   saved on the phone; a green "Back online" bar for a few seconds when it reconnects. Driven by _updateConnPill. */
+.offline-header-bar{display:none;position:fixed;left:var(--sidebar);right:0;top:calc(var(--top) + env(safe-area-inset-top,0px));z-index:950;
+  color:#fff;text-align:center;padding:8px 12px;font-size:13px;font-weight:700;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.offline-header-bar.off{display:block;background:#d81b60}
+.offline-header-bar.back{display:block;background:#2e7d32}
+body.is-offline::after{content:'';position:fixed;inset:0;border:5px solid #d81b60;pointer-events:none;z-index:3990}
+body.is-offline #content{padding-top:calc(var(--content-pt,20px) + 44px)}
+@media(max-width:768px){ .offline-header-bar{left:0} }
+@media(hover:none) and (pointer:coarse){ .offline-header-bar{left:0} }
 
 /* ===== TIMESHEET TABS FIX ===== */
 .ts-section{display:none}
@@ -1822,7 +1842,7 @@ input::placeholder, textarea::placeholder { text-transform: none; }
 </div>
 
 <!-- Offline header bar -->
-<div class="offline-header-bar" id="offline-header-bar">📵 OFFLINE — changes saved locally, will sync when reconnected</div>
+<div class="offline-header-bar" id="offline-header-bar" role="status" aria-live="polite"></div>
 
 <!-- Notification panel -->
 <div class="notif-panel" id="notif-panel">
@@ -8350,13 +8370,13 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/tools.js?v=r561"></script>
 <script src="js/tooltags.js?v=20261111r127tags"></script>
 <script src="js/geoperm.js?v=r597"></script>
-<script src="js/field.js?v=r629"></script>
+<script src="js/field.js?v=r671"></script>
 <script src="js/crm.js?v=r654"></script>
 <script src="js/vehicles.js?v=r561"></script>
-<script src="js/dispatch.js?v=r662"></script>
+<script src="js/dispatch.js?v=r671"></script>
 <script src="js/permissions.js?v=r620"></script>
-<script src="js/worktracking.js?v=r670"></script>
-<script src="js/wtreport.js?v=r667"></script>   <!-- r664: Work Tracking progress report (Look A / B) -->
+<script src="js/worktracking.js?v=r671"></script>
+<script src="js/wtreport.js?v=r671"></script>   <!-- r664: Work Tracking progress report (Look A / B) -->
 <script src="js/payroll.js?v=r621"></script>
 <script src="js/calendar.js?v=r653"></script>
 <script src="js/workorders.js?v=r661"></script>
@@ -9458,7 +9478,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r670';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r671';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-20';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

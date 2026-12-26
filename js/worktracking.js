@@ -112,7 +112,8 @@ function toggleNotifPanel() {
 var WT_NOTIF_ICONS = {
   assignment:    '🏗',
   confirmed:     '✅',
-  rejected:      '❌',
+  rejected:      '↩',
+  rework:        '🔄',   // r671: "Rework assigned to you"
   flag_resolved: '🚩',
   assignment_wo: '📋',
   // legacy local types
@@ -199,9 +200,36 @@ function wtReadNotif(id, source, rawId, projectId, refMod, refId) {
     wtOpenNotifTarget(refMod, refId);
   } else if (projectId) {
     document.getElementById('notif-panel').classList.remove('open');
+    var _bi = WT._bellItem; WT._bellItem = null;
     goPage('worktracking');
-    setTimeout(function(){ if(typeof wtOpenProject==='function') wtOpenProject(projectId); }, 300);
+    setTimeout(function(){
+      if (_bi && _bi.iid && typeof wtOpenItemFromBell==='function') wtOpenItemFromBell(projectId, _bi.iid, _bi.type);
+      else if (typeof wtOpenProject==='function') wtOpenProject(projectId);
+    }, 300);
   }
+}
+
+// r671 (Story 10): "Work sent back" opened the project on whatever phase was showing — the tech had to hunt for the
+// item. Now the bell opens Field View on that item's phase (the sent-back one; All for a rework) with its unit
+// searched, scrolls to it and outlines it for a moment.
+async function wtOpenItemFromBell(projectId, itemId, type) {
+  WT._restoreTried = true;
+  await wtOpenProject(projectId);
+  if (!WT.proj || WT.proj.id !== projectId) return;
+  var d = wtProjData();
+  var item = (d.items||[]).find(function(i){ return i.id===itemId; });
+  if (!item) { wtRenderFieldView(); return; }
+  var room = (d.rooms||[]).find(function(r){ return r.id===item.room_id; });
+  var sent = (d.checkoffs||[]).filter(function(c){ return c.item_id===itemId && c.status==='rejected'; })[0];
+  WT._restorePhase = (type === 'rejected' && sent) ? sent.phase : 'all';
+  WT.fieldSearch = room ? String(room.room_number || room.name || '') : ''; WT.fieldSearchProj = projectId;
+  WT.fieldFloorProj = projectId; WT.fieldFloorChosen = false; WT.fieldFloorFilter = '';
+  WT.view = 'dashboard';                         // a fresh draw (not "same screen kept its scroll")
+  wtRenderFieldView();
+  setTimeout(function(){
+    var n = document.querySelector('[data-wt-item="'+itemId+'"]');
+    if (n) { n.scrollIntoView({ block:'center' }); n.style.outline = '3px solid #f9a825'; n.style.borderRadius = '10px'; setTimeout(function(){ n.style.outline = ''; }, 2600); }
+  }, 60);
 }
 
 // r277 — CENTRAL module → deep-link map (the ONE source of truth for "a tapped bell opens its record").
@@ -301,7 +329,7 @@ window.wtOpenNotifTarget = wtOpenNotifTarget;
 // holds the recent read+unread rows for display (bell = ~60, full page = 200).
 // ============================================================================
 var NOTIF_TYPE_LABELS = {
-  assignment:'Assignment', assignment_wo:'Work Order', confirmed:'Confirmed', rejected:'Rejected',
+  assignment:'Assignment', assignment_wo:'Work Order', confirmed:'Confirmed', rejected:'Sent back', rework:'Rework',
   flag_resolved:'Flag', message:'Message', absence:'Absence', item_reopened:'Reopened',
   eod:'End of Day', lunch:'Lunch', expense_logged:'Expense', low_stock:'Low Stock',
   clockin_anomaly:'Clock-in', po_received:'Receiving',
@@ -337,7 +365,7 @@ function wtFeedItems(){
   });
   var feed = ((typeof WT==='object' && WT && WT.notifFeed) || []).map(function(n){
     return { key:'wt_'+n.id, nid:'wt_'+n.id, src:'supabase', type:n.type, title:n.title, body:n.message||'',
-      time:n.created_at, read:!!n.read, rid:n.id, pid:n.project_id||null,
+      time:n.created_at, read:!!n.read, rid:n.id, pid:n.project_id||null, iid:n.item_id||null,
       refmod:n.ref_module||null, refid:n.ref_id||null };
   });
   var all = local.concat(feed);
@@ -370,6 +398,7 @@ function wtNotifRowHTML(n){
     'data-nid="'+escHtml(n.nid)+'" data-src="'+escHtml(n.src)+'" '+
     (n.rid?'data-rid="'+escHtml(n.rid)+'" ':'')+
     (n.pid?'data-pid="'+escHtml(n.pid)+'" ':'')+
+    (n.iid?'data-iid="'+escHtml(n.iid)+'" data-ntype="'+escHtml(n.type||'')+'" ':'')+   // r671: open the item itself
     (n.refmod?'data-refmod="'+escHtml(n.refmod)+'" ':'')+
     (n.refid?'data-refid="'+escHtml(n.refid)+'" ':'')+
     'onclick="wtReadNotifEl(this)" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">'+
@@ -485,6 +514,7 @@ function wtReadNotifEl(el) {
   var pid = el.getAttribute('data-pid') || null;
   var rmod= el.getAttribute('data-refmod') || null;   // r145
   var rfid= el.getAttribute('data-refid') || null;    // r145
+  WT._bellItem = el.getAttribute('data-iid') ? { iid: el.getAttribute('data-iid'), type: el.getAttribute('data-ntype') || '' } : null;   // r671
   wtReadNotif(id, src, rid, pid, rmod, rfid);
 }
 
@@ -654,39 +684,88 @@ var WT_REWORK_CATEGORIES = [
 ];
 
 // ─── OFFLINE QUEUE ────────────────────────────────────────────────────────────
+// r671 (Story 10): the queue silently DROPPED a check-off after 3 failed sends — field work could vanish with no word.
+// Now nothing is dropped: a failed send stays queued and is retried; one the server refuses (no permission) is kept,
+// named once, and waits for the tech to Retry or Discard it. Writing the queue can fail when phone storage is full —
+// that is said out loud instead of losing the check-off quietly.
+function wtQueueGet() { try { return JSON.parse(localStorage.getItem(WT_OFFLINE_KEY)||'[]') || []; } catch(e) { return []; } }
+function wtQueueSet(q) {
+  try { localStorage.setItem(WT_OFFLINE_KEY, JSON.stringify(q)); return true; }
+  catch(e) { if (typeof showToast==='function') showToast('Phone storage is full — this could not be saved offline. Free up space or get signal and try again.','error',9000); return false; }
+}
 function wtQueueOffline(action) {
-  // action: { type:'checkoff'|'rework_resolve'|'flag', data:{...} }
-  var q = JSON.parse(localStorage.getItem(WT_OFFLINE_KEY)||'[]');
+  // action: { type:'checkoff'|'flag', data:{...} }
+  var q = wtQueueGet();
   action.id = 'offline_'+Date.now()+'_'+Math.random().toString(36).slice(2);
   action.queuedAt = new Date().toISOString();
   action.attempts = 0;
   q.push(action);
-  localStorage.setItem(WT_OFFLINE_KEY, JSON.stringify(q));
+  if (!wtQueueSet(q)) throw new Error('Phone storage is full — not saved');
+  if (typeof _updateConnPill === 'function') _updateConnPill();
 }
-
-async function wtFlushOfflineQueue() {
-  if (!WT.online || !_sb || !_currentUser) return;
-  var q = JSON.parse(localStorage.getItem(WT_OFFLINE_KEY)||'[]');
+function wtPendingCount() { return wtQueueGet().length; }
+function _wtQueueLabel(a) {
+  var dt = a && a.data || {}, d = WT.data[dt.project_id] || {};
+  var it = (d.items||[]).find(function(i){ return i.id===dt.item_id; });
+  var rm = it ? (d.rooms||[]).find(function(r){ return r.id===it.room_id; }) : null;
+  if (a.type === 'flag') return 'Issue: ' + (dt.title || (dt.description||'').slice(0,40) || 'site issue');
+  return ((rm && (rm.room_number||rm.name)) ? (rm.room_number||rm.name) + ' · ' : '') + ((it && it.name) || 'a check-off') + ' — ' + wtPhaseLabel(dt.phase||'');
+}
+function _wtIsRefusal(e) {
+  var m = String((e && (e.message || e.details)) || e || ''), c = e && e.code;
+  return c === '42501' || /permission|not allowed|row-level security|Verification is done/i.test(m);
+}
+var _wtFlushing = false;
+async function wtFlushOfflineQueue(manual) {
+  if (_wtFlushing || !WT.online || typeof _sb==='undefined' || !_sb || typeof _currentUser==='undefined' || !_currentUser) return;
+  var q = wtQueueGet();
   if (!q.length) return;
-  var remaining = [];
-  for (var action of q) {
-    if (action.attempts >= 3) continue; // drop after 3 failures
-    try {
-      if (action.type === 'checkoff') {
-        await wtSaveCheckoff(action.data, true);
-      } else if (action.type === 'flag') {
-        await wtSaveFlag(action.data, true);
+  _wtFlushing = true;
+  var remaining = [], sent = 0, newlyRefused = [];
+  try {
+    for (var k = 0; k < q.length; k++) {
+      var action = q[k];
+      if (action.refused && !manual) { remaining.push(action); continue; }   // waits for Retry / Discard
+      try {
+        if (action.type === 'checkoff') await wtSaveCheckoff(action.data, true);
+        else if (action.type === 'flag') await wtSaveFlag(action.data, true);
+        sent++;
+      } catch(e) {
+        action.attempts = (action.attempts||0) + 1;
+        action.lastError = String((e && e.message) || e).slice(0, 200);
+        if (_wtIsRefusal(e)) { if (!action.refused) newlyRefused.push(action); action.refused = true; }
+        remaining.push(action);
       }
-    } catch(e) {
-      action.attempts++;
-      remaining.push(action);
     }
+  } finally {
+    wtQueueSet(remaining);
+    _wtFlushing = false;
+    if (typeof _updateConnPill === 'function') _updateConnPill();
   }
-  localStorage.setItem(WT_OFFLINE_KEY, JSON.stringify(remaining));
-  if (remaining.length === 0 && q.length > 0) {
-    showToast('✅ '+q.length+' offline check-offs synced', 'success');
-    if (WT.proj) wtLoadProjectData(WT.proj.id).then(wtRenderCurrentView);
-  }
+  if (sent) showToast('✅ '+sent+' saved-offline '+(sent===1?'item':'items')+' sent', 'success');
+  if (newlyRefused.length) showToast('Not accepted: '+newlyRefused.map(_wtQueueLabel).slice(0,3).join('; ')+' — '+newlyRefused[0].lastError, 'error', 10000);
+  if ((sent || newlyRefused.length) && WT.proj) wtLoadProjectData(WT.proj.id).then(function(){ if (wtSafeToRedraw()) wtRenderCurrentView(); });
+}
+function wtQueueDiscard(id) {
+  var q = wtQueueGet().filter(function(a){ return a.id !== id; });
+  wtQueueSet(q);
+  if (typeof _updateConnPill === 'function') _updateConnPill();
+  if (WT.view === 'field') wtRenderFieldView();
+}
+// Field View: what is still waiting on this phone (nothing shows when the queue is empty)
+function wtQueueBannerHTML() {
+  var q = wtQueueGet(); if (!q.length) return '';
+  var refused = q.filter(function(a){ return a.refused; }), waiting = q.length - refused.length;
+  return '<div id="wt-queue-banner" style="background:#fff8e1;border:2px solid #f9a825;border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:13px;color:#5d4037">'+
+    (waiting ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>📱 '+waiting+' saved on this phone, not sent yet</b>'+
+      (WT.online ? '<button class="btn btn-sm" style="background:#f9a825;color:#fff;border:none" onclick="wtFlushOfflineQueue(true)">Send now</button>' : '<span style="font-size:12px">Sends when you have signal</span>')+'</div>' : '')+
+    refused.map(function(a){
+      return '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #ffe082"><div style="font-weight:800;color:#c62828">Not accepted: '+escHtml(_wtQueueLabel(a))+'</div>'+
+        '<div style="font-size:12px">'+escHtml(a.lastError||'')+'</div>'+
+        '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn btn-outline btn-sm" onclick="wtFlushOfflineQueue(true)">Retry</button>'+
+        '<button class="btn btn-outline btn-sm" style="color:#c62828;border-color:#ffcdd2" onclick="wtQueueDiscard(\''+a.id+'\')">Discard</button></div></div>';
+    }).join('')+
+  '</div>';
 }
 
 window.addEventListener('online',  function(){ WT.online=true;  wtUpdateOnlineBadge(); wtFlushOfflineQueue(); });
@@ -718,6 +797,7 @@ async function wtLoadProjectData(projId) {
       _sb.from('wt_assignments').select('*').eq('project_id', projId),
       _sb.from('wt_acknowledgements').select('*').eq('project_id', projId).order('acked_at', {ascending:false}).limit(1),   // r662
     ]);
+    WT.loadedAt = WT.loadedAt || {}; WT.loadedAt[projId] = Date.now();   // r671: background refresh uses this
     WT.data[projId] = {
       buildings: bRes.data  || [],
       floors:    fRes.data  || [],
@@ -747,6 +827,8 @@ async function wtSaveCheckoff(co, skipQueue) {
     }
     return;
   }
+  // r671: photos go to storage first — the row keeps only their paths
+  if (co.photos && co.photos.some(_wtIsDataPhoto)) co.photos = await wtStorePhotos(co.photos, co.project_id);
   // Upsert by (item_id, phase)
   var { data, error } = await _sb.from('wt_checkoffs')
     .upsert(co, { onConflict:'item_id,phase' })
@@ -768,6 +850,7 @@ async function wtSaveFlag(flag, skipQueue) {
     wtQueueOffline({ type:'flag', data:flag });
     return;
   }
+  if (flag.photos && flag.photos.some(_wtIsDataPhoto)) flag.photos = await wtStorePhotos(flag.photos, flag.project_id);   // r671
   var { data, error } = await _sb.from('wt_flags').insert(flag).select().single();
   if (error) throw error;
   var d = WT.data[flag.project_id];
@@ -784,8 +867,22 @@ function wtPhaseLabel(phaseId) {
 }
 
 function wtGetCheckoff(itemId, phase) {
-  var d = wtProjData();
-  return (d.checkoffs||[]).find(function(c){ return c.item_id===itemId && c.phase===phase; });
+  // r671 (Story 10): this was a straight search of every check-off, called for every item × phase on each redraw —
+  // a 200-unit job (1,400 items, up to 7,000 check-offs) meant millions of comparisons per tap. Now an index
+  // (item|phase → position), rebuilt when the list changes; each hit is double-checked, so an edited list can't mislead it.
+  var d = wtProjData(), list = d.checkoffs || [];
+  var ix = d._coIx;
+  if (!ix || ix.ref !== list || ix.len !== list.length) {
+    ix = { ref:list, len:list.length, m:{} };
+    for (var i = 0; i < list.length; i++) { var c = list[i]; if (c) ix.m[c.item_id + '|' + c.phase] = i; }
+    try { Object.defineProperty(d, '_coIx', { value:ix, writable:true, configurable:true, enumerable:false }); } catch(e) { d._coIx = ix; }
+  }
+  var pos = ix.m[itemId + '|' + phase];
+  if (pos == null) return undefined;
+  var hit = list[pos];
+  if (hit && hit.item_id === itemId && hit.phase === phase) return hit;
+  d._coIx = null;                                                     // list was edited in place — rebuild once
+  return list.find(function(c){ return c.item_id===itemId && c.phase===phase; });
 }
 
 function wtItemPct(item) {
@@ -863,7 +960,7 @@ function wtNavBar() {
 
   return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0 14px;flex-wrap:wrap">'+
     // Home button — always goes to project list
-    '<button onclick="WT.view=\'list\';WT.proj=null;wtRenderProjectList()" '+
+    '<button onclick="wtClearViewState();WT.view=\'list\';WT.proj=null;wtRenderProjectList()" '+
       'style="padding:6px 12px;font-size:12px;font-weight:700;border:1px solid #e0e0e0;border-radius:8px;background:#fff;color:#546e7a;cursor:pointer;display:flex;align-items:center;gap:5px">'+
       '&#x1F3E0; Projects</button>'+
     (canGoBack
@@ -903,9 +1000,57 @@ async function wtRefreshProjects(){
   finally { _wtRefreshing = false; }
 }
 
+// ─── r671 COME BACK WHERE YOU WERE (MAP-r671 #12) ───────────────────────────────
+// Story 10 (Joe on his phone): a refresh dropped him on the project list. The open job, screen, phase and search are
+// kept per environment and per person (12 h); opening Work Tracking with no job open puts them back if the job is
+// still there and still theirs. The Projects button clears it (going to the list on purpose).
+var WT_VIEW_KEY = (typeof _envKey==='function') ? _envKey('wt_view_state') : 'wt_view_state';
+var WT_VIEW_TTL = 12 * 3600 * 1000;
+function wtSaveViewState() {
+  try {
+    if (!WT.proj || !WT.view || WT.view === 'list' || WT._restoring) return;
+    localStorage.setItem(WT_VIEW_KEY, JSON.stringify({ pid:WT.proj.id, view:WT.view, phase:WT.fieldPhase||'', search:_wtFieldSearchFor(WT.proj),
+      floor: WT.fieldFloorChosen ? (WT.fieldFloorFilter||'') : null, uid: wtCurrentUserId(), at: Date.now() }));
+  } catch(e) {}
+}
+function wtClearViewState() { try { localStorage.removeItem(WT_VIEW_KEY); } catch(e) {} }
+function wtReadViewState(now) {
+  try {
+    var s = JSON.parse(localStorage.getItem(WT_VIEW_KEY) || 'null');
+    if (!s || !s.pid || !s.at || ((now || Date.now()) - s.at) > WT_VIEW_TTL) return null;
+    if (s.uid && s.uid !== wtCurrentUserId()) return null;
+    return s;
+  } catch(e) { return null; }
+}
+async function wtRestoreViewState(s) {
+  var p = (DB.wtProjects||[]).find(function(x){ return x.id === s.pid; });
+  if (!p && typeof _sb !== 'undefined' && _sb && WT.online) {
+    try { var r = await _sb.from('wt_projects').select('*').eq('id', s.pid).maybeSingle(); if (r && r.data) { p = r.data; if (!DB.wtProjects) DB.wtProjects = []; DB.wtProjects.push(p); } } catch(e) {}
+  }
+  if (!p || p.status === 'complete' || p.status === 'archived') { wtClearViewState(); wtRenderProjectList(); wtRefreshProjects(); return; }
+  WT._restoring = true;
+  try {
+    WT.fieldSearch = s.search || ''; WT.fieldSearchProj = s.pid;
+    if (s.phase) WT._restorePhase = s.phase;
+    if (s.floor != null) { WT.fieldFloorProj = s.pid; WT.fieldFloorChosen = true; WT.fieldFloorFilter = s.floor; }
+    await wtOpenProject(s.pid);
+    var ok = { field:1, confirm:1, flags:1, reworks:1, dashboard:1 };
+    if (WT.proj && WT.proj.id === s.pid && ok[s.view] && WT.view !== s.view) {
+      if (s.view === 'field') { if (s.phase) WT._restorePhase = s.phase; wtRenderFieldView(); }
+      else { WT.view = s.view; wtRenderCurrentView(); }
+    }
+  } finally { WT._restoring = false; }
+  wtSaveViewState();
+}
+
 function renderWorkTracking() {
   wtScrollTop();
   wtFlushOfflineQueue();
+  if ((WT.view === 'list' || !WT.proj) && !WT._restoreTried) {
+    WT._restoreTried = true;
+    var _st = wtReadViewState();
+    if (_st) { wtRestoreViewState(_st); return; }
+  }
   if (WT.view === 'list' || !WT.proj) {
     wtRenderProjectList();
     wtRefreshProjects();
@@ -914,6 +1059,63 @@ function renderWorkTracking() {
   }
 }
 
+
+// ─── r671 FRESH DATA (MAP-r671 #6) ─────────────────────────────────────────────
+// Story 10 (12/26): a project's data loaded only when it was opened from the list — the lead's Confirm screen kept
+// saying "0 waiting" after the helper resubmitted, even after Back → Confirm. Now the open screen refreshes itself in
+// the background: when Confirm / Field View / the project / Flags / Reworks open (if the data is >10 s old), when the
+// app comes back to the front, and every 45 s while a project screen is showing. It redraws only when something
+// changed, never while a window is open or someone is typing, and Field View keeps its search, phase and scroll.
+var WT_REFRESH_MS = 45000, WT_REFRESH_STALE_MS = 10000, _wtRefreshBusy = false;
+function _wtDataSig(d) {
+  d = d || {};
+  var sig = function(list, f){ var n = 0, mx = '', st = {}; (list||[]).forEach(function(x){ n++; var u = x.updated_at || x.created_at || ''; if (u > mx) mx = u; var s = x[f] || ''; st[s] = (st[s]||0) + 1; }); return n + '/' + mx + '/' + JSON.stringify(st); };
+  return [sig(d.checkoffs,'status'), sig(d.flags,'status'), sig(d.reworks,'status'), sig(d.items,'room_id'), sig(d.rooms,'floor_id'), (d.lastAck && d.lastAck.acked_at) || ''].join('|');
+}
+function wtSafeToRedraw() {
+  if (document.querySelector('.modal-overlay.open, #wt-photo-viewer')) return false;
+  var a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && document.getElementById('wt-main') && document.getElementById('wt-main').contains(a)) return false;
+  return true;
+}
+function _wtPageShowing() { var m = document.getElementById('wt-main'); return !!(m && m.offsetParent !== null); }
+async function wtRefreshProjectData(reason) {
+  if (_wtRefreshBusy || !WT.proj || !WT.online || typeof _sb === 'undefined' || !_sb) return false;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+  if (!WT.view || WT.view === 'list' || WT.view === 'reports' || !_wtPageShowing()) return false;
+  var pid = WT.proj.id;
+  _wtRefreshBusy = true;
+  try {
+    var before = _wtDataSig(WT.data[pid]);
+    await wtLoadProjectData(pid);
+    if (!WT.proj || WT.proj.id !== pid) return false;
+    var changed = _wtDataSig(WT.data[pid]) !== before;
+    if (changed) {
+      WT.rollupAt = 0;
+      if (wtSafeToRedraw()) {
+        var c = document.getElementById('content'), sy = window.scrollY, cy = c ? c.scrollTop : 0;
+        WT._refreshing = true;
+        try { wtRenderCurrentView(); } finally { WT._refreshing = false; }
+        if (WT.view !== 'field') { window.scrollTo(0, sy); if (c) c.scrollTop = cy; }
+      } else WT._redrawPending = true;
+    }
+    return changed;
+  } catch(e) { console.warn('wtRefreshProjectData', reason, e); return false; }
+  finally { _wtRefreshBusy = false; }
+}
+// called by the screens that show live work — refreshes only when the data is older than 10 s
+function wtMaybeRefresh(reason) {
+  if (WT._refreshing || !WT.proj) return;
+  var at = (WT.loadedAt || {})[WT.proj.id] || 0;
+  if (Date.now() - at > WT_REFRESH_STALE_MS) setTimeout(function(){ wtRefreshProjectData(reason || 'open'); }, 0);
+}
+if (typeof window !== 'undefined' && !window._wtRefreshTimer) {
+  window._wtRefreshTimer = setInterval(function(){
+    if (WT._redrawPending && wtSafeToRedraw() && _wtPageShowing() && WT.view !== 'reports') { WT._redrawPending = false; WT._refreshing = true; try { wtRenderCurrentView(); } finally { WT._refreshing = false; } }
+    wtRefreshProjectData('tick');
+  }, WT_REFRESH_MS);
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') wtMaybeRefresh('visible'); });
+}
 
 function wtRenderCurrentView() {
   switch (WT.view) {
@@ -1298,6 +1500,72 @@ function openWTCheckoffModal(itemId, phase) {
   }
 }
 
+// ─── r671 PHOTOS (MAP-r671 #7) ─────────────────────────────────────────────────
+// Story 10 (12/26): photos were saved as full-size base64 inside each row — a 3–5 MB phone photo per check-off, every
+// project open downloaded them all, and offline they sat in small phone storage. Now: shrink on the phone
+// (compressImage, 1600 px), upload to the job-photos bucket, save only the path. Offline the shrunk copy waits in the
+// queue and is uploaded when the queue sends. Old base64 photos still show.
+var WT_PHOTO_MAX = 1600, WT_PHOTO_Q = 0.8;
+function _wtFileToDataUrl(f) {
+  return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(e){ res(e.target.result); }; r.onerror = rej; r.readAsDataURL(f); });
+}
+async function wtPrepPhoto(file) {
+  var f = file;
+  try { if (typeof compressImage === 'function') f = await compressImage(file, { maxDim:WT_PHOTO_MAX, quality:WT_PHOTO_Q }); } catch(e) {}
+  return await _wtFileToDataUrl(f);
+}
+async function wtPrepPhotos(files) {
+  var out = [];
+  for (var i = 0; i < (files ? files.length : 0); i++) { try { out.push(await wtPrepPhoto(files[i])); } catch(e) { console.warn('wtPrepPhoto', e); } }
+  return out;
+}
+function _wtIsDataPhoto(v) { return typeof v === 'string' && v.indexOf('data:') === 0; }
+function _wtDataUrlToBlob(u) {
+  var p = String(u).split(','), m = (p[0].match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+  var b = atob(p[1] || ''), a = new Uint8Array(b.length);
+  for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+  return new Blob([a], { type:m });
+}
+async function wtStorePhoto(v, projId) {
+  if (!_wtIsDataPhoto(v)) return v;                                   // already a stored path (or an old link)
+  if (typeof _sb === 'undefined' || !_sb || !WT.online) return v;     // offline — stays in the queue as the shrunk copy
+  var path = 'wt/' + (projId || 'misc') + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+  var up = await _sb.storage.from('job-photos').upload(path, _wtDataUrlToBlob(v), { contentType:'image/jpeg', upsert:false, cacheControl:'3600' });
+  if (up && up.error) throw new Error('Photo upload failed: ' + (up.error.message || up.error));
+  return path;
+}
+async function wtStorePhotos(list, projId) {
+  var out = [];
+  for (var i = 0; i < (list || []).length; i++) out.push(await wtStorePhoto(list[i], projId));
+  return out;
+}
+// One way to show a Work Tracking photo: an old base64 / link shows as-is; a stored path gets a signed link (data-sp →
+// hydrateSignedMedia in core.js). Tap → full size.
+function wtPhotoTag(v, size) {
+  if (!v) return '';
+  size = size || 56;
+  var st = 'width:'+size+'px;height:'+size+'px;object-fit:cover;border-radius:6px;cursor:zoom-in;background:#eceff1;flex-shrink:0';
+  var isPath = !/^(data:|https?:|blob:)/.test(v);
+  return '<img ' + (isPath ? 'src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-sp="'+escHtml(v)+'"' : 'src="'+escHtml(v)+'"') +
+    ' alt="Photo" style="'+st+'" onclick="event.stopPropagation();wtViewPhoto(this)">';
+}
+function wtViewPhoto(img) {
+  var src = img && img.src; if (!src || /R0lGODlhAQABAAAAACw/.test(src)) return;
+  var o = document.createElement('div');
+  o.id = 'wt-photo-viewer';
+  o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:5000;display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out';
+  o.innerHTML = '<img src="'+escHtml(src)+'" alt="Photo" style="max-width:96vw;max-height:90vh;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.6)">'+
+    '<button aria-label="Close" style="position:absolute;top:14px;right:14px;width:40px;height:40px;border-radius:50%;border:none;background:#fff;font-size:18px;font-weight:800;cursor:pointer">✕</button>';
+  o.onclick = function(){ o.remove(); };
+  var old = document.getElementById('wt-photo-viewer'); if (old) old.remove();
+  document.body.appendChild(o);
+}
+function wtPhotoRowHTML(list, size) {
+  list = (list || []).filter(Boolean);
+  if (!list.length) return '';
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + list.map(function(p){ return wtPhotoTag(p, size); }).join('') + '</div>';
+}
+
 function item_photo_required(itemId, phase) {
   var d = wtProjData();
   var item = (d.items||[]).find(function(i){ return i.id===itemId; });
@@ -1305,16 +1573,13 @@ function item_photo_required(itemId, phase) {
   return item.photo_required_phases.indexOf(phase) >= 0;
 }
 
-function wtAddCheckoffPhotos(input) {
+async function wtAddCheckoffPhotos(input) {
   if (!input.files) return;
-  Array.from(input.files).forEach(function(file){
-    var reader = new FileReader();
-    reader.onload = function(e){
-      _wtCheckoffPhotos.push({ dataUrl: e.target.result, name: file.name });
-      wtRenderCheckoffPhotoList();
-    };
-    reader.readAsDataURL(file);
-  });
+  var files = Array.from(input.files); input.value = '';
+  for (var i = 0; i < files.length; i++) {
+    try { _wtCheckoffPhotos.push({ dataUrl: await wtPrepPhoto(files[i]), name: files[i].name }); } catch(e) { showToast('That photo could not be read','error'); }
+    wtRenderCheckoffPhotoList();
+  }
 }
 
 function wtRenderCheckoffPhotoList() {
@@ -1352,7 +1617,7 @@ async function wtSubmitCheckoff() {
     checked_by:  checkers,
     checked_at:  new Date().toISOString(),
     note:        note,
-    photos:      _wtCheckoffPhotos.map(function(p){ return p.dataUrl; }), // TODO: upload to Supabase storage
+    photos:      _wtCheckoffPhotos.map(function(p){ return p.dataUrl; }),   // r671: uploaded to job-photos in wtSaveCheckoff (or queued offline)
     offline_id:  'offl_'+Date.now(),
   };
 
@@ -1385,7 +1650,7 @@ async function wtUnlockCheckoff(itemId, phase) {
 }
 
 async function wtRejectCheckoffPrompt(itemId, phase) {
-  var reason = (await showPrompt('Reject check-off', 'Reason for rejection:', {}));   // r369: in-app dialog
+  var reason = (await showPrompt('Send back', 'Why is it going back? The tech sees this.', {}));   // r671: the button says Send back — so does the window
   if (!reason) return;
   var co = wtGetCheckoff(itemId, phase);
   if (!co) return;
@@ -1402,7 +1667,7 @@ async function wtRejectCheckoffPrompt(itemId, phase) {
     await wtCreateRework(itemId, co.id||null, reason, 'internal_qc', 'original_tech');
     closeWTCheckoffModal();
     wtRenderCurrentView();
-    showToast('❌ Rejected and rework logged', 'warning');
+    showToast('↩ Sent back — the tech has been told', 'warning');
   } catch(e) {
     showToast('Error: '+e.message, 'error');
   }
@@ -1466,10 +1731,17 @@ function wtRenderFieldView() {
   var _wasField = WT.view === 'field';
   var _keep = _wasField ? _wtFieldScrollSave() : null;
   WT.view = 'field';
+  wtMaybeRefresh('field');   // r671
+  setTimeout(wtSaveViewState, 0);
   if (!WT.fieldFilter)      WT.fieldFilter      = '';
   if (!WT.fieldFloorFilter) WT.fieldFloorFilter = '';
   if (!WT.fieldPhase)       WT.fieldPhase       = '';
   if (!WT.fieldMyItems)     WT.fieldMyItems     = false;
+  // r671 (Story 10): "All" set the phase to '' — the same value as "not chosen yet" — so the smart default below picked
+  // the busiest phase again and All could never be chosen. All is now 'all'; '' only means not chosen for this project.
+  var _projKey = WT.proj && WT.proj.id;
+  if (WT.fieldPhaseProj !== _projKey) { WT.fieldPhaseProj = _projKey; if (!WT._restorePhase) WT.fieldPhase = ''; }
+  if (WT._restorePhase) { WT.fieldPhase = WT._restorePhase; WT._restorePhase = null; }
 
   var d = wtProjData();
   var buildings = d.buildings || [];
@@ -1488,20 +1760,17 @@ function wtRenderFieldView() {
     var topPhase = '';
     var topCount = 0;
     Object.keys(phaseCounts).forEach(function(ph){ if (phaseCounts[ph]>topCount){ topCount=phaseCounts[ph]; topPhase=ph; } });
-    WT.fieldPhase = topPhase || '';
+    WT.fieldPhase = topPhase || 'all';
   }
+  // r671: big jobs open on one floor (see wtBigJobFloor) — once per project, until the tech picks a floor
+  if (WT.fieldFloorProj !== _projKey) { WT.fieldFloorProj = _projKey; WT.fieldFloorChosen = false; WT.fieldFloorFilter = ''; }
+  if (!WT.fieldFloorChosen && !WT.fieldFloorFilter && !_wtFieldSearchFor(WT.proj)) WT.fieldFloorFilter = wtBigJobFloor(d, wtFieldPhaseFilter());
 
   var isOffline = !WT.online;
 
   el.innerHTML =
-    // ── Offline banner ──────────────────────────────────────────────
-    (isOffline
-      ? '<div id="wt-offline-banner" style="background:#c62828;color:#fff;padding:14px 16px;border-radius:10px;margin-bottom:14px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:10px">'+
-          '<span style="font-size:20px">🔴</span>'+
-          '<div><div>OFFLINE — working without signal</div>'+
-          '<div style="font-size:12px;font-weight:400;opacity:.85;margin-top:2px">Check-offs are saved locally and will sync automatically when you reconnect.</div></div>'+
-        '</div>'
-      : '') +
+    // ── r671: what's waiting on this phone (offline itself shows app-wide — wtSyncOfflineBar) ──
+    wtQueueBannerHTML() +
 
     // ── Header ──────────────────────────────────────────────────────
     wtNavBar()+
@@ -1522,9 +1791,9 @@ function wtRenderFieldView() {
         '</div>'
       : '<input type="hidden" id="wt-field-area" value="">') +
 
-    // ── Floor filter (shows when building selected) ──────────────────
+    // ── Floor filter (shows when building selected — r671: or when the job has one building) ──
     '<div id="wt-floor-filters" style="margin-bottom:12px">'+
-      wtFloorFilterButtons(d, WT.fieldFilter, WT.fieldFloorFilter)+
+      wtFloorFilterButtons(d, wtFieldBldg(d), WT.fieldFloorFilter)+
     '</div>'+
 
     // ── Phase filter pills ───────────────────────────────────────────
@@ -1540,7 +1809,7 @@ function wtRenderFieldView() {
       '<button onclick="wtToggleMyItems()" id="wt-myitems-btn" '+
         'style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid '+(WT.fieldMyItems?'#7b1fa2':'#e0e0e0')+';border-radius:20px;background:'+(WT.fieldMyItems?'#f3e5f5':'#fff')+';color:'+(WT.fieldMyItems?'#7b1fa2':'#546e7a')+';cursor:pointer;white-space:nowrap">'+
         '👤 My Items</button>'+
-      '<input id="wt-field-search" placeholder="🔍 Search..." value="'+escHtml(_wtFieldSearchFor(WT.proj))+'" oninput="WT.fieldSearch=this.value;WT.fieldSearchProj=(WT.proj&&WT.proj.id)||null;wtRenderFieldItems()" '+
+      '<input id="wt-field-search" placeholder="🔍 Search..." value="'+escHtml(_wtFieldSearchFor(WT.proj))+'" oninput="WT.fieldSearch=this.value;WT.fieldSearchProj=(WT.proj&&WT.proj.id)||null;wtRenderFieldItems();wtSaveViewState()" '+
         'style="flex:1;min-width:120px;padding:8px 12px;border:2px solid #e0e0e0;border-radius:20px;font-size:14px">'+
     '</div>'+
 
@@ -1606,11 +1875,27 @@ var WT_PHASE_LABELS = {
   final_verify:    'Final Verify',
 };
 
+// r671: the phase filter Field View draws with — 'all' (or not chosen) = every phase
+// r671: "Cat6 Outlet — Single — Kitchen" → main "Cat6 Outlet", detail "Single · Kitchen"
+function wtItemNameParts(name) {
+  var parts = String(name || '').split(' — ').map(function(s){ return s.trim(); }).filter(Boolean);
+  return { main: parts[0] || 'Item', detail: parts.slice(1).join(' · ') };
+}
+// r671: identical full names in one unit → { itemId: 1|2|3… } (only for names that repeat)
+function wtDupNumbers(items) {
+  var seen = {}, out = {};
+  (items||[]).forEach(function(i){ var k = String(i.name||''); seen[k] = (seen[k]||0) + 1; });
+  var n = {};
+  (items||[]).forEach(function(i){ var k = String(i.name||''); if (seen[k] > 1) { n[k] = (n[k]||0) + 1; out[i.id] = n[k]; } });
+  return out;
+}
+function wtFieldPhaseFilter() { return (WT.fieldPhase && WT.fieldPhase !== 'all') ? WT.fieldPhase : ''; }
 function wtPhaseFilterButtons(activePhase) {
-  var all = '<button onclick="wtSetPhaseFilter(\'\')" '+
+  var isAll = !activePhase || activePhase === 'all';
+  var all = '<button onclick="wtSetPhaseFilter(\'all\')" '+
     'style="padding:8px 14px;font-size:12px;font-weight:700;white-space:nowrap;'+
-    'border:2px solid '+(activePhase===''?'#546e7a':'#e0e0e0')+';border-radius:20px;'+
-    'background:'+(activePhase===''?'#546e7a':'#fff')+';color:'+(activePhase===''?'#fff':'#546e7a')+';cursor:pointer">All</button>';
+    'border:2px solid '+(isAll?'#546e7a':'#e0e0e0')+';border-radius:20px;'+
+    'background:'+(isAll?'#546e7a':'#fff')+';color:'+(isAll?'#fff':'#546e7a')+';cursor:pointer">All</button>';
   var phases = WT_PHASES.map(function(ph){
     var active = activePhase === ph.id;
     var label  = WT_PHASE_LABELS[ph.id] || ph.short;
@@ -1623,6 +1908,30 @@ function wtPhaseFilterButtons(activePhase) {
   return all + phases;
 }
 
+// r671: the building whose floors get chips — the chosen one, or the only one
+function wtFieldBldg(d) { d = d || wtProjData(); return WT.fieldFilter || (((d.buildings||[]).length === 1) ? d.buildings[0].id : ''); }
+// r671 (Story 10): a 200-unit job drew every unit on every tap (1.3 MB, ~300 ms on a desktop, seconds on a phone).
+// Above WT_BIG_JOB items, with no search and no floor chosen yet, Field View opens on the first floor that still has
+// work in the chosen phase. The floor chips switch floors; "All Floors" is still there.
+var WT_BIG_JOB = 300;
+function wtBigJobFloor(d, phFilter) {
+  if ((d.items||[]).length <= WT_BIG_JOB) return '';
+  var bId = wtFieldBldg(d);
+  var floors = (d.floors||[]).filter(function(f){ return !bId || f.building_id === bId; });
+  floors = _wtSortKeys(floors.map(function(f){ return f.id; }), d.floors, 'floor_number').map(function(id){ return floors.find(function(f){ return f.id===id; }); });
+  var roomsBy = {}; (d.rooms||[]).forEach(function(r){ (roomsBy[r.floor_id] = roomsBy[r.floor_id] || {})[r.id] = 1; });
+  for (var k = 0; k < floors.length; k++) {
+    var rs = roomsBy[floors[k].id] || {};
+    var open = (d.items||[]).some(function(i){
+      if (!rs[i.room_id]) return false;
+      if (!phFilter) return wtItemPct(i) < 100;
+      var co = wtGetCheckoff(i.id, phFilter); return !co || co.status !== 'confirmed';
+    });
+    if (open) return floors[k].id;
+  }
+  return floors.length ? floors[0].id : '';
+}
+
 function wtSetFieldFilter(bldgId) {
   WT.fieldFilter = bldgId;
   WT.fieldFloorFilter = '';
@@ -1630,19 +1939,21 @@ function wtSetFieldFilter(bldgId) {
   var fb = document.getElementById('wt-field-filters');
   if (fb) { var d=wtProjData(); fb.innerHTML=wtFieldFilterButtons(d.buildings||[], bldgId); }
   var ff = document.getElementById('wt-floor-filters');
-  if (ff) { ff.innerHTML=wtFloorFilterButtons(wtProjData(), bldgId, ''); }
+  if (ff) { ff.innerHTML=wtFloorFilterButtons(wtProjData(), bldgId || wtFieldBldg(), ''); }
   wtRenderFieldItems();
 }
 
 function wtSetFloorFilter(floorId) {
   WT.fieldFloorFilter = floorId;
+  WT.fieldFloorChosen = true;   // r671: the tech picked (All Floors included) — the big-job default stops choosing
+  wtSaveViewState();
   var ff = document.getElementById('wt-floor-filters');
-  if (ff) { ff.innerHTML=wtFloorFilterButtons(wtProjData(), WT.fieldFilter, floorId); }
+  if (ff) { ff.innerHTML=wtFloorFilterButtons(wtProjData(), wtFieldBldg(), floorId); }
   wtRenderFieldItems();
 }
 
 function wtSetPhaseFilter(phase) {
-  WT.fieldPhase = phase;
+  WT.fieldPhase = phase || 'all';
   var inp = document.getElementById('wt-field-phase'); if (inp) inp.value = phase;
   // Re-render full field view to update pill styles + items together
   wtRenderFieldView();
@@ -1702,31 +2013,57 @@ function wtUnitIssuesHTML(d, roomId) {
     (open.length>3 ? '<div>+ '+(open.length-3)+' more</div>' : '')+'</div>';
 }
 // r670 (Joe 12/26: yes): "Mark whole unit done" — one phase picked; only items still pending in that phase
-function wtUnitPendingItems(rItems, phId) {
+// r671 (Story 10): RI Verify could be tapped on a unit where nothing was roughed in. A verify phase checks the work
+// phase before it (RIV → Rough-In, FV → Test & Label): the single button warns and asks; the whole-unit button
+// verifies only items whose work is done and says how many it left out.
+function wtPriorWorkPhase(item, phId) {
+  var need = (item && item.phases_required) || WT_PHASES.map(function(p){ return p.id; });
+  var idx = need.indexOf(phId);
+  for (var k = idx - 1; k >= 0; k--) { var p = WT_PHASES.find(function(x){ return x.id===need[k]; }); if (p && !p.isVerify) return p; }
+  return null;
+}
+function wtPriorWorkDone(item, phId) {
+  if (!wtIsVerifyPhase(phId)) return true;
+  var p = wtPriorWorkPhase(item, phId); if (!p) return true;
+  var co = wtGetCheckoff(item.id, p.id);
+  return !!co && (co.status === 'complete' || co.status === 'confirmed');
+}
+async function wtTapVerify(itemId, phId) {
+  var item = (wtProjData().items||[]).find(function(i){ return i.id===itemId; });
+  if (item && !wtPriorWorkDone(item, phId)) {
+    var p = wtPriorWorkPhase(item, phId) || { label:'the work' };
+    if (!(await showConfirm(p.label+' is not marked done on this item yet. Verify it anyway?', { title:'Nothing to verify yet?', okLabel:'Verify anyway' }))) return;
+  }
+  openWTCheckoffModal(itemId, phId);
+}
+function wtUnitPendingItems(rItems, phId, readyOnly) {
   return (rItems||[]).filter(function(i){
     var need = i.phases_required || WT_PHASES.map(function(p){ return p.id; });
     if (need.indexOf(phId) < 0) return false;
     var co = wtGetCheckoff(i.id, phId);
-    return !co || !co.status || co.status === 'pending';
+    if (co && co.status && co.status !== 'pending') return false;
+    return !readyOnly || wtPriorWorkDone(i, phId);
   });
 }
 function wtUnitDoneButtonHTML(roomId, rItems, phId, room) {
   if (!phId) return '';
   if (typeof hasPermission === 'function' && !hasPermission('wt.checkoff')) return '';
   if (wtIsVerifyPhase(phId) && !wtCanVerify()) return '';
-  var n = wtUnitPendingItems(rItems, phId).length;
+  var all = wtUnitPendingItems(rItems, phId).length, n = wtUnitPendingItems(rItems, phId, true).length;
   if (n < 2) return '';
   var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || {};
+  var skipped = all - n, prior = skipped ? (wtPriorWorkPhase((rItems||[])[0], phId) || {}).label : '';
   return '<button onclick="wtMarkUnitDone(\''+roomId+'\',\''+phId+'\')" '+
     'style="width:100%;margin:-2px 0 10px;padding:12px;border:2px solid '+(ph.color||'#1565c0')+';border-radius:12px;background:#fff;'+
-    'color:'+(ph.color||'#1565c0')+';font-size:14px;font-weight:800;cursor:pointer">✓ Mark all '+n+' '+escHtml(ph.short||phId)+' done in '+escHtml((room && (room.room_number||room.name)) || 'this unit')+'</button>';
+    'color:'+(ph.color||'#1565c0')+';font-size:14px;font-weight:800;cursor:pointer">✓ Mark all '+n+' '+escHtml(ph.short||phId)+' done in '+escHtml((room && (room.room_number||room.name)) || 'this unit')+
+    (skipped ? '<span style="display:block;font-size:12px;font-weight:600;color:#78909c">'+skipped+' left out — '+escHtml(prior||'work')+' not done yet</span>' : '')+'</button>';
 }
 async function wtMarkUnitDone(roomId, phId) {
   if (typeof hasPermission === 'function' && !hasPermission('wt.checkoff')) { showToast('You do not have permission to complete check-offs','error'); return; }
   if (wtIsVerifyPhase(phId) && !wtCanVerify()) { showToast('Verification is done by a lead or manager','info'); return; }
   var d = wtProjData();
   var room = (d.rooms||[]).find(function(r){ return r.id===roomId; });
-  var items = wtUnitPendingItems((d.items||[]).filter(function(i){ return i.room_id===roomId; }), phId);
+  var items = wtUnitPendingItems((d.items||[]).filter(function(i){ return i.room_id===roomId; }), phId, true);   // r671: verify only finished work
   if (!items.length) return;
   var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || { label: phId };
   var label = (room && (room.room_number||room.name)) || 'this unit';
@@ -1752,17 +2089,18 @@ function wtRenderFieldItems() {
   var el = document.getElementById('wt-field-items'); if (!el) return;
   var d = wtProjData();
   var search     = ((document.getElementById('wt-field-search')||{}).value||'').toLowerCase();
-  var phFilter   = WT.fieldPhase || '';
+  var phFilter   = wtFieldPhaseFilter();
   var bldgFilter = WT.fieldFilter || '';
-  var floorFilter= WT.fieldFloorFilter || '';
+  var floorFilter= (search && !WT.fieldFloorChosen) ? '' : (WT.fieldFloorFilter || '');   // r671: a search covers the whole job unless the tech picked a floor
   var myOnly     = WT.fieldMyItems || false;
+  var _roomById  = {}; (d.rooms||[]).forEach(function(r){ _roomById[r.id] = r; });   // r671: one lookup table, not a search per item
   var myUid      = wtCurrentUserId();
 
   // Filter items
   var items = (d.items||[]).filter(function(i){
     if (bldgFilter && i.building_id !== bldgFilter) return false;
     if (floorFilter) {
-      var room = (d.rooms||[]).find(function(r){ return r.id===i.room_id; });
+      var room = _roomById[i.room_id];
       if (!room || room.floor_id !== floorFilter) return false;
     }
     if (search && wtFieldSearchText(d, i).indexOf(search) < 0) return false;   // r667: unit number, floor, building too
@@ -1789,7 +2127,7 @@ function wtRenderFieldItems() {
   var bldgMap = {};
   items.forEach(function(i){
     var bId = i.building_id||'_none';
-    var room = (d.rooms||[]).find(function(r){ return r.id===i.room_id; });
+    var room = _roomById[i.room_id];
     var fId  = room ? room.floor_id : '_none';
     if (!bldgMap[bId]) bldgMap[bId] = {};
     if (!bldgMap[bId][fId]) bldgMap[bId][fId] = {};
@@ -1811,15 +2149,20 @@ function wtRenderFieldItems() {
       var allFloorItems = [];
       floorRoomIds.forEach(function(rId){ allFloorItems = allFloorItems.concat(bldgMap[bId][fId][rId]); });
       // Phase-aware progress count
-      var phActive = WT.fieldPhase || '';
+      var phActive = wtFieldPhaseFilter();
       var countable = allFloorItems;
-      var doneCount, totalCount;
+      var doneCount, totalCount, waitCount = 0;
       if (phActive) {
-        // Show how many items have this phase confirmed
-        totalCount = allFloorItems.length;
+        // r671 (Story 10): this header counted SUBMITTED (5/10) while the unit said "0/5 done" and items 0% (confirmed
+        // only). Now one rule: the bar and number are confirmed; submitted-but-not-confirmed shows as "N waiting".
+        totalCount = allFloorItems.filter(function(i){ return (i.phases_required||WT_PHASES.map(function(p){return p.id;})).indexOf(phActive) >= 0; }).length;
         doneCount  = allFloorItems.filter(function(i){
           var co = wtGetCheckoff(i.id, phActive);
-          return co && (co.status==='confirmed'||co.status==='complete');
+          return co && co.status==='confirmed';
+        }).length;
+        waitCount  = allFloorItems.filter(function(i){
+          var co = wtGetCheckoff(i.id, phActive);
+          return co && co.status==='complete';
         }).length;
       } else {
         totalCount = allFloorItems.length;
@@ -1840,7 +2183,8 @@ function wtRenderFieldItems() {
             '<div style="background:#e0e0e0;border-radius:4px;height:8px;width:80px">'+
               '<div style="background:'+headerColor+';height:8px;border-radius:4px;width:'+pct+'%;transition:width .3s"></div>'+
             '</div>'+
-            '<span style="font-size:12px;font-weight:700;color:'+headerColor+'">'+doneCount+'/'+totalCount+'</span>'+
+            '<span style="font-size:12px;font-weight:700;color:'+headerColor+'" title="confirmed of total">'+doneCount+'/'+totalCount+' ✓</span>'+
+            (waitCount ? '<span style="font-size:11px;font-weight:700;color:#1565c0;white-space:nowrap">· '+waitCount+' waiting</span>' : '')+
           '</div>'+
         '</div>'+
         // Rooms
@@ -1852,6 +2196,7 @@ function wtRenderFieldItems() {
         var rItems = bldgMap[bId][fId][rId];
         var rDone = rItems.filter(function(i){ return wtItemPct(i)===100; }).length;
         var rAllDone = rDone === rItems.length;
+        var _dupNo = wtDupNumbers(rItems);   // r671
 
         html += '<div style="'+(rIdx>0?'border-top:1px solid #f0f0f0;':'')+'padding:12px 14px">'+
           // Room name
@@ -1873,15 +2218,19 @@ function wtRenderFieldItems() {
             var phasesToShow = phFilter ? phases.filter(function(p){ return p===phFilter; }) : phases;
             var overallPct = wtItemPct(item);
 
-            // Short item name — strip room/area suffix after " — "
-            var shortName = item.name.split(' — ')[0];
+            // r671 (Story 10, Joe's phone): the name was cut at the first " — ", so "Cat6 + Coax Outlet — Bedroom 1" and
+            // "— Bedroom 2" both read "Cat6 + Coax Outlet". Now the rest shows on a second line, and identical names in
+            // one unit get #1, #2… so a tech can always tell them apart.
+            var _np = wtItemNameParts(item.name);
+            var shortName = _np.main + (_dupNo[item.id] ? ' #' + _dupNo[item.id] : '');
 
-            return '<div style="padding:10px 0;border-top:1px solid #f8f8f8">'+
+            return '<div data-wt-item="'+item.id+'" style="padding:10px 0;border-top:1px solid #f8f8f8">'+
               // Item header
               '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">'+
                 '<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0">'+
                   '<span style="font-size:16px;flex-shrink:0">'+(WT_ITEM_TYPES[item.item_type]||{icon:'⚙'}).icon+'</span>'+
-                  '<span style="font-size:13px;font-weight:700;color:#0d1b2a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+escHtml(item.name)+'">'+escHtml(shortName)+'</span>'+
+                  '<span class="wt-item-name" style="font-size:13px;font-weight:700;color:#0d1b2a;line-height:1.3;word-break:break-word" title="'+escHtml(item.name)+'">'+escHtml(shortName)+
+                    (_np.detail ? '<span class="wt-item-detail" style="display:block;font-size:12px;font-weight:600;color:#546e7a">'+escHtml(_np.detail)+'</span>' : '')+'</span>'+
                 '</div>'+
                 '<span style="font-size:13px;font-weight:800;flex-shrink:0;margin-left:8px;color:'+(overallPct===100?'#2e7d32':'#1565c0')+'">'+overallPct+'%</span>'+
               '</div>'+
@@ -1922,7 +2271,7 @@ function wtSmallPhaseButton(item, phId) {
   var st = co ? co.status : 'pending';
   var s  = WT_ST[st] || WT_ST.pending;
   var locked = st === 'confirmed' || (!!ph.isVerify && !wtCanVerify());   // r670: verification = lead's
-  var onclick = locked ? '' : 'openWTCheckoffModal(\''+item.id+'\',\''+phId+'\')';
+  var onclick = locked ? '' : ((ph.isVerify ? 'wtTapVerify' : 'openWTCheckoffModal')+'(\''+item.id+'\',\''+phId+'\')');   // r671: verify warns if the work isn't done
   return '<button '+(onclick?'onclick="'+onclick+'"':'')+' '+
     'style="padding:10px 4px;border:2px solid '+s.border+';border-radius:10px;'+
     'background:'+s.bg+';color:'+s.color+';'+
@@ -1962,10 +2311,11 @@ function wtBigPhaseButton(item, phId) {
   }
   // ── Verify phases — always open modal ─────────────────────────────────────
   if (ph.isVerify) {
+    var _notReady = st==='pending' && !wtPriorWorkDone(item, phId);   // r671
     var vLabel = st==='complete' ? '☑ Submitted — awaiting verification'
                : st==='in_progress' ? '⏳ In Progress — tap to update'
-               : 'Tap to Verify';
-    return '<button onclick="openWTCheckoffModal(\''+item.id+'\',\''+phId+'\')" '+
+               : 'Tap to Verify' + (_notReady ? '<span style="display:block;font-size:12px;font-weight:600;color:#78909c">'+escHtml((wtPriorWorkPhase(item, phId)||{}).label||'Work')+' not done yet</span>' : '');
+    return '<button onclick="wtTapVerify(\''+item.id+'\',\''+phId+'\')" '+
       'style="width:100%;padding:16px;border:2px solid '+s.border+';border-radius:12px;'+
       'background:'+s.bg+';color:'+s.color+';font-size:14px;font-weight:700;cursor:pointer">'+
       vLabel+'</button>';
@@ -2097,6 +2447,27 @@ function _wtPlaceLabel(d, item) {
   var fl = room ? (d.floors||[]).find(function(f){ return f.id===room.floor_id; }) : null;
   return { bldg:bldg, floor:fl, room:room, group:[bldg&&bldg.name, fl&&fl.name].filter(Boolean).join(' · ') };
 }
+// r671 (Story 10): the confirm list came in save order (101, 102, 101, 101…). Building → floor → phase → unit
+// (natural: 2 < 10 < 101A) → item.
+function wtSortCheckoffsByPlace(d, list) {
+  var idx = {}; WT_PHASES.forEach(function(p, i){ idx[p.id] = i; });
+  function key(co) {
+    var item = (d.items||[]).find(function(i){ return i.id===co.item_id; }) || {};
+    var pl = _wtPlaceLabel(d, item);
+    return {
+      b: pl.bldg ? (pl.bldg.sort_order != null ? pl.bldg.sort_order : 0) : 0, bn: (pl.bldg && pl.bldg.name) || '',
+      f: pl.floor ? (pl.floor.floor_number != null ? Number(pl.floor.floor_number) : (pl.floor.sort_order || 0)) : 0, fn: (pl.floor && pl.floor.name) || '',
+      p: idx[co.phase] != null ? idx[co.phase] : 99,
+      u: String((pl.room && (pl.room.room_number || pl.room.name)) || ''),
+      n: String(item.name || '')
+    };
+  }
+  var nat = function(a, b){ return String(a).localeCompare(String(b), undefined, { numeric:true, sensitivity:'base' }); };
+  return list.map(function(co){ return { co:co, k:key(co) }; }).sort(function(A, B){
+    var a = A.k, b = B.k;
+    return (a.b - b.b) || nat(a.bn, b.bn) || (a.f - b.f) || nat(a.fn, b.fn) || (a.p - b.p) || nat(a.u, b.u) || nat(a.n, b.n);
+  }).map(function(x){ return x.co; });
+}
 function wtConfirmedSinceAck(d) {
   var since = d.lastAck ? (d.lastAck.through_at || d.lastAck.acked_at) : null;
   return (d.checkoffs||[]).filter(function(c){ return c.status==='confirmed' && (!since || (c.confirmed_at && c.confirmed_at > since)); });
@@ -2104,10 +2475,11 @@ function wtConfirmedSinceAck(d) {
 function wtRenderConfirmView() {
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'confirm';
+  wtMaybeRefresh(WT.view); wtSaveViewState();   // r671
   var d = wtProjData();
   var canConfirm = typeof hasPermission!=='function' || hasPermission('wt.confirm');
   var canAck = typeof hasPermission!=='function' || hasPermission('wt.acknowledge');
-  var pending = (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; });
+  var pending = wtSortCheckoffsByPlace(d, (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; }));   // r671: in unit order
   var others = pending.filter(function(c){ return !wtIsMyCheckoff(c); });
   // group by building · floor · phase
   var groups = {}, order = [];
@@ -2136,9 +2508,9 @@ function wtRenderConfirmView() {
               return '<div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #f0f3f6;flex-wrap:wrap'+(mine?';background:#fafbfc':'')+'">'+
                 '<div style="flex:1;min-width:200px"><div style="font-size:14px;font-weight:700;color:'+(mine?'#607d8b':'#0d1b2a')+'">'+
                   escHtml(((g.pl.room&&g.pl.room.name)?g.pl.room.name+' · ':'')+((g.item&&g.item.name)||'Unknown item'))+'</div>'+
-                  '<div style="font-size:12px;color:#607d8b">Checked off by '+(mine?'<b>you</b>':escHtml(techs||'—'))+(when?' · '+escHtml(when):'')+
-                    ((g.co.photos&&g.co.photos.length)?' · '+g.co.photos.length+' photo'+(g.co.photos.length>1?'s':''):'')+'</div>'+
-                  (g.co.note?'<div style="font-size:12px;color:#546e7a;font-style:italic">'+escHtml(g.co.note)+'</div>':'')+'</div>'+
+                  '<div style="font-size:12px;color:#607d8b">Checked off by '+(mine?'<b>you</b>':escHtml(techs||'—'))+(when?' · '+escHtml(when):'')+'</div>'+
+                  (g.co.note?'<div style="font-size:12px;color:#546e7a;font-style:italic">'+escHtml(g.co.note)+'</div>':'')+
+                  wtPhotoRowHTML(g.co.photos, 48)+'</div>'+   // r671: the photos themselves (was "· 1 photo" with no way to see it)
                 (mine
                   ? '<div style="font-size:12px;font-weight:700;color:#607d8b;border:1px solid #cfd8e3;border-radius:6px;padding:10px 12px">Your own</div>'
                   : '<button class="btn btn-success btn-sm" style="min-height:40px" onclick="wtConfirmCheckoff(\''+g.co.item_id+'\',\''+g.co.phase+'\')">Confirm</button>'+
@@ -2267,6 +2639,7 @@ async function wtCreateRework(itemId, checkoffId, description, category, fault) 
 function wtRenderReworksView() {
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'reworks';
+  wtMaybeRefresh(WT.view); wtSaveViewState();   // r671
   var d = wtProjData();
   var reworks = d.reworks || [];
 
@@ -2298,7 +2671,7 @@ function wtRenderReworksView() {
             '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">'+
               '<div style="flex:1">'+
                 '<div style="font-size:14px;font-weight:700;color:#0d1b2a">'+escHtml((item&&item.name)||'Unknown item')+'</div>'+
-                (bldg?'<div style="font-size:11px;color:#546e7a">'+escHtml(bldg.name)+'</div>':'')+
+                (wtLocationText(d, rw) ? '<div style="font-size:11px;font-weight:700;color:#1565c0">📍 '+escHtml(wtLocationText(d, rw))+'</div>' : (bldg?'<div style="font-size:11px;color:#546e7a">'+escHtml(bldg.name)+'</div>':''))+   // r671: the unit, not just the building
                 '<div style="font-size:12px;color:#546e7a;margin-top:4px">'+(typeof rtfDisplayHTML==='function'?rtfDisplayHTML(rw.description):escHtml(rw.description))+'</div>'+
                 '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:11px">'+
                   '<span style="padding:2px 8px;border-radius:10px;background:'+(svr[rw.severity]||'#90a4ae')+'20;color:'+(svr[rw.severity]||'#90a4ae')+';font-weight:700">'+
@@ -2309,6 +2682,9 @@ function wtRenderReworksView() {
                   '</span>'+
                   (rw.assigned_to_name?'<span style="color:#90a4ae">Assigned: '+escHtml(rw.assigned_to_name)+'</span>':'')+
                 '</div>'+
+                (rw.status==='resolved' && (rw.resolution_note || rw.resolution_photo)
+                  ? '<div style="margin-top:8px;padding:8px;background:#e8f5e9;border-radius:8px;font-size:12px;color:#2e7d32">✅ '+escHtml(rw.resolution_note||'Resolved')+wtPhotoRowHTML(rw.resolution_photo?[rw.resolution_photo]:[], 50)+'</div>'
+                  : '')+
               '</div>'+
               (rw.status!=='resolved'
                 ? '<button class="btn btn-success btn-sm" onclick="wtOpenResolveRework(\''+rw.id+'\')">Resolve</button>'
@@ -2326,7 +2702,12 @@ function wtOpenReworkModal(itemId) {
   if (typeof hasPermission==='function' && !hasPermission('wt.rework')) { showToast('You do not have permission to log reworks','error'); return; }
   _wtReworkTarget = itemId || null;
   var d = wtProjData();
-  var teamOptions = (DB.team||[]).map(function(m){ return '<option value="'+m.id+'">'+escHtml(m.name)+'</option>'; }).join('');
+  // r671 (Story 10): the list was the whole company A–Z; this job's techs come first
+  var _onJob = {}; (d.assignments||[]).forEach(function(a){ if (a.assigned_to_name) _onJob[a.assigned_to_name] = 1; });
+  var _opt = function(m){ return '<option value="'+m.id+'">'+escHtml(m.name)+'</option>'; };
+  var _team = (DB.team||[]).filter(function(m){ return m && m.name && m.active !== false; });
+  var _job = _team.filter(function(m){ return _onJob[m.name]; }), _rest = _team.filter(function(m){ return !_onJob[m.name]; });
+  var teamOptions = (_job.length ? '<optgroup label="On this job">'+_job.map(_opt).join('')+'</optgroup><optgroup label="Everyone else">'+_rest.map(_opt).join('')+'</optgroup>' : _rest.map(_opt).join(''));
   // r660: name the room — "Cat6 Outlet — Living Room" alone was the same line in every unit
   var _rmNo = {}; (d.rooms||[]).forEach(function(r){ _rmNo[r.id] = r.room_number || r.name || ''; });
   var itemOptions = !itemId ? (d.items||[]).map(function(i){ var rn=_rmNo[i.room_id]; return '<option value="'+i.id+'">'+escHtml((rn?rn+' · ':'')+(i.name||''))+'</option>'; }).join('') : '';
@@ -2422,15 +2803,12 @@ function wtOpenResolveRework(rwId) {
 
 var _wtResolvePhoto = null;
 
-function wtPreviewResolvePhoto(input) {
+async function wtPreviewResolvePhoto(input) {
   if (!input.files || !input.files[0]) return;
-  var reader = new FileReader();
-  reader.onload = function(e){
-    _wtResolvePhoto = e.target.result;
-    var prev = document.getElementById('resolve-photo-preview');
-    if (prev) prev.innerHTML = '<img src="'+e.target.result+'" style="width:80px;height:80px;object-fit:cover;border-radius:8px">';
-  };
-  reader.readAsDataURL(input.files[0]);
+  try { _wtResolvePhoto = await wtPrepPhoto(input.files[0]); } catch(e) { showToast('That photo could not be read','error'); return; }
+  input.value = '';
+  var prev = document.getElementById('resolve-photo-preview');
+  if (prev) prev.innerHTML = wtPhotoTag(_wtResolvePhoto, 80);
 }
 
 async function wtSubmitResolve(rwId) {
@@ -2442,12 +2820,12 @@ async function wtSubmitResolve(rwId) {
       status: 'resolved',
       resolved_by: wtCurrentUserId(), resolved_by_name: wtCurrentUserName(),
       resolved_at: new Date().toISOString(),
-      resolution_photo: _wtResolvePhoto, // TODO: upload to storage
+      resolution_photo: await wtStorePhoto(_wtResolvePhoto, WT.proj && WT.proj.id),   // r671: storage path, not base64
       resolution_note: note,
     }).eq('id', rwId).select('id');
     _wtMustChange(_rwRes, 'the rework sign-off');
     var d = WT.data[WT.proj.id];
-    if (d) { var rw = d.reworks.find(function(r){ return r.id===rwId; }); if (rw) rw.status='resolved'; }
+    if (d) { var rw = d.reworks.find(function(r){ return r.id===rwId; }); if (rw) { rw.status='resolved'; rw.resolved_by_name = wtCurrentUserName(); rw.resolution_note = note; } }   // r671: the card showed no name until a reload
     document.getElementById('wt-resolve-modal').remove();
     _wtResolvePhoto = null;
     wtRenderReworksView();
@@ -2458,9 +2836,29 @@ async function wtSubmitResolve(rwId) {
 }
 
 // ─── FLAGS VIEW ───────────────────────────────────────────────────────────────
+// r671 (Story 10): flag and rework cards said only "Building 1" (or nothing) — one helper names the spot:
+// Building · Floor · Unit, from the item if there is one, else the saved room / floor / building.
+function wtLocationText(d, x) {
+  d = d || {}; x = x || {};
+  var item = x.item_id ? (d.items||[]).find(function(i){ return i.id===x.item_id; }) : null;
+  var roomId = (item && item.room_id) || x.room_id || null;
+  var room = roomId ? (d.rooms||[]).find(function(r){ return r.id===roomId; }) : null;
+  var floorId = (room && room.floor_id) || (item && item.floor_id) || x.floor_id || null;
+  var floor = floorId ? (d.floors||[]).find(function(f){ return f.id===floorId; }) : null;
+  var bldgId = (floor && floor.building_id) || (item && item.building_id) || x.building_id || null;
+  var bldg = bldgId ? (d.buildings||[]).find(function(b){ return b.id===bldgId; }) : null;
+  var parts = [];
+  if (bldg && bldg.name && (d.buildings||[]).length > 1) parts.push(bldg.name);
+  if (floor && floor.name) parts.push(floor.name);
+  if (room) parts.push((room.room_number ? 'Unit ' + room.room_number : (room.name || '')));
+  if (!parts.length && bldg && bldg.name) parts.push(bldg.name);
+  return parts.filter(Boolean).join(' · ');
+}
+
 function wtRenderFlagsView() {
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'flags';
+  wtMaybeRefresh(WT.view); wtSaveViewState();   // r671
   var d = wtProjData();
   var flags = d.flags || [];
   var open  = flags.filter(function(f){ return f.status!=='resolved'; });
@@ -2476,25 +2874,23 @@ function wtRenderFlagsView() {
         open.length+' open · '+done.length+' resolved'+
       '</div>'+
     '</div>'+
-    flags.map(function(flag){
+    open.concat(done).map(function(flag){   // r671: open first
       var isOpen = flag.status !== 'resolved';
       return '<div class="card" style="margin-bottom:10px;border-left:3px solid '+(isOpen?'#c62828':'#2e7d32')+'">'+
         '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">'+
           '<div style="flex:1">'+
             '<div style="font-size:14px;font-weight:700;color:#0d1b2a">'+(flag.title?escHtml(flag.title):'Site Issue')+'</div>'+
+            (wtLocationText(d, flag) ? '<div style="font-size:11px;font-weight:700;color:#1565c0;margin-top:2px">📍 '+escHtml(wtLocationText(d, flag))+'</div>' : '')+
             '<div style="font-size:12px;color:#546e7a;margin-top:2px">'+escHtml(flag.description)+'</div>'+
             '<div style="font-size:11px;color:#90a4ae;margin-top:6px">'+
               'By '+escHtml(flag.created_by_name||'')+' · '+
               new Date(flag.created_at).toLocaleDateString()+
             '</div>'+
-            (flag.photos&&flag.photos.length
-              ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
-                  flag.photos.slice(0,3).map(function(p){ return '<img src="'+p+'" style="width:50px;height:50px;object-fit:cover;border-radius:6px">'; }).join('')+
-                '</div>'
-              : '')+
+            wtPhotoRowHTML(flag.photos, 50)+
             (!isOpen&&flag.resolution_note
               ? '<div style="margin-top:8px;padding:8px;background:#e8f5e9;border-radius:8px;font-size:12px;color:#2e7d32">'+
-                  '✅ Resolved: '+escHtml(flag.resolution_note)+
+                  '✅ Resolved'+(flag.resolved_by_name?' by '+escHtml(flag.resolved_by_name):'')+': '+escHtml(flag.resolution_note)+
+                  wtPhotoRowHTML(flag.resolution_photo ? [flag.resolution_photo] : [], 50)+
                 '</div>'
               : '')+
           '</div>'+
@@ -2554,20 +2950,23 @@ function wtFlagLocChanged(level) {
   rSel.innerHTML = '<option value="">— Unit / area —</option>' + rooms.map(function(r){ return '<option value="'+r.id+'">'+escHtml(r.room_number || r.name || '')+'</option>'; }).join('');
   rSel.disabled = !rooms.length;
 }
-function wtFlagAddPhotos(input) {
+async function wtFlagAddPhotos(input) {
   if (!input.files) return;
-  Array.from(input.files).forEach(function(file){
-    var r = new FileReader();
-    r.onload = function(e){
-      window._wtFlagPhotos = window._wtFlagPhotos || [];
-      window._wtFlagPhotos.push(e.target.result);
-      var list = document.getElementById('flag-photo-list');
-      if (list) list.innerHTML = (window._wtFlagPhotos||[]).map(function(p){
-        return '<img src="'+p+'" style="width:56px;height:56px;object-fit:cover;border-radius:6px">';
-      }).join('');
-    };
-    r.readAsDataURL(file);
-  });
+  var files = Array.from(input.files); input.value = '';
+  window._wtFlagPhotos = window._wtFlagPhotos || [];
+  for (var i = 0; i < files.length; i++) {
+    try { window._wtFlagPhotos.push(await wtPrepPhoto(files[i])); } catch(e) { showToast('That photo could not be read','error'); }
+  }
+  wtRenderFlagPhotoList();
+}
+// r671 (Story 10): the new-flag photos had no way to take one back — ✕ like the check-off window
+function wtRenderFlagPhotoList() {
+  var list = document.getElementById('flag-photo-list'); if (!list) return;
+  list.innerHTML = (window._wtFlagPhotos||[]).map(function(p, i){
+    return '<div style="position:relative">'+wtPhotoTag(p, 56)+
+      '<button aria-label="Remove photo" onclick="window._wtFlagPhotos.splice('+i+',1);wtRenderFlagPhotoList()" '+
+      'style="position:absolute;top:-6px;right:-6px;background:#c62828;color:#fff;border:none;border-radius:50%;width:20px;height:20px;font-size:11px;cursor:pointer">✕</button></div>';
+  }).join('');
 }
 
 async function wtSubmitFlag(itemId, roomId) {
@@ -2618,7 +3017,7 @@ function wtOpenResolveFlag(flagId) {
         '<div style="margin-bottom:16px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:6px">CONFIRMATION PHOTO *</label>'+
           '<div id="rfl-photo-prev" style="margin-bottom:8px"></div>'+
           '<label style="cursor:pointer;display:inline-block;padding:8px 14px;background:#f5f7fa;border:2px dashed #ccc;border-radius:8px;font-size:13px;color:#546e7a">'+
-            '📸 Photo <input type="file" accept="image/*" onchange="(function(el){var r=new FileReader();r.onload=function(e){window._rflPhoto=e.target.result;var p=document.getElementById(\'rfl-photo-prev\');if(p)p.innerHTML=\'<img src=\"\'+e.target.result+\'\" style=\"width:80px;height:80px;object-fit:cover;border-radius:8px\">\';};r.readAsDataURL(el.files[0]);})(this)" style="display:none">'+
+            '📸 Photo <input type="file" accept="image/*" onchange="wtPickResolveFlagPhoto(this)" style="display:none">'+   // r671: was an inline FileReader whose quotes broke the attribute — no flag could ever be resolved (Story 10)
           '</label></div>'+
         '<button class="btn btn-success" style="width:100%" onclick="wtSubmitFlagResolve(\''+flagId+'\')">✅ Mark Resolved</button>'+
       '</div>'+
@@ -2627,6 +3026,16 @@ function wtOpenResolveFlag(flagId) {
   var existing = document.getElementById('wt-resolve-flag-modal'); if (existing) existing.remove();
   document.body.insertAdjacentHTML('beforeend', html);
   window._rflPhoto = null;
+}
+
+async function wtPickResolveFlagPhoto(input) {
+  if (!input.files || !input.files[0]) return;
+  try { window._rflPhoto = await wtPrepPhoto(input.files[0]); } catch(e) { showToast('That photo could not be read','error'); return; }
+  input.value = '';
+  var p = document.getElementById('rfl-photo-prev');
+  if (p) p.innerHTML = '<div style="position:relative;display:inline-block">'+wtPhotoTag(window._rflPhoto, 80)+
+    '<button aria-label="Remove photo" onclick="window._rflPhoto=null;document.getElementById(\'rfl-photo-prev\').innerHTML=\'\'" '+
+    'style="position:absolute;top:-6px;right:-6px;background:#c62828;color:#fff;border:none;border-radius:50%;width:20px;height:20px;font-size:11px;cursor:pointer">✕</button></div>';
 }
 
 async function wtSubmitFlagResolve(flagId) {
@@ -2639,11 +3048,11 @@ async function wtSubmitFlagResolve(flagId) {
       status: 'resolved',
       resolved_by: wtCurrentUserId(), resolved_by_name: wtCurrentUserName(),
       resolved_at: new Date().toISOString(),
-      resolution_photo: window._rflPhoto,
+      resolution_photo: await wtStorePhoto(window._rflPhoto, WT.proj && WT.proj.id),   // r671: storage path, not base64
       resolution_note: note,
     }).eq('id', flagId).select('id'), 'the flag resolution');
     var d = WT.data[WT.proj.id];
-    if (d) { var fl = d.flags.find(function(f){ return f.id===flagId; }); if (fl) fl.status='resolved'; }
+    if (d) { var fl = d.flags.find(function(f){ return f.id===flagId; }); if (fl) { fl.status='resolved'; fl.resolved_by_name = wtCurrentUserName(); fl.resolution_note = note; } }
     document.getElementById('wt-resolve-flag-modal').remove();
     wtRenderFlagsView();
     showToast('✅ Flag resolved', 'success');
@@ -2681,22 +3090,15 @@ function wtShowReport(type) {
         '<div style="font-weight:700">You do not have permission to view the leaderboard.</div></div>';
       return;
     }
-    // Count confirmed check-offs per tech
+    // r671 (Story 10): scores were keyed by NAME for check-offs but by login id for reworks, so one tech showed twice
+    // (once as "7f72539c-…" with −3). Now everything is keyed by login id and named once by wtPersonName.
     var techScore = {};
+    var _sc = function(uid, name){ var k = uid || ('name:'+(name||'Unknown')); if (!techScore[k]) techScore[k] = { confirmed:0, reworks:0, name: wtPersonName(uid, name) }; return techScore[k]; };
     (d.checkoffs||[]).filter(function(c){ return c.status==='confirmed'; }).forEach(function(c){
-      (Array.isArray(c.checked_by)?c.checked_by:[]).forEach(function(t){
-        var n = t.user_name||'Unknown';
-        if (!techScore[n]) techScore[n]={confirmed:0,reworks:0,name:n};
-        techScore[n].confirmed++;
-      });
+      (Array.isArray(c.checked_by)?c.checked_by:[]).forEach(function(t){ if (t) _sc(t.user_id, t.user_name).confirmed++; });
     });
     (d.reworks||[]).filter(function(r){ return r.fault==='original_tech'; }).forEach(function(rw){
-      (rw.original_tech_ids||[]).forEach(function(uid){
-        var tech = (DB.team||[]).find(function(m){ return m.id===uid; });
-        var n = tech ? tech.name : uid;
-        if (!techScore[n]) techScore[n]={confirmed:0,reworks:0,name:n};
-        techScore[n].reworks++;
-      });
+      (rw.original_tech_ids||[]).forEach(function(uid){ _sc(uid, null).reworks++; });
     });
     var sorted = Object.values(techScore).sort(function(a,b){ return (b.confirmed-b.reworks*3)-(a.confirmed-a.reworks*3); });
     el.innerHTML = '<div class="card">'+
@@ -2721,8 +3123,7 @@ function wtShowReport(type) {
     var byTech = {};
     (d.reworks||[]).filter(function(r){ return r.fault==='original_tech'; }).forEach(function(rw){
       (rw.original_tech_ids||[]).forEach(function(uid){
-        var tech = (DB.team||[]).find(function(m){ return m.id===uid; });
-        var n = tech?tech.name:uid;
+        var n = wtPersonName(uid, null);   // r671: a name, never a raw login id
         if (!byTech[n]) byTech[n]={open:0,resolved:0,total:0,critical:0};
         byTech[n].total++;
         if (rw.status==='resolved') byTech[n].resolved++; else byTech[n].open++;
@@ -2749,7 +3150,97 @@ function wtShowReport(type) {
       )+'</div>';
 
   } else {
-    el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">Weekly tech summary — coming in next build.</div>';
+    wtRenderTechWeekly(el, d);   // r671 (Story 10): was a placeholder with no report
+  }
+}
+
+// r671: one name for a person everywhere in Work Tracking — from what the data already says about that login
+// (check-off names, assignments, reworks), then the team list; a raw id is never shown.
+function wtPersonName(uid, fallback) {
+  if (!uid) return fallback || 'Unknown';
+  var d = wtProjData(), n = null;
+  (d.checkoffs||[]).some(function(c){
+    return (Array.isArray(c.checked_by)?c.checked_by:[]).some(function(t){ if (t && t.user_id===uid && t.user_name) { n = t.user_name; return true; } return false; }) ||
+      (c.confirmed_by===uid && c.confirmed_by_name && (n = c.confirmed_by_name)) || (c.rejected_by===uid && c.rejected_by_name && (n = c.rejected_by_name));
+  });
+  if (!n) (d.assignments||[]).some(function(a){ if (a.assigned_to===uid && a.assigned_to_name) { n = a.assigned_to_name; return true; } return false; });
+  if (!n) (d.reworks||[]).some(function(r){ if (r.assigned_to===uid && r.assigned_to_name) { n = r.assigned_to_name; return true; } if (r.resolved_by===uid && r.resolved_by_name) { n = r.resolved_by_name; return true; } return false; });
+  if (!n) { var m = (DB.team||[]).find(function(t){ return t.id===uid || t.user_id===uid || t.auth_user_id===uid || t.profile_id===uid; }); if (m) n = m.name; }
+  if (!n && typeof _currentUser !== 'undefined' && _currentUser && _currentUser.id === uid) n = (typeof wtCurrentUserName==='function' ? wtCurrentUserName() : null);
+  return n || fallback || 'Former team member';
+}
+
+// r671: Tech Weekly — this week (Mon–Sun, the phone's own calendar) per person. Hours only with wt.viewall.
+function _wtWeekStart(offset) {
+  var now = new Date(); var day = (now.getDay() + 6) % 7;   // Monday = 0
+  var s = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day + 7 * (offset||0));
+  return s;
+}
+function wtWeeklyRows(d, start, end) {
+  var rows = {};
+  var row = function(uid, name){ var k = uid || ('name:'+(name||'')); if (!rows[k]) rows[k] = { uid:uid, name: wtPersonName(uid, name), checked:0, confirmedMine:0, confirmedOthers:0, sentBack:0, reworks:0, hours:null }; return rows[k]; };
+  var inWk = function(ts){ if (!ts) return false; var t = new Date(ts).getTime(); return t >= start.getTime() && t < end.getTime(); };
+  (d.checkoffs||[]).forEach(function(c){
+    var who = Array.isArray(c.checked_by) ? c.checked_by.filter(Boolean) : [];
+    who.forEach(function(t){
+      if (inWk(t.checked_at || c.checked_at)) row(t.user_id, t.user_name).checked++;
+      if (c.status==='confirmed' && inWk(c.confirmed_at)) row(t.user_id, t.user_name).confirmedMine++;
+      if (c.rejected_at && inWk(c.rejected_at)) row(t.user_id, t.user_name).sentBack++;
+    });
+    if (c.status==='confirmed' && c.confirmed_by && inWk(c.confirmed_at)) row(c.confirmed_by, c.confirmed_by_name).confirmedOthers++;
+  });
+  (d.reworks||[]).filter(function(r){ return r.fault==='original_tech' && inWk(r.created_at); }).forEach(function(r){
+    (r.original_tech_ids||[]).forEach(function(uid){ row(uid, null).reworks++; });
+  });
+  return Object.keys(rows).map(function(k){ return rows[k]; }).sort(function(a,b){ return (b.checked+b.confirmedOthers)-(a.checked+a.confirmedOthers) || a.name.localeCompare(b.name); });
+}
+async function wtRenderTechWeekly(el, d, offset) {
+  if (offset == null) offset = WT.weekOffset || 0;
+  WT.weekOffset = offset;
+  var start = _wtWeekStart(offset), end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+  var rows = wtWeeklyRows(d, start, end);
+  var canHours = typeof hasPermission!=='function' || hasPermission('wt.viewall');
+  var fmt = function(x){ return x.toLocaleDateString([], { month:'short', day:'numeric' }); };
+  var draw = function(){
+    var th = function(h){ return '<th style="text-align:left;padding:8px 10px;border-bottom:2px solid #e0e0e0;font-size:12px;font-weight:700;color:#546e7a">'+h+'</th>'; };
+    var td = function(v, c){ return '<td style="padding:9px 10px;border-bottom:1px solid #f0f0f0;font-weight:700;color:'+(c||'#37474f')+'">'+v+'</td>'; };
+    el.innerHTML = '<div class="card">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px">'+
+        '<div class="card-title" style="margin:0">📅 Tech Weekly · '+escHtml(fmt(start))+' – '+escHtml(fmt(new Date(end.getTime()-86400000)))+'</div>'+
+        '<div style="display:flex;gap:6px">'+
+          '<button class="btn btn-outline btn-sm" onclick="wtRenderTechWeekly(document.getElementById(\'wt-report-content\'), wtProjData(), '+(offset-1)+')">‹ Last week</button>'+
+          (offset < 0 ? '<button class="btn btn-outline btn-sm" onclick="wtRenderTechWeekly(document.getElementById(\'wt-report-content\'), wtProjData(), '+(offset+1)+')">Next week ›</button>' : '')+
+        '</div></div>'+
+      (rows.length
+        ? '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>'+
+            th('Person')+th('Checked off')+th('Confirmed (their work)')+th('Confirmed for others')+th('Sent back')+th('Reworks (our fault)')+(canHours?th('Hours'):'')+
+          '</tr></thead><tbody>'+rows.map(function(r){
+            return '<tr>'+td(escHtml(r.name), '#0d1b2a')+td(r.checked)+td(r.confirmedMine, '#2e7d32')+td(r.confirmedOthers, '#1565c0')+
+              td(r.sentBack, r.sentBack?'#c62828':'#90a4ae')+td(r.reworks, r.reworks?'#c62828':'#90a4ae')+(canHours?td(r.hours==null?'—':r.hours):'')+'</tr>';
+          }).join('')+'</tbody></table></div>'
+        : '<div style="text-align:center;padding:32px;color:#90a4ae">No work recorded this week.</div>')+
+      '<div style="font-size:11px;color:#90a4ae;margin-top:8px">Counts come from check-offs on this project. Hours are clock time on its work order (team only).</div>'+
+    '</div>';
+  };
+  draw();
+  // hours: clock time on the linked work order, this week, per login (team only — the server returns hours only with wt.viewall)
+  var p = WT.proj;
+  if (canHours && p && p.work_order_id && typeof _sb !== 'undefined' && _sb) {
+    try {
+      var iso = function(x){ return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); };
+      var r = await _sb.from('time_entries').select('user_id,tech_name,total_mins,total_hours,entry_date,deleted')
+        .eq('wo_id', p.work_order_id).gte('entry_date', iso(start)).lt('entry_date', iso(end));
+      if (r && !r.error && r.data) {
+        var byU = {};
+        r.data.filter(function(t){ return !t.deleted; }).forEach(function(t){ var k = t.user_id || ('name:'+t.tech_name); byU[k] = (byU[k]||0) + (t.total_mins != null ? t.total_mins/60 : (t.total_hours||0)); });
+        Object.keys(byU).forEach(function(k){
+          var hit = rows.find(function(x){ return x.uid === k; });
+          if (!hit) { hit = { uid:k, name: wtPersonName(k.indexOf('name:')===0?null:k, k.indexOf('name:')===0?k.slice(5):null), checked:0, confirmedMine:0, confirmedOthers:0, sentBack:0, reworks:0, hours:null }; rows.push(hit); }
+          hit.hours = Math.round(byU[k]*10)/10;
+        });
+        if (WT.view === 'reports' && document.body.contains(el)) draw();
+      }
+    } catch(e) { console.warn('wt weekly hours', e); }
   }
 }
 
@@ -2881,7 +3372,7 @@ function wtAbwStep2() {
         '<button onclick="wtAbwCopyFloorModal()" style="padding:8px 14px;font-size:12px;border:1px solid #e0e0e0;border-radius:8px;background:#fff;cursor:pointer">&#x1F4CB; Copy Floor</button>'+
       '</div>'+
     '</div>'+
-    wtAbwBldgProgress()+
+    '<div id="abw-bldg-progress">'+wtAbwBldgProgress()+'</div>'+   // r671: redrawn with the roster
     '<div style="display:flex;justify-content:space-between;margin-top:8px">'+
       '<button class="btn btn-outline" onclick="_wtABW.step=1;wtShowABW()">&#x2190; Back</button>'+
       '<button class="btn btn-primary" onclick="wtAbwNext(2)">Next &#x2192; Systems</button></div>';
@@ -2889,6 +3380,7 @@ function wtAbwStep2() {
 
 // ─── ABW ROSTER HELPERS ───────────────────────────────────────────────────────
 function wtAbwRosterHtml() {
+  setTimeout(function(){ var _pg=document.getElementById('abw-bldg-progress'); if(_pg) _pg.innerHTML=wtAbwBldgProgress(); }, 0);   // r671: "N/M typed" follows Set All / Copy Floor
   var fl=_wtABW.bldg.floors[_wtABW.s2floor];
   if (!fl||!fl.rooms.length) return '<div style="padding:30px;text-align:center;color:#90a4ae;border:1px solid #e0e0e0;border-radius:10px">No rooms yet — use Quick Generate above or add rooms one by one.</div>';
 
@@ -3521,15 +4013,16 @@ async function wtAddFloor(bldgId) {
 
 async function wtAddRoom(floorId, bldgId) {
   if (_wtDenyManage()) return;   // r661: matrix, not role list
-  var name = (await showPrompt('Add room', 'Room / Unit name (e.g. "Unit 204B", "Laundry Room"):', {}));   // r369: in-app dialog
-  if (!name) return;
-  var unitType = (await showPrompt('Add room', 'Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', { value: '2BR' }));   // r369: in-app dialog
+  // r671: the same one window as Edit unit (name + type buttons); the unit number is saved too, so search finds it
+  var res = await wtRoomEditDialog({ name:'', unit_type:'2BR' }, 'Add unit');
+  if (!res) return;
+  var name = res.name, unitType = res.type;
   try {
     var d = wtProjData();
     var sortOrder = (d.rooms||[]).filter(function(r){ return r.floor_id===floorId; }).length;
     var { data, error } = await _sb.from('wt_rooms').insert({
       floor_id:floorId, building_id:bldgId, project_id:WT.proj.id,
-      name:name.trim(), unit_type:unitType||null, sort_order:sortOrder
+      name:name.trim(), room_number:name.trim(), unit_type:unitType||null, sort_order:sortOrder
     }).select().single();
     if (error) throw error;
     if (WT.data[WT.proj.id]) WT.data[WT.proj.id].rooms.push(data);
@@ -4400,6 +4893,7 @@ function wtWizStep3() {
 }
 
 function wtWizRosterHtml() {
+  setTimeout(function(){ var _pg=document.getElementById('wiz-bldg-progress'); if(_pg) _pg.innerHTML=wtWizBldgProgress(); }, 0);   // r671 (Story 10): stayed "0/50 typed" after Set All
   var b=_wiz.buildings[_wiz.s3bldg], fl=b&&b.floors[_wiz.s3floor];
   if (!fl) return '';
   if (!fl.rooms.length) return '<div style="padding:30px;text-align:center;color:#90a4ae;border:1px solid #e0e0e0;border-radius:10px">'+
@@ -5630,7 +6124,8 @@ async function wtSaveAssignments() {
 
 async function wtRemoveAssignment(assignmentId) {
   if (_wtDenyManage()) return;   // r661: matrix, not role list
-  if (!(await showConfirm('Remove this tech from the project?', { title:'Remove tech', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
+  var _asg = (wtProjData().assignments||[]).find(function(a){ return a.id===assignmentId; });
+  if (!(await showConfirm('Remove '+((_asg && _asg.assigned_to_name) || 'this tech')+' from the project? They will no longer see it.', { title:'Remove tech', okLabel:'Remove', danger:true }))) return;   // r671: name who
   try {
     if (_sb) {
       _wtMustChange(await _sb.from('wt_assignments').delete().eq('id', assignmentId).select('id'), 'the removal');
@@ -5727,6 +6222,12 @@ async function wtEditProject() {
       '</div>'+
       '<div><label class="wiz-label" for="wte-budget">BUDGET HOURS <span style="font-weight:400;text-transform:none">(internal)</span></label><input id="wte-budget" type="number" min="0" step="0.5" class="form-control" value="'+v(p.budget_hours)+'"></div>'+
       '<div style="font-size:12px;color:#546e7a">Job type: <b>'+(p.job_shape==='commercial'?'Commercial':'Apartments')+'</b></div>'+
+      // r671 (Story 10): there was no way to close a finished job — they stayed on the list and dashboard forever
+      ((typeof hasPermission!=='function' || hasPermission('wt.close'))
+        ? '<div style="border-top:1px solid #eef2f6;padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'+
+            '<div style="font-size:12px;color:#546e7a">'+(wtIsClosed(p) ? 'Closed'+(p.closed_by_name?' by '+v(p.closed_by_name):'')+(p.closed_at?' · '+v(new Date(p.closed_at).toLocaleDateString()):'') : 'Finished? Close it — it leaves the list and dashboard. You can reopen it.')+'</div>'+
+            '<button class="btn btn-outline btn-sm" style="'+(wtIsClosed(p)?'':'color:#c62828;border-color:#ffcdd2')+'" onclick="wtSetProjectClosed('+(wtIsClosed(p)?'false':'true')+')">'+(wtIsClosed(p)?'Reopen project':'Close project')+'</button></div>'
+        : '')+
       '<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-outline" onclick="document.getElementById(\'wt-edit-modal\').remove()">Cancel</button>'+
       '<button class="btn btn-primary" id="wte-save" data-save-main onclick="wtSaveProjectDetails()">Save</button></div>'+
     '</div></div></div>';
@@ -5752,6 +6253,49 @@ async function wtSaveProjectDetails() {
     wtRenderDashboard();
     showToast('Project updated','success');
   } catch(e) { showToast('Not saved: '+(e.message||e),'error',9000); if(btn){ btn.disabled=false; btn.textContent='Save'; } }
+}
+
+// r671: Close / Reopen (permission wt.close — the server's trg_wt_project_close_guard enforces the same)
+function wtIsClosed(p) { return !!p && (p.status === 'complete' || p.status === 'archived'); }
+async function wtSetProjectClosed(close) {
+  if (!WT.proj) return;
+  if (typeof hasPermission==='function' && !hasPermission('wt.close')) { showToast('You do not have permission to close projects','error'); return; }
+  var p = WT.proj, d = wtProjData();
+  if (close) {
+    var open = (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; }).length;
+    var issues = (d.flags||[]).filter(function(f){ return f.status!=='resolved'; }).length + (d.reworks||[]).filter(function(r){ return r.status!=='resolved'; }).length;
+    var msg = 'Close "'+(p.name||'this project')+'"? It leaves the project list and dashboard. Techs can no longer open it. You can reopen it from "Show closed".' +
+      (open ? '\n\n'+open+' check-off'+(open>1?'s are':' is')+' still waiting for confirmation.' : '') +
+      (issues ? '\n'+issues+' issue'+(issues>1?'s are':' is')+' still open.' : '');
+    if (!(await showConfirm(msg, { title:'Close project', okLabel:'Close project', danger:true }))) return;
+  }
+  var upd = close ? { status:'complete', closed_at:new Date().toISOString(), closed_by_name:wtCurrentUserName() } : { status:'active', closed_at:null, closed_by_name:null };
+  try {
+    var rows = _wtMustChange(await _sb.from('wt_projects').update(upd).eq('id', p.id).select('*'), close ? 'closing the project' : 'reopening the project');
+    Object.assign(p, rows[0]);
+    var idx = (DB.wtProjects||[]).findIndex(function(x){ return x.id===p.id; });
+    if (idx>=0) { Object.assign(DB.wtProjects[idx], rows[0]); } else if (!close) { (DB.wtProjects = DB.wtProjects||[]).push(rows[0]); }
+    if (close) DB.wtProjects = (DB.wtProjects||[]).filter(function(x){ return x.id !== p.id; });
+    if (typeof saveDB==='function') saveDB();
+    WT.rollupAt = 0;
+    var m=document.getElementById('wt-edit-modal'); if(m) m.remove();
+    if (close) { wtClearViewState(); WT.view='list'; WT.proj=null; wtRenderProjectList(); showToast('Project closed','success'); }
+    else { WT.closedList = null; WT.showClosed = false; wtOpenProject(p.id); showToast('Project reopened','success'); }
+  } catch(e) { showToast((close?'Not closed: ':'Not reopened: ')+(e.message||e),'error',9000); }
+}
+// "Show closed" on the project list — read from the server on demand (the list itself keeps active/paused only)
+async function wtToggleClosedList() {
+  WT.showClosed = !WT.showClosed;
+  if (WT.showClosed && typeof _sb !== 'undefined' && _sb) {
+    try { var r = await _sb.from('wt_projects').select('*').in('status',['complete','archived']).order('closed_at',{ ascending:false, nullsFirst:false }).limit(100); WT.closedList = (r && r.data) || []; } catch(e) { WT.closedList = []; }
+  }
+  wtRenderProjectList();
+}
+async function wtReopenFromList(pid) {
+  var p = (WT.closedList||[]).find(function(x){ return x.id===pid; }); if (!p) return;
+  WT.proj = p;
+  await wtSetProjectClosed(false);
+  WT.closedList = (WT.closedList||[]).filter(function(x){ return x.id!==pid; });
 }
 
 async function wtEditBuilding(bldgId) {
@@ -5860,9 +6404,10 @@ async function wtEditRoom(roomId) {
   var d = wtProjData();
   var r = (d.rooms||[]).find(function(x){ return x.id===roomId; });
   if (!r) return;
-  var name = (await showPrompt('Edit room', 'Room name / number:', { value: r.name }));   // r369: in-app dialog
-  if (!name || !name.trim()) return;
-  var utype = (await showPrompt('Edit room', 'Unit type (1BR/2BR/3BR/4BR/Studio/Common/Other):', { value: r.unit_type||'' }));   // r369: in-app dialog
+  // r671 (Story 10): two prompts in a row, the second a typed unit type ("1br", "studio "…). One window: name + type buttons.
+  var res = await wtRoomEditDialog(r);
+  if (!res) return;
+  var name = res.name, utype = res.type;
   try {
     _wtMustChange(await _sb.from('wt_rooms').update({ name:name.trim(), room_number:name.trim(), unit_type:utype||null }).eq('id',roomId).select('id'), 'the room');
     r.name = name.trim(); r.room_number = name.trim(); r.unit_type = utype||null;
@@ -5871,11 +6416,43 @@ async function wtEditRoom(roomId) {
   } catch(e) { showToast('Error: '+e.message,'error'); }
 }
 
+function wtRoomEditDialog(r, title) {
+  return new Promise(function(resolve){
+    var cur = r.unit_type || '';
+    var btns = WT_UNIT_DEF.map(function(t){
+      return '<button type="button" data-ut="'+t.id+'" onclick="document.querySelectorAll(\'#wt-room-edit [data-ut]\').forEach(function(b){b.style.outline=\'\';b.setAttribute(\'aria-pressed\',\'false\')});this.style.outline=\'3px solid '+t.color+'\';this.setAttribute(\'aria-pressed\',\'true\');document.getElementById(\'wtre-type\').value=\''+t.id+'\'" '+
+        'aria-pressed="'+(cur===t.id?'true':'false')+'" style="padding:8px 10px;border-radius:8px;border:1px solid '+t.color+';background:'+t.bg+';color:'+t.color+';font-weight:800;font-size:12px;cursor:pointer;'+(cur===t.id?'outline:3px solid '+t.color:'')+'">'+escHtml(t.id)+'</button>';
+    }).join('');
+    var html = '<div class="modal-overlay open" id="wt-room-edit" style="z-index:10004"><div class="modal-box sm"><div class="modal-head"><h3>'+escHtml(title||'Edit unit')+'</h3>'+
+      '<button class="btn-icon" aria-label="Close" id="wtre-x">✕</button></div><div class="modal-body" style="display:flex;flex-direction:column;gap:12px">'+
+      '<div><label class="wiz-label" for="wtre-name">UNIT NAME / NUMBER</label><input id="wtre-name" class="form-control" value="'+escHtml(r.name||r.room_number||'')+'"></div>'+
+      '<div><div class="wiz-label">UNIT TYPE</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+btns+'</div><input type="hidden" id="wtre-type" value="'+escHtml(cur)+'"></div>'+
+      '<div style="font-size:12px;color:#546e7a">Changing the type does not add or remove items in this unit.</div>'+
+      '<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-outline" id="wtre-cancel">Cancel</button><button class="btn btn-primary" id="wtre-save">Save</button></div>'+
+      '</div></div></div>';
+    var old = document.getElementById('wt-room-edit'); if (old) old.remove();
+    document.body.insertAdjacentHTML('beforeend', html);
+    var m = document.getElementById('wt-room-edit');
+    var done = function(v){ if (m) m.remove(); resolve(v); };
+    document.getElementById('wtre-x').onclick = function(){ done(null); };
+    document.getElementById('wtre-cancel').onclick = function(){ done(null); };
+    document.getElementById('wtre-save').onclick = function(){
+      var n = (document.getElementById('wtre-name').value || '').trim();
+      if (!n) { showToast('Unit name is required','warning'); return; }
+      done({ name:n, type:(document.getElementById('wtre-type').value || null) });
+    };
+    setTimeout(function(){ var i = document.getElementById('wtre-name'); if (i) { i.focus(); i.select(); } }, 30);
+  });
+}
+
 async function wtDeleteRoom(roomId) {
   if (_wtDenyManage()) return;   // r661: matrix, not role list
   var d = wtProjData();
   var r = (d.rooms||[]).find(function(x){ return x.id===roomId; });
-  if (!r || !(await showConfirm('Delete room "'+r.name+'" and all its items?', { title:'Delete room', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
+  if (!r) return;
+  var _rItemIds = (d.items||[]).filter(function(x){ return x.room_id===roomId; }).map(function(x){ return x.id; });
+  var _rWork = (d.checkoffs||[]).filter(function(c){ return _rItemIds.indexOf(c.item_id) >= 0; }).length;   // r671: say what is lost
+  if (!(await showConfirm('Delete unit "'+r.name+'" and its '+_rItemIds.length+' items?'+(_rWork ? ' '+_rWork+' check-off'+(_rWork>1?'s':'')+' on them will be deleted too.' : ''), { title:'Delete unit', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   try {
     var itemIds = (d.items||[]).filter(function(x){ return x.room_id===roomId; }).map(function(x){ return x.id; });
     await _wtDelCheckoffsForItems(itemIds);
@@ -5963,13 +6540,16 @@ function wtLoadRollup(force) {
   }, function(e){ WT._rollupP = null; console.warn('wt_projects_rollup', e); return null; });
   return WT._rollupP;
 }
-function _wtFmtWhen(ts) {
+function _wtFmtWhen(ts, nowArg) {
+  // r671 (Story 10): counted 24-hour blocks, so 11:27 PM two evenings ago read "1 days ago". Calendar days now.
   if (!ts) return '—';
-  var t = new Date(ts), now = new Date(), days = Math.floor((now - t) / 86400000);
-  var same = t.toDateString() === now.toDateString();
-  if (same) return 'Today ' + t.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
-  if (days < 1 || (days === 1 && new Date(now - 86400000).toDateString() === t.toDateString())) return 'Yesterday';
-  return days + ' days ago';
+  var t = new Date(ts), now = nowArg ? new Date(nowArg) : new Date();
+  var d0 = new Date(t.getFullYear(), t.getMonth(), t.getDate()), d1 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var days = Math.round((d1 - d0) / 86400000);
+  if (days <= 0) return 'Today ' + t.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  if (days === 1) return 'Yesterday';
+  if (days < 30) return days + ' days ago';
+  return t.toLocaleDateString([], { month:'short', day:'numeric', year: (t.getFullYear() !== now.getFullYear() ? 'numeric' : undefined) });
 }
 function _wtFmtDate(x) {
   if (!x) return 'Not set';
@@ -6051,9 +6631,28 @@ function wtRenderProjectList() {
               '</tr>';
             }).join('')+'</tbody></table></div>'+
         '<div style="font-size:12px;color:#546e7a;margin-top:8px;line-height:1.5">% = confirmed phases out of all phases. Behind = below a straight line from start date to target finish. Idle = no check-off for 5+ days.</div>'
-    );
+    ) + wtClosedListHTML();
   wtUpdateOnlineBadge();
   if (!loaded || (Date.now() - (WT.rollupAt||0)) > 60000) wtLoadRollup().then(function(m){ if (m && WT.view === 'list' && document.getElementById('wt-main')) wtRenderProjectList(); });
+}
+
+// r671: closed projects — a link under the list; the list itself shows active jobs only
+function wtClosedListHTML() {
+  var can = typeof hasPermission!=='function' || hasPermission('wt.close') || hasPermission('wt.viewall');
+  if (!can) return '';
+  var list = WT.showClosed ? (WT.closedList || []) : null;
+  return '<div style="margin-top:14px">'+
+    '<button class="btn btn-outline btn-sm" onclick="wtToggleClosedList()">'+(WT.showClosed ? 'Hide closed projects' : 'Show closed projects')+'</button>'+
+    (list ? (list.length
+      ? '<div class="card" style="margin-top:10px;padding:0;overflow:hidden">'+list.map(function(p){
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #eef2f6;flex-wrap:wrap">'+
+            '<div><div style="font-weight:800;color:#0d1b2a">'+escHtml(p.name||'')+'</div><div style="font-size:12px;color:#546e7a">'+
+              escHtml([p.customer_name, 'Closed'+(p.closed_at?' '+new Date(p.closed_at).toLocaleDateString():'')+(p.closed_by_name?' by '+p.closed_by_name:'')].filter(Boolean).join(' · '))+'</div></div>'+
+            ((typeof hasPermission!=='function' || hasPermission('wt.close')) ? '<button class="btn btn-outline btn-sm" onclick="wtReopenFromList(\''+p.id+'\')">Reopen</button>' : '')+
+          '</div>';
+        }).join('')+'</div>'
+      : '<div style="font-size:13px;color:#90a4ae;margin-top:8px">No closed projects.</div>') : '')+
+  '</div>';
 }
 
 // ─── UPDATED DASHBOARD (adds Edit button) ─────────────────────────────────────
@@ -6061,6 +6660,7 @@ function wtRenderDashboard() {
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'dashboard';
   var p = WT.proj; if (!p) return;
+  wtMaybeRefresh('dashboard'); wtSaveViewState();   // r671
   var d = wtProjData();
   var buildings = d.buildings || [];
 

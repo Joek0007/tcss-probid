@@ -349,7 +349,9 @@ function _updateConnPill(){
   var el = (typeof document!=='undefined') && document.getElementById('conn-pill');
   if (!el) return;
   var online = ((typeof navigator==='undefined') || navigator.onLine !== false) && !_netIsDown();
-  var pending = (typeof _clockPending==='function') ? _clockPending() : 0;
+  var pending = ((typeof _clockPending==='function') ? _clockPending() : 0) +
+                ((typeof wtPendingCount==='function') ? wtPendingCount() : 0);   // r671: Work Tracking's queue counts too
+  _syncOfflineBar(online, pending);
   if (!online){
     el.textContent = '● Offline' + (pending>0 ? ' · '+pending+' to sync' : '');
     el.style.background = '#d81b60';   // pinkish-red so offline is unmistakable
@@ -388,6 +390,29 @@ function _refreshClockView(){
     if (typeof _currentUser==='undefined' || !_currentUser) return;
     var t = Date.now(); if (t - _clockResyncAt < 15000) return; _clockResyncAt = t;
     if (typeof restoreClockSession==='function') restoreClockSession({resync:true});
+  } catch(e){}
+}
+
+// r671 (Story 10): offline must be obvious without hunting for a word — see index.html "OFFLINE — r671".
+function _syncOfflineBar(online, pending){
+  try {
+    if (typeof document === 'undefined' || !document.body) return;
+    var b = document.getElementById('offline-header-bar');
+    document.body.classList.toggle('is-offline', !online);
+    if (!b) return;
+    if (!online){
+      b.className = 'offline-header-bar off';
+      b.textContent = '📴 Offline — your work is saved on this phone and sends when you’re back' + (pending>0 ? ' · ' + pending + ' waiting' : '');
+      b._wasOff = true; clearTimeout(b._t);
+    } else if (b._wasOff || (b.classList.contains('back'))){
+      b._wasOff = false;
+      b.className = 'offline-header-bar back';
+      b.textContent = pending>0 ? '● Back online — sending ' + pending + '…' : '✓ Back online — everything is sent';
+      clearTimeout(b._t);
+      if (pending === 0) b._t = setTimeout(function(){ if (!document.body.classList.contains('is-offline')) b.className = 'offline-header-bar'; }, 3500);
+    } else {
+      b.className = 'offline-header-bar';
+    }
   } catch(e){}
 }
 

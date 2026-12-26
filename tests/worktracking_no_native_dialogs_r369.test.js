@@ -11,9 +11,12 @@ wt.split('\n').forEach((l, i) => { const t = l.replace(/\/\/.*$/, ''); if (/(^|[
 ok('only the 2 guarded fallbacks remain (time-off deny reason + unpaid-days confirm)', natives.length === 2 && natives.every(n => /_pyAskText|showConfirm/.test(n)));
 // r662: Edit project's two prompts (name, customer) became one details window (wtEditProject → wtSaveProjectDetails), so 32 markers remain;
 // the 'no native dialogs' check above is what guards the rule.
-ok('34 call sites converted (32 left after r662 turned Edit project into a window)', (wt.match(/\/\/ r369: in-app dialog/g) || []).length === 32 && /function wtSaveProjectDetails\(/.test(wt));
-ok('edit prompts keep the current value as the default', /await showPrompt\('Edit building', 'Building name:', \{ value: b\.name \}\)/.test(wt) && /await showPrompt\('Edit room', 'Room name \/ number:', \{ value: r\.name \}\)/.test(wt));
-ok('a prompt with no default gets an empty box', /await showPrompt\('Add room', 'Room \/ Unit name \(e\.g\. "Unit 204B", "Laundry Room"\):', \{\}\)/.test(wt));
+// r671 (Story 10): Edit room's two prompts became one window (wtRoomEditDialog) and the send-back prompt was reworded,
+// so 26 markers remain (Remove tech's confirm was reworded; Add room uses the unit window too).
+ok('34 call sites converted (26 left after r662 Edit project + r671 Edit/Add unit became windows)', (wt.match(/\/\/ r369: in-app dialog/g) || []).length === 26 && /function wtSaveProjectDetails\(/.test(wt) && /function wtRoomEditDialog\(/.test(wt));
+ok('edit prompts keep the current value as the default', /await showPrompt\('Edit building', 'Building name:', \{ value: b\.name \}\)/.test(wt) && /value="'\+escHtml\(r\.name\|\|r\.room_number\|\|''\)\+'"/.test(wt));
+// r671: Add room now uses the unit window — the building-template prompt is the example of a prompt with no default
+ok('a prompt with no default gets an empty box', /await showPrompt\('Save building template', 'Template name \(e\.g\. "Smith Properties 2BR Standard Building"\):', \{\}\)/.test(wt));
 ok('"Clear all data" still asks twice', (wt.slice(wt.indexOf('async function clearData'), wt.indexOf('async function clearData') + 900).match(/await showConfirm\(/g) || []).length === 2);
 ok('file-import callbacks became async so they can await the dialog', /reader\.onload=async function\(/.test(wt) && /input\.onchange=async function\(/.test(wt));
 ok('resume-draft question in the wizard is in-app', /if \(\(await showConfirm\('You have an unsaved project "'\+draft\.proj\.name/.test(wt));

@@ -341,12 +341,17 @@ function wtReportEmailOpen() {
   if (!wtReportCanEmail()) { showToast('You don\'t have permission to email progress reports', 'error'); return; }
   var x = wtReportParts();
   var cust = x.wo ? (DB.customers || []).find(function(c){ return c.id === x.wo.customerId || (c.name || '') === (x.wo.customerName || ''); }) : null;
-  var to = (cust && (cust.email || cust.invoicingEmail)) || '';
+  var custAddr = (cust && (cust.email || cust.invoicingEmail)) || '';
+  // r671 (Story 10): the TEAM copy (internal hours) started with the CUSTOMER in To — one click from sending our hours
+  // to the customer. Team copy: To starts empty, a warning line, and Send asks first if a customer address is in it.
+  var to = x.team ? '' : custAddr;
+  WT._rptCustAddrs = wtReportCustomerAddrs(x);
   var subj = (x.p.name || 'Project') + ' — progress report, week ending ' + _wtRptDate(new Date());
   var html = '<div class="modal-overlay open" id="wt-rpt-mail" style="z-index:10003"><div class="modal-box" style="max-width:560px">' +
     '<div class="modal-head"><h3>Email progress report</h3><button class="btn-icon" aria-label="Close" onclick="document.getElementById(\'wt-rpt-mail\').remove()">✕</button></div>' +
     '<div class="modal-body" style="display:flex;flex-direction:column;gap:10px">' +
       '<div style="font-size:12.5px;color:#546e7a">Look <b>' + x.look + '</b> · <b>' + (x.team ? 'Team copy (has hours — internal)' : 'Customer copy') + '</b> · from ' + _wtRptE((x.co && x.co.cname) || '') + '</div>' +
+      (x.team ? '<div id="wtm-team-warn" style="background:#fff8e1;border:1px solid #f9a825;border-radius:8px;padding:8px 10px;font-size:12.5px;color:#5d4037;font-weight:600">Team copy — it shows hours and who did what. Send it to your own people, not the customer.</div>' : '') +
       '<div><label class="wiz-label" for="wtm-to">TO <span style="font-weight:400;text-transform:none">(separate with commas)</span></label><input id="wtm-to" class="form-control" value="' + _wtRptE(to) + '"></div>' +
       '<div><label class="wiz-label" for="wtm-cc">CC</label><input id="wtm-cc" class="form-control" value=""></div>' +
       '<div><label class="wiz-label" for="wtm-bcc">BCC</label><input id="wtm-bcc" class="form-control" value=""></div>' +
@@ -359,6 +364,21 @@ function wtReportEmailOpen() {
   var e0 = document.getElementById('wt-rpt-mail'); if (e0) e0.remove();
   document.body.insertAdjacentHTML('beforeend', html);
 }
+// r671: every address we know for this job's customer (work order customer + its contacts) — lower case
+function wtReportCustomerAddrs(x) {
+  var out = {};
+  var add = function(a){ String(a||'').split(/[,;]+/).forEach(function(s){ s = s.trim().toLowerCase(); if (s) out[s] = 1; }); };
+  var cust = x && x.wo ? (DB.customers || []).find(function(c){ return c.id === x.wo.customerId || (c.name || '') === (x.wo.customerName || ''); }) : null;
+  if (cust) { add(cust.email); add(cust.invoicingEmail); add(cust.billingEmail); }
+  if (cust) (DB.contacts || []).filter(function(k){ return k.customerId === cust.id || k.customer_id === cust.id; }).forEach(function(k){ add(k.email); });
+  if (x && x.wo) { add(x.wo.contactEmail); add(x.wo.customerEmail); }
+  return Object.keys(out);
+}
+function wtReportTeamCopyCustomerHits(team, addrs, custList) {
+  if (!team) return [];
+  var set = {}; (custList || []).forEach(function(a){ set[String(a).toLowerCase()] = 1; });
+  return (addrs || []).filter(function(a){ return set[String(a).toLowerCase()]; });
+}
 function _wtSplitAddr(s) { return String(s || '').split(/[,;]+/).map(function(a){ return a.trim(); }).filter(Boolean); }
 async function wtReportEmailSend() {
   var x = wtReportParts();
@@ -366,6 +386,8 @@ async function wtReportEmailSend() {
   var bad = to.concat(cc, bcc).filter(function(a){ return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a); });
   if (!to.length) { showToast('Add at least one address in To', 'warning'); return; }
   if (bad.length) { showToast('Check this address: ' + bad[0], 'warning'); return; }
+  var hits = wtReportTeamCopyCustomerHits(x.team, to.concat(cc, bcc), WT._rptCustAddrs || wtReportCustomerAddrs(x));
+  if (hits.length && !(await showConfirm('This is the TEAM copy — it shows hours and who did what. ' + hits.join(', ') + ' is the customer. Send it anyway?', { title:'Team copy to the customer?', okLabel:'Send anyway', danger:true }))) return;
   var subj = ((document.getElementById('wtm-subj') || {}).value || '').trim() || 'Progress report';
   var note = ((document.getElementById('wtm-note') || {}).value || '');
   var b = document.getElementById('wtm-send'); if (b) { b.disabled = true; b.textContent = 'Sending…'; }
