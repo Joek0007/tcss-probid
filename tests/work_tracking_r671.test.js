@@ -102,8 +102,9 @@ ok(/WT\._restorePhase = \(type === 'rejected' && sent\) \? sent\.phase : 'all'/.
 ok(/<optgroup label="On this job">/.test(g('wtOpenReworkModal')), 'this job\'s techs first in Assign');
 
 // 15. close / reopen
-ok(ctx.wtIsClosed({ status:'complete' }) && !ctx.wtIsClosed({ status:'active' }), 'closed = complete or archived');
-ok(/status:'complete', closed_at:/.test(g('wtSetProjectClosed')) && /hasPermission\('wt\.close'\)/.test(g('wtSetProjectClosed')), 'Close needs wt.close and stamps who/when');
+ok(ctx.wtIsClosed({ status:'completed' }) && ctx.wtIsClosed({ status:'archived' }) && !ctx.wtIsClosed({ status:'active' }), 'closed = completed or archived (the words wt_projects_status_check allows)');
+ok(!/status:'complete', closed_at/.test(wt) && /status:'completed', closed_at:/.test(g('wtSetProjectClosed')) && /\.in\('status',\['completed','archived'\]\)/.test(wt), 'Close writes and Show closed reads "completed" (r671b — "complete" was refused by the database)');
+ok(/hasPermission\('wt\.close'\)/.test(g('wtSetProjectClosed')) && /closed_by_name:wtCurrentUserName\(\)/.test(g('wtSetProjectClosed')), 'Close needs wt.close and stamps who/when');
 ok(/key:'wt\.close'/.test(dsp), 'wt.close is in the central permission matrix');
 
 // 16. team copy email

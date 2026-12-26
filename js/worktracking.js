@@ -1027,7 +1027,7 @@ async function wtRestoreViewState(s) {
   if (!p && typeof _sb !== 'undefined' && _sb && WT.online) {
     try { var r = await _sb.from('wt_projects').select('*').eq('id', s.pid).maybeSingle(); if (r && r.data) { p = r.data; if (!DB.wtProjects) DB.wtProjects = []; DB.wtProjects.push(p); } } catch(e) {}
   }
-  if (!p || p.status === 'complete' || p.status === 'archived') { wtClearViewState(); wtRenderProjectList(); wtRefreshProjects(); return; }
+  if (!p || wtIsClosed(p)) { wtClearViewState(); wtRenderProjectList(); wtRefreshProjects(); return; }
   WT._restoring = true;
   try {
     WT.fieldSearch = s.search || ''; WT.fieldSearchProj = s.pid;
@@ -6256,7 +6256,8 @@ async function wtSaveProjectDetails() {
 }
 
 // r671: Close / Reopen (permission wt.close — the server's trg_wt_project_close_guard enforces the same)
-function wtIsClosed(p) { return !!p && (p.status === 'complete' || p.status === 'archived'); }
+// r671 fix: the database's word is 'completed' (wt_projects_status_check: active | paused | completed | archived)
+function wtIsClosed(p) { return !!p && (p.status === 'completed' || p.status === 'complete' || p.status === 'archived'); }
 async function wtSetProjectClosed(close) {
   if (!WT.proj) return;
   if (typeof hasPermission==='function' && !hasPermission('wt.close')) { showToast('You do not have permission to close projects','error'); return; }
@@ -6269,7 +6270,7 @@ async function wtSetProjectClosed(close) {
       (issues ? '\n'+issues+' issue'+(issues>1?'s are':' is')+' still open.' : '');
     if (!(await showConfirm(msg, { title:'Close project', okLabel:'Close project', danger:true }))) return;
   }
-  var upd = close ? { status:'complete', closed_at:new Date().toISOString(), closed_by_name:wtCurrentUserName() } : { status:'active', closed_at:null, closed_by_name:null };
+  var upd = close ? { status:'completed', closed_at:new Date().toISOString(), closed_by_name:wtCurrentUserName() } : { status:'active', closed_at:null, closed_by_name:null };
   try {
     var rows = _wtMustChange(await _sb.from('wt_projects').update(upd).eq('id', p.id).select('*'), close ? 'closing the project' : 'reopening the project');
     Object.assign(p, rows[0]);
@@ -6287,7 +6288,7 @@ async function wtSetProjectClosed(close) {
 async function wtToggleClosedList() {
   WT.showClosed = !WT.showClosed;
   if (WT.showClosed && typeof _sb !== 'undefined' && _sb) {
-    try { var r = await _sb.from('wt_projects').select('*').in('status',['complete','archived']).order('closed_at',{ ascending:false, nullsFirst:false }).limit(100); WT.closedList = (r && r.data) || []; } catch(e) { WT.closedList = []; }
+    try { var r = await _sb.from('wt_projects').select('*').in('status',['completed','archived']).order('closed_at',{ ascending:false, nullsFirst:false }).limit(100); WT.closedList = (r && r.data) || []; } catch(e) { WT.closedList = []; }
   }
   wtRenderProjectList();
 }
@@ -6558,7 +6559,8 @@ function _wtFmtDate(x) {
 }
 function wtRollupRows(projects) {
   var rm = WT.rollup || {};
-  return (projects||[]).filter(function(p){ return (p.status||'active') !== 'complete' && p.status !== 'archived'; }).map(function(p){
+  // r671: the filter checked 'complete' — the stored word is 'completed'
+  return (projects||[]).filter(function(p){ return !wtIsClosed(p); }).map(function(p){
     var r = rm[p.id] || null;
     return { p:p, r:r, st:wtRollupStatus(p, r) };
   }).sort(function(a,b){
