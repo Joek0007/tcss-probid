@@ -306,7 +306,9 @@ async function wtReportPdf(x) {
       Promise.all(Array.prototype.map.call(div.querySelectorAll('img'), function(im){ return im.decode ? im.decode().catch(function(){}) : null; })),
       new Promise(function(r){ setTimeout(r, 4000); })
     ]);
-    return await _pdfFromDiv(div.firstChild, { blocks:'tbody tr,[data-pb-keep]', heads:'', skipInside:'', browserDraw:true, format:'letter', mt:24, mb:36, sideMargin:0,
+    // r665 (live 12/25, staging): handing in div.firstChild drew a BLANK page — browserDraw moves the element it is given on
+    // screen for the capture, and the inner page stayed inside the off-screen box. Hand in the box itself (as invoices do).
+    return await _pdfFromDiv(div, { blocks:'tbody tr,[data-pb-keep]', heads:'', skipInside:'', browserDraw:true, format:'letter', mt:24, mb:36, sideMargin:0,
       footer: String((x.p.name || '') + ' · progress report') });
   } finally { if (div.parentNode) div.parentNode.removeChild(div); }
 }
