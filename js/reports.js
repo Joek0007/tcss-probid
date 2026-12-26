@@ -1896,15 +1896,14 @@ function renderDash() {
 
   // Avg project % (Work Tracking)
   var wtProjects = DB.wtProjects || [];
-  var wtPcts = wtProjects.map(function(p){
-    var d = (typeof WT!=='undefined'&&WT.data&&WT.data[p.id]) || {};
-    var items = d.items || [];
-    if (!items.length) return 0;
-    var done = items.filter(function(i){ return typeof wtItemPct==='function'&&(typeof wtItemPct==='function'&&wtItemPct(i)===100); }).length;
-    return Math.round(done/items.length*100);
-  });
-  var wtAvg = wtPcts.length ? Math.round(wtPcts.reduce(function(s,v){ return s+v; },0)/wtPcts.length) : null;
-  setT('ds-wt-pct', wtAvg!==null ? wtAvg+'%' : '—');
+  // r664: the same roll-up as the Work Tracking list (r663 still read WT.data — empty until a project is opened → 0%)
+  var _wtAvgPaint = function(){
+    var vis = (typeof wtGetVisibleProjects==='function') ? wtGetVisibleProjects() : wtProjects;
+    var rows = (typeof wtRollupRows==='function' && typeof WT!=='undefined' && WT.rollup) ? wtRollupRows(vis).filter(function(x){ return !!x.r; }) : [];
+    setT('ds-wt-pct', rows.length ? Math.round(rows.reduce(function(a,x){ return a + x.st.pct; },0)/rows.length)+'%' : '—');
+  };
+  _wtAvgPaint();
+  if (typeof wtLoadRollup==='function') wtLoadRollup().then(function(m){ if (m) _wtAvgPaint(); });
 
   // Tools out — a tool's out/available state lives on toolCheckouts, not on the
   // tool object, so derive it from active (non-returned, non-pending-verify)

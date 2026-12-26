@@ -2496,17 +2496,20 @@ function wtRenderReportsView() {
   WT.view = 'reports';
   el.innerHTML = wtNavBar()+
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">'+
-      ['weekly','leaderboard','rework_stats'].map(function(r){
+      // r664: the progress report (customer + team, Look A / B) comes first and opens by default
+      ['progress','weekly','leaderboard','rework_stats'].map(function(r){
         return '<button onclick="wtShowReport(\''+r+'\')" style="padding:8px 16px;font-size:13px;font-weight:600;border:2px solid #e0e0e0;border-radius:8px;background:#fff;color:#546e7a;cursor:pointer">'+
-          {weekly:'📅 Tech Weekly', leaderboard:'🏆 Leaderboard', rework_stats:'🔄 Rework Stats'}[r]+
+          {progress:'📄 Progress report', weekly:'📅 Tech Weekly', leaderboard:'🏆 Leaderboard', rework_stats:'🔄 Rework Stats'}[r]+
         '</button>';
       }).join('')+
     '</div>'+
-    '<div id="wt-report-content"><div class="card" style="text-align:center;padding:40px;color:#90a4ae">Select a report above.</div></div>';
+    '<div id="wt-report-content"></div>';
+  wtShowReport('progress');
 }
 
 function wtShowReport(type) {
   var el = document.getElementById('wt-report-content'); if (!el) return;
+  if (type === 'progress') { if (typeof wtRenderProgressReport === 'function') wtRenderProgressReport(); return; }   // r664 (js/wtreport.js)
   var d = wtProjData();
 
   if (type === 'leaderboard') {

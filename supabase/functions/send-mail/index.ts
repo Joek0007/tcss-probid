@@ -7,7 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY     = Deno.env.get("SUPABASE_ANON_KEY")!;
-const PURPOSES = ["quote", "invoice", "ms_invoice", "po", "rfq", "lead"];   // r515: lead sheet (r510 added the SQL side only)
+const PURPOSES = ["quote", "invoice", "ms_invoice", "po", "rfq", "lead", "wt_report"];   // r515: lead sheet; r664: Work Tracking progress report
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -68,3 +68,4 @@ Deno.serve(async (req) => {
   let body: any; try { body = JSON.parse(text); } catch (_) { body = { message: text.slice(0, 300) }; }
   return out(mg.status, body);
 });
+
