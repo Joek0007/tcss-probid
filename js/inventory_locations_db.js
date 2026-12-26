@@ -102,7 +102,7 @@
   // Idempotent migration of the blob's 16 locations into the table (match by legacy_id).
   async function migrateFromBlob(blobLocs){
     var sb = window._sb; if(!sb) return {error:'offline'};
-    var list = blobLocs || (typeof window.getLocations==='function' ? window.getLocations() : (window.DB && DB.invLocations)) || [];
+    var list = blobLocs || (typeof window.getLocations==='function' ? window.getLocations() : ((typeof DB !== 'undefined' && DB) ? DB.invLocations : (window.DB && window.DB.invLocations))) || [];   // r675
     var report = [];
     for (var i=0;i<list.length;i++){
       var loc = Object.assign({}, list[i]);

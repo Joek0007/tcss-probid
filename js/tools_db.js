@@ -179,7 +179,7 @@
   // Safe to re-run (matches by legacy_id). Returns a per-tool report.
   async function migrateFromBlob(blobTools){
     var sb = window._sb; if(!sb) return {error:'offline'};
-    var list = blobTools || (window.DB && DB.tools) || [];
+    var list = blobTools || ((typeof DB !== 'undefined' && DB) ? DB.tools : (window.DB && window.DB.tools)) || [];   // r675: lexical DB
     var report = [];
     for (var k=0;k<list.length;k++){
       var t = list[k];

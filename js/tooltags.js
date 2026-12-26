@@ -26,15 +26,20 @@
 
   // Physical label size. Default ~2.25in x 1.0in asset label. Override per company via
   // DB.settings.tagLabelW / tagLabelH (CSS sizes, e.g. "2.25in"), so a tenant can match their stock.
-  function _labelW(){ return (window.DB&&DB.settings&&DB.settings.tagLabelW) || '2.25in'; }
-  function _labelH(){ return (window.DB&&DB.settings&&DB.settings.tagLabelH) || '1in'; }
+  // r675: DB is a LEXICAL global — window.DB is undefined. Every read below used window.DB, so the tool list was always
+  // empty: "🏷️ Tag" said "Tool not found" and "Print Tags" said "No tools with asset tags" since r127 (never printed).
+  function _db(){ return (typeof DB !== 'undefined' && DB) ? DB : (window.DB || null); }
+  function _tools(){ var D=_db(); return (D && Array.isArray(D.tools)) ? D.tools : []; }
+  function _labelW(){ var D=_db(); return (D&&D.settings&&D.settings.tagLabelW) || '2.25in'; }
+  function _labelH(){ var D=_db(); return (D&&D.settings&&D.settings.tagLabelH) || '1in'; }
 
   function _esc(s){ return (typeof escHtml==='function') ? escHtml(s==null?'':String(s)) : String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   function _toast(m,t){ if(typeof showToast==='function') showToast(m,t||'info',3000); }
-  function _sett(k){ return (window.DB&&DB.settings&&DB.settings[k]) || ''; }
+  function _sett(k){ var D=_db(); return (D&&D.settings&&D.settings[k]) || ''; }
 
   // Branding for the "PROPERTY OF" line. Short code (tagShort) falls back to the full company name.
-  function _brandShort(){ return _sett('tagShort') || _sett('cname') || 'Property'; }
+  // r675: the company's short name (Settings cabbr) before the full legal name, which is too long for a 2.25in label.
+  function _brandShort(){ return _sett('tagShort') || _sett('cabbr') || _sett('cname') || 'Property'; }
   function _brandPhone(){ return _sett('cphone') || ''; }
 
   function _loadLib(){
@@ -121,7 +126,7 @@
   // Print / reprint ONE tool's tag (the defaced-sticker case).
   window.printToolTag = function printToolTag(toolId){
     if (typeof hasPermission==='function' && !hasPermission('tool.edit')) { _toast('You do not have permission to print tags','error'); return; }
-    var tool=(window.DB&&DB.tools||[]).find(function(t){ return t.id==toolId; });
+    var tool=_tools().find(function(t){ return t.id==toolId; });
     if(!tool){ _toast('Tool not found','error'); return; }
     if(!(tool.tag||'').trim()){ _toast('This tool has no asset tag to print — add one first (Edit).','warning'); return; }
     _toast('Preparing tag…');
@@ -134,7 +139,7 @@
   // Batch: print tags for every active tool that has a tag (initial labeling / a fresh roll).
   window.printAllToolTags = function printAllToolTags(){
     if (typeof hasPermission==='function' && !hasPermission('tool.edit')) { _toast('You do not have permission to print tags','error'); return; }
-    var tools=(window.DB&&DB.tools||[]).filter(function(t){ return (t.tag||'').trim(); });
+    var tools=_tools().filter(function(t){ return (t.tag||'').trim(); });
     if(!tools.length){ _toast('No tools with asset tags to print','warning'); return; }
     _toast('Preparing '+tools.length+' tag'+(tools.length>1?'s':'')+'…');
     _loadLib().then(function(){

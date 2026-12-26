@@ -49,7 +49,7 @@
   // harness has no getTools(), so we fall back to window.DB.tools which it sets.
   function _liveTools(){
     try { if (typeof window.getTools === 'function') { var g = window.getTools(); if (Array.isArray(g)) return g; } } catch(e){}
-    try { if (window.DB && Array.isArray(window.DB.tools)) return window.DB.tools; } catch(e){}
+    try { var D = (typeof DB !== 'undefined' && DB) ? DB : window.DB; if (D && Array.isArray(D.tools)) return D.tools; } catch(e){}   // r675: lexical DB first
     return [];
   }
 
@@ -285,7 +285,7 @@
   // Currently a clean slate (0 rows); safe to re-run (matches by legacy_id).
   async function migrateFromBlob(blobCheckouts){
     var sb = window._sb; if(!sb) return {error:'offline'};
-    var list = blobCheckouts || (typeof window.getToolCheckouts==='function' ? window.getToolCheckouts() : (window.DB && DB.toolCheckouts)) || [];
+    var list = blobCheckouts || (typeof window.getToolCheckouts==='function' ? window.getToolCheckouts() : ((typeof DB !== 'undefined' && DB) ? DB.toolCheckouts : (window.DB && window.DB.toolCheckouts))) || [];   // r675
     var report = [];
     for (var k=0;k<list.length;k++){
       var co = list[k];
