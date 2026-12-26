@@ -78,6 +78,12 @@ function settingsDirtyGroups(tabSectionId){
 // The page's ONE save. Returns { ok, saved:[labels], failed:[{label,msg}] }.
 async function saveAllSettings(){if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (_sgSaving) return { ok:false, saved:[], failed:[] };
+  // r676: never save settings before this session has downloaded them — this device's copy may be days old
+  if (typeof window.__settingsBaseline === 'undefined' || window.__settingsBaseline === null) {
+    if (typeof showToast === 'function') showToast('Settings are still loading from the server — wait a moment and press 💾 Save Settings again.', 'warning', 8000);
+    return { ok:false, saved:[], failed:[{ label:'Settings', msg:'still loading' }] };
+  }
+  var _sgBefore = null; try { _sgBefore = JSON.parse(JSON.stringify(DB.settings || {})); } catch(e){}
   _sgSaving = true;
   var held = { showToast: window.showToast, loadSettings: window.loadSettings, push: window._pushSettingsToSupabase, flash: window.flashSavedBtn };
   var msgs = [], pushed = false, saved = [], failed = [], needRefill = false;
@@ -100,6 +106,7 @@ async function saveAllSettings(){if (typeof _staleSaveStop==='function' && _stal
     window.showToast = held.showToast; window.loadSettings = held.loadSettings; window._pushSettingsToSupabase = held.push; window.flashSavedBtn = held.flash;
     _sgSaving = false;
   }
+  try { var _kept = settingsKeepNewer(_sgBefore, window.__settingsFormBase); if (_kept.length) { saveDB(); console.log('[Settings] kept newer server values for untouched boxes:', _kept.join(', ')); } } catch(e){}   // r676
   if (pushed && typeof window._pushSettingsToSupabase === 'function') window._pushSettingsToSupabase();   // ONE push with everything
   if (needRefill && !failed.length && typeof window.loadSettings === 'function') window.loadSettings();     // keep typing on screen if anything failed
   // Leads (its own table, async) — r399 save. Its messages are collected too: the app shows ONE message at a time, so a
@@ -122,6 +129,24 @@ async function saveAllSettings(){if (typeof _staleSaveStop==='function' && _stal
     held.showToast('Settings saved' + (extra.length ? ' — ' + extra.join(', ') : ''), 'success');
   }
   return { ok: !failed.length && leadsOk, saved: saved, failed: failed };
+}
+
+// r676 — a save writes every box of a section, touched or not. When the form was filled from an older copy and a newer
+// value has since arrived from the server, an untouched box would write the OLD value back (how "No Margin" kept
+// flipping). Rule: if a setting now equals what the form was filled with (form base) but the value just before the save
+// was different (newer), the person did not change it — keep the newer value. Top-level keys. Returns the keys kept.
+function settingsKeepNewer(before, formBase){
+  var kept = [];
+  if (!before || !formBase || typeof DB === 'undefined' || !DB.settings) return kept;
+  var J = function(v){ return v === undefined ? '__undef__' : JSON.stringify(v); };
+  Object.keys(DB.settings).forEach(function(k){
+    var c = J(DB.settings[k]), b = J(before[k]), o = J(formBase[k]);
+    if (c !== b && c === o && b !== o) {
+      if (Object.prototype.hasOwnProperty.call(before, k)) DB.settings[k] = JSON.parse(JSON.stringify(before[k])); else delete DB.settings[k];
+      kept.push(k);
+    }
+  });
+  return kept;
 }
 
 // Save / Discard / Keep editing — 'save' | 'discard' | 'stay' (✕ and Esc = stay, never a silent loss)

@@ -21,7 +21,7 @@ eval(['_settingsSnapshot','_settingsDelta','_settingsRemoved','_isPlainObj','_se
   ok('a removed field is a removed path', JSON.stringify(p.removes)==='[["dccBrand","qfrom"]]');
   ok('a new section is sent whole', p.sets.some(s=>JSON.stringify(s.path)==='["newKey"]'));
   window.__settingsBaseline=null; p=_settingsPaths();
-  ok('no baseline → every key sent, nothing removed', p.removes.length===0 && p.sets.length===Object.keys(_settingsSnapshot()).length);
+  ok('no baseline → NOTHING sent (r676: an old copy must never overwrite newer settings)', p.held===true && p.removes.length===0 && p.sets.length===0);
   window.__settingsBaseline=_settingsSnapshot(); DB.settings.cname='Co2'; calls=[];
   await _settingsMergePush();
   ok('push uses merge_company_settings_paths', calls.length===1 && calls[0].fn==='merge_company_settings_paths');

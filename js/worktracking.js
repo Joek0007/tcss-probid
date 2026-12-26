@@ -9876,6 +9876,8 @@ function saveCloseout() {
 // ---- SETTINGS ----
 function loadSettings() {
   const s = DB.settings || {};
+  // r676: what the form was filled from — a save keeps any newer server value in a box the person did not change
+  try { window.__settingsFormBase = JSON.parse(JSON.stringify(s)); } catch(e){ window.__settingsFormBase = null; }
   function sv(id,v){const el=document.getElementById(id);if(el)el.value=v||'';}
   sv('s-appurl', s.appUrl||'');   // r316
   try { if (typeof qaLoadSettingsUI === 'function') qaLoadSettingsUI(); } catch(_){}   // r464 quote approval card
@@ -9952,7 +9954,9 @@ function _pushSettingsToSupabase() {
   if (typeof _settingsMerge === 'function' && _settingsMerge() && typeof _settingsMergePush === 'function' && typeof _sb !== 'undefined' && _sb) {
     try {
       var _mp = _settingsMergePush();
-      if (_mp && typeof _mp.then === 'function') _mp.then(function(r){ if (r && r.error) console.warn('[Settings] merge push error:', r.error.message); });
+      if (_mp && typeof _mp.then === 'function') _mp.then(function(r){ if (r && r.error) { console.warn('[Settings] merge push error:', r.error.message);
+        // r676: the server refuses a save that would overwrite many settings at once (an out-of-date copy) — say so
+        if (/settings_push_too_big/.test(r.error.message || '') && typeof showToast === 'function') showToast('Settings NOT saved — this device\'s copy of the settings is out of date. Reload ProBid, then make the change again.', 'error', 10000); } });
     } catch(e){ console.warn('[Settings] merge push error:', e && e.message); }
     return;
   }

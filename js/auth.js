@@ -4054,12 +4054,16 @@ function _settingsPaths(){
     }
     if (JSON.stringify(b) !== JSON.stringify(c)) sets.push({ path: path, value: (c === undefined ? null : c) });
   }
-  if (!base){ for (var k in cur){ if (cur.hasOwnProperty(k)) sets.push({ path:[k], value: cur[k] }); } }   // no baseline: send every key, remove nothing
-  else walk(base, cur, []);
+  // r676: NO baseline = this session has not downloaded the company settings yet, so this device's copy may be days old.
+  // Before r676 it sent EVERY key (~106, 287 KB) and erased newer values (office GPS point, quote approval for Chris + TCSS,
+  // No Margin, the menu) — 12/22, 12/24, 12/26 from Joe's PC, Mac and iPhone. Now it sends nothing until the download lands.
+  if (!base) return { sets: [], removes: [], held: true };
+  walk(base, cur, []);
   return { sets: sets, removes: removes };
 }
 async function _settingsMergePush(){
   var ch = _settingsPaths();
+  if (ch.held) { try { console.warn('[Settings] not sent — company settings not downloaded yet this session (r676)'); } catch(e){} return { error:null, noop:true, held:true }; }
   if (!ch.sets.length && !ch.removes.length) return { error:null, noop:true };
   var rr = await _sb.rpc('merge_company_settings_paths', { p_sets: ch.sets, p_removes: ch.removes });
   if (rr && rr.error && (rr.error.code === 'PGRST202' || /merge_company_settings_paths/.test(rr.error.message||''))) {

@@ -50,6 +50,7 @@ ok('add / remove / reorder still store right away (as before)', /DB\.marginFloor
   window.loadSettings = () => { refills++; log.push('loadSettings'); };
   window._pushSettingsToSupabase = () => { pushes++; log.push('push'); };
   window.flashSavedBtn = () => {};
+  window.__settingsBaseline = {};   // r676: a real session has downloaded the settings before Save works
   window._saveMainSettings = () => { log.push('main'); window._pushSettingsToSupabase(); window.showToast('Settings saved', 'success'); };
   window.saveDCCBrand = () => { log.push('dcc'); window._pushSettingsToSupabase(); window.showToast('DCC brand saved', 'success'); };
   window.saveEmailTemplates = () => { log.push('emailtpl'); window._pushSettingsToSupabase(); window.loadSettings(); window.showToast('Email templates saved', 'success'); };
