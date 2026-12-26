@@ -1436,8 +1436,24 @@ function wtIsFieldTech() {
   return r === 'helper_tech' || r === 'field' || r === 'field_tech';
 }
 
+// r668: every element that can scroll the Field View (the window, the app's content pane) — saved and put back
+function _wtFieldScrollSave() {
+  var list = [document.scrollingElement || document.documentElement];
+  var el = document.getElementById('wt-main');
+  for (var n = el; n && n !== document.body; n = n.parentElement) {
+    if (n.scrollHeight > n.clientHeight + 1) list.push(n);
+  }
+  return list.map(function(n){ return { n: n, top: n.scrollTop }; });
+}
+function _wtFieldScrollRestore(saved) {
+  (saved || []).forEach(function(x){ try { x.n.scrollTop = x.top; } catch(_s){} });
+}
 function wtRenderFieldView() {
   var el = document.getElementById('wt-main'); if (!el) return;
+  // r668 (Joe 12/25 after Story 9): saving a check-off redrew this whole screen — the search box emptied and the list
+  // jumped to the top. Keep what was typed and where the tech was scrolled when the SAME screen is redrawn.
+  var _wasField = WT.view === 'field';
+  var _keep = _wasField ? _wtFieldScrollSave() : null;
   WT.view = 'field';
   if (!WT.fieldFilter)      WT.fieldFilter      = '';
   if (!WT.fieldFloorFilter) WT.fieldFloorFilter = '';
@@ -1513,7 +1529,7 @@ function wtRenderFieldView() {
       '<button onclick="wtToggleMyItems()" id="wt-myitems-btn" '+
         'style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid '+(WT.fieldMyItems?'#7b1fa2':'#e0e0e0')+';border-radius:20px;background:'+(WT.fieldMyItems?'#f3e5f5':'#fff')+';color:'+(WT.fieldMyItems?'#7b1fa2':'#546e7a')+';cursor:pointer;white-space:nowrap">'+
         '👤 My Items</button>'+
-      '<input id="wt-field-search" placeholder="🔍 Search..." oninput="wtRenderFieldItems()" '+
+      '<input id="wt-field-search" placeholder="🔍 Search..." value="'+escHtml(_wasField ? (WT.fieldSearch||'') : '')+'" oninput="WT.fieldSearch=this.value;wtRenderFieldItems()" '+
         'style="flex:1;min-width:120px;padding:8px 12px;border:2px solid #e0e0e0;border-radius:20px;font-size:14px">'+
     '</div>'+
 
@@ -1524,7 +1540,9 @@ function wtRenderFieldView() {
     // ── Item list ────────────────────────────────────────────────────
     '<div id="wt-field-items"></div>';
 
+  if (!_wasField) WT.fieldSearch = '';
   wtRenderFieldItems();
+  if (_keep) _wtFieldScrollRestore(_keep);
   wtUpdateOnlineBadge();
 }
 
