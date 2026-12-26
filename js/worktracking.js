@@ -828,6 +828,12 @@ function wtCurrentUserId() {
 
 // r662: was a hard-coded role list (back office could confirm in the app after the server stopped allowing it).
 // Confirming follows the permission matrix, the same key the server checks (rule 222).
+// r670 (Joe 12/26 "helper should not be a verifier"): the two verification phases are for leads and managers —
+// the same rule as the server's trg_wt_verify_guard (wt.confirm or wt.reopen).
+function wtCanVerify() {
+  return typeof hasPermission !== 'function' || hasPermission('wt.confirm') || hasPermission('wt.reopen');
+}
+function wtIsVerifyPhase(phId) { var ph = WT_PHASES.find(function(x){ return x.id===phId; }); return !!(ph && ph.isVerify); }
 function wtIsVerifyRole() {
   return typeof hasPermission!=='function' || hasPermission('wt.confirm');
 }
@@ -1188,6 +1194,7 @@ var _wtCheckoffPhase = null;
 var _wtCheckoffPhotos = [];
 
 function openWTCheckoffModal(itemId, phase) {
+  if (wtIsVerifyPhase(phase) && !wtCanVerify()) { showToast('Verification is done by a lead or manager', 'info', 6000); return; }   // r670
   var d = wtProjData();
   _wtCheckoffItem  = (d.items||[]).find(function(i){ return i.id===itemId; });
   _wtCheckoffPhase = phase;
@@ -1685,6 +1692,62 @@ function _wtSortKeys(keys, list, numField) {
     return na.localeCompare(nb, undefined, { numeric:true });
   });
 }
+// r670 (Story 9 list): an issue tied to a unit shows on that unit in Field View
+function wtUnitIssuesHTML(d, roomId) {
+  var open = (d.flags||[]).filter(function(f){ return f.room_id === roomId && (f.status||'open') !== 'resolved'; });
+  if (!open.length) return '';
+  return '<div style="margin:-4px 0 10px;padding:8px 10px;background:#fff5f5;border-left:4px solid #c62828;border-radius:8px;font-size:12.5px;color:#7f1d1d">'+
+    '<div style="font-weight:800">🚩 '+open.length+' open issue'+(open.length>1?'s':'')+'</div>'+
+    open.slice(0,3).map(function(f){ return '<div>'+escHtml(f.title || f.description || '')+'</div>'; }).join('')+
+    (open.length>3 ? '<div>+ '+(open.length-3)+' more</div>' : '')+'</div>';
+}
+// r670 (Joe 12/26: yes): "Mark whole unit done" — one phase picked; only items still pending in that phase
+function wtUnitPendingItems(rItems, phId) {
+  return (rItems||[]).filter(function(i){
+    var need = i.phases_required || WT_PHASES.map(function(p){ return p.id; });
+    if (need.indexOf(phId) < 0) return false;
+    var co = wtGetCheckoff(i.id, phId);
+    return !co || !co.status || co.status === 'pending';
+  });
+}
+function wtUnitDoneButtonHTML(roomId, rItems, phId, room) {
+  if (!phId) return '';
+  if (typeof hasPermission === 'function' && !hasPermission('wt.checkoff')) return '';
+  if (wtIsVerifyPhase(phId) && !wtCanVerify()) return '';
+  var n = wtUnitPendingItems(rItems, phId).length;
+  if (n < 2) return '';
+  var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || {};
+  return '<button onclick="wtMarkUnitDone(\''+roomId+'\',\''+phId+'\')" '+
+    'style="width:100%;margin:-2px 0 10px;padding:12px;border:2px solid '+(ph.color||'#1565c0')+';border-radius:12px;background:#fff;'+
+    'color:'+(ph.color||'#1565c0')+';font-size:14px;font-weight:800;cursor:pointer">✓ Mark all '+n+' '+escHtml(ph.short||phId)+' done in '+escHtml((room && (room.room_number||room.name)) || 'this unit')+'</button>';
+}
+async function wtMarkUnitDone(roomId, phId) {
+  if (typeof hasPermission === 'function' && !hasPermission('wt.checkoff')) { showToast('You do not have permission to complete check-offs','error'); return; }
+  if (wtIsVerifyPhase(phId) && !wtCanVerify()) { showToast('Verification is done by a lead or manager','info'); return; }
+  var d = wtProjData();
+  var room = (d.rooms||[]).find(function(r){ return r.id===roomId; });
+  var items = wtUnitPendingItems((d.items||[]).filter(function(i){ return i.room_id===roomId; }), phId);
+  if (!items.length) return;
+  var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || { label: phId };
+  var label = (room && (room.room_number||room.name)) || 'this unit';
+  if (!(await showConfirm('Mark '+items.length+' items in '+label+' — '+ph.label+' — complete?', { title:'Mark whole unit done', okLabel:'Mark '+items.length+' done' }))) return;
+  var done = 0, failed = '';
+  for (var k = 0; k < items.length; k++) {
+    var it = items[k];
+    var co = wtGetCheckoff(it.id, phId) || {};
+    var me = { user_id:wtCurrentUserId(), user_name:wtCurrentUserName(), checked_at:new Date().toISOString() };
+    var checkers = Array.isArray(co.checked_by) ? co.checked_by.filter(function(t){ return t && t.user_id !== me.user_id; }) : [];
+    checkers.push(me);
+    try {
+      await wtSaveCheckoff(Object.assign({}, co, { item_id:it.id, project_id:WT.proj ? WT.proj.id : null, phase:phId, status:'complete',
+        note:co.note||'', photos:co.photos||[], checked_by:checkers, checked_at:new Date().toISOString(), offline_id:'offl_'+Date.now()+'_'+k }));
+      done++;
+    } catch(e) { failed = (e && e.message) || String(e); break; }
+  }
+  wtRenderFieldItems();
+  if (failed) showToast('Saved '+done+' of '+items.length+' — stopped: '+failed, 'error', 9000);
+  else showToast('✓ '+done+' items in '+label+' — '+ph.label+' marked complete', 'success');
+}
 function wtRenderFieldItems() {
   var el = document.getElementById('wt-field-items'); if (!el) return;
   var d = wtProjData();
@@ -1802,6 +1865,8 @@ function wtRenderFieldItems() {
             (rAllDone?'<span style="font-size:12px;font-weight:700;color:#2e7d32">✅ Done</span>':
               '<span style="font-size:11px;color:#90a4ae">'+rDone+'/'+rItems.length+' done</span>')+
           '</div>'+
+          wtUnitIssuesHTML(d, rId) +
+          wtUnitDoneButtonHTML(rId, rItems, phFilter, room) +
           // Items
           rItems.map(function(item){
             var phases = item.phases_required || WT_PHASES.map(function(p){ return p.id; });
@@ -1856,7 +1921,7 @@ function wtSmallPhaseButton(item, phId) {
   var co = wtGetCheckoff(item.id, phId);
   var st = co ? co.status : 'pending';
   var s  = WT_ST[st] || WT_ST.pending;
-  var locked = st === 'confirmed';
+  var locked = st === 'confirmed' || (!!ph.isVerify && !wtCanVerify());   // r670: verification = lead's
   var onclick = locked ? '' : 'openWTCheckoffModal(\''+item.id+'\',\''+phId+'\')';
   return '<button '+(onclick?'onclick="'+onclick+'"':'')+' '+
     'style="padding:10px 4px;border:2px solid '+s.border+';border-radius:10px;'+
@@ -1889,6 +1954,12 @@ function wtBigPhaseButton(item, phId) {
       '❌ Sent back — fix it, then tap to resubmit</button>';
   }
 
+  // r670: a verification phase is the lead's — others see a locked box (the server refuses their writes too)
+  if (ph.isVerify && !wtCanVerify()) {
+    var vDone = st==='complete' || st==='confirmed';
+    return '<div style="padding:14px;border:2px dashed #cfd8dc;border-radius:12px;background:#fafafa;color:#78909c;'+
+      'font-size:13px;font-weight:700;text-align:center">'+(vDone ? '✅ Verified by the lead' : st==='in_progress' ? '⏳ Lead is verifying' : '🔒 Lead verifies')+'</div>';
+  }
   // ── Verify phases — always open modal ─────────────────────────────────────
   if (ph.isVerify) {
     var vLabel = st==='complete' ? '☑ Submitted — awaiting verification'
@@ -2520,7 +2591,6 @@ async function wtSubmitFlag(itemId, roomId) {
     title:        title||null,
     description:  desc,
     photos:       window._wtFlagPhotos||[],
-    visibility_roles: ['admin','office','lead_tech'],
     status: 'open',
     created_by:      wtCurrentUserId(),
     created_by_name: wtCurrentUserName(),
