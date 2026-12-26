@@ -1,17 +1,22 @@
 // ============================================================
 // END PHASE 3
 // ============================================================
+// r678: dark mode belongs to THIS device, not the company. It was saved in the shared company settings, so one person's
+// toggle switched everyone (prod snapshot 12/18 shows it flipping). Kept per device, per environment.
+function _darkKey(){ return (typeof _envKey === 'function') ? _envKey('probid_dark') : 'probid_dark'; }
 function toggleDarkMode() {
   var isDark = document.body.classList.toggle('dark-mode');
-  DB.settings = Object.assign({}, DB.settings, {darkMode: isDark});
-  saveDB();
+  try { localStorage.setItem(_darkKey(), isDark ? '1' : '0'); } catch(e){}
   var btn = document.getElementById('dark-mode-btn');
   if (btn) btn.textContent = isDark ? '☀️' : '🌙';
   if (btn) btn.title = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 }
 
 function applyDarkMode() {
-  var isDark = DB.settings && DB.settings.darkMode;
+  var isDark = false, mine = null;
+  try { mine = localStorage.getItem(_darkKey()); } catch(e){}
+  if (mine === '1' || mine === '0') isDark = (mine === '1');
+  else isDark = !!(DB.settings && DB.settings.darkMode);   // before r678: the old shared value, until this device chooses
   if (isDark) {
     document.body.classList.add('dark-mode');
     var btn = document.getElementById('dark-mode-btn');
@@ -9956,7 +9961,9 @@ function _pushSettingsToSupabase() {
       var _mp = _settingsMergePush();
       if (_mp && typeof _mp.then === 'function') _mp.then(function(r){ if (r && r.error) { console.warn('[Settings] merge push error:', r.error.message);
         // r676: the server refuses a save that would overwrite many settings at once (an out-of-date copy) — say so
-        if (/settings_push_too_big/.test(r.error.message || '') && typeof showToast === 'function') showToast('Settings NOT saved — this device\'s copy of the settings is out of date. Reload ProBid, then make the change again.', 'error', 10000); } });
+        if (/settings_push_too_big/.test(r.error.message || '') && typeof showToast === 'function') showToast('Settings NOT saved — this device\'s copy of the settings is out of date. Reload ProBid, then make the change again.', 'error', 10000);
+        // r678: the server checks the permission matrix setting by setting
+        else if (/settings_not_allowed/.test(r.error.message || '') && typeof showToast === 'function') showToast('Settings NOT saved — ' + String(r.error.message).replace(/^.*settings_not_allowed:\s*/, '') + '. Ask an owner.', 'error', 10000); } });
     } catch(e){ console.warn('[Settings] merge push error:', e && e.message); }
     return;
   }

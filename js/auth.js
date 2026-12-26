@@ -28,7 +28,14 @@ function init() {
       var ae = document.activeElement;
       if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
       if (typeof _qqDirty !== 'undefined' && _qqDirty) return;
+      // r678: company settings come from the SERVER, never from a neighbouring tab. Another tab may hold a days-old copy
+      // (an old build, never refreshed); adopting it made this tab push those old values as its own changes — how 12/22
+      // erased most of the payroll policy, the office point and No Margin in small saves. Keep this tab's settings when
+      // it has downloaded them this session (it has a baseline); records still reload from the other tab as before.
+      var _keepSet = null;
+      try { if (window.__settingsBaseline) _keepSet = { s: DB.settings, w: DB.woSettings, m: DB.msSettings }; } catch(err){}
       try { loadDB(); } catch(err){}
+      if (_keepSet) { try { DB.settings = _keepSet.s; DB.woSettings = _keepSet.w; DB.msSettings = _keepSet.m; } catch(err){} }
       try {
         if (typeof renderDash === 'function') renderDash();
         if (typeof renderQuotes === 'function') renderQuotes();
@@ -4012,13 +4019,9 @@ function pruneNotifyRecipients() {
 // merge_company_settings(), so two people changing different settings both stick.
 // Dormant by default; ?setmerge=0 reverts instantly.
 window._settingsMerge = function _settingsMerge(){
-  try {
-    if (/[?&]setmerge=0\b/.test(location.search)) return false;
-    if (localStorage.getItem('settings_merge') === '0') return false;
-    if (/[?&]setmerge=1\b/.test(location.search)) return true;
-    if (localStorage.getItem('settings_merge') === '1') return true;
-  } catch(e){}
-  return true;   // (cutover) field-level settings merge is now the default for everyone
+  // r678: always — the per-setting save is the only one the server checks (permissions, size, audit). The old
+  // ?setmerge=0 switch fell back to writing the whole settings row directly; that path is gone.
+  return true;
 };
 function _settingsSnapshot(){
   try {

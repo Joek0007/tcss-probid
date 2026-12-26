@@ -329,3 +329,5 @@ node tests/alert_budget_bcc_r673.test.js || exit 1
 node tests/notifrules_settings_save_r674.test.js || exit 1
 node tests/no_window_db_r675.test.js || exit 1
 node tests/settings_no_clobber_r676.test.js || exit 1
+node tests/settings_keep_newer_refill_r677.test.js || exit 1
+node tests/settings_permissions_crosstab_r678.test.js || exit 1

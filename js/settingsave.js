@@ -106,7 +106,8 @@ async function saveAllSettings(){if (typeof _staleSaveStop==='function' && _stal
     window.showToast = held.showToast; window.loadSettings = held.loadSettings; window._pushSettingsToSupabase = held.push; window.flashSavedBtn = held.flash;
     _sgSaving = false;
   }
-  try { var _kept = settingsKeepNewer(_sgBefore, window.__settingsFormBase); if (_kept.length) { saveDB(); console.log('[Settings] kept newer server values for untouched boxes:', _kept.join(', ')); } } catch(e){}   // r676
+  var _kept = [];
+  try { _kept = settingsKeepNewer(_sgBefore, window.__settingsFormBase); if (_kept.length) { saveDB(); needRefill = true; console.log('[Settings] kept newer server values for untouched boxes:', _kept.join(', ')); } } catch(e){}   // r676; r677: refill so the boxes show what is really saved
   if (pushed && typeof window._pushSettingsToSupabase === 'function') window._pushSettingsToSupabase();   // ONE push with everything
   if (needRefill && !failed.length && typeof window.loadSettings === 'function') window.loadSettings();     // keep typing on screen if anything failed
   // Leads (its own table, async) — r399 save. Its messages are collected too: the app shows ONE message at a time, so a
@@ -126,7 +127,8 @@ async function saveAllSettings(){if (typeof _staleSaveStop==='function' && _stal
     held.showToast((saved.length ? 'Saved: ' + saved.join(', ') + '. ' : '') + 'Not saved — ' +
       failed.map(function(f){ return f.label + (f.msg ? ': ' + f.msg : ''); }).join(' · ') + '. Fix it and press 💾 Save Settings again.', 'error', 12000);
   } else {
-    held.showToast('Settings saved' + (extra.length ? ' — ' + extra.join(', ') : ''), 'success');
+    held.showToast('Settings saved' + (extra.length ? ' — ' + extra.join(', ') : '') +
+      (_kept.length ? '. ' + _kept.length + (_kept.length === 1 ? ' setting was' : ' settings were') + ' changed on another device since this page opened — kept that newer value, and the page now shows it.' : ''), 'success', _kept.length ? 8000 : undefined);   // r677
   }
   return { ok: !failed.length && leadsOk, saved: saved, failed: failed };
 }
