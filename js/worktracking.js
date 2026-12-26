@@ -4789,7 +4789,7 @@ function wtWizStep5() {
         var bRooms=b.floors.reduce(function(s,f){ return s+f.rooms.length; },0);
         return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:13px">'+
           '<span style="font-weight:700">'+escHtml(b.name)+'</span>'+
-          '<span style="color:#546e7a">'+b.floors.length+' floors &nbsp;·&nbsp; '+bRooms+' rooms</span></div>';
+          '<span style="color:#546e7a">'+b.floors.length+' floor'+(b.floors.length===1?'':'s')+' &nbsp;·&nbsp; '+bRooms+(isCom?' area':' room')+(bRooms===1?'':'s')+'</span></div>';
       }).join('')+
     '</div>'+
     '<div style="display:flex;justify-content:space-between">'+
@@ -4941,7 +4941,7 @@ async function wtCreateProject() {
     document.getElementById('wt-wizard-modal').remove();
     WT.proj=proj; WT.view='dashboard';
     wtScrollTop();
-    showToast('✅ "'+proj.name+'" created — '+d.rooms.length+' rooms, '+d.items.length+' items','success');
+    showToast('✅ "'+proj.name+'" created — '+d.rooms.length+(proj.job_shape==='commercial'?' areas, ':' rooms, ')+d.items.length+' items','success');   // r663
     wtRenderDashboard();
 
   } catch(e) {
@@ -5850,7 +5850,7 @@ function wtRenderProjectList() {
                 hrs = '<span style="font-weight:700'+(b!=null&&a>b?';color:#c62828':'')+'">'+a.toLocaleString()+'</span>'+(b!=null?' / '+b.toLocaleString()+' h':' h · no budget');
               }
               return '<tr style="cursor:pointer" onclick="wtOpenProject(\''+p.id+'\')">'+
-                '<th scope="row" style="'+td+';text-align:left"><div style="font-weight:800;color:#0d1b2a">'+escHtml(p.name||'')+'</div>'+(sub?'<div style="font-size:12px;color:#546e7a;font-weight:400">'+escHtml(sub)+'</div>':'')+'</th>'+
+                '<th scope="row" style="'+td+';text-align:left;text-transform:none;letter-spacing:normal;font-weight:400"><div style="font-weight:800;color:#0d1b2a">'+escHtml(p.name||'')+'</div>'+(sub?'<div style="font-size:12px;color:#546e7a;font-weight:400">'+escHtml(sub)+'</div>':'')+'</th>'+
                 '<td style="'+td+'">'+(p.job_shape==='commercial'?'Commercial':'Apartments')+'</td>'+
                 '<td style="'+td+'">'+(r ? '<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:#edf0f4;border-radius:4px"><div style="width:'+st.pct+'%;height:8px;background:#1565c0;border-radius:4px"></div></div><b>'+st.pct+'%</b></div>' : '<span style="color:#90a4ae">'+(loaded?'—':'…')+'</span>')+'</td>'+
                 '<td style="'+td+'">'+escHtml(_wtFmtDate(p.target_date))+'</td>'+
@@ -5885,7 +5885,8 @@ function wtRenderDashboard() {
         '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
           (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtEditProject()">✏ Edit</button>' : '')+
           '<button class="btn btn-outline btn-sm" onclick="wtNav(\'field\')">📱 Field View</button>'+
-          ((typeof hasPermission!=='function'||hasPermission('wt.confirm')) ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'confirm\')">✅ Confirm</button>' : '')+
+          // r663: the same screen holds the office's Acknowledge panel — r662 hid it from the office (wt.acknowledge without wt.confirm)
+          ((typeof hasPermission!=='function'||hasPermission('wt.confirm')||hasPermission('wt.acknowledge')) ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'confirm\')">✅ '+((typeof hasPermission==='function'&&!hasPermission('wt.confirm'))?'Acknowledge':'Confirm')+'</button>' : '')+
           ((typeof hasPermission!=='function'||hasPermission('wt.rework')||hasPermission('wt.confirm')) ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'reworks\')">🔄 Reworks</button>' : '')+
           '<button class="btn btn-outline btn-sm" onclick="wtNav(\'flags\')">🚩 Flags</button>'+
           (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'reports\')">📈 Reports</button>' : '')+
