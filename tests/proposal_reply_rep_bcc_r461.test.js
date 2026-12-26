@@ -11,7 +11,7 @@ ok('TCSS quote, rep with no email → the sending address', rt(()=>({email:''}),
 ok('a broken rep email is not used', rt(()=>({email:'not-an-email'}),V)({}, 'joek@tcss.com', {_isDCC:false})==='joek@tcss.com');
 ok('preview and send both use it', (q.match(/_proposalReplyTo\(q, fromAddr, _qb0?\)/g)||[]).length===2 && /fd\.append\('h:Reply-To', _replyTo\)/.test(q));
 ok('BCC box with lookup + × clear in Review & Send', /id="eq-bcc" type="text" data-email-lookup/.test(h) && /id="eq-bcc-clear"[^>]*onclick="var b=document\.getElementById\('eq-bcc'\); if\(b\)\{ b\.value='';/.test(h));
-ok('BCC starts with the sender\'s own email', /bccEl\.value = \(_meSender\(\)\.email \|\| ''\)/.test(q));
+ok('BCC starts with the sender\'s own email (r673: through bccMyEmail — empty on staging only)', /bccEl\.value = \(typeof bccMyEmail === 'function'\) \? bccMyEmail\(\) : \(_meSender\(\)\.email \|\| ''\)/.test(q));
 ok('BCC addresses checked, typo-checked and sent', /toList\.concat\(ccList, bccList\)\.filter/.test(q) && /confirmRecipients\(toList, ccList, bccList\)/.test(q) && /fd\.append\('bcc', bccList\.join\(','\)\)/.test(q));
 // confirmRecipients carries bcc through
 const cr=new Function('recipientSuggestion','showChoice', 'async '+grab(c,'confirmRecipients')+'; return confirmRecipients;');

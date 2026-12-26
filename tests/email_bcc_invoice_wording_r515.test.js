@@ -17,7 +17,7 @@ for (const [name, src] of [['sendInvoiceConfirmed', Q], ['_sendPOEmailNow', P], 
 }
 // 2) BCC box filled with your own email on every one-at-a-time email window
 const ctx = { _currentUser: { email: 'dawnb@tcss.com' }, String };
-vm.createContext(ctx); vm.runInContext(grab(C, 'bccMyEmail') + grab(C, 'bccRowHTML'), ctx);
+vm.createContext(ctx); vm.runInContext(grab(C, 'bccIsStaging') + grab(C, 'bccMyEmail') + grab(C, 'bccHintText') + grab(C, 'bccRowHTML'), ctx);   // r673: staging rule helpers
 const row = vm.runInContext("bccRowHTML('x-bcc')", ctx);
 ok(/id="x-bcc"/.test(row) && /value="dawnb@tcss\.com"/.test(row) && /×/.test(row), 'BCC box comes filled with the sender\'s own email, × to remove');
 ok(/id="ei-bcc-row"/.test(H) && /bccRowHTML\('ei-bcc'\)/.test(Q), 'invoice window has the BCC box');

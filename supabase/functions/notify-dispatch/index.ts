@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { MODULE_TABLES, pickCompany, alertFromFor, brandFor } from "./company.ts";
+import { budgetSettings, isStale, undeliverable, onRefusal } from "./sendrules.ts";   // r673
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -104,21 +105,36 @@ Deno.serve(async (req) => {
         out.email.from = mgFrom;
         const reg = await loadRegistry(sb);          // r473
         const coCache = new Map<string, string>();
+        // r673: alerts get only part of the day's sending; the rest is kept for invoices, proposals and POs.
+        const bud = budgetSettings(s);
+        const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+        const { count: sentDay } = await sb.from("notification_outbox").select("id", { count: "exact", head: true })
+          .eq("channel", "email").eq("state", "sent").gte("sent_at", dayAgo);
+        let budget = Math.max(0, bud.dailyCap - (sentDay || 0));
+        out.email.sent_last_24h = sentDay || 0; out.email.daily_cap = bud.dailyCap;
         const { data: rows } = await sb.from("notification_outbox")
-          .select("*").eq("channel", "email").eq("state", "pending")
+          .select("*").eq("channel", "email")
+          .or(`state.eq.pending,and(state.eq.held,release_at.lte.${nowIso})`)   // r673: held = waiting to try again
           .order("created_at", { ascending: true }).limit(BATCH);
         for (const row of (rows || [])) {
+          const nowMs = Date.now();
+          const realTo = String(row.to_addr || "").trim();
+          const to = sandbox ? sandboxTo : realTo;
+          // r673: never send late, never send to an address that can't receive mail — these cost nothing
+          const stale = isStale(row.created_at, nowMs, bud.maxAgeHours);
+          const dead = !realTo ? "empty_to" : (undeliverable(to) ? ("undeliverable:" + to) : "");
+          if (!stale && !dead && budget <= 0) { out.email.capped = true; break; }   // stays waiting for tomorrow's room
           const { data: claimed } = await sb.from("notification_outbox")
             .update({ state: "sending", attempts: (row.attempts || 0) + 1 })
-            .eq("id", row.id).eq("state", "pending").select("id");
+            .eq("id", row.id).in("state", ["pending", "held"]).select("id");
           if (!claimed || !claimed.length) continue;
           out.email.drained++;
-          const realTo = String(row.to_addr || "").trim();
-          if (!realTo) { await mark(sb, row.id, "skipped", { error: "empty_to" }); continue; }
+          if (stale) { await mark(sb, row.id, "skipped", { error: "stale_over_" + bud.maxAgeHours + "h" }); out.email.skipped = (out.email.skipped || 0) + 1; continue; }
+          if (dead) { await mark(sb, row.id, "skipped", { error: dead }); out.email.skipped = (out.email.skipped || 0) + 1; continue; }
+          budget--;
           const co = await rowCompany(sb, row, reg, coCache);          // r473
           const rowFrom = alertFromFor(mgFrom, co, reg);
           const rowBrand = brandFor(brandName(s), co, reg);
-          const to = sandbox ? sandboxTo : realTo;
           const subject = sandbox ? ("[SANDBOX → " + realTo + "] " + (row.subject || "")) : (row.subject || "");
           const link = deepLink(appUrl, row.module, row.rec_id);
           const html =
@@ -145,10 +161,22 @@ Deno.serve(async (req) => {
           try {
             const res = await fetch("https://api.mailgun.net/v3/" + mgDomain + "/messages", {
               method: "POST", headers: { Authorization: "Basic " + btoa("api:" + mgKey) }, body: form });
-            const d = await res.json().catch(() => ({}));
-            if (res.ok) { await mark(sb, row.id, "sent", { provider: "mailgun", provider_id: (d && d.id) || null, sent_at: new Date().toISOString() }); out.email.sent++; }
-            else { await mark(sb, row.id, "failed", { provider: "mailgun", error: "mg_" + res.status + ":" + JSON.stringify(d).slice(0, 300) }); out.email.failed++; }
-          } catch (e) { await mark(sb, row.id, "failed", { error: String(e).slice(0, 300) }); out.email.failed++; }
+            const raw = await res.text();
+            let d: any = {}; try { d = JSON.parse(raw); } catch (_) { d = { message: raw.slice(0, 300) }; }
+            if (res.ok) { await mark(sb, row.id, "sent", { provider: "mailgun", provider_id: (d && d.id) || null, sent_at: new Date().toISOString(), release_at: null }); out.email.sent++; }
+            else {
+              // r673: "limit reached" waits and tries again (and stops this run); temporary errors retry; others fail
+              const r = onRefusal(res.status, raw, (row.attempts || 0) + 1, Date.now());
+              const err = "mg_" + res.status + ":" + raw.slice(0, 300);
+              if (r.state === "held") { await mark(sb, row.id, "held", { provider: "mailgun", error: err, release_at: r.releaseAt }); out.email.waiting = (out.email.waiting || 0) + 1; }
+              else { await mark(sb, row.id, "failed", { provider: "mailgun", error: err }); out.email.failed++; }
+              if (r.stopRun) { out.email.limit_reached = true; break; }
+            }
+          } catch (e) {
+            const r = onRefusal(0, String(e), (row.attempts || 0) + 1, Date.now());
+            if (r.state === "held") { await mark(sb, row.id, "held", { error: String(e).slice(0, 300), release_at: r.releaseAt }); out.email.waiting = (out.email.waiting || 0) + 1; }
+            else { await mark(sb, row.id, "failed", { error: String(e).slice(0, 300) }); out.email.failed++; }
+          }
         }
       }
     }

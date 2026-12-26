@@ -4112,11 +4112,14 @@ function _mailDomOf(v){ var a = _mailAddrOf(v); var i = a.lastIndexOf('@'); retu
 // company_secrets, which no device can read — never in DB.settings. mgSend returns the server's Response, shaped
 // like Mailgun's own reply (res.ok, res.status, res.json()).
 // r515 (Joe 12/17): every email window has a BCC box filled with the sender's own email — × sends no copy.
-function bccMyEmail(){ try { return String((_currentUser && _currentUser.email) || '').trim(); } catch(e){ return ''; } }
+// r673 (Joe 12/26): on STAGING the box starts empty — test mail must not reach a test login's mailbox. Prod unchanged.
+function bccIsStaging(){ try { return typeof _probidEnvName === 'function' && _probidEnvName() === 'staging'; } catch(e){ return false; } }
+function bccMyEmail(){ if (bccIsStaging()) return ''; try { return String((_currentUser && _currentUser.email) || '').trim(); } catch(e){ return ''; } }
+function bccHintText(){ return bccIsStaging() ? '(a hidden copy — left empty on staging; type one to add it)' : '(a hidden copy — your own copy is filled in; × to send none)'; }
 function bccRowHTML(id, labelStyle, inputStyle){
   var ls = labelStyle || 'display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#0D2B4E;margin-bottom:4px';
   var is = inputStyle || 'flex:1;min-width:0;box-sizing:border-box;padding:10px 11px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px';
-  return '<label for="' + id + '" style="' + ls + '">BCC <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">(a hidden copy — your own copy is filled in; × to send none)</span></label>' +
+  return '<label for="' + id + '" style="' + ls + '">BCC <span style="color:#90a4ae;font-weight:600;text-transform:none;letter-spacing:0">' + bccHintText() + '</span></label>' +
     '<div style="display:flex;gap:6px;align-items:center;margin-bottom:14px">' +
       '<input id="' + id + '" type="text" data-email-lookup autocomplete="off" placeholder="add a hidden copy" value="' + String(bccMyEmail()).replace(/"/g, '&quot;') + '" style="' + is + '">' +
       '<button type="button" class="btn btn-outline btn-sm" title="Send no hidden copy" onclick="var b=document.getElementById(\'' + id + '\'); if(b){ b.value=\'\'; b.focus(); }" style="padding:6px 10px">×</button>' +

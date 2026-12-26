@@ -519,6 +519,7 @@
   function shellHTML(){
     var masterOn = sVal('notifMasterOn', true)!==false;
     var holdAfter = sVal('notifHoldAfter','9:00 PM'), holdRelease = sVal('notifHoldRelease','6:30 AM');
+    var emailCap = Number(sVal('notifEmailDailyCap', 40)), maxAge = Number(sVal('notifMaxAgeHours', 24));   // r673 (same defaults as the server)
     function opt(v,cur){ return '<option'+(v===cur?' selected':'')+'>'+v+'</option>'; }
     return ''+
     '<div class="nr-head">'+
@@ -539,6 +540,10 @@
         '<select class="nr-time" onchange="nrSetSched(\'notifHoldAfter\',this.value)">'+['8:00 PM','9:00 PM','10:00 PM'].map(function(v){return opt(v,holdAfter);}).join('')+'</select> → release '+
         '<select class="nr-time" onchange="nrSetSched(\'notifHoldRelease\',this.value)">'+['6:00 AM','6:30 AM','7:00 AM','7:30 AM'].map(function(v){return opt(v,holdRelease);}).join('')+'</select></div></div>'+
       '<div class="nr-sb"><span class="nr-sbic">🌎</span><div><b>Time zone</b><br>Eastern — your local time</div></div>'+
+      // r673: alert emails share the company's daily sending limit with invoices and proposals — keep room for those
+      '<div class="nr-sb"><span class="nr-sbic">📨</span><div><b>Alert email budget</b><br>at most '+
+        '<select class="nr-time" id="nr-email-cap" aria-label="Most alert emails a day" onchange="nrSetSched(\'notifEmailDailyCap\',Number(this.value))">'+[10,20,40,60,80].map(function(v){return '<option value="'+v+'"'+(v===emailCap?' selected':'')+'>'+v+'</option>';}).join('')+'</select> a day · skip alerts older than '+
+        '<select class="nr-time" id="nr-email-age" aria-label="Skip alerts older than" onchange="nrSetSched(\'notifMaxAgeHours\',Number(this.value))">'+[6,12,24,48].map(function(v){return '<option value="'+v+'"'+(v===maxAge?' selected':'')+'>'+v+' h</option>';}).join('')+'</select></div></div>'+
     '</div>'+
     '<div class="nr-note"><b>Everything fires the moment it happens.</b> Email and the in-app bell always deliver instantly, day or night. Only <b>texts</b> are held when they’d fire after 9:00 PM — those wait until 6:30 AM. A rule can mark itself <b>Urgent</b> to override even that. <i>(Phase 1: authoring only — live sending turns on in the next build, with guardrails.)</i></div>'+
     '<div class="nr-toolbar">'+

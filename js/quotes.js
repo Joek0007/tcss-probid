@@ -3837,7 +3837,8 @@ function openEmailQuoteModal(q){
   if (toEl) toEl.value = toEmail || '';
   if (ccEl) ccEl.value = '';
   var bccEl = document.getElementById('eq-bcc');   // r461: hidden copy to the sender, removable, more can be added
-  if (bccEl) bccEl.value = (_meSender().email || '');
+  if (bccEl) bccEl.value = (typeof bccMyEmail === 'function') ? bccMyEmail() : (_meSender().email || '');   // r673: empty on staging
+  var bccHint = document.getElementById('eq-bcc-hint'); if (bccHint && typeof bccHintText === 'function') bccHint.textContent = bccHintText();
   if (subEl) subEl.value = subject;
   var msgEl = document.getElementById('eq-message');   // r404: this send's opening sentence, from the Settings default
   if (msgEl) {
