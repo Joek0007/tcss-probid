@@ -1815,6 +1815,18 @@ function _naClaim(qid){
   _renderNeedsAction();
 }
 
+// r666 (live 12/25, staging r665): the dashboard draws before the Work Tracking projects or their roll-up have arrived
+// (Avg Project % stayed "—"; calling renderDash() again showed 3%). Repaint once the roll-up AND the project list are in,
+// trying again a few times (2.5 s apart) while they are still missing. Stops after 8 tries — an account with no projects
+// legitimately shows "—".
+function _dashWtWhenReady(paint, tries) {
+  if (typeof wtLoadRollup !== 'function') return;
+  tries = tries == null ? 8 : tries;
+  wtLoadRollup().then(function(m){
+    if (m) { try { paint(); } catch(_p){} }
+    if ((!m || !(DB.wtProjects || []).length) && tries > 0) setTimeout(function(){ _dashWtWhenReady(paint, tries - 1); }, 2500);
+  });
+}
 function renderDash() {
   // r340: widgets tagged data-needs-perm (quote count, revenue won, quote pipeline) are hidden without that permission.
   // Before, a field tech's dashboard showed company revenue and every quote's customer and amount.
@@ -1903,7 +1915,7 @@ function renderDash() {
     setT('ds-wt-pct', rows.length ? Math.round(rows.reduce(function(a,x){ return a + x.st.pct; },0)/rows.length)+'%' : '—');
   };
   _wtAvgPaint();
-  if (typeof wtLoadRollup==='function') wtLoadRollup().then(function(m){ if (m) _wtAvgPaint(); });
+  _dashWtWhenReady(_wtAvgPaint);
 
   // Tools out — a tool's out/available state lives on toolCheckouts, not on the
   // tool object, so derive it from active (non-returned, non-pending-verify)
@@ -2060,7 +2072,7 @@ function renderDash() {
       }).join('');
     };
     _wtRender();
-    if (typeof wtLoadRollup==='function') wtLoadRollup().then(function(m){ if (m) _wtRender(); });
+    _dashWtWhenReady(_wtRender);
   }
 
   // ── Tools Overview ─────────────────────────────────────────────────────────

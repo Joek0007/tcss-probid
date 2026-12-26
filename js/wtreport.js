@@ -258,7 +258,7 @@ function wtRenderProgressReport() {
       '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn btn-outline" style="min-height:40px" onclick="wtReportPrint()">🖨 Print / PDF</button>' +
-        '<button class="btn btn-primary" style="min-height:40px" onclick="wtReportEmailOpen()">📧 Email</button>' +
+        (wtReportCanEmail() ? '<button class="btn btn-primary" style="min-height:40px" onclick="wtReportEmailOpen()">📧 Email</button>' : '') +
       '</div></div>' +
     '<div class="card" style="margin-bottom:12px"><label class="wiz-label" for="wt-rpt-next">NEXT WEEK <span style="font-weight:400;text-transform:none">(shows on the report)</span></label>' +
       '<textarea id="wt-rpt-next" class="form-control" rows="3" ' + (canEdit ? '' : 'readonly ') + 'placeholder="What the crew does next">' + _wtRptE(x.p.next_steps || '') + '</textarea>' +
@@ -291,9 +291,15 @@ async function wtReportSaveNext() {
     wtRenderProgressReport(); showToast('Next week saved', 'success');
   } catch(e) { showToast('Not saved: ' + (e.message || e), 'error', 8000); }
 }
+// r666 (live 12/25 9:59 PM Eastern): the attachment was named 2026-12-26 under a report saying "week ending Dec 25" —
+// toISOString() is the UTC date. File names use the local date, the same day the report shows.
+function _wtRptLocalYmd(d) { var p = function(n){ return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+// r666: who may email a progress report — the same rule as the server's app_send_allowed('wt_report') (live: a lead tech saw
+// Email, filled it in, and would only be refused at Send).
+function wtReportCanEmail() { return typeof hasPermission !== 'function' || hasPermission('wt.viewall') || hasPermission('wt.create'); }
 function wtReportFileName(x) {
   var safe = function(s){ return String(s || '').replace(/[^A-Za-z0-9 _.-]+/g, ' ').replace(/\s+/g, ' ').trim(); };
-  return (safe(x.p.name) || 'Project') + ' progress ' + new Date().toISOString().slice(0,10) + (x.team ? ' team' : '') + '.pdf';
+  return (safe(x.p.name) || 'Project') + ' progress ' + _wtRptLocalYmd(new Date()) + (x.team ? ' team' : '') + '.pdf';
 }
 async function wtReportPdf(x) {
   if (typeof _invEnsurePdfLibs === 'function') await _invEnsurePdfLibs();
@@ -327,6 +333,7 @@ async function wtReportPrint() {
 }
 // Review & Send (like invoices): To from the work order's customer contact, BCC EMPTY, subject + short note, PDF attached.
 function wtReportEmailOpen() {
+  if (!wtReportCanEmail()) { showToast('You don\'t have permission to email progress reports', 'error'); return; }
   var x = wtReportParts();
   var cust = x.wo ? (DB.customers || []).find(function(c){ return c.id === x.wo.customerId || (c.name || '') === (x.wo.customerName || ''); }) : null;
   var to = (cust && (cust.email || cust.invoicingEmail)) || '';
