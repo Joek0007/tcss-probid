@@ -2551,9 +2551,13 @@ function renderWOTrackingTab(woId) {
   }
   if (!proj) {
     var opts = (DB.wtProjects||[])
-      .filter(function(p){ return !p.archived; })
+      .filter(function(p){ return !p.archived && p.status !== 'completed' && p.status !== 'archived'
+        // r687: one project per work order — a project already tied to another WO isn't offered (linking it took it away
+        // from that WO while the other WO still pointed at it)
+        && (!p.work_order_id || p.work_order_id === woId)
+        && !(DB.workOrders||[]).some(function(w){ return w.id !== woId && w.wtProjectId === p.id; }); })
       .map(function(p){
-        var label = escHtml(p.name||'Unnamed') + (p.customerName?' — '+escHtml(p.customerName):'');
+        var _cn = p.customer_name || p.customerName; var label = escHtml(p.name||'Unnamed') + (_cn ? ' — '+escHtml(_cn) : '');   // r687: the column is customer_name
         return '<option value="' + escHtml(p.id) + '">' + label + '</option>';
       }).join('');
 
@@ -2663,6 +2667,9 @@ function woLinkWTProject() {
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
   if (!wo) return;
   var projId = sel.value;
+  var _p = (DB.wtProjects||[]).find(function(p){ return p.id === projId; });
+  var _other = (_p && _p.work_order_id && _p.work_order_id !== wo.id) || (DB.workOrders||[]).some(function(w){ return w.id !== wo.id && w.wtProjectId === projId; });
+  if (_other) { showToast('That project is already linked to another work order — unlink it there first.','error',8000); return; }   // r687
   wo.wtProjectId = projId;
   var el = document.getElementById('wo-form-wrap');
   if (el) el.setAttribute('data-wt-project', projId);

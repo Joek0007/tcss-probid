@@ -85,7 +85,9 @@
     if (!btn) return false;
     var t = String(btn.textContent||'').replace(/\s+/g,' ').trim();
     var oc = String(btn.getAttribute('onclick')||'');
-    if (/^(✕|×|✖|x)$/i.test(t)) return true;
+    // r687: a bare ✕ closes the window only in the window's title bar or when its click closes something — a ✕ on a
+    // row ("remove this item / system / area") is an edit, not a close (it asked "unsaved changes?" and confused people)
+    if (/^(✕|×|✖|x)$/i.test(t)) return !!((btn.closest && btn.closest('.modal-head')) || /closeModal\(|getElementById\([^)]*\)\.remove\(\)|close/i.test(oc));
     if (/^(cancel|close|✕ cancel|× cancel)$/i.test(t)) return true;
     if (btn.classList.contains('btn-icon') && /closeModal\(|\.remove\(\)|close/i.test(oc) && !/save/i.test(oc)) return true;
     return false;

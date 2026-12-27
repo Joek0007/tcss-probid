@@ -4275,6 +4275,7 @@ function wtSaveCatalogItem(itemId) {
   var cnt    = parseInt((document.getElementById('ci-cnt')||{}).value)||0;
   var outlet = (document.getElementById('ci-outlet')||{}).value||null;
   var cables = ((document.getElementById('ci-cables')||{}).value||'').split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+  if (!cnt && cables.length) cnt = cables.length;   // r687: typed cable types but no count — count them, never show "No cable (Cat6)"
 
   var catalog = wtGetCatalog();
   if (itemId) {
@@ -4293,7 +4294,12 @@ function wtSaveCatalogItem(itemId) {
 }
 
 async function wtDeleteCatalogItem(itemId) {
-  if (!(await showConfirm('Remove this item from the catalog?\nThis does not affect items already added to projects.', { title:'Remove catalog item', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
+  // r687: say which Room Templates use it and take it off them too — otherwise those units silently lose it in new jobs.
+  var usedIn = wtGetTemplates().filter(function(t){ return (t.areas||[]).some(function(a){ return (a.items||[]).some(function(ai){ return ai.catalog_id===itemId; }); }); });
+  var msg = 'Remove this item from the catalog?\nThis does not affect items already added to projects.' +
+    (usedIn.length ? '\n\nIt is in ' + usedIn.length + ' room template' + (usedIn.length>1?'s':'') + ' (' + usedIn.map(function(t){ return t.name || t.unit_type; }).join(', ') + ') — it will be taken off ' + (usedIn.length>1?'those':'that') + ' too.' : '');
+  if (!(await showConfirm(msg, { title:'Remove catalog item', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
+  usedIn.forEach(function(t){ (t.areas||[]).forEach(function(a){ a.items = (a.items||[]).filter(function(ai){ return ai.catalog_id!==itemId; }); }); });
   DB.wtItemCatalog = wtGetCatalog().filter(function(i){ return i.id!==itemId; });
   if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684
   saveDB();
@@ -4360,7 +4366,7 @@ function wtOpenTemplateEditor(tplId) {
   var src   = tplId ? tmpls.find(function(t){ return t.id===tplId; }) : null;
   _wtTe = src
     ? JSON.parse(JSON.stringify(src))
-    : { id:'tpl_'+Date.now(), name:'', unit_type:'2BR', areas:[] };
+    : { id:'tpl_'+Date.now(), name:'', unit_type:'', areas:[] };   // r687: blank — 2BR already exists, so the old default was always refused
 
   wtShowTemplateEditor();
 }
@@ -4485,7 +4491,8 @@ function wtSaveTemplate() {
 }
 
 async function wtDeleteTemplate(tplId) {
-  if (!(await showConfirm('Delete this template?', { title:'Delete template', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
+  var _t = wtGetTemplates().find(function(t){ return t.id===tplId; }) || {};   // r687: say which one
+  if (!(await showConfirm('Delete "' + (_t.name || 'this template') + '"' + (_t.unit_type ? ' (' + _t.unit_type + ')' : '') + '?\nJobs already created keep their items. New jobs can no longer use this unit type.', { title:'Delete template', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   DB.wtRoomTemplates = wtGetTemplates().filter(function(t){ return t.id!==tplId; });
   if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684
   saveDB();

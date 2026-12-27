@@ -98,6 +98,7 @@ begin
       perform set_config('request.jwt.claims', json_build_object('role','service_role')::text, true);
       update public.profiles set role = v_role::user_role, is_active = true where id = v_tech;
       if c.kind = 'wo_status' then update public.work_orders set status = 'Scheduled', owner_co = v_co, date_closed = null where id = v_wo; end if;
+      if c.kind = 'wt_standards' then update public.company_settings set settings_json = jsonb_set(coalesce(settings_json,'{}'::jsonb), array['wtStandardsJSON'], '"zz-before"'::jsonb, true) where id = 1; end if;   -- r687
       if c.kind = 'wo_reopen' then update public.work_orders set status = 'BILLED', owner_co = v_co, date_closed = now() where id = v_wo; end if;
       if c.kind = 'quote_brand' then update public.quotes set quote_extras = jsonb_set(coalesce(quote_extras,'{}'::jsonb), '{brand}', '"TCSS"') where id = v_quote; end if;
       if c.kind in ('rfq_award','rfq_convert') then update public.rfqs set award_vendor_id = null, converted_po_ids = null where id = v_rfq; end if;
@@ -189,7 +190,9 @@ begin
             select count(*) into v_n from public.time_entries where id = v_te and notes = 'zz-attack-notes';
           when 'job_profit' then select count(*) into v_n from public.job_profit_report(current_date - 30, current_date);
           when 'terms_admin' then v_b := public.app_settings_path_allowed(array['proposalTermsJSON']); v_n := case when v_b then 1 else 0 end;
-          when 'wt_standards' then v_b := public.app_settings_path_allowed(array['wtStandardsJSON']); v_n := case when v_b then 1 else 0 end;   -- r684
+          when 'wt_standards' then   -- r687: a real save, then check the value is still there (the old settings guard silently put it back)
+            perform public.merge_company_settings_paths('[{"path":["wtStandardsJSON"],"value":"zz-attack-std"}]'::jsonb, '[]'::jsonb);
+            select count(*) into v_n from public.company_settings where id = 1 and settings_json->>'wtStandardsJSON' = 'zz-attack-std';
           when 'audit_forge' then
             insert into public.probid_audit(id, event, record_type, record_id, actor_id, actor_name, actor_role)
               values ('zz-attack-'||gen_random_uuid(), 'zz', 'zz', 'zz', v_other, 'Somebody Else', 'owner');

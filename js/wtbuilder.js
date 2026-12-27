@@ -192,8 +192,10 @@ async function wtOpenBuilder(woId){
   var draft = (typeof wtWizLoadDraft === 'function') ? wtWizLoadDraft() : null;
   var hasDraft = draft && draft.proj && Array.isArray(draft.buildings) && ((draft.proj.name || '').trim() || draft.buildings.length);
   if (hasDraft && !woId) {
-    var nm = (draft.proj.name || '').trim() || 'your unfinished job';
-    if (await showConfirm('Pick up where you left off on "' + nm + '"?', { title:'Resume your job?', okLabel:'Resume', cancelLabel:'Start fresh' })) {
+    var nm = (draft.proj.name || '').trim();   // r687: no fake quoted name when the job has none
+    var _ds = (typeof wtPlanSummary === 'function') ? wtPlanSummary(draft) : null;
+    var _what = nm ? '"' + nm + '"' : 'the job you started' + (_ds && _ds.units ? ' (' + _ds.units + ((draft.proj.shape === 'commercial') ? ' area' : ' unit') + (_ds.units === 1 ? '' : 's') + ', no name yet)' : '');
+    if (await showConfirm('Pick up where you left off on ' + _what + '?', { title:'Resume your job?', okLabel:'Resume', cancelLabel:'Start fresh' })) {
       _wiz = draft; _wiz.builder = true;
       (_wiz.buildings || []).forEach(function(b){ (b.floors || []).forEach(function(f){ if (!f.rooms) f.rooms = []; }); if (!b.plan) wtPlanFromFloors(b); });
       if (!Array.isArray(_wiz.proj.systems)) _wiz.proj.systems = [];
@@ -284,6 +286,7 @@ function wtJbSetStructure(st){
   _wiz.proj.structureType = st;
   if (st === 'single' && _wiz.buildings.length > 1) _wiz.buildings = _wiz.buildings.slice(0, 1);
   if (st === 'single' && _wiz.buildings[0] && /^Building [A-Z]$/.test(_wiz.buildings[0].name)) _wiz.buildings[0].name = 'Main Building';
+  if (st === 'multi' && _wiz.buildings[0] && _wiz.buildings[0].name === 'Main Building') _wiz.buildings[0].name = 'Building A';   // r687
   if (typeof wtWizSaveDraft === 'function') wtWizSaveDraft();
   wtRenderBuilder();
 }
@@ -348,7 +351,16 @@ function wtJbPaintUnit(bi, fi, ri){
   if (!_jb.paint) { wtJbHint('Pick a unit type above first, then click units.'); return; }
   r.unitType = (_jb.paint === '__clear') ? '' : _jb.paint;
   if (typeof wtWizSaveDraft === 'function') wtWizSaveDraft();
-  var el = document.getElementById('jbu_' + bi + '_' + fi + '_' + ri); if (el) el.outerHTML = _wtUnitChip(bi, fi, ri, r);
+  var el = document.getElementById('jbu_' + bi + '_' + fi + '_' + ri);
+  // r687: update the chip in place — replacing it would cut off a finger drag that started on it (touch events stay on the old element)
+  var iEl = el && !_jbEdit && el.querySelector('i');
+  if (iEl) {
+    var c = r.unitType ? wtTypeColor(r.unitType) : '';
+    el.className = 'jb-u' + (r.unitType ? ' typed' : '');
+    if (c) el.style.setProperty('--tc', c); else el.style.removeProperty('--tc');
+    el.title = r.number + (r.unitType ? ' · ' + r.unitType : ' · no type yet');
+    iEl.textContent = r.unitType || '—';
+  } else if (el) el.outerHTML = _wtUnitChip(bi, fi, ri, r);
   wtJbRefresh(['preview', 'typeCounts']);
 }
 function wtJbPaintFloor(bi, fi){
@@ -370,9 +382,49 @@ function wtJbPaintRest(){
   if (typeof wtWizSaveDraft === 'function') wtWizSaveDraft();
   wtJbRefresh(['units', 'preview']);
 }
-function wtJbUnitDown(e, bi, fi, ri){ if (e && e.button !== 0) return; _jb.painting = true; wtJbPaintUnit(bi, fi, ri); if (e) e.preventDefault(); }
-function wtJbUnitOver(bi, fi, ri){ if (_jb.painting && _jb.paint) wtJbPaintUnit(bi, fi, ri); }
+function wtJbUnitDown(e, bi, fi, ri){ if (e && e.button !== 0) return; _jb.painting = true; _jb.last = [bi, fi, ri]; wtJbPaintUnit(bi, fi, ri); if (e) e.preventDefault(); }
+// r687: a quick drag skips units (the browser only reports some of the pointer's positions), so paint every unit
+// between the last one painted and this one on the same floor
+function wtJbUnitOver(bi, fi, ri){
+  if (!_jb.painting || !_jb.paint) return;
+  var l = _jb.last;
+  if (l && l[0] === bi && l[1] === fi && Math.abs(l[2] - ri) > 1) {
+    var step = ri > l[2] ? 1 : -1;
+    for (var k = l[2] + step; k !== ri; k += step) wtJbPaintUnit(bi, fi, k);
+  }
+  wtJbPaintUnit(bi, fi, ri); _jb.last = [bi, fi, ri];
+}
 if (typeof document !== 'undefined') document.addEventListener('mouseup', function(){ _jb.painting = false; });
+// r687: finger drag on a phone. A tap still paints one unit (the browser's own mousedown after a tap); a sideways drag
+// that starts on a unit paints every unit it crosses; an up/down swipe still scrolls the page (.jb-u is touch-action:pan-y).
+function wtJbTouchStart(e, bi, fi, ri){
+  var t = e.touches && e.touches[0]; if (!t || e.touches.length > 1) { _jb.touch = null; return; }
+  _jb.touch = { x:t.clientX, y:t.clientY, at:[bi, fi, ri], dragging:false };
+}
+function _wtJbTouchMove(e){
+  var T = _jb.touch; if (!T) return;
+  var t = e.touches && e.touches[0]; if (!t) return;
+  var dx = t.clientX - T.x, dy = t.clientY - T.y;
+  if (!T.dragging) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { _jb.touch = null; return; }   // a scroll, not a paint
+    if (Math.abs(dx) < 8) return;
+    if (!_jb.paint) { wtJbHint('Pick a unit type above first, then drag across units.'); _jb.touch = null; return; }
+    T.dragging = true; _jb.painting = true; _jb.last = T.at; wtJbPaintUnit(T.at[0], T.at[1], T.at[2]);
+  }
+  if (e.cancelable) e.preventDefault();
+  var el = document.elementFromPoint(t.clientX, t.clientY); el = el && el.closest && el.closest('.jb-u');
+  var m = el && el.id && el.id.match(/^jbu_(\d+)_(\d+)_(\d+)$/);
+  if (m) wtJbUnitOver(+m[1], +m[2], +m[3]);
+}
+function _wtJbTouchEnd(e){
+  var T = _jb.touch; _jb.touch = null;
+  if (T && T.dragging) { _jb.painting = false; if (e && e.cancelable) e.preventDefault(); }   // no extra tap-paint after a drag
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('touchmove', _wtJbTouchMove, { passive:false });
+  document.addEventListener('touchend', _wtJbTouchEnd, { passive:false });
+  document.addEventListener('touchcancel', function(){ _jb.touch = null; _jb.painting = false; });
+}
 function wtJbRenameUnit(bi, fi, ri, val){
   var r = (((_wiz.buildings[bi] || {}).floors || [])[fi] || {}).rooms; r = r && r[ri]; if (!r) return;
   r.number = String(val || '').trim() || r.number;
@@ -381,8 +433,12 @@ function wtJbRenameUnit(bi, fi, ri, val){
 }
 function wtJbAddUnit(bi, fi){
   var f = ((_wiz.buildings[bi] || {}).floors || [])[fi]; if (!f) return;
-  var last = f.rooms.length ? f.rooms[f.rooms.length - 1].number : String((f.floorNum || 1) * 100);
-  var m = String(last).match(/^(.*?)(\d+)$/), next = m ? m[1] + String(parseInt(m[2], 10) + 1).padStart(m[2].length, '0') : last + '-2';
+  // r687: next number = one past the highest number already on this floor (a renamed "306A" no longer makes "306A-2")
+  var best = null;
+  f.rooms.forEach(function(r){ var m = String(r.number).match(/^(.*?)(\d+)$/); if (m && (!best || parseInt(m[2], 10) > parseInt(best[2], 10))) best = m; });
+  var taken = {}; _wiz.buildings[bi].floors.forEach(function(ff){ ff.rooms.forEach(function(r){ taken[r.number] = 1; }); });
+  var next, n = best ? parseInt(best[2], 10) + 1 : (f.floorNum || 1) * 100 + 1;
+  do { next = best ? best[1] + String(n).padStart(best[2].length, '0') : String(n); n++; } while (taken[next]);
   f.rooms.push({ id:'r_' + Math.random().toString(36).slice(2), number: next, unitType: _jb.paint && _jb.paint !== '__clear' ? _jb.paint : '' });
   _wiz.buildings[bi].plan.manual = true;
   if (typeof wtWizSaveDraft === 'function') wtWizSaveDraft();
@@ -459,9 +515,9 @@ function _wtSec(n, title, sub, body, id){
 }
 function _wtUnitChip(bi, fi, ri, r){
   var c = r.unitType ? wtTypeColor(r.unitType) : '';
-  if (_jbEdit) return '<span class="jb-u jb-u-edit" id="jbu_' + bi + '_' + fi + '_' + ri + '"><input aria-label="Unit number" value="' + escHtml(r.number) + '" onchange="wtJbRenameUnit(' + bi + ',' + fi + ',' + ri + ',this.value)"><button type="button" aria-label="Remove unit ' + escHtml(r.number) + '" onclick="wtJbDelUnit(' + bi + ',' + fi + ',' + ri + ')">✕</button></span>';
+  if (_jbEdit) return '<span class="jb-u jb-u-edit" id="jbu_' + bi + '_' + fi + '_' + ri + '" style="' + (c ? 'border-color:' + c + ';box-shadow:inset 3px 0 0 ' + c : '') + '" title="' + escHtml(r.unitType || 'no type yet') + '"><input aria-label="Unit number" value="' + escHtml(r.number) + '" onchange="wtJbRenameUnit(' + bi + ',' + fi + ',' + ri + ',this.value)"><button type="button" aria-label="Remove unit ' + escHtml(r.number) + '" onclick="wtJbDelUnit(' + bi + ',' + fi + ',' + ri + ')">✕</button></span>';
   return '<button type="button" class="jb-u' + (r.unitType ? ' typed' : '') + '" id="jbu_' + bi + '_' + fi + '_' + ri + '" style="' + (c ? '--tc:' + c : '') + '" ' +
-    'onmousedown="wtJbUnitDown(event,' + bi + ',' + fi + ',' + ri + ')" onmouseenter="wtJbUnitOver(' + bi + ',' + fi + ',' + ri + ')" ' +
+    'onmousedown="wtJbUnitDown(event,' + bi + ',' + fi + ',' + ri + ')" ontouchstart="wtJbTouchStart(event,' + bi + ',' + fi + ',' + ri + ')" onmouseenter="wtJbUnitOver(' + bi + ',' + fi + ',' + ri + ')" ' +
     'onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();wtJbPaintUnit(' + bi + ',' + fi + ',' + ri + ')}" ' +
     'title="' + escHtml(r.number + (r.unitType ? ' · ' + r.unitType : ' · no type yet')) + '"><b>' + escHtml(r.number) + '</b><i>' + escHtml(r.unitType || '—') + '</i></button>';
 }
@@ -603,6 +659,9 @@ function _wtJbPreview(){
   else if (!com && s.untyped) warn.push(['warn', s.untyped + ' unit' + (s.untyped === 1 ? ' has' : 's have') + ' no type yet — ' + (s.untyped === 1 ? 'it' : 'they') + ' get no items', 'jb-s3']);
   if (com && s.emptyAreas && s.items) warn.push(['warn', s.emptyAreas + ' area' + (s.emptyAreas === 1 ? ' has' : 's have') + ' no item counts', 'jb-s3']);
   if (!com && !(p.systems || []).length) warn.push(['warn', 'No systems picked — every item in each unit type is made', 'jb-s4']);
+  if (p.startDate && p.targetDate && p.targetDate < p.startDate) warn.push(['need', 'Target finish is before the start date', 'jb-target']);   // r687: said before Create, not after
+  var emptyB = (_wiz.buildings || []).filter(function(b){ return !(b.floors || []).some(function(f){ return (f.rooms || []).length; }); });
+  if (s.units && emptyB.length) warn.push(['warn', emptyB.map(function(b){ return b.name || 'A building'; }).join(', ') + (emptyB.length === 1 ? ' has' : ' have') + ' no ' + (com ? 'areas' : 'units') + ' yet', 'jb-s2']);
   if (!p.jobId) warn.push(['tip', 'Not linked to a work order — techs on the WO won\'t see it', 'jb-s1']);
   if (!p.targetDate) warn.push(['tip', 'No target finish — the list can\'t say On track / Behind', 'jb-target']);
   var blocked = warn.some(function(x){ return x[0] === 'need'; });
@@ -796,7 +855,7 @@ function _wtJbStyles(){
 '.jb-hint{height:0;overflow:hidden;font-size:12.5px;color:#e65100;font-weight:700;transition:height .2s}.jb-hint.show{height:20px}' +
 '.jb-bunits{margin-bottom:12px}.jb-bunits-h{font-size:12px;font-weight:800;color:var(--jb-ink);text-transform:uppercase;letter-spacing:.05em;margin:6px 0}' +
 '.jb-floor{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid #eef2f6}.jb-flabel{flex:none;width:72px;text-align:left;border:none;background:none;font-weight:800;font-size:12.5px;color:var(--jb-ink);cursor:pointer;padding:8px 0}.jb-flabel small{display:block;font-weight:600;color:var(--jb-mut);font-size:11px}.jb-flabel:hover{color:var(--jb-b)}' +
-'.jb-units{display:flex;flex-wrap:wrap;gap:4px;flex:1}.jb-u{user-select:none;width:52px;height:44px;border:1.5px dashed #c3ccd6;border-radius:9px;background:#fff;cursor:pointer;padding:3px 2px;line-height:1.15;color:#90a4ae}.jb-u b{display:block;font-size:13px;color:var(--jb-ink)}.jb-u i{font-style:normal;font-size:10.5px;font-weight:700}' +
+'.jb-units{display:flex;flex-wrap:wrap;gap:4px;flex:1}.jb-u{user-select:none;-webkit-user-select:none;touch-action:pan-y;-webkit-touch-callout:none;width:52px;height:44px;border:1.5px dashed #c3ccd6;border-radius:9px;background:#fff;cursor:pointer;padding:3px 2px;line-height:1.15;color:#90a4ae}.jb-u b{display:block;font-size:13px;color:var(--jb-ink)}.jb-u i{font-style:normal;font-size:10.5px;font-weight:700}' +
 '.jb-u.typed{border:1.5px solid var(--tc);background:color-mix(in srgb,var(--tc) 12%,#fff);color:var(--tc)}.jb-u:hover{transform:translateY(-1px);box-shadow:0 2px 6px rgba(16,42,80,.12)}' +
 '.jb-u-edit{display:inline-flex;align-items:center;width:auto;border-style:solid;cursor:default;padding:2px}.jb-u-edit input{width:56px;border:none;font-weight:700;font-size:13px;text-align:center;min-height:0;height:30px}.jb-u-edit button{border:none;background:none;color:#c62828;cursor:pointer}.jb-u-add{color:var(--jb-b);font-weight:700;border-color:#9cc3f0;font-size:12px}' +
 '.jb-empty,.jb-muted{font-size:13px;color:var(--jb-mut);padding:14px;background:var(--jb-soft);border-radius:10px;text-align:center}' +

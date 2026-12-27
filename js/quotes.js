@@ -4277,7 +4277,10 @@ function openModal(id) { const m=document.getElementById(id); if(m){
       var others = [].slice.call(document.querySelectorAll('.modal-overlay.open')).filter(function(o){ return o!==m; });
       if (others.length) {
         var maxZ = 1500;
-        others.forEach(function(o){ var z=parseInt(getComputedStyle(o).zIndex,10); if(!isNaN(z)&&z>maxZ) maxZ=z; });
+        // r687: in-app dialogs (confirm/prompt) live at 100000 and up — a window opened or re-opened while one is
+        // showing must stay UNDER it (the WO window re-opened at 100010 and hid "Track this job" behind itself)
+        others.forEach(function(o){ var z=parseInt(getComputedStyle(o).zIndex,10); if(!isNaN(z)&&z>maxZ&&z<100000) maxZ=z; });
+        maxZ = Math.min(maxZ, 99980);
         m.style.zIndex = (maxZ+10);
       } else { m.style.zIndex=''; }
     } catch(e){}
