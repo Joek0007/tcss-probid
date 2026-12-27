@@ -1,0 +1,91 @@
+# Accepted findings of tests/security/security_inventory.sql — one per line: FLAG<TAB>OBJECT<TAB>REASON.
+# Every line needs a reason a reviewer can check. Anything the checker finds that is NOT here fails the build.
+# ── tables the app never touches directly (server jobs only) ──
+NO_POLICY	company_secrets	sending keys; read/written only through set_company_secret / company_secret_status
+NO_POLICY	data_integrity_alerts	written by the nightly integrity job only
+NO_POLICY	data_integrity_history	written by the nightly integrity job only
+NO_POLICY	ms_billing_log	written by run_managed_billing only
+NO_POLICY	notif_date_log	written by the alert engine only
+NO_POLICY	quote_escalation_log	written by the quote escalation job only
+# ── reference lists every signed-in person's screens need (no money, no personal data) ──
+READ_ALL	public.company_settings :: company_settings: all authenticated can read	the app runs from these settings on every device; writes go through merge_company_settings (matrix per path, r678). Keys are not stored here (r497)
+READ_ALL	public.holidays :: holidays: all authenticated can read	everyone's time clock and calendar show company holidays
+READ_ALL	public.inventory_locations :: inv_loc: active users can read	truck/shop stock locations shown to field staff; writes need inventory keys
+READ_ALL	public.margin_floors :: margin_floors: all can read	quote screens check the floor; writes need settings.margin
+READ_ALL	public.templates :: templates: all can read	quote templates list; writes need page.templates
+READ_ALL	public.tool_checkouts :: tool_checkouts: active users can read	who holds which tool is shown to everyone on the Tools board
+READ_ALL	public.tool_linked_groups :: tool_linked_groups: all can read	kit contents shown on the Tools board
+READ_ALL	public.tools :: tools: all can read	Tools board is visible to all roles; writes need tool.edit
+READ_ALL	public.work_item_types :: work_item_types: all can read	lookup list of work item kinds (no money, no personal data)
+READ_ALL	public.wt_templates :: wt660_sel	Work Tracking template list (lookup)
+READ_NO_MATRIX	public.companies :: companies_read_active_users	company names/letterheads shown on every document
+READ_NO_MATRIX	public.customer_sites :: sites_read_active_users	job sites are shown on work orders to the crew; writes need cust.edit / wo.edit / wo.create
+READ_NO_MATRIX	public.lead_lost_reasons :: lead_lost_reasons_select	lookup list, limited to the person's companies
+READ_NO_MATRIX	public.lead_pipelines :: lead_pipelines_select	lookup list, limited to the person's companies
+READ_NO_MATRIX	public.lead_settings :: lead_settings_select	lookup list, limited to the person's companies
+READ_NO_MATRIX	public.lead_sources :: lead_sources_select	lookup list, limited to the person's companies
+READ_NO_MATRIX	public.lead_stages :: lead_stages_select	lookup list, limited to the person's companies
+READ_NO_MATRIX	public.notification_rules :: nr_select	alert rule texts; the engine shows each person only their own alerts; writes need notifications.manage
+READ_NO_MATRIX	public.assets :: as_read	vehicle list is shown to anyone reporting a vehicle issue (vehicles.report_issue = all roles)
+READ_NO_MATRIX	public.asset_issues :: ai_read	open vehicle issues shown with the vehicle (all roles report issues)
+READ_NO_MATRIX	public.app_state :: aps_read	old shared lists kept read-only for old builds; nothing new is written there
+READ_NO_MATRIX	public.job_photos :: jp_read	job photos are shown on the job to everyone working it
+READ_NO_MATRIX	public.tool_loans :: tl_select	who borrowed which tool is shown on the Tools board
+READ_NO_MATRIX	storage.objects :: job-photos read	files behind job photos / documents; names are random ids and the rows that list them follow the matrix
+WRITE_NO_MATRIX	storage.objects :: job-photos insert	anyone working may add a photo or document file; the row that shows it on a job/WO/customer/vehicle follows the matrix, and deleting needs a delete key
+READ_NO_MATRIX	storage.objects :: tool_photos_public_read	tool pictures are public on purpose (printed tool tags link to them); no personal data
+# ── audit trail: anyone may add a line, the server stamps who (fn_audit_stamp_actor); nobody may change or delete ──
+WRITE_TRUE	public.probid_audit :: probid_audit insert	the app logs actions from every role; actor fields are overwritten by the server (r679); no update/delete rules
+# ── owner-only rules written as a role check (owner is never limited by the matrix) ──
+HARDCODED_ROLES	public.profiles :: profiles: only owner can insert	owner-only: making a login is the owner's job (admin-delete-login is owner-only too)
+HARDCODED_ROLES	public.wo_notes :: wo_notes: delete (owner)	owner-only hard delete of a note
+# ── server functions that only return the caller's own facts, or yes/no helpers used inside table rules ──
+NO_MATRIX_CHECK	app_my_email()	returns the caller's own email
+NO_MATRIX_CHECK	app_my_name()	returns the caller's own name
+NO_MATRIX_CHECK	app_my_name_l()	returns the caller's own name (lower case)
+NO_MATRIX_CHECK	app_my_wo_contact_ids()	ids of contacts on the caller's own work orders (used by contact read rules)
+NO_MATRIX_CHECK	app_my_wo_customer_ids()	ids of customers on the caller's own work orders (used by customer read rules)
+NO_MATRIX_CHECK	current_app_role()	the caller's own role
+NO_MATRIX_CHECK	get_my_role()	the caller's own role
+NO_MATRIX_CHECK	is_active_user()	whether the caller is active
+NO_MATRIX_CHECK	current_user_companies()	the caller's own companies
+NO_MATRIX_CHECK	wo_assigned(text[],text[])	yes/no: is the caller on this crew list
+NO_MATRIX_CHECK	wo_status_is_field(text)	pure yes/no on a status word
+NO_MATRIX_CHECK	app_coll_row_exists(text,text)	yes/no "does this id exist" used by insert-vs-update rules; reveals nothing else
+NO_MATRIX_CHECK	ctr_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	inv_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	po_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	rc_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	te_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	tor_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	vendor_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	wd_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	wo_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
+NO_MATRIX_CHECK	app_day_state(text,date)	yes/no "is this day processed/locked" used by time rules
+NO_MATRIX_CHECK	app_person_out(uuid)	yes/no "is this person off today" used by alert routing
+NO_MATRIX_CHECK	fn_clock_no_clock(text)	yes/no "does this person skip the time clock" (settings already readable)
+NO_MATRIX_CHECK	app_team_id_by_name(text)	team id for a name (names are public to logins) used by bell routing
+NO_MATRIX_CHECK	app_qa_cfg()	quote-approval settings (already readable in company_settings)
+NO_MATRIX_CHECK	app_qa_co(text)	quote-approval settings for a company (already readable)
+NO_MATRIX_CHECK	app_qa_person(uuid)	quote-approval settings for a person (already readable)
+NO_MATRIX_CHECK	app_qa_signed_unchanged(uuid)	quote-approval yes/no helper; needs the quote's random id
+NO_MATRIX_CHECK	app_qa_went_out(uuid)	quote-approval yes/no helper; needs the quote's random id
+NO_MATRIX_CHECK	app_quote_below_floor(uuid)	yes/no "is this quote below its floor"; needs the quote's random id; signed-out visitors refused (r679)
+NO_MATRIX_CHECK	list_assignable_people()	active people's names for crew pickers (names already readable)
+NO_MATRIX_CHECK	list_people_companies()	active people's names + companies for pickers
+NO_MATRIX_CHECK	my_referred_leads()	the caller's own referred leads and bonuses
+NO_MATRIX_CHECK	team_rates()	pay rates only for people the owner gave "can view pay" (a per-person switch on purpose; owner always)
+NO_MATRIX_CHECK	next_number(text,bigint)	hands out the next document number; any role that creates a record needs it; a stray call only skips a number
+NO_MATRIX_CHECK	probid_write_audit(text,text,text,text)	adds an audit line; who did it is stamped by the server
+NO_MATRIX_CHECK	inv_guard_log(text,text)	adds a "kept the old value" audit line; who is stamped by the server
+NO_MATRIX_CHECK	po_guard_log(text,text,text)	adds a "kept the old value" audit line; who is stamped by the server
+NO_MATRIX_CHECK	wo_guard_log(text,text[])	adds a "kept the old value" audit line; who is stamped by the server
+NO_MATRIX_CHECK	backup_status()	backup health (times and counts only, no data)
+NO_MATRIX_CHECK	get_company_brand()	company name + logo for the customer portal header (public on purpose)
+# ── signed-out visitors ──
+ANON_CALLABLE	get_company_brand()	customer portal header
+ANON_CALLABLE	portal_approve(text,text,text,text,text,text,uuid)	customer portal (secret link token)
+ANON_CALLABLE	portal_get_quote(text)	customer portal (secret link token)
+ANON_CALLABLE	portal_request_changes(text,text,text,text)	customer portal (secret link token)
+ANON_CALLABLE	fn_view_as_pre_request()	runs before every request (also signed-out ones); does nothing unless an owner sends the View As header
+NO_POLICY	perm_audit_cases	staging-only: cases table of the r415 permission test (perm_audit); server only
