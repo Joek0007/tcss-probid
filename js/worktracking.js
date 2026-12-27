@@ -1051,6 +1051,7 @@ async function wtRestoreViewState(s) {
 function renderWorkTracking() {
   wtScrollTop();
   wtFlushOfflineQueue();
+  if (WT.view === 'builder' && typeof wtRenderBuilder === 'function') { wtRenderBuilder(); return; }   // r684: coming back to the page keeps the job you were building
   if ((WT.view === 'list' || !WT.proj) && !WT._restoreTried) {
     WT._restoreTried = true;
     var _st = wtReadViewState();
@@ -1087,7 +1088,7 @@ function _wtPageShowing() { var m = document.getElementById('wt-main'); return !
 async function wtRefreshProjectData(reason) {
   if (_wtRefreshBusy || !WT.proj || !WT.online || typeof _sb === 'undefined' || !_sb) return false;
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
-  if (!WT.view || WT.view === 'list' || WT.view === 'reports' || !_wtPageShowing()) return false;
+  if (!WT.view || WT.view === 'list' || WT.view === 'reports' || WT.view === 'builder' || !_wtPageShowing()) return false;
   var pid = WT.proj.id;
   _wtRefreshBusy = true;
   try {
@@ -1134,6 +1135,7 @@ function wtRenderCurrentView() {
     case 'reworks':   wtRenderReworksView();       break;
     case 'flags':     wtRenderFlagsView();         break;
     case 'reports':   wtRenderReportsView();       break;
+    case 'builder':   if (typeof wtRenderBuilder === 'function') wtRenderBuilder(); else wtRenderProjectList(); break;   // r684
     default:          wtRenderProjectList();
   }
 }
@@ -4141,6 +4143,7 @@ var WT_DEFAULT_TEMPLATES = [
 
 // ─── CATALOG HELPERS ─────────────────────────────────────────────────────────
 function wtGetCatalog() {
+  if (typeof wtStdApply === 'function') wtStdApply();   // r684: company standards (server) first
   if (!DB.wtItemCatalog || !DB.wtItemCatalog.length) {
     // Return defaults in memory without persisting — only save when user modifies
     DB.wtItemCatalog = JSON.parse(JSON.stringify(WT_DEFAULT_CATALOG));
@@ -4149,6 +4152,7 @@ function wtGetCatalog() {
 }
 
 function wtGetTemplates() {
+  if (typeof wtStdApply === 'function') wtStdApply();   // r684
   if (!DB.wtRoomTemplates || !DB.wtRoomTemplates.length) {
     DB.wtRoomTemplates = JSON.parse(JSON.stringify(WT_DEFAULT_TEMPLATES));
   }
@@ -4274,6 +4278,7 @@ function wtSaveCatalogItem(itemId) {
     catalog.push({ id:'itm_'+Date.now(), name:name.trim(), category:cat, item_type:type, cable_count:cnt, cable_types:cables, outlet_type:outlet||null, sort_order:catalog.length+1 });
   }
   DB.wtItemCatalog = catalog;
+  if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684: saved for everyone, not just this device
   saveDB();
   document.getElementById('wt-catitem-modal').remove();
   var tbl = document.getElementById('wt-catalog-table');
@@ -4284,6 +4289,7 @@ function wtSaveCatalogItem(itemId) {
 async function wtDeleteCatalogItem(itemId) {
   if (!(await showConfirm('Remove this item from the catalog?\nThis does not affect items already added to projects.', { title:'Remove catalog item', okLabel:'Remove', danger:true }))) return;   // r369: in-app dialog
   DB.wtItemCatalog = wtGetCatalog().filter(function(i){ return i.id!==itemId; });
+  if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684
   saveDB();
   var tbl = document.getElementById('wt-catalog-table');
   if (tbl) tbl.innerHTML = wtRenderCatalogTable();
@@ -4458,6 +4464,8 @@ function wtSaveTemplate() {
   if (idx>=0) tmpls[idx] = _wtTe; else tmpls.push(_wtTe);
   DB.wtRoomTemplates = tmpls;
   saveDB();
+  if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684: saved for everyone
+  if (typeof WT !== 'undefined' && WT.view === 'builder' && typeof wtJbRefresh === 'function') setTimeout(function(){ wtJbRefresh(['palette','contents','preview']); }, 0);
 
   document.getElementById('wt-te-modal').remove();
   var list = document.getElementById('wt-tmpl-list');
@@ -4468,6 +4476,7 @@ function wtSaveTemplate() {
 async function wtDeleteTemplate(tplId) {
   if (!(await showConfirm('Delete this template?', { title:'Delete template', okLabel:'Delete', danger:true }))) return;   // r369: in-app dialog
   DB.wtRoomTemplates = wtGetTemplates().filter(function(t){ return t.id!==tplId; });
+  if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684
   saveDB();
   var list = document.getElementById('wt-tmpl-list');
   if (list) list.innerHTML = wtRenderTemplateList();
@@ -4526,6 +4535,7 @@ var _wiz = {
 
 // ─── BUILDING TYPES ───────────────────────────────────────────────────────────
 function wtGetBuildingTypes() {
+  if (typeof wtStdApply === 'function') wtStdApply();   // r684
   if (!DB.wtBuildingTypes || !DB.wtBuildingTypes.length) {
     DB.wtBuildingTypes = [
       { id:'residential',    label:'Residential'    },
@@ -4553,13 +4563,13 @@ function wtBtRender() {
       del+'</div>';
   }).join('');
 }
-function wtBtRename(i, val) { if (DB.wtBuildingTypes[i]) { DB.wtBuildingTypes[i].label=val; saveDB(); } }
+function wtBtRename(i, val) { if (DB.wtBuildingTypes[i]) { DB.wtBuildingTypes[i].label=val; saveDB(); if (typeof wtSaveStandards === 'function') wtSaveStandards({ quiet:true }); } }
 function wtBtDelete(i) {
-  DB.wtBuildingTypes.splice(i,1); saveDB();
+  DB.wtBuildingTypes.splice(i,1); saveDB(); if (typeof wtSaveStandards === 'function') wtSaveStandards();
   var el=document.getElementById('bt-list'); if(el) el.innerHTML=wtBtRender();
 }
 function wtBtAdd() {
-  DB.wtBuildingTypes.push({ id:'bt_'+Date.now(), label:'New Type' }); saveDB();
+  DB.wtBuildingTypes.push({ id:'bt_'+Date.now(), label:'New Type' }); saveDB(); if (typeof wtSaveStandards === 'function') wtSaveStandards({ quiet:true });
   var el=document.getElementById('bt-list'); if(el) el.innerHTML=wtBtRender();
 }
 function wtOpenBuildingTypeManager() {
@@ -4606,6 +4616,7 @@ function wtUnitDef(id) {
 
 // ─── WIZARD OPEN / SHOW ───────────────────────────────────────────────────────
 async function openNewProjectWizard() {
+  if (typeof wtOpenBuilder === 'function') return wtOpenBuilder();   // r684: the one-page Job Builder replaces the pop-up
   if (typeof hasPermission==='function' && !hasPermission('wt.create')) { showToast('You do not have permission to create Work Tracking projects','error'); return; }
   var draft = wtWizLoadDraft();
   // Validate draft is compatible with V5 format (rooms array, not units)
@@ -5530,12 +5541,13 @@ async function wtWizNext(fromStep) {
 async function wtCreateProject() {
   if (typeof hasPermission==='function' && !hasPermission('wt.create')) { showToast('You do not have permission to create Work Tracking projects','error'); return; }
   var btn=document.getElementById('wiz-create-btn');
-  if(btn){ btn.disabled=true; btn.textContent='Creating…'; }
+  if(btn){ btn.disabled=true; btn.textContent='Creating… one moment'; }
   try {
     if(!_sb) throw new Error('Not connected to Supabase');
     var tmpls=wtGetTemplates();
     // 1. Create project
-    var { data:proj, error:pe } = await _sb.from('wt_projects').insert({
+    var proj = null;
+    var _r = await _sb.from('wt_projects').insert({
       name:_wiz.proj.name, work_order_id:_wiz.proj.jobId||null,   // r660: work orders have TEXT ids — job_id (uuid) refused every one
       customer_name:_wiz.proj.customerName||null,
       structure_type:_wiz.proj.structureType,
@@ -5547,7 +5559,8 @@ async function wtCreateProject() {
       brand:wtBrandForWO(_wiz.proj.jobId),
       created_by:wtCurrentUserId(), created_by_name:wtCurrentUserName(),
     }).select().single();
-    if(pe) throw pe;
+    if(_r.error) throw _r.error;
+    proj = _r.data; _wtCreating = proj.id;   // r684: if anything below fails, this project is removed again
 
     WT.data[proj.id]={ buildings:[], floors:[], rooms:[], items:[], checkoffs:[], reworks:[], flags:[] };
     var d=WT.data[proj.id];
@@ -5582,31 +5595,17 @@ async function wtCreateProject() {
         if(re) throw re;
         d.rooms.push.apply(d.rooms,roomRecs);
 
-        // Generate items from templates
+        // r684: ONE plan function makes the items (the builder's preview uses the same one, so the count you saw is what you get)
         var itemIns=[];
-        if (_wiz.proj.shape === 'commercial') itemIns = wtItemsFromCounts(wf.rooms, roomRecs, bRec.id, proj.id);   // r662
-        else for(var ri2=0;ri2<wf.rooms.length;ri2++){
-          var wr=wf.rooms[ri2], rRec=roomRecs[ri2];
-          if(!wr.unitType) continue;
-          var tpl=tmpls.find(function(t){ return t.unit_type===wr.unitType; });
-          if(!tpl) continue;
-          var sort=0;
-          (tpl.areas||[]).forEach(function(area){
-            (area.items||[]).forEach(function(ai){
-              var ci=wtCatalogItem(ai.catalog_id); if(!ci) return;
-              if (!wtItemFitsSystems(ci.item_type, _wiz.proj.systems)) return;   // r660: the Systems step decides what is made
-              for(var q=0;q<(ai.qty||1);q++){
-                itemIns.push({
-                  room_id:rRec.id, building_id:bRec.id, project_id:proj.id,
-                  name:ci.name+(ai.qty>1?' #'+(q+1):'')+' — '+area.name,
-                  category:ci.category, item_type:ci.item_type,
-                  cable_count:ci.cable_count||0, cable_types:ci.cable_types||[],
-                  outlet_type:ci.outlet_type||null,
-                  phases_required:['rough_in','rough_in_verify','devicing','testing','final_verify'],
-                  sort_order:sort++,
-                });
-              }
-            });
+        for(var ri2=0;ri2<wf.rooms.length;ri2++){
+          var rRec=roomRecs[ri2]; var sort=0;
+          var _pr = wf.rooms[ri2]; if (!_pr.number) _pr = Object.assign({}, _pr, { number: rRec.name });
+          var planned = (typeof wtPlanRoomItems === 'function') ? wtPlanRoomItems(_pr, _wiz.proj.shape==='commercial'?'commercial':'apartments', _wiz.proj.systems) : [];
+          planned.forEach(function(it){
+            var ci=it.ci;
+            itemIns.push({ room_id:rRec.id, building_id:bRec.id, project_id:proj.id, name:it.name,
+              category:ci.category, item_type:ci.item_type, cable_count:ci.cable_count||0, cable_types:ci.cable_types||[], outlet_type:ci.outlet_type||null,
+              phases_required:['rough_in','rough_in_verify','devicing','testing','final_verify'], sort_order:sort++ });
           });
         }
         // Insert items in batches of 100
@@ -5628,7 +5627,9 @@ async function wtCreateProject() {
     saveDB();
     wtWizClearDraft();
 
-    document.getElementById('wt-wizard-modal').remove();
+    _wtCreating = null;
+    var _wm=document.getElementById('wt-wizard-modal'); if(_wm) _wm.remove();
+    if (typeof wtNextStepsSet === 'function') wtNextStepsSet(proj.id, { created: Date.now() });   // r684: the Next steps card
     WT.proj=proj; WT.view='dashboard';
     wtScrollTop();
     showToast('✅ "'+proj.name+'" created — '+d.rooms.length+(proj.job_shape==='commercial'?' areas, ':' rooms, ')+d.items.length+' items','success');   // r663
@@ -5636,10 +5637,22 @@ async function wtCreateProject() {
 
   } catch(e) {
     console.error('wtCreateProject error:',e);
-    showToast('Project not created: '+(e.message||String(e)),'error',12000);   // r660: was gone in seconds — the wizard looked stuck
-    if(btn){ btn.disabled=false; btn.textContent='🚀 Create Project'; }
+    // r684: never leave a half-made project behind — remove what was made (children first), keep everything typed
+    var _half = _wtCreating; _wtCreating = null;
+    if (_half && typeof _sb !== 'undefined' && _sb) {
+      try {
+        // buildings, floors, rooms and items all cascade from the project (one delete; wt.create may delete projects)
+        var _dr = await _sb.from('wt_projects').delete().eq('id', _half).select('id');
+        if (_dr.error || !(_dr.data||[]).length) console.warn('wtCreateProject cleanup did not remove', _half, _dr.error);
+      } catch(_c) { console.warn('wtCreateProject cleanup', _c); }
+      if (WT.data) delete WT.data[_half];
+    }
+    showToast('Project not created: '+(e.message||String(e))+' — nothing was saved, your job is still here. Try again.','error',12000);
+    if (WT.view==='builder' && typeof wtJbRefresh==='function') wtJbRefresh(['preview']);   // r684: the button shows its count again
+    else if(btn){ btn.disabled=false; btn.textContent='🚀 Create Project'; }
   }
 }
+var _wtCreating = null;
 
 // r660: which system a catalog item belongs to (the wizard's Systems step). Nothing picked → every item is kept.
 var WT_ITEM_SYSTEMS = {
@@ -5648,6 +5661,7 @@ var WT_ITEM_SYSTEMS = {
   speaker:['clubhouse_av'], control_pad:['clubhouse_av'], camera:['perimeter_cameras']
 };
 function wtItemFitsSystems(itemType, systems){
+  if (typeof wtItemFitsSystemsStd === 'function') return wtItemFitsSystemsStd(itemType, systems);   // r684: the company's systems list
   if (!systems || !systems.length) return true;
   var sys = WT_ITEM_SYSTEMS[itemType];
   if (!sys) return true;   // an item type with no system (a company's own catalog item) is never dropped
@@ -6210,9 +6224,10 @@ function wtUpdateNotificationBell() {
 
 
 // ─── EDIT / DELETE LAYER ──────────────────────────────────────────────────────
-async function wtEditProject() {
+async function wtEditProject(focus) {
   if (_wtDenyManage()) return;   // r661: matrix, not role list
   if (!WT.proj) return;
+  window._wteWO = undefined;   // r684: the work order picked in this window (undefined = not changed)
   // r662: one details window (name, customer, dates, budget) instead of two prompts
   var p = WT.proj, v = function(x){ return escHtml(x==null?'':String(x)); };
   var html = '<div class="modal-overlay open" id="wt-edit-modal" onclick="if(event.target===this)this.remove()" style="z-index:10002">'+
@@ -6221,6 +6236,11 @@ async function wtEditProject() {
     '<div class="modal-body" style="display:flex;flex-direction:column;gap:12px">'+
       '<div><label class="wiz-label" for="wte-name">PROJECT NAME</label><input id="wte-name" class="form-control" value="'+v(p.name)+'"></div>'+
       '<div><label class="wiz-label" for="wte-cust">CUSTOMER</label><input id="wte-cust" class="form-control" value="'+v(p.customer_name)+'"></div>'+
+      // r684: the work order can be linked or changed here (the builder's "Next steps" sends people to this box)
+      '<div style="position:relative"><label class="wiz-label" for="wte-wo-q">WORK ORDER</label>'+
+        '<div id="wte-wo-cur" style="font-size:13px;margin-bottom:4px;color:#0d1b2a">'+wtWOCurrentLabel(p.work_order_id)+'</div>'+
+        '<input id="wte-wo-q" class="form-control" autocomplete="off" placeholder="Type a WO number or customer to '+(p.work_order_id?'change':'link')+' it" oninput="wtEditWOSearch(this.value)">'+
+        '<div id="wte-wo-res" style="display:none;position:absolute;left:0;right:0;z-index:5;background:#fff;border:1px solid #c9d1dc;border-radius:8px;max-height:220px;overflow:auto;box-shadow:0 8px 20px rgba(0,0,0,.15)"></div></div>'+
       '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+
         '<div><label class="wiz-label" for="wte-start">START DATE</label><input id="wte-start" type="date" class="form-control" value="'+v(p.start_date)+'"></div>'+
         '<div><label class="wiz-label" for="wte-target">TARGET FINISH</label><input id="wte-target" type="date" class="form-control" value="'+v(p.target_date)+'"></div>'+
@@ -6238,6 +6258,31 @@ async function wtEditProject() {
     '</div></div></div>';
   var e=document.getElementById('wt-edit-modal'); if(e) e.remove();
   document.body.insertAdjacentHTML('beforeend', html);
+  var fid = focus === 'wo' ? 'wte-wo-q' : focus === 'date' ? 'wte-target' : null;
+  if (fid) { var fe = document.getElementById(fid); if (fe) { fe.focus(); fe.style.boxShadow = '0 0 0 3px #ffcc80'; } }
+}
+function wtWOCurrentLabel(woId){
+  if (!woId) return '<span style="color:#90a4ae">Not linked</span>';
+  var w = (DB.workOrders||[]).find(function(x){ return x.id===woId; });
+  return '🔗 '+escHtml(w ? _wtWOLabel(w) : woId)+' <button type="button" class="btn btn-outline btn-sm" style="margin-left:6px;padding:1px 8px;min-height:0" onclick="wtEditWOPick(\'\')">Unlink</button>';
+}
+function wtEditWOSearch(q){
+  var box = document.getElementById('wte-wo-res'); if (!box) return;
+  if (!String(q||'').trim()) { box.style.display='none'; box.innerHTML=''; return; }
+  var list = wtWizWOMatches(q), pid = WT.proj && WT.proj.id;
+  box.style.display='block';
+  box.innerHTML = list.length ? list.map(function(w){
+    var other = (DB.wtProjects||[]).find(function(x){ return x.id!==pid && (x.id===w.wtProjectId || x.work_order_id===w.id); }) || (w.wtProjectId && w.wtProjectId!==pid);
+    return '<div data-wo="'+escHtml(w.id)+'" style="padding:8px 10px;border-bottom:1px solid #eef2f6;font-size:13px;cursor:'+(other?'not-allowed;color:#90a4ae':'pointer')+'" '+(other?'':'onclick="wtEditWOPick(this.getAttribute(\'data-wo\'))"')+'>'+escHtml(_wtWOLabel(w))+(other?' <i style="color:#e65100">— already tracked in another project</i>':'')+'</div>';
+  }).join('') : '<div style="padding:8px 10px;font-size:13px;color:#90a4ae">No work order matches</div>';
+}
+function wtEditWOPick(woId){
+  window._wteWO = woId || '';
+  var cur = document.getElementById('wte-wo-cur'); if (cur) cur.innerHTML = woId ? wtWOCurrentLabel(woId) : '<span style="color:#e65100">Will be unlinked when you save</span>';
+  var q = document.getElementById('wte-wo-q'); if (q) q.value = '';
+  var r = document.getElementById('wte-wo-res'); if (r) { r.style.display='none'; r.innerHTML=''; }
+  var w = woId ? (DB.workOrders||[]).find(function(x){ return x.id===woId; }) : null, c = document.getElementById('wte-cust');
+  if (w && c && !c.value.trim() && w.customerName) c.value = w.customerName;
 }
 async function wtSaveProjectDetails() {
   if (_wtDenyManage()) return;
@@ -6249,8 +6294,18 @@ async function wtSaveProjectDetails() {
               budget_hours:(bh===''||isNaN(parseFloat(bh)))?null:parseFloat(bh), updated_at:new Date().toISOString() };
   var btn=document.getElementById('wte-save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try {
+    var newWO = window._wteWO, oldWO = WT.proj.work_order_id || '';
+    if (newWO !== undefined && newWO !== oldWO && !newWO) upd.work_order_id = null;
     var rows = _wtMustChange(await _sb.from('wt_projects').update(upd).eq('id',WT.proj.id).select('*'), 'the project');
     Object.assign(WT.proj, rows[0]);
+    // r684: change the one link both ways — the old work order lets go, the new one points here
+    if (newWO !== undefined && newWO !== oldWO) {
+      if (oldWO) await wtLinkWorkOrder(oldWO, null);
+      if (newWO) { await wtLinkWorkOrder(newWO, WT.proj.id); WT.proj.work_order_id = newWO;
+        var _br = wtBrandForWO(newWO); if (_br && _br !== WT.proj.brand) { var _bu = await _sb.from('wt_projects').update({ brand:_br }).eq('id', WT.proj.id).select('id'); if (!_bu.error && (_bu.data||[]).length) WT.proj.brand = _br; } }
+      else WT.proj.work_order_id = null;
+      rows[0] = Object.assign({}, rows[0], { work_order_id: WT.proj.work_order_id });
+    }
     var idx = (DB.wtProjects||[]).findIndex(function(x){ return x.id===WT.proj.id; });
     if (idx>=0) { Object.assign(DB.wtProjects[idx], rows[0]); saveDB(); }
     WT.rollupAt = 0;
@@ -6673,6 +6728,7 @@ function wtRenderDashboard() {
 
   el.innerHTML =
     wtNavBar()+
+    (typeof wtNextStepsCard === 'function' ? wtNextStepsCard(p) : '')+   // r684: what to do next after the builder
     '<div class="card" style="margin-bottom:16px">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">'+
         '<div>'+

@@ -55,7 +55,7 @@ function rest() {
   ok(sys('outlet', picked) && sys('ap', picked) && sys('panel', picked), 'Structured Wiring + Wireless keeps outlets, panels, APs');
   ok(!sys('camera', picked) && !sys('deadbolt', picked) && !sys('door_controller', picked), '… and drops cameras, deadbolts, door controllers (seen live on r659)');
   ok(sys('camera', []) && sys('my_custom_type', picked), 'nothing picked keeps everything; a company\'s own item type is never dropped');
-  ok(/if \(!wtItemFitsSystems\(ci\.item_type, _wiz\.proj\.systems\)\) return;/.test(grab(wt, 'wtCreateProject')), 'project create applies the Systems filter');
+  ok(/wtPlanRoomItems\(_pr, [^)]*_wiz\.proj\.systems\)/.test(grab(wt, 'wtCreateProject')), 'project create applies the Systems filter (r684: through wtPlanRoomItems, the same plan the builder previews)');
 
   // 4. assignments: never the assigner; bell only to a real login
   const sa = grab(wt, 'wtSaveAssignments');

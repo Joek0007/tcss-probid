@@ -20,6 +20,6 @@ ok('a prompt with no default gets an empty box', /await showPrompt\('Save buildi
 ok('"Clear all data" still asks twice', (wt.slice(wt.indexOf('async function clearData'), wt.indexOf('async function clearData') + 900).match(/await showConfirm\(/g) || []).length === 2);
 ok('file-import callbacks became async so they can await the dialog', /reader\.onload=async function\(/.test(wt) && /input\.onchange=async function\(/.test(wt));
 ok('resume-draft question in the wizard is in-app', /if \(\(await showConfirm\('You have an unsaved project "'\+draft\.proj\.name/.test(wt));
-ok('work-order callers wait for the wizard before pre-filling', (wo.match(/setTimeout\(async function\(\)\{\n    if \(typeof openNewProjectWizard !== 'function'\) return;\n    await openNewProjectWizard\(\);/g) || []).length === 2);
+ok('work-order callers open the Job Builder started from that work order (r684)', (wo.match(/wtOpenBuilder\(wo\.id\)/g) || []).length === 2);
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

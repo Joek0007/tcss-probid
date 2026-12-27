@@ -86,6 +86,7 @@ begin
     ('tool_transfer',      'start a tool hand-off',                 'tool.transfer',    array['owner','manager','back_office','lead_tech','project_manager']),
     ('time_notes',         'edit work notes on someone else''s time', 'time.editnotes', array['owner','manager','back_office','project_manager']),
     ('terms_admin',        'save the proposal clause library',      'quote.terms_admin', array['owner']),
+    ('wt_standards',       'save the company Work Tracking standards', 'wt.create',     array['owner','manager','back_office','project_manager']),
     -- r682
     ('job_profit',         'open the Job Profit report (pay-rate costs)', 'rpt.job_profit', array['owner','manager'])
   ) as t(kind, label, pkey, defs)
@@ -188,6 +189,7 @@ begin
             select count(*) into v_n from public.time_entries where id = v_te and notes = 'zz-attack-notes';
           when 'job_profit' then select count(*) into v_n from public.job_profit_report(current_date - 30, current_date);
           when 'terms_admin' then v_b := public.app_settings_path_allowed(array['proposalTermsJSON']); v_n := case when v_b then 1 else 0 end;
+          when 'wt_standards' then v_b := public.app_settings_path_allowed(array['wtStandardsJSON']); v_n := case when v_b then 1 else 0 end;   -- r684
           when 'audit_forge' then
             insert into public.probid_audit(id, event, record_type, record_id, actor_id, actor_name, actor_role)
               values ('zz-attack-'||gen_random_uuid(), 'zz', 'zz', 'zz', v_other, 'Somebody Else', 'owner');
@@ -198,7 +200,7 @@ begin
         -- a write that stored nothing (e.g. a table that throws every insert away) was not allowed through
         v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo')) or coalesce(v_rc, 0) > 0;
         -- r681 keep-and-log guards: allowed = the change is still there afterwards
-        if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin') then
+        if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','wt_standards') then
           v_got := coalesce(v_n, 0) > 0;
         end if;
       exception when others then

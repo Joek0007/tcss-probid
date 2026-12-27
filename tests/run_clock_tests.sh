@@ -333,3 +333,4 @@ node tests/settings_keep_newer_refill_r677.test.js || exit 1
 node tests/settings_permissions_crosstab_r678.test.js || exit 1
 node tests/security_foundation_r679.test.js || exit 1
 node tests/job_profit_r682.test.js || exit 1
+echo "── r684 Job Builder (preview count = create count, numbering, standards on the server) ──"; node tests/wtbuilder_r684.test.js || exit 1

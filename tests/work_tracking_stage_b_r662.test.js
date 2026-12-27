@@ -39,7 +39,7 @@ function grab(src, name) {
 {
   const cp = grab(wt, 'wtCreateProject');
   ok(/job_shape:\(_wiz\.proj\.shape==='commercial'\?'commercial':'apartments'\)/.test(cp) && /start_date:_wiz\.proj\.startDate\|\|null/.test(cp) && /budget_hours:/.test(cp) && /brand:wtBrandForWO\(_wiz\.proj\.jobId\)/.test(cp), 'the project saves job type, dates, budget and the WO\'s company');
-  ok(/if \(_wiz\.proj\.shape === 'commercial'\) itemIns = wtItemsFromCounts\(/.test(cp), 'a commercial project makes its items from the counts');
+  ok(/wtPlanRoomItems\(_pr, _wiz\.proj\.shape==='commercial'\?'commercial':'apartments'/.test(cp), 'a commercial project makes its items from the counts (r684: wtPlanRoomItems, commercial branch = the typed counts)');
   const DB = { workOrders: [{ id: 'w1', brand: 'DCC' }, { id: 'w2', ownerCo: 'TCSS' }, { id: 'w3' }] };
   const b = new Function('DB', grab(wt, 'wtBrandForWO') + '; return wtBrandForWO;')(DB);
   ok(b('w1') === 'DCC' && b('w2') === 'TCSS' && b('w3') === null && b('') === null, 'letterhead company follows the work order');

@@ -2709,22 +2709,13 @@ function woCreateWTProject() {
   // wtOpenFromWorkOrder().
   if (typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked(_woCurrentId, 'its project link')) return;   // r448
   var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
+  if (!wo) return;
+  // r684: the Job Builder starts from this work order itself (clean name — no description HTML — customer, budget)
   if (typeof goPage==='function') goPage('worktracking');
-  setTimeout(async function(){
-    if (typeof openNewProjectWizard !== 'function') return;
-    await openNewProjectWizard();   // r369: it may ask 'Resume draft?' in-app — pre-fill only after it opens
-    setTimeout(function(){
-      var nameEl = document.getElementById('wiz-name');
-      var custEl = document.getElementById('wiz-cust');
-      if (nameEl) nameEl.value = wo ? (wo.description||wo.woNumber||'') : '';
-      if (custEl) custEl.value = wo ? (wo.customerName||'') : '';
-      if (typeof _wiz !== 'undefined' && wo) {
-        _wiz.proj.jobId = wo.id;
-        _wiz.proj.customerName = wo.customerName || '';
-        _wiz.proj.name = wo.description || wo.woNumber || '';
-      }
-    }, 400);
-  }, 400);
+  setTimeout(function(){
+    if (typeof wtOpenBuilder === 'function') { wtOpenBuilder(wo.id); return; }
+    if (typeof openNewProjectWizard === 'function') openNewProjectWizard();
+  }, 250);
 }
 
 
@@ -5514,26 +5505,13 @@ async function wtOpenFromWorkOrder() {
     return;
   }
 
-  // No project yet — launch wizard pre-filled with WO data
-  if (!(await showConfirm('No Work Tracking project found for this work order.\nLaunch the wizard to create one?', { title:'Work Tracking', okLabel:'Launch wizard' }))) return;   // r367
+  // r684: no project yet — open the Job Builder already started from this work order (clean name, customer, budget)
+  if (!(await showConfirm('This work order has no Work Tracking project yet. Build one now? The job name, customer and budget start from this work order.', { title:'Track this job', okLabel:'Build the job' }))) return;
   goPage('worktracking');
-  setTimeout(async function(){
-    if (typeof openNewProjectWizard !== 'function') return;
-    await openNewProjectWizard();   // r369: it may ask 'Resume draft?' in-app — pre-fill only after it opens
-    // Pre-fill after wizard opens
-    setTimeout(function(){
-      var nameEl = document.getElementById('wiz-name');
-      var custEl = document.getElementById('wiz-cust');
-      if (nameEl) nameEl.value = wo.description || wo.woNumber || '';
-      if (custEl) custEl.value = wo.customerName || '';
-      // Store WO id for linking on create
-      if (typeof _wiz !== 'undefined') {
-        _wiz.proj.jobId = wo.id;
-        _wiz.proj.customerName = wo.customerName || '';
-        _wiz.proj.name = wo.description || wo.woNumber || '';
-      }
-    }, 400);
-  }, 400);
+  setTimeout(function(){
+    if (typeof wtOpenBuilder === 'function') { wtOpenBuilder(wo.id); return; }
+    if (typeof openNewProjectWizard === 'function') openNewProjectWizard();
+  }, 250);
 }
 
 // ============================================================
