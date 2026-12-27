@@ -31,11 +31,12 @@ const _APP_BASE   = process.env.PROBID_APP_URL || 'https://joek0007.github.io/tc
 // r334: always carry ?env=staging in the address too (the environment is per tab now) — this test must never hit prod.
 const APP_URL     = /[?&]env=staging\b/.test(_APP_BASE) ? _APP_BASE : _APP_BASE + (_APP_BASE.indexOf('?')>=0 ? '&' : '?') + 'env=staging';
 const OWNER_EMAIL = process.env.PROBID_STAGING_EMAIL    || 'owner@tcss.com';
-const OWNER_PASS  = process.env.PROBID_STAGING_PASSWORD || 'TCSSstaging!2026';
+const OWNER_PASS  = process.env.PROBID_STAGING_PASSWORD || '';   // r680: passwords only from GitHub secrets — never in the (public) repo
 const TECH_EMAIL  = process.env.PROBID_TECH_EMAIL       || 'tech@tcss.com';
-const TECH_PASS   = process.env.PROBID_TECH_PASSWORD    || 'TCSSstaging!2026';
+const TECH_PASS   = process.env.PROBID_TECH_PASSWORD    || '';
 const TECH_NAME   = process.env.PROBID_TECH_NAME        || 'Test Tech';
 const STAGING_HOST = 'dkqucgditvcthjgreeqd.supabase.co';
+if (!OWNER_PASS || !TECH_PASS) { console.log('── browser smoke: SKIPPED (staging test passwords not set as GitHub secrets) ──'); process.exit(0); }
 const MARKER = 'CI-SMOKE-' + Date.now();     // human label in the WO description; reads key on ID
 
 let pass = 0, fail = 0, brokeAt = null;

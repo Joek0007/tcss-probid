@@ -63,5 +63,18 @@ const veh = fs.readFileSync(path.join(__dirname, '..', 'js', 'vehicles.js'), 'ut
 ok(/_hp\('vehicles\.manage'\) \? '' : 'none'/.test(veh) && /_hp\('wo\.create'\) \? '' : 'none'/.test(veh), 'Vehicles page hides New Vehicle / New Work Order from people without the key');
 ok(/function newVehicle\(\)\{\s*if \(typeof hasPermission === 'function' && !hasPermission\('vehicles\.manage'\)\)/.test(veh), 'newVehicle() itself refuses without vehicles.manage');
 
+// r680: the repo is PUBLIC — no password literals anywhere in what ships
+(function(){
+  const root = path.join(__dirname, '..'); const bad = [];
+  (function walk(d){ fs.readdirSync(d, { withFileTypes:true }).forEach(e => {
+    if (e.name === '.git' || e.name === 'node_modules' || e.name === '.github') return;
+    const f = path.join(d, e.name);
+    if (e.isDirectory()) return walk(f);
+    if (!/\.(js|html|json|ts|md|yml)$/.test(e.name)) return;
+    const t = fs.readFileSync(f, 'utf8');
+    if (/(PASS(WORD)?|_PASS)\s*[=:][^\n]*\|\|\s*['"][^'"]{6,}['"]/.test(t) || new RegExp('TCSS' + 'staging').test(t)) bad.push(path.relative(root, f));
+  }); })(root);
+  ok(bad.length === 0, 'no password literal in the shipped files' + (bad.length ? ' — ' + bad.join(', ') : ''));
+})();
 console.log(pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);
