@@ -336,3 +336,4 @@ node tests/job_profit_r682.test.js || exit 1
 echo "── r684 Job Builder (preview count = create count, numbering, standards on the server) ──"; node tests/wtbuilder_r684.test.js || exit 1
 echo "── r686 sign-in clears the password box ──"; node tests/signin_clears_password_r686.test.js || exit 1
 echo "── r687 reach-list fixes (drag fill, finger drag, next number, row ✕, dialog on top, WO link list, catalog/templates, dark dialogs) ──"; node tests/reach_fixes_r687.test.js || exit 1
+echo "── r688 Work Tracking dark mode (list, page, phase bars) ──"; node tests/wt_dark_mode_r688.test.js || exit 1

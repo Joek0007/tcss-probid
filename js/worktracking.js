@@ -6687,7 +6687,7 @@ function wtRenderProjectList() {
           kpi('WAITING TO CONFIRM', loaded ? sum('waiting_confirm') : '…')+
           kpi('OPEN ISSUES', loaded ? sum('open_issues') : '…')+
         '</div>'+
-        '<div style="overflow-x:auto;border-radius:10px;box-shadow:0 1px 3px rgba(13,27,42,.1);background:#fff">'+
+        '<div class="wt-list" style="overflow-x:auto;border-radius:10px;box-shadow:0 1px 3px rgba(13,27,42,.1);background:#fff">'+   // r688: class for dark mode
           '<table style="width:100%;border-collapse:separate;border-spacing:0;min-width:760px">'+
             '<thead><tr><th scope="col" style="'+th+';width:30%">Project</th><th scope="col" style="'+th+'">Type</th><th scope="col" style="'+th+';width:20%">Progress</th><th scope="col" style="'+th+'">Target</th><th scope="col" style="'+th+'">Last activity</th>'+
               (showHours ? '<th scope="col" style="'+th+';text-align:right">Hours</th>' : '')+'<th scope="col" style="'+th+'">Status</th></tr></thead>'+
