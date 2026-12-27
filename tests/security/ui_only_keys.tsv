@@ -1,0 +1,9 @@
+# r681: app permission keys with NO server rule of their own, each with the written reason. Format: KEY<TAB>REASON.
+# Every other key the app checks with hasPermission('…') must appear in a server function or table/storage rule —
+# check.staging.js fails the build if a key is in neither place. Adding a line here needs a reason that the server
+# already refuses every write the key stands for (or that the key only shows data the person can already read).
+quote.export	Downloads/prints a quote the person can already read (quotes: read); writes nothing.
+payroll.export	Builds a CSV in the browser from time entries the person can already read (payroll.view / time rules); writes nothing.
+wt.leaderboard	A ranking drawn in the browser from Work Tracking check-offs the person can already read; writes nothing.
+invoice.adjustmarkup	Re-prices invoice lines in the editor; the save is an invoice update, refused by the server without invoice.edit.
+job.closeout	The closeout form writes the WO status (refused without wo.change_status / wo.status_field, r681) and the job hours (jobs_write: job.create). No separate closeout record is stored on the server (finding r681).

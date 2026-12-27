@@ -18,5 +18,15 @@ const lib = require('./inventory_lib.js');
     const res = lib.compare(r.rows, lib.readAllowlist());
     lib.print(res, console.log);
     if (res.unlisted.length) process.exitCode = 1;
+    // r681: every key the app checks is checked by the server too (or listed with a reason in ui_only_keys.tsv)
+    const keys = lib.appKeys();
+    const st = (await db.query(lib.serverKeySql)).rows.map(x => x.t || '').join(' ');
+    const kr = lib.compareKeys(keys, st, lib.readUiOnly());
+    console.log('── app permission keys vs server (' + kr.total + ' keys the app checks) ──');
+    kr.missing.forEach(k => console.log('  ✗ ' + k + ' — the app checks it but no server rule does (add one, or list it with a reason in ui_only_keys.tsv)'));
+    if (kr.listedButOnServer.length) console.log('  (ui_only_keys.tsv lines no longer needed: ' + kr.listedButOnServer.join(' · ') + ')');
+    if (kr.listedNotInApp.length) console.log('  (ui_only_keys.tsv lines for keys the app no longer checks: ' + kr.listedNotInApp.join(' · ') + ')');
+    if (!kr.missing.length) console.log('  ✓ every key is checked by the server or listed with a reason');
+    if (kr.missing.length) process.exitCode = 1;
   } finally { await db.end(); }
 })().catch(e => { console.log('  ✗ server permission checker crashed — ' + (e && e.message)); process.exit(1); });

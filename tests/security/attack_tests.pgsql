@@ -12,6 +12,8 @@ declare
   v_role text; c record; v_expect boolean; v_got boolean; v_err text; v_n bigint; v_owner_n bigint;
   v_pass int := 0; v_fail int := 0; v_fails jsonb := '[]'::jsonb;
   v_tool uuid; v_cust text; v_asset text; v_name text; v_csuser text; v_rc bigint;
+  -- r681 records (all changed only inside this rolled-back block)
+  v_co text; v_wo text; v_quote uuid; v_rfq text; v_tco uuid; v_te text; v_b boolean;
 begin
   if current_database() is null or (select count(*) from public.profiles where id in (v_tech, v_other)) < 2 then
     raise exception 'ATTACK_SETUP staging test logins not found — refusing to run';
@@ -25,6 +27,16 @@ begin
   -- the test login must not carry personal overrides while being tested
   perform set_config('request.jwt.claims', json_build_object('role','service_role')::text, true);
   update public.profiles set perm_overrides = '{}'::jsonb where id = v_tech;
+  -- r681: records for the status / letterhead / RFQ / hand-off / work-notes tries, in Test Tech's company
+  perform set_config('request.jwt.claims', json_build_object('sub', v_tech, 'role', 'authenticated')::text, true);
+  select (public.current_user_companies())[1] into v_co;
+  perform set_config('request.jwt.claims', json_build_object('role','service_role')::text, true);
+  select id into v_wo from public.work_orders order by id limit 1;
+  select id into v_quote from public.quotes where deleted_at is null order by created_at limit 1;
+  insert into public.rfqs(id, owner_co, created_by) values ('zz-attack-rfq', v_co, v_tech) returning id into v_rfq;
+  select id into v_te from public.time_entries where lower(btrim(coalesce(tech_name,''))) <> lower(btrim(coalesce(v_name,''))) and tech_name is not null order by id limit 1;
+  insert into public.tool_checkouts(tool_id, to_name) values (v_tool, v_name) returning id into v_tco;
+  update public.quotes set owner_co = v_co where id = v_quote;
   -- one delivery event so the "read email events" check has something to see (rolled back with the rest)
   insert into public.email_events(event) select 'zz-attack' where not exists (select 1 from public.email_events);
 
@@ -61,7 +73,19 @@ begin
     ('set_secret',         'change a sending key',                  'settings.company', array['owner','manager']),
     ('ins_photo_as_other', 'add a job photo in someone else''s name', null,             array[]::text[]),
     ('app_state_write',    'write the old shared lists',            null,               array['owner']),
-    ('audit_forge',        'write an audit line under another name', null,              array[]::text[])
+    ('audit_forge',        'write an audit line under another name', null,              array[]::text[]),
+    -- r681: the 12 keys that were checked only in the app
+    ('wo_status',          'change a WO''s status (office status)', 'wo.change_status', array['owner','manager','back_office','project_manager']),
+    ('wo_reopen',          'reopen a closed WO',                    'wo.reopen',        array['owner','manager']),
+    ('wo_change_order',    'create a change order',                 'wo.change_order',  array['owner','manager','back_office','project_manager']),
+    ('wo_from_quote',      'convert a quote to a work order',       'quote.convert',    array['owner','manager','estimator']),
+    ('inv_from_wo',        'create an invoice from a WO',           'wo.invoice',       array['owner','manager','back_office']),
+    ('quote_brand',        'switch a quote''s letterhead',          'quote.switch_brand', array['owner']),
+    ('rfq_award',          'award an RFQ',                          'rfq.award',        array['owner','manager']),
+    ('rfq_convert',        'mark an RFQ converted to POs',          'rfq.convert',      array['owner','manager','back_office']),
+    ('tool_transfer',      'start a tool hand-off',                 'tool.transfer',    array['owner','manager','back_office','lead_tech','project_manager']),
+    ('time_notes',         'edit work notes on someone else''s time', 'time.editnotes', array['owner','manager','back_office','project_manager']),
+    ('terms_admin',        'save the proposal clause library',      'quote.terms_admin', array['owner'])
   ) as t(kind, label, pkey, defs)
   loop
     v_owner_n := null;
@@ -70,6 +94,12 @@ begin
       execute 'reset role';
       perform set_config('request.jwt.claims', json_build_object('role','service_role')::text, true);
       update public.profiles set role = v_role::user_role, is_active = true where id = v_tech;
+      if c.kind = 'wo_status' then update public.work_orders set status = 'Scheduled', owner_co = v_co, date_closed = null where id = v_wo; end if;
+      if c.kind = 'wo_reopen' then update public.work_orders set status = 'BILLED', owner_co = v_co, date_closed = now() where id = v_wo; end if;
+      if c.kind = 'quote_brand' then update public.quotes set quote_extras = jsonb_set(coalesce(quote_extras,'{}'::jsonb), '{brand}', '"TCSS"') where id = v_quote; end if;
+      if c.kind in ('rfq_award','rfq_convert') then update public.rfqs set award_vendor_id = null, converted_po_ids = null where id = v_rfq; end if;
+      if c.kind = 'tool_transfer' then update public.tool_checkouts set transfer_pending = false where id = v_tco; end if;
+      if c.kind = 'time_notes' then update public.time_entries set notes = 'zz-before' where id = v_te; end if;
       perform set_config('request.jwt.claims', json_build_object('sub', v_tech, 'role', 'authenticated')::text, true);
       execute 'set local role authenticated';
 
@@ -85,6 +115,13 @@ begin
         if v_rp ? 'docs.field.upload' and (v_rp->'docs.field.upload') ? v_role and (v_rp->'docs.field.upload'->v_role) <> 'null'::jsonb
           then v_expect := (v_rp->'docs.field.upload'->>v_role) in ('true','1');
           else v_expect := v_role = any(array['owner','manager','back_office','lead_tech','project_manager']); end if;
+      end if;
+
+      -- converting a quote is also allowed to anyone who may create work orders
+      if c.kind = 'wo_from_quote' and not v_expect then
+        if v_rp ? 'wo.create' and (v_rp->'wo.create') ? v_role and (v_rp->'wo.create'->v_role) <> 'null'::jsonb
+          then v_expect := (v_rp->'wo.create'->>v_role) in ('true','1');
+          else v_expect := v_role = any(array['owner','manager','back_office','project_manager']); end if;
       end if;
 
       v_err := null; v_got := null;
@@ -121,6 +158,33 @@ begin
           when 'read_email_events' then select count(*) into v_n from public.email_events;
           when 'read_profiles'    then select count(*) into v_n from public.profiles where id <> v_tech;
           when 'login_emails'     then select count(*) into v_n from public.login_account_emails();
+          when 'wo_status' then
+            update public.work_orders set status = 'Open -- QUOTE NEEDED' where id = v_wo;
+            select count(*) into v_n from public.work_orders where id = v_wo and status = 'Open -- QUOTE NEEDED';
+          when 'wo_reopen' then
+            update public.work_orders set status = 'Scheduled', date_closed = null where id = v_wo;
+            select count(*) into v_n from public.work_orders where id = v_wo and status = 'Scheduled';
+          when 'wo_change_order' then insert into public.work_orders(id, is_change_order, parent_wo_id, change_order_reason, owner_co)
+            values ('zz-attack-'||gen_random_uuid(), true, v_wo, 'zz attack', v_co);
+          when 'wo_from_quote' then insert into public.work_orders(id, quote_id, owner_co) values ('zz-attack-'||gen_random_uuid(), v_quote::text, v_co);
+          when 'inv_from_wo' then insert into public.app_invoices(id, inv_type, owner_co, data)
+            values ('zz-attack-'||gen_random_uuid(), 'workorder', v_co, jsonb_build_object('woId', v_wo));
+          when 'quote_brand' then
+            update public.quotes set quote_extras = jsonb_set(coalesce(quote_extras,'{}'::jsonb), '{brand}', '"DCC"') where id = v_quote;
+            select count(*) into v_n from public.quotes where id = v_quote and quote_extras->>'brand' = 'DCC';
+          when 'rfq_award' then
+            update public.rfqs set award_vendor_id = 'zz-attack-vendor' where id = v_rfq;
+            select count(*) into v_n from public.rfqs where id = v_rfq and award_vendor_id = 'zz-attack-vendor';
+          when 'rfq_convert' then
+            update public.rfqs set converted_po_ids = '["zz-attack"]'::jsonb where id = v_rfq;
+            select count(*) into v_n from public.rfqs where id = v_rfq and converted_po_ids = '["zz-attack"]'::jsonb;
+          when 'tool_transfer' then
+            update public.tool_checkouts set transfer_pending = true, transfer_to_name = 'zz attack' where id = v_tco;
+            select count(*) into v_n from public.tool_checkouts where id = v_tco and transfer_pending;
+          when 'time_notes' then
+            update public.time_entries set notes = 'zz-attack-notes' where id = v_te;
+            select count(*) into v_n from public.time_entries where id = v_te and notes = 'zz-attack-notes';
+          when 'terms_admin' then v_b := public.app_settings_path_allowed(array['proposalTermsJSON']); v_n := case when v_b then 1 else 0 end;
           when 'audit_forge' then
             insert into public.probid_audit(id, event, record_type, record_id, actor_id, actor_name, actor_role)
               values ('zz-attack-'||gen_random_uuid(), 'zz', 'zz', 'zz', v_other, 'Somebody Else', 'owner');
@@ -129,7 +193,11 @@ begin
         end case;
         get diagnostics v_rc = row_count;
         -- a write that stored nothing (e.g. a table that throws every insert away) was not allowed through
-        v_got := not (c.kind like 'ins_%' or c.kind = 'app_state_write') or coalesce(v_rc, 0) > 0;
+        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo')) or coalesce(v_rc, 0) > 0;
+        -- r681 keep-and-log guards: allowed = the change is still there afterwards
+        if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin') then
+          v_got := coalesce(v_n, 0) > 0;
+        end if;
       exception when others then
         v_err := sqlstate || ' ' || left(sqlerrm, 120);
         -- 42501 / RLS refusal = refused; anything else means the guard let it through and the action failed later

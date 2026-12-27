@@ -28,4 +28,39 @@ function print(res, log) {
   if (res.stale.length) log('  (allowlist lines no longer needed: ' + res.stale.map(s => s.flag + ' ' + s.obj).join(' · ') + ')');
   if (!res.unlisted.length) log('  ✓ zero unaccepted findings');
 }
-module.exports = { readAllowlist, compare, print };
+
+// r681: every permission key the app checks must also be checked by the server (or be listed, with a reason, in
+// ui_only_keys.tsv). appKeys reads js/*.js; serverKeySql returns the server's function bodies + table/storage rules.
+function appKeys(root) {
+  const dir = path.join(root || path.join(__dirname, '..', '..'), 'js');
+  const keys = new Set();
+  fs.readdirSync(dir).filter(f => f.endsWith('.js')).forEach(f => {
+    const txt = fs.readFileSync(path.join(dir, f), 'utf8');
+    const re = /hasPermission\(\s*['"]([a-zA-Z0-9_.]+)['"]/g; let m;
+    while ((m = re.exec(txt))) keys.add(m[1]);
+  });
+  return [...keys].sort();
+}
+function readUiOnly(file) {
+  const txt = fs.readFileSync(file || path.join(__dirname, 'ui_only_keys.tsv'), 'utf8');
+  const out = [];
+  txt.split('\n').forEach((line, i) => {
+    if (!line.trim() || line.startsWith('#')) return;
+    const p = line.split('\t');
+    out.push({ key: p[0], reason: p[1], line: i + 1 });
+  });
+  return out;
+}
+const serverKeySql = "select string_agg(p.prosrc, ' ') as t from pg_proc p where p.pronamespace = 'public'::regnamespace " +
+  "union all select string_agg(coalesce(qual,'') || ' ' || coalesce(with_check,''), ' ') from pg_policies where schemaname in ('public','storage')";
+function compareKeys(keys, serverText, uiOnly) {
+  const listed = new Set(uiOnly.map(u => u.key));
+  const onServer = k => serverText.indexOf("'" + k + "'") >= 0;
+  return {
+    total: keys.length,
+    missing: keys.filter(k => !onServer(k) && !listed.has(k)),          // checked only in the app, no reason written
+    listedButOnServer: uiOnly.filter(u => onServer(u.key)).map(u => u.key), // list line no longer needed
+    listedNotInApp: uiOnly.filter(u => keys.indexOf(u.key) < 0).map(u => u.key)
+  };
+}
+module.exports = { appKeys, readUiOnly, serverKeySql, compareKeys, readAllowlist, compare, print };

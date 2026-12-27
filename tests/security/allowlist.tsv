@@ -51,6 +51,7 @@ NO_MATRIX_CHECK	is_active_user()	whether the caller is active
 NO_MATRIX_CHECK	current_user_companies()	the caller's own companies
 NO_MATRIX_CHECK	wo_assigned(text[],text[])	yes/no: is the caller on this crew list
 NO_MATRIX_CHECK	wo_status_is_field(text)	pure yes/no on a status word
+NO_MATRIX_CHECK	wo_status_is_closed(text)	pure yes/no on a status word (is it configured closed); used by the r681 status guard
 NO_MATRIX_CHECK	app_coll_row_exists(text,text)	yes/no "does this id exist" used by insert-vs-update rules; reveals nothing else
 NO_MATRIX_CHECK	ctr_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
 NO_MATRIX_CHECK	inv_row_exists(text)	yes/no "does this id exist" used by insert-vs-update rules
