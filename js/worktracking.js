@@ -9822,6 +9822,7 @@ function loadSettings() {
   sv('s-po-replyto', s.poReplyTo||'');
   sv('s-po-approval-threshold', (s.poApprovalThreshold!=null?s.poApprovalThreshold:0));   // (r138)
   sv('s-inv-late-days', (parseInt(s.invoiceDueOnReceiptDays,10)>0 ? parseInt(s.invoiceDueOnReceiptDays,10) : 30));   // r618: read by the server's daily overdue check
+  sv('s-job-avgrate', (s.jobCostAvgRate!=null && s.jobCostAvgRate!=='' && Number(s.jobCostAvgRate)>0) ? Number(s.jobCostAvgRate) : '');   // r683: blank = use Team pay rates
   sv('s-job-burden', (s.jobCostBurdenPct!=null && s.jobCostBurdenPct!=='' && !isNaN(Number(s.jobCostBurdenPct))) ? Number(s.jobCostBurdenPct) : '');   // r682: blank = not set
   const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'').substring(0,12); try{ if(typeof coHeaderApply==='function') coHeaderApply(); }catch(e){}   // r454
   // (r186) DCC brand profile (pass-through)
@@ -9903,6 +9904,7 @@ function _saveMainSettings() {
     laborRounding:{ on: !!(document.getElementById('s-lr-on')||{}).checked, min: parseInt(gv('s-lr-min'),10)||0,
                     inc: parseInt(gv('s-lr-inc'),10)||30, dir: (gv('s-lr-dir')==='nearest'?'nearest':'up') },   // r314
     poApprovalThreshold:parseFloat(gv('s-po-approval-threshold'))||0, // (r138) PO approval threshold ($); 0 = off
+    jobCostAvgRate:(function(){ var v=String(gv('s-job-avgrate')||'').trim(); var n=parseFloat(v); return (v===''||isNaN(n)||n<=0) ? '' : Math.round(n*100)/100; })(), // r683: Job Profit company-wide labor $/h; '' = use Team rates
     jobCostBurdenPct:(function(){ var v=String(gv('s-job-burden')||'').trim(); var n=parseFloat(v); return (v===''||isNaN(n)||n<0) ? '' : Math.round(n*10)/10; })(), // r682: Job Profit labor burden %; '' = not set
     invoiceDueOnReceiptDays:Math.max(1, parseInt(gv('s-inv-late-days'),10)||30), // r618: Due on Receipt invoices are late after this many days (server overdue alert)
     fiscalYearStartByCo:(function(){ var o={}; document.querySelectorAll('#s-fiscal-cos select[data-co]').forEach(function(el){ var c=el.getAttribute('data-co'); if(c&&c!=='_default') o[c]=parseInt(el.value)||1; }); return o; })(),   // r489

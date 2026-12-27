@@ -58,7 +58,10 @@ ok(/key:'rpt\.job_profit'[^\n]*owner:1,manager:1,back_office:0/.test(d) && !/key
 ok(/_sb\.rpc\('job_profit_report'/.test(src) && /\.range\(/.test(src), 'reads the server function page by page (rule 216)');
 ok(/hasPermission\('rpt\.job_profit'\)/.test(src), 'the report checks the same key the server checks');
 ok(/id="s-job-burden"/.test(html) && /jobCostBurdenPct:/.test(wt) && /sv\('s-job-burden'/.test(wt), 'Settings has the labor burden % box (load + save)');
-ok(/burden not set/.test(src), 'the report says so when the burden is not set');
+ok(/Burden % is not set/.test(jp.jpLaborLine(null, null)) && /pay rate from Team/.test(jp.jpLaborLine(null, null)), 'no average, no burden → says labor uses Team pay rates and burden is not set');
+ok(/\$40\.00\/h/.test(jp.jpLaborLine(40, null)) && /No burden % added/.test(jp.jpLaborLine(40, null)), 'average set → says every hour costs the average, no burden added');
+ok(/\$40\.00\/h/.test(jp.jpLaborLine(40, 20)) && /20%<\/strong> burden/.test(jp.jpLaborLine(40, 20)), 'average + burden → says both');
+ok(/id="s-job-avgrate"/.test(html) && /jobCostAvgRate:/.test(wt) && /sv\('s-job-avgrate'/.test(wt) && /'s-job-avgrate'/.test(R('js/settingsave.js')), 'Settings has the average labor cost box (load + save + unsaved-changes tracking)');
 ok(!/modal-closeout/.test(html) && !/function saveCloseout|function openCloseout|job\.closeout/.test(wt + d), 'the Close Out form, its button and its key are gone');
 
 console.log(pass + ' passed, ' + fail + ' failed');

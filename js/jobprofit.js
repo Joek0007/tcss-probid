@@ -5,7 +5,7 @@
 // no invoice) is shown as "—", never $0. Pure maths lives in jpCalc* so the test runs the real code (rule 205).
 'use strict';
 
-var _jp = { rows: null, loading: false, err: '', sort: 'job_date', dir: -1, from: '', to: '', co: '', q: '', onlyInv: false, burden: null, show: 200 };   // show: rows drawn (rule 225: big lists in pieces)
+var _jp = { rows: null, loading: false, err: '', sort: 'job_date', dir: -1, from: '', to: '', co: '', q: '', onlyInv: false, burden: null, avg: null, show: 200 };   // show: rows drawn (rule 225: big lists in pieces)
 
 function jpCanView(){ return (typeof hasPermission !== 'function') || hasPermission('rpt.job_profit'); }
 
@@ -93,6 +93,7 @@ async function jpLoad(){
     }
     _jp.rows = all; _jp.loadedAt = Date.now();
     _jp.burden = all.length ? jpNum(all[0].burden_pct) : _jpBurdenFromSettings();
+    _jp.avg = all.length ? jpNum(all[0].avg_rate) : _jpSetNum('jobCostAvgRate');   // r683: company-wide labor cost per hour
   } catch (e) {
     _jp.rows = null;
     _jp.err = (e && (e.code === '42501' || /permission/i.test(e.message || ''))) ? 'You do not have permission to see the Job Profit report.'
@@ -100,6 +101,7 @@ async function jpLoad(){
   }
   _jp.loading = false; jpRender();
 }
+function _jpSetNum(k){ var v = (typeof DB !== 'undefined' && DB.settings) ? DB.settings[k] : null; return (v === null || v === undefined || v === '' || isNaN(Number(v)) || Number(v) <= 0) ? null : Number(v); }
 function _jpBurdenFromSettings(){
   var v = (typeof DB !== 'undefined' && DB.settings) ? DB.settings.jobCostBurdenPct : null;
   return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
@@ -133,13 +135,7 @@ function jpRender(){
     '<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="jp-onlyinv" style="min-height:0;width:16px;height:16px;margin:0"' + (_jp.onlyInv ? ' checked' : '') + ' onchange="jpApplyFilters()"> Only jobs with an invoice</label>' +
     '<button class="btn btn-secondary btn-sm" onclick="jpLoad()">↻ Refresh</button></div>';
   h += '<div style="font-size:11.5px;color:var(--text-muted,#666);margin:4px 2px 8px">Date = the work order\'s closed date, else its created date. Prices are before tax.</div>';
-  if (_jp.burden === null) {
-    h += '<div class="card" style="padding:10px 12px;border-left:4px solid #e65100;background:rgba(230,81,0,.07);font-size:13px">⚠ <strong>Labor is at pay rate only — burden not set.</strong> ' +
-      'Real labor cost also includes employer taxes, workers\' comp, insurance and benefits. Add that % in ' +
-      '<a href="#" onclick="if(typeof showPage===\'function\'){showPage(\'settings\');}return false;">Settings → Company → Labor burden %</a> (your CPA or payroll reports have it).</div>';
-  } else {
-    h += '<div style="font-size:12px;margin:0 2px 8px">Labor cost = hours × each tech\'s pay rate + <strong>' + _jp.burden + '%</strong> burden.</div>';
-  }
+  h += jpLaborLine(_jp.avg, _jp.burden);
   if (_jp.loading) { host.innerHTML = h + '<div class="card" style="padding:16px">Loading every job in the range…</div>'; return; }
   if (_jp.err) { host.innerHTML = h + '<div class="card" style="padding:16px;color:#c62828">' + esc(_jp.err) + '</div>'; return; }
   if (!_jp.rows) { host.innerHTML = h; return; }
@@ -198,6 +194,21 @@ function jpRender(){
   if (_jp.focus) { var fe = document.getElementById(_jp.focus); if (fe) { fe.focus(); try { fe.setSelectionRange(fe.value.length, fe.value.length); } catch (e) {} } _jp.focus = ''; }
 }
 
+// What labor cost is made of, said in plain words above the numbers (r683). avg = company-wide $/h or null; burden = % or null.
+function jpLaborLine(avg, burden){
+  var link = '<a href="#" onclick="if(typeof showPage===\'function\'){showPage(\'settings\');}return false;">Settings → Company</a>';
+  if (avg !== null && avg !== undefined) {
+    return '<div style="font-size:12px;margin:0 2px 8px">Labor cost = hours × <strong>' + jpMoney(avg) + '/h</strong> (company average' +
+      (burden !== null && burden !== undefined ? ') + <strong>' + burden + '%</strong> burden.' : '). No burden % added.') +
+      ' Change either in ' + link + '.</div>';
+  }
+  var warn = '<div class="card" style="padding:10px 12px;border-left:4px solid #e65100;background:rgba(230,81,0,.07);font-size:13px">⚠ <strong>Labor uses each tech\'s pay rate from Team.</strong> ' +
+    'If those rates aren\'t real, set one <strong>average labor cost per hour</strong> in ' + link + ' and every hour will use it.';
+  if (burden === null || burden === undefined) warn += ' Burden % is not set either, so taxes, insurance and benefits aren\'t counted.';
+  else warn += ' A <strong>' + burden + '%</strong> burden is added on top.';
+  return warn + '</div>';
+}
+
 // Called by renderReports() for the 'jobs' tab
 function renderJobProfitTab(){
   // first open, or the numbers are over a minute old (e.g. the burden % was just changed in Settings) → ask the server again
@@ -206,6 +217,6 @@ function renderJobProfitTab(){
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { jpCalcTotals: jpCalcTotals, jpCalcHoursVar: jpCalcHoursVar, jpCalcHoursOver: jpCalcHoursOver,
+  module.exports = { jpLaborLine: jpLaborLine, jpCalcTotals: jpCalcTotals, jpCalcHoursVar: jpCalcHoursVar, jpCalcHoursOver: jpCalcHoursOver,
     jpCalcQuotedVsCost: jpCalcQuotedVsCost, jpFilter: jpFilter, jpSort: jpSort, jpMoney: jpMoney };
 }
