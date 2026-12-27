@@ -352,7 +352,7 @@ function renderJobPhotosSection(jobId) {
   var photos = (DB.jobPhotos||[]).filter(function(p){ return p.jobId === jobId && !p.deleted; })
     .sort(function(a,b){ return (b.createdAt||'').localeCompare(a.createdAt||''); });
   var _role = (_currentUser && _currentUser.role) || '';
-  var _officePhoto = ['owner','manager','back_office'].indexOf(_role) >= 0;
+  var _officePhoto = (typeof hasPermission === 'function') ? hasPermission('docs.field.delete') : (_role === 'owner');   // r679: the matrix, same key the server checks
   var html = '<div style="margin-bottom:10px">'+
     '<button class="btn btn-outline btn-sm" onclick="openPhotoUpload(\''+jobId+'\')">📷 Upload Photos</button>'+
   '</div>';

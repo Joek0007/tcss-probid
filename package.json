@@ -7,7 +7,8 @@
     "test": "bash tests/run_clock_tests.sh",
     "test:logic": "bash tests/run_clock_tests.sh",
     "test:browser-staging": "node tests/wo_lifecycle_browser.staging.test.js",
-    "test:perm-audit-staging": "node tests/perm_audit.staging.js"
+    "test:perm-audit-staging": "node tests/perm_audit.staging.js",
+    "test:security-staging": "node tests/security/check.staging.js && node tests/security/attack.staging.js"
   },
   "devDependencies": {
     "playwright": "1.56.0",

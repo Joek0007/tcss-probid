@@ -6,7 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 //   vehIssueEmailEnabled (bool), vehIssueEmailTo (comma/semicolon list).
 // Falls back to notifyEmail/uemail/cemail if no explicit recipient set.
 // Called from the client via supabase.functions.invoke('notify-vehicle-issue',
-// { body: { id: <issueId> } }); verify_jwt keeps it to authenticated users.
+// { body: { id: <issueId> } }). r679: the caller must be the reporter or have vehicles.issues.manage (checked below).
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -35,8 +35,20 @@ Deno.serve(async (req) => {
 
     const sb = createClient(SUPABASE_URL, SERVICE_KEY);
 
+    // r679 security: caller = a signed-in, active person who reported this issue, or who may manage vehicle issues.
+    // (verify_jwt alone also lets the app's public key through.)
+    const authz = req.headers.get("Authorization") || "";
+    const asUser = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authz } } });
+    const { data: who } = await asUser.auth.getUser();
+    const uid = who && who.user && who.user.id;
+    if (!uid) return new Response(JSON.stringify({ ok: false, reason: "not signed in" }), { status: 401, headers: { "Content-Type": "application/json", ...CORS } });
+
     const { data: iss } = await sb.from("asset_issues").select("*").eq("id", idIn).single();
     if (!iss) return json({ ok: false, reason: "issue not found" });
+    if (iss.reported_by !== uid) {
+      const { data: canManage } = await asUser.rpc("app_perm_or_default", { permkey: "vehicles.issues.manage", default_roles: ["owner","manager","back_office","project_manager"] });
+      if (canManage !== true) return new Response(JSON.stringify({ ok: false, reason: "not allowed" }), { status: 403, headers: { "Content-Type": "application/json", ...CORS } });
+    }
 
     const { data: cs } = await sb.from("company_settings").select("settings_json").eq("id", 1).single();
     const s = (cs && cs.settings_json) || {};

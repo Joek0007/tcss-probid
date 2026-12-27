@@ -74,9 +74,13 @@ function renderVehicles(){
   var search = ((document.getElementById('veh-search')||{}).value||'').trim().toLowerCase();
   var fStatus = (document.getElementById('veh-filter')||{}).value||'';
 
-  // New Vehicle button permission (owner/manager/back_office)
+  // r679: header buttons follow the matrix (the old line hid nothing: both branches were ''). The server refuses
+  // these for people without the key, so the buttons aren't shown to them.
+  var _hp = function(k){ return typeof hasPermission !== 'function' || hasPermission(k); };
   var newBtn = document.querySelector('#page-vehicles .btn-primary');
-  if (newBtn) newBtn.style.display = (typeof hasPermission==='function' && !hasPermission('wo.create')) ? '' : '';
+  if (newBtn) newBtn.style.display = _hp('vehicles.manage') ? '' : 'none';
+  var newWoBtn = document.querySelector('#page-vehicles button[title="Create a fleet work order"]');
+  if (newWoBtn) newWoBtn.style.display = _hp('wo.create') ? '' : 'none';
 
   var list = (DB.vehicles||[]).filter(function(v){ return v && !v.deleted && v.isActive !== false; });
 
@@ -174,6 +178,7 @@ function renderVehicles(){
 function _vehFieldIds(){ return ['m-vnumber','m-vname','m-vtype','m-vmake','m-vmodel','m-vyear','m-vcolor','m-vvin','m-vplate','m-vstatus','m-vtech','m-vbase','m-vodo','m-vpdate','m-vpcost','m-vreg','m-vins','m-vnotes','m-vid']; }
 
 function newVehicle(){
+  if (typeof hasPermission === 'function' && !hasPermission('vehicles.manage')) { if (typeof showToast === 'function') showToast('You don’t have permission to add vehicles', 'error', 3000); return; }   // r679
   _vehFieldIds().forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
   var st=document.getElementById('m-vstatus'); if(st) st.value='active';
   var t=document.getElementById('modal-vehicle-title'); if(t) t.textContent='New Vehicle';
