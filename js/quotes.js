@@ -9299,9 +9299,9 @@ let _rptDateFilter = 'all';
 // Report-tab → permission map (rpt.* keys). 'overview' is the high-level summary and
 // requires ANY report permission; each detail tab requires its specific key. Margins is
 // part of the quoting/pipeline picture, so it shares rpt.quotes.
-var _RPT_TAB_PERM = { overview:'*', pipeline:'rpt.quotes', margins:'rpt.quotes', jobs:'rpt.jobs', techs:'rpt.tech', tools:'rpt.tools', payroll:'rpt.payroll' };
+var _RPT_TAB_PERM = { overview:'*', pipeline:'rpt.quotes', margins:'rpt.quotes', jobs:'rpt.job_profit', techs:'rpt.tech', tools:'rpt.tools', payroll:'rpt.payroll' };
 var _RPT_TABS = ['overview','pipeline','margins','jobs','techs','tools','payroll'];
-function _rptAnyPerm(){ return ['rpt.quotes','rpt.jobs','rpt.tech','rpt.tools','rpt.payroll'].some(function(k){ return (typeof hasPermission!=='function') || hasPermission(k); }); }
+function _rptAnyPerm(){ return ['rpt.quotes','rpt.job_profit','rpt.tech','rpt.tools','rpt.payroll'].some(function(k){ return (typeof hasPermission!=='function') || hasPermission(k); }); }
 function _rptCanView(tab){
   // Payroll report follows pay visibility (role perm OR per-user flag), not rpt.payroll alone.
   if (tab==='payroll') return (typeof _canViewPay==='function') ? _canViewPay() : false;
@@ -9569,67 +9569,10 @@ function renderReports() {
     }).join('') : empty(8,'No below-floor quotes — margins are solid!');
   }
 
-  // ---- JOB PERFORMANCE TAB ----
+  // ---- JOB PROFIT TAB (r682) ---- replaced the old Job Performance tab (it read only the device's copy, one flat
+  // labor rate, no parts/expenses/invoices). Numbers come from the server: js/jobprofit.js → job_profit_report.
   if (tab === 'jobs') {
-    const jobs   = typeof _getActiveWOsAsJobs==="function"?_getActiveWOsAsJobs():(DB.jobs||[]);
-    const today  = getTodayISO();
-    const total  = jobs.length;
-    const done   = jobs.filter(function(j){ return j.status==='Complete'||j.status==='Closed'; }).length;
-    const active = jobs.filter(function(j){ return j.status==='Scheduled'||j.status==='In Progress'; }).length;
-    const withHrs= jobs.filter(function(j){ return j.actualLaborHours>0 && j.estLaborHours>0; });
-    const overHrs= withHrs.filter(function(j){ return j.actualLaborHours > j.estLaborHours*1.1; }).length;
-    const avgVar = withHrs.length>0 ? withHrs.reduce(function(s,j){ return s+Math.abs((j.actualLaborHours-j.estLaborHours)/j.estLaborHours*100); },0)/withHrs.length : 0;
-
-    setT('kj-total',total); setT('kj-complete',done); setT('kj-active',active);
-    setT('kj-over',overHrs); setT('kj-avg-variance', pct(avgVar));
-
-    const kjTbl = document.getElementById('kj-tbl');
-    if (kjTbl) kjTbl.innerHTML = jobs.length>0 ? jobs.map(function(j){
-      const est  = parseFloat(j.estLaborHours)||0;
-      const act  = parseFloat(j.actualLaborHours)||0;
-      // Try to get actual hours from workDays
-      var actualFromWD = (DB.workDays||[]).filter(function(d){
-        return d.jobId===j.id || (d.jobName&&d.jobName===j.name);
-      }).reduce(function(s,d){ return s+(d.totalPaidMins||0)/60; }, 0);
-      var displayAct = actualFromWD>0 ? actualFromWD : act;
-      var laborRate = (DB.settings&&DB.settings.laborRate)||100;
-
-      let varHTML='—';
-      if (displayAct>0 && est>0) {
-        const v   = ((displayAct-est)/est*100).toFixed(1);
-        const cls = displayAct>est*1.05?'perf-over':displayAct<est*0.95?'perf-good':'perf-watch';
-        const lbl = displayAct>est*1.05?'▲ Over':'▼ Under';
-        varHTML   = '<span class="perf-badge '+cls+'">'+lbl+' '+Math.abs(v)+'%</span>';
-      }
-      // WT progress
-      var wtProj = (DB.wtProjects||[]).find(function(p){ return p.jobId===j.id||(p.customer||'').toLowerCase()===(j.customer||'').toLowerCase(); });
-      var wtPct  = null;
-      if (wtProj) {
-        var items=(DB.wtItems||[]).filter(function(i){return i.projectId===wtProj.id;});
-        var wdone=items.filter(function(i){return i.status==='done';}).length;
-        wtPct = items.length?Math.round(wdone/items.length*100):0;
-      }
-      var estCost = est * laborRate;
-      var actCost = displayAct * laborRate;
-      var costVar = estCost>0 ? ((actCost-estCost)/estCost*100).toFixed(0) : null;
-
-      const sc = j.status==='Scheduled'?'s-pending':j.status==='In Progress'?'s-inprogress':j.status==='Complete'?'s-approved':'s-draft';
-      return '<tr>'+
-        '<td style="font-weight:700;font-size:12px">'+escHtml(j.name||'')+'</td>'+
-        '<td style="font-size:12px">'+escHtml(j.customer||'')+'</td>'+
-        '<td>'+est.toFixed(1)+'</td>'+
-        '<td>'+(displayAct>0?displayAct.toFixed(1):'—')+'</td>'+
-        '<td>'+varHTML+'</td>'+
-        '<td>'+fmt(estCost)+'</td>'+
-        '<td>'+(costVar!==null?'<span style="color:'+(parseFloat(costVar)>10?'#c62828':parseFloat(costVar)<-5?'#2e7d32':'#e65100')+'">'+( parseFloat(costVar)>0?'+':'')+costVar+'%</span>':'—')+'</td>'+
-        '<td>'+(wtPct!==null?'<div class="wt-progress-bar" style="width:80px;height:6px;display:inline-block;vertical-align:middle"><div class="wt-progress-fill" style="width:'+wtPct+'%;height:6px"></div></div> '+wtPct+'%':'—')+'</td>'+
-        '<td><span class="status-badge '+sc+'" style="font-size:10px">'+escHtml(j.status||'')+'</span></td>'+
-      '</tr>';
-    }).join('') : empty(9,'No jobs yet. Convert a won quote to create your first job.');
-
-    // Update table header to match new columns
-    var kjHead = document.querySelector('#kj-tbl')&&document.querySelector('#kj-tbl').closest('table')&&document.querySelector('#kj-tbl').closest('table').querySelector('thead tr');
-    if (kjHead) kjHead.innerHTML = '<th>Job</th><th>Customer</th><th>Est Hrs</th><th>Actual Hrs</th><th>Hrs Var</th><th>Est Cost</th><th>Cost Var</th><th>WT %</th><th>Status</th>';
+    if (typeof renderJobProfitTab === 'function') renderJobProfitTab();
   }
 
   // ---- TECHNICIAN PERFORMANCE TAB ----

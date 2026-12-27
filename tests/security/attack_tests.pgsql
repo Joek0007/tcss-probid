@@ -85,7 +85,9 @@ begin
     ('rfq_convert',        'mark an RFQ converted to POs',          'rfq.convert',      array['owner','manager','back_office']),
     ('tool_transfer',      'start a tool hand-off',                 'tool.transfer',    array['owner','manager','back_office','lead_tech','project_manager']),
     ('time_notes',         'edit work notes on someone else''s time', 'time.editnotes', array['owner','manager','back_office','project_manager']),
-    ('terms_admin',        'save the proposal clause library',      'quote.terms_admin', array['owner'])
+    ('terms_admin',        'save the proposal clause library',      'quote.terms_admin', array['owner']),
+    -- r682
+    ('job_profit',         'open the Job Profit report (pay-rate costs)', 'rpt.job_profit', array['owner','manager'])
   ) as t(kind, label, pkey, defs)
   loop
     v_owner_n := null;
@@ -184,6 +186,7 @@ begin
           when 'time_notes' then
             update public.time_entries set notes = 'zz-attack-notes' where id = v_te;
             select count(*) into v_n from public.time_entries where id = v_te and notes = 'zz-attack-notes';
+          when 'job_profit' then select count(*) into v_n from public.job_profit_report(current_date - 30, current_date);
           when 'terms_admin' then v_b := public.app_settings_path_allowed(array['proposalTermsJSON']); v_n := case when v_b then 1 else 0 end;
           when 'audit_forge' then
             insert into public.probid_audit(id, event, record_type, record_id, actor_id, actor_name, actor_role)

@@ -9759,124 +9759,8 @@ function getSvcContractData() {
   };
 }
 
-// =============================================
-// FOREMAN CLOSEOUT
-// =============================================
-var _closeoutDifficulty = 3;
-
-function setDifficulty(n) {
-  _closeoutDifficulty = n;
-  document.querySelectorAll('.diff-btn').forEach(function(btn){
-    btn.classList.toggle('active', parseInt(btn.getAttribute('data-diff'))===n);
-  });
-}
-
-function openCloseout(jobId) {
-  if (typeof hasPermission==='function' && !hasPermission('job.closeout')) { showToast('You do not have permission to close out jobs','error'); return; }
-  var job = (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id==jobId;}));
-  if (!job) return;
-
-  document.getElementById('co-job-id').value = jobId;
-  var estHrs = parseFloat(job.estLaborHours||job.laborHours||0);
-  var actHrs = parseFloat(job.actualLaborHours||0);
-
-  // Job info banner
-  var info = document.getElementById('closeout-job-info');
-  if (info) info.innerHTML = '<strong>'+escHtml(job.name||'')+'</strong> &nbsp;·&nbsp; '+escHtml(job.customer||'')+(job.qnum?' &nbsp;·&nbsp; <span style="color:#1565c0">'+escHtml(job.qnum)+'</span>':'');
-
-  // Pre-fill fields
-  var estEl = document.getElementById('co-est-hrs'); if(estEl) estEl.value = estHrs.toFixed(1);
-  var actEl = document.getElementById('co-act-hrs'); if(actEl) actEl.value = actHrs>0?actHrs:'';
-
-  // Restore existing closeout if any
-  var existing = job.closeout||{};
-  var issueEl  = document.getElementById('co-issues');    if(issueEl)   issueEl.value   = existing.issues||'';
-  var matEl    = document.getElementById('co-materials'); if(matEl)     matEl.value     = existing.materials||'';
-  var fbEl     = document.getElementById('co-feedback');  if(fbEl)      fbEl.value      = existing.feedback||'';
-  var techEl   = document.getElementById('co-tech');      if(techEl)    techEl.value    = existing.tech||job.assignedTo||'';
-  var dateEl   = document.getElementById('co-date');      if(dateEl)    dateEl.value    = existing.date||getTodayISO();
-
-  _closeoutDifficulty = existing.difficulty||3;
-  setDifficulty(_closeoutDifficulty);
-
-  // Variance indicator
-  updateCloseoutVariance();
-
-  // Team datalist
-  var tdl = document.getElementById('co-tech-list');
-  if (tdl) tdl.innerHTML = DB.team.map(function(t){ return '<option value="'+escHtml(t.name)+'">'; }).join('');
-
-  // Setup live variance update
-  var actInput = document.getElementById('co-act-hrs');
-  if (actInput) actInput.oninput = updateCloseoutVariance;
-
-  openModal('modal-closeout');
-}
-
-function updateCloseoutVariance() {
-  var estEl = document.getElementById('co-est-hrs');
-  var actEl = document.getElementById('co-act-hrs');
-  var varEl = document.getElementById('co-hrs-variance');
-  if (!estEl||!actEl||!varEl) return;
-  var est = parseFloat(estEl.value)||0;
-  var act = parseFloat(actEl.value)||0;
-  if (!act||!est) { varEl.textContent=''; return; }
-  var diff = act-est;
-  var pctV = (diff/est*100).toFixed(1);
-  var color= diff>est*0.05?'#c62828':diff<-est*0.05?'#2e7d32':'#546e7a';
-  varEl.innerHTML = '<span style="font-weight:700;color:'+color+'">'+(diff>0?'▲ Over ':'▼ Under ')+Math.abs(diff).toFixed(1)+' hrs ('+Math.abs(pctV)+'%)</span>';
-}
-
-function saveCloseout() {
-  if (typeof hasPermission==='function' && !hasPermission('job.closeout')) { showToast('You do not have permission to close out jobs','error'); return; }
-  var jobId  = document.getElementById('co-job-id').value;
-  var job    = (typeof _findJobOrWO==="function"?_findJobOrWO(jobId):(DB.jobs||[]).find(function(j){return j.id==jobId;}));
-  if (!job) return;
-
-  var actHrs = parseFloat(document.getElementById('co-act-hrs').value)||0;
-  if (!actHrs) { showToast('Please enter the actual hours worked.','error'); return; }
-
-  var closeoutData = {
-    savedAt:    new Date().toISOString(),
-    actHrs:     actHrs,
-    estHrs:     parseFloat(document.getElementById('co-est-hrs').value)||0,
-    issues:     document.getElementById('co-issues').value.trim(),
-    materials:  document.getElementById('co-materials').value.trim(),
-    difficulty: _closeoutDifficulty,
-    feedback:   document.getElementById('co-feedback').value.trim(),
-    tech:       document.getElementById('co-tech').value.trim(),
-    date:       document.getElementById('co-date').value
-  };
-  closeoutData.variance    = closeoutData.estHrs>0 ? ((closeoutData.actHrs-closeoutData.estHrs)/closeoutData.estHrs*100).toFixed(1) : 0;
-  closeoutData.varianceHrs = (closeoutData.actHrs - closeoutData.estHrs).toFixed(1);
-
-  // Save to job record
-  job.closeout          = closeoutData;
-  job.actualLaborHours  = actHrs;
-  // Auto-advance: tech finished → hand off to office review. WS-1: persist through the gate for
-  // WO-backed jobs (configured status id); a plain local job keeps the legacy jobs vocabulary.
-  var _coLc = String(job.status||'').toLowerCase();
-  if (_coLc==='in progress' || _coLc.indexOf('in progress')>=0 || _coLc==='open') {
-    if (job._isWO && typeof setWOStatus==='function') {
-      var _coWO=(DB.workOrders||[]).find(function(w){return w.id===job.id;});
-      if (_coWO) { setWOStatus(_coWO,'Complete'); job.status=_coWO.status; }
-    } else {
-      job.status = 'Complete';
-    }
-  }
-
-  saveDB();
-  closeModal('modal-closeout');
-  renderJobs();
-
-  // Also update the linked quote if exists
-  if (job.qid) {
-    var q = DB.quotes.find(function(x){ return x.id===job.qid; });
-    if (q) { q.closeout=closeoutData; saveDB(); }
-  }
-
-  showToast('Closeout saved! Variance: '+(closeoutData.variance>0?'+':'')+closeoutData.variance+'%','success',5000);
-}
+// r682: FOREMAN CLOSEOUT removed (its answers were never saved to the server). Job profit = Reports → Job Profit
+// (js/jobprofit.js, server function job_profit_report), worked out from hours, parts, expenses, per diem and invoices.
 
 // ---- SETTINGS ----
 function loadSettings() {
@@ -9938,6 +9822,7 @@ function loadSettings() {
   sv('s-po-replyto', s.poReplyTo||'');
   sv('s-po-approval-threshold', (s.poApprovalThreshold!=null?s.poApprovalThreshold:0));   // (r138)
   sv('s-inv-late-days', (parseInt(s.invoiceDueOnReceiptDays,10)>0 ? parseInt(s.invoiceDueOnReceiptDays,10) : 30));   // r618: read by the server's daily overdue check
+  sv('s-job-burden', (s.jobCostBurdenPct!=null && s.jobCostBurdenPct!=='' && !isNaN(Number(s.jobCostBurdenPct))) ? Number(s.jobCostBurdenPct) : '');   // r682: blank = not set
   const cb=document.getElementById('company-badge'); if(cb) cb.textContent=(s.cname||'').substring(0,12); try{ if(typeof coHeaderApply==='function') coHeaderApply(); }catch(e){}   // r454
   // (r186) DCC brand profile (pass-through)
   var _d = s.dccBrand || {};
@@ -10018,6 +9903,7 @@ function _saveMainSettings() {
     laborRounding:{ on: !!(document.getElementById('s-lr-on')||{}).checked, min: parseInt(gv('s-lr-min'),10)||0,
                     inc: parseInt(gv('s-lr-inc'),10)||30, dir: (gv('s-lr-dir')==='nearest'?'nearest':'up') },   // r314
     poApprovalThreshold:parseFloat(gv('s-po-approval-threshold'))||0, // (r138) PO approval threshold ($); 0 = off
+    jobCostBurdenPct:(function(){ var v=String(gv('s-job-burden')||'').trim(); var n=parseFloat(v); return (v===''||isNaN(n)||n<0) ? '' : Math.round(n*10)/10; })(), // r682: Job Profit labor burden %; '' = not set
     invoiceDueOnReceiptDays:Math.max(1, parseInt(gv('s-inv-late-days'),10)||30), // r618: Due on Receipt invoices are late after this many days (server overdue alert)
     fiscalYearStartByCo:(function(){ var o={}; document.querySelectorAll('#s-fiscal-cos select[data-co]').forEach(function(el){ var c=el.getAttribute('data-co'); if(c&&c!=='_default') o[c]=parseInt(el.value)||1; }); return o; })(),   // r489
     fiscalYearStartMonth:(function(){ var el=document.querySelector('#s-fiscal-cos select[data-co]'); return el ? (parseInt(el.value)||1) : ((DB.settings&&DB.settings.fiscalYearStartMonth)||1); })(),   // first company's (older builds read this)
@@ -10876,7 +10762,6 @@ document.addEventListener('click', function(e) {
     case 'delTool':        delTool(id); break;
     case 'checkoutTool':   checkoutTool(id); break;
     case 'checkinTool':    checkinTool(id); break;
-    case 'saveCloseout':   saveCloseout(); break;
     case 'cqqAppend':      cqqAppend(); break;
     case 'convertToJob': openConvertToJob(id); break;
     case 'confirmConvertJob': confirmConvertJob(); break;
@@ -10938,7 +10823,6 @@ document.addEventListener('click', function(e) {
     case 'newJob': newJob(); break;
     case 'editJob': editJob(id); break;
     case 'saveJob': saveJob(); break;
-    case 'openCloseout': openCloseout(id); break;
     case 'delJob': delJob(id); break;
     case 'newCatalogItem': newCatalogItem(); break;
     case 'editCatalogItem': editCatalogItem(id); break;
@@ -11335,9 +11219,7 @@ function renderJobs() {
         (wtProj?'<button class="btn btn-outline btn-sm" onclick="loadWTProject(\''+wtProj.id+'\');goPage(\'worktracking\')" title="Work Tracking">✅</button>':'')+
         '<button class="btn btn-sm" onclick="var _j=typeof _findJobOrWO==="function"?_findJobOrWO(\''+j.id+'\'):(DB.jobs||[]).find(function(x){return x.id===\''+j.id+'\'});;if(_j)openInvoiceModal(_j);" style="background:#e3f2fd;color:#1565c0;border:1px solid #90caf9;font-weight:700" title="Generate Invoice">🧾 Invoice</button>'+
         ((typeof hasPermission!=='function' || hasPermission('job.create')) ? '<button class="btn btn-outline btn-sm" data-action="editJob" data-id="'+j.id+'" title="Edit">✏</button>' : '')+
-        ((typeof hasPermission!=='function' || hasPermission('job.delete')) ? '<button class="btn btn-danger btn-sm" data-action="delJob" data-id="'+j.id+'" title="Delete">✕</button>' : '')+
-        ((j.status==='Complete'||j.status==='Closed') && (typeof hasPermission!=='function' || hasPermission('job.closeout'))?
-          '<button class="btn btn-outline btn-sm" data-action="openCloseout" data-id="'+j.id+'" title="Closeout">📋</button>':'')
+        ((typeof hasPermission!=='function' || hasPermission('job.delete')) ? '<button class="btn btn-danger btn-sm" data-action="delJob" data-id="'+j.id+'" title="Delete">✕</button>' : '')
       +'</div>'+
     '</div>';
   }).join('');

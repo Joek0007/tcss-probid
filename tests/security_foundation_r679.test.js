@@ -71,9 +71,9 @@ ok(/function newVehicle\(\)\{\s*if \(typeof hasPermission === 'function' && !has
   ok(keys.length >= 90, 'app permission keys found (' + keys.length + ')');
   ok(ui.every(u => u.key && u.reason && u.reason.trim().length >= 30), 'every ui_only_keys.tsv line has a key and a real reason');
   ok(ui.every(u => keys.indexOf(u.key) >= 0), 'ui_only_keys.tsv names only keys the app still checks');
-  ok(ui.length <= 5, 'no more than the 5 reasoned app-only keys (' + ui.map(u => u.key).join(', ') + ')');
+  ok(ui.length <= 4, 'no more than the 4 reasoned app-only keys (' + ui.map(u => u.key).join(', ') + ')');
   const at = fs.readFileSync(path.join(__dirname, 'security', 'attack_tests.pgsql'), 'utf8');
-  ['wo_status','wo_reopen','wo_change_order','wo_from_quote','inv_from_wo','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin']
+  ['wo_status','wo_reopen','wo_change_order','wo_from_quote','inv_from_wo','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','job_profit']
     .forEach(k => ok(at.indexOf("('" + k + "'") >= 0, 'attack tests try ' + k + ' for every role'));
 })();
 // r680: the repo is PUBLIC — no password literals anywhere in what ships
