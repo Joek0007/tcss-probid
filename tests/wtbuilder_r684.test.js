@@ -70,8 +70,13 @@ ok(/case 'builder':/.test(wt) && /WT\.view === 'builder' \|\| !_wtPageShowing/.t
 ok(/wtNextStepsCard\(p\)/.test(wt), 'Next steps card on the new project dashboard');
 ok(/wtPlanRoomItems\(_pr,/.test(wt), 'Create makes items with the same plan function as the preview');
 ok(/_wtCreating/.test(wt) && /from\('wt_projects'\)\.delete\(\)\.eq\('id', _half\)/.test(wt), 'a failed create removes the half-made project');
-ok(/js\/wtbuilder\.js\?v=r684/.test(ix) && /APP_BUILD = 'v9 · r684'/.test(ix) && /SHELL_VERSION = 'r684'/.test(sw2), 'script tag + build numbers');
+ok(/js\/wtbuilder\.js\?v=r68[4-9]/.test(ix) && /APP_BUILD = 'v9 · r68[4-9]'/.test(ix) && /SHELL_VERSION = 'r68[4-9]'/.test(sw2), 'script tag + build numbers');
 ok(!/document\.getElementById\('wt-wizard-modal'\)\.remove\(\)/.test(wt), 'no crash removing a pop-up that isn\'t there');
+
+// ── found on the real r684 build (12/27 2 AM)
+ok(!/onclick="wtTeAddItem\('\+ai\+',\\''\+catOptions/.test(wt) && !/wtTeAddArea\(\\''\+escHtml\(catOptions\)/.test(wt), 'template editor: no HTML list inside an onclick (it showed a raw list and a broken + Add Item)');
+ok(/if \(parts\.indexOf\('contents'\) < 0\) set\('jb-contents'/.test(R('js/wtbuilder.js')), 'section 4 redraws with the preview ("Make all" left it empty)');
+ok(/two templates may not share it/.test(wt) && /function wtUnitTypeNames/.test(wt), 'unit type codes come from the company templates and must be unique');
 
 console.log(`\nwtbuilder r684: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

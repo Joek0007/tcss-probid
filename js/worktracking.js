@@ -679,6 +679,12 @@ var WT_ITEM_TYPES = {
 };
 
 var WT_UNIT_TYPES = ['Studio','1BR','2BR','3BR','4BR','Common','IDF/MDF','Other'];
+// r684: the unit types a company uses are its templates' unit types (company standards), never a fixed list
+function wtUnitTypeNames(){
+  var seen = {}, out = [];
+  try { wtGetTemplates().forEach(function(t){ var u = String(t.unit_type||'').trim(); if (u && !seen[u]) { seen[u] = 1; out.push(u); } }); } catch(e) {}
+  return out.length ? out : WT_UNIT_TYPES.slice();
+}
 
 var WT_REWORK_CATEGORIES = [
   { id:'inspection_failure', label:'Inspection Failure' },
@@ -4373,14 +4379,15 @@ function wtShowTemplateEditor() {
           '<div><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">TEMPLATE NAME *</label>'+
             '<input id="te-name" class="form-control" value="'+escHtml(_wtTe.name||'')+'" placeholder="e.g. 2BR — Smith Properties" oninput="_wtTe.name=this.value"></div>'+
           '<div><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">UNIT TYPE</label>'+
-            '<select id="te-utype" class="form-control" onchange="_wtTe.unit_type=this.value">'+
-              WT_UNIT_TYPES.map(function(t){ return '<option value="'+t+'"'+(_wtTe.unit_type===t?' selected':'')+'>'+t+'</option>'; }).join('')+
-            '</select></div>'+
+            // r684: the short code painted on units in the Job Builder (e.g. 2BR). Type a new one or pick one in use.
+            '<input id="te-utype" class="form-control" list="te-utype-list" value="'+escHtml(_wtTe.unit_type||'')+'" placeholder="e.g. 2BR" maxlength="12" oninput="_wtTe.unit_type=this.value">'+
+            '<datalist id="te-utype-list">'+wtUnitTypeNames().map(function(t){ return '<option value="'+escHtml(t)+'">'; }).join('')+'</datalist>'+
+            '<div style="font-size:11px;color:#78909c;margin-top:3px">The short code shown on each unit in the Job Builder.</div></div>'+
         '</div>'+
         // Areas
         '<div style="font-size:12px;font-weight:700;color:#546e7a;margin-bottom:10px">AREAS & ITEMS</div>'+
         '<div id="te-areas-list">'+wtRenderTeAreas(catOptions)+'</div>'+
-        '<button onclick="wtTeAddArea(\''+escHtml(catOptions)+'\')" style="font-size:13px;color:#1565c0;background:#e3f2fd;border:2px dashed #90caf9;border-radius:8px;cursor:pointer;padding:10px;width:100%;font-weight:700;margin-bottom:20px">+ Add Area</button>'+
+        '<button onclick="wtTeAddArea()" style="font-size:13px;color:#1565c0;background:#e3f2fd;border:2px dashed #90caf9;border-radius:8px;cursor:pointer;padding:10px;width:100%;font-weight:700;margin-bottom:20px">+ Add Area</button>'+
         '<button data-save-main class="btn btn-primary" style="width:100%" onclick="wtSaveTemplate()">💾 Save Template</button>'+
       '</div>'+
     '</div>'+
@@ -4406,7 +4413,7 @@ function wtRenderTeAreas(catOptions) {
         wtRenderTeAreaItems(ai, catOptions)+
       '</div>'+
       '<div style="padding:0 12px 10px">'+
-        '<button onclick="wtTeAddItem('+ai+',\''+catOptions+'\')" style="font-size:12px;color:#2e7d32;background:#e8f5e9;border:none;border-radius:6px;cursor:pointer;padding:6px 12px">+ Add Item</button>'+
+        '<button onclick="wtTeAddItem('+ai+')" style="font-size:12px;color:#2e7d32;background:#e8f5e9;border:none;border-radius:6px;cursor:pointer;padding:6px 12px">+ Add Item</button>'+
       '</div>'+
     '</div>';
   }).join('');
@@ -4456,8 +4463,12 @@ function wtTeRemoveItem(areaIdx, itemIdx) {
 
 function wtSaveTemplate() {
   _wtTe.name = (document.getElementById('te-name')||{}).value||'';
-  _wtTe.unit_type = (document.getElementById('te-utype')||{}).value||'2BR';
+  _wtTe.unit_type = String((document.getElementById('te-utype')||{}).value||'').trim();
   if (!_wtTe.name.trim()) { showToast('Template name is required','warning'); return; }
+  if (!_wtTe.unit_type) { showToast('Give it a unit type code (e.g. 2BR) — that is what you paint on units','warning'); return; }
+  // r684: the Job Builder paints units by this code, so two templates may not share it
+  var _dup = wtGetTemplates().find(function(t){ return t.id !== _wtTe.id && String(t.unit_type||'').trim().toLowerCase() === _wtTe.unit_type.toLowerCase(); });
+  if (_dup) { showToast('"'+_wtTe.unit_type+'" is already used by "'+(_dup.name||'another template')+'". Pick another code.','warning',8000); return; }
 
   var tmpls = wtGetTemplates();
   var idx = tmpls.findIndex(function(t){ return t.id===_wtTe.id; });
@@ -4467,7 +4478,7 @@ function wtSaveTemplate() {
   if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684: saved for everyone
   if (typeof WT !== 'undefined' && WT.view === 'builder' && typeof wtJbRefresh === 'function') setTimeout(function(){ wtJbRefresh(['palette','contents','preview']); }, 0);
 
-  document.getElementById('wt-te-modal').remove();
+  var _tm = document.getElementById('wt-te-modal'); if (_tm) _tm.remove();
   var list = document.getElementById('wt-tmpl-list');
   if (list) list.innerHTML = wtRenderTemplateList();
   showToast('✅ Template saved','success');
@@ -7286,7 +7297,7 @@ function wtQuickAddRoom(floorId, buildingId) {
         '<div style="margin-bottom:20px"><label class="wiz-label">UNIT TYPE</label>'+
           '<select id="qar-utype" class="form-control">'+
             '<option value="">— Select —</option>'+
-            WT_UNIT_TYPES.map(function(t){ return '<option value="'+t+'">'+t+'</option>'; }).join('')+
+            wtUnitTypeNames().map(function(t){ return '<option value="'+escHtml(t)+'">'+escHtml(t)+'</option>'; }).join('')+
           '</select></div>'+
         '<div style="display:flex;gap:8px">'+
           '<button class="btn btn-outline" style="flex:1" onclick="document.getElementById(\'wt-qaroom-modal\').remove()">Cancel</button>'+

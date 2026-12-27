@@ -655,7 +655,7 @@ function wtJbRefresh(parts){
   var com = _wiz.proj.shape === 'commercial';
   (parts || []).forEach(function(p){
     if (p === 'units') set('jb-units', com ? _wtJbS3Com() : _wtJbS3Apts());
-    else if (p === 'preview') { set('jb-preview', _wtJbPreview()); set('jb-mbar-wrap', _wtJbMobileBar()); setTimeout(wtJbFollow, 0); }
+    else if (p === 'preview') { set('jb-preview', _wtJbPreview()); set('jb-mbar-wrap', _wtJbMobileBar()); if (parts.indexOf('contents') < 0) set('jb-contents', _wtJbContents()); setTimeout(wtJbFollow, 0); }   // r684: section 4 follows every paint ("Make all" left it saying "give units a type")
     else if (p === 'systems') set('jb-systems', _wtJbSystems());
     else if (p === 'contents') set('jb-contents', _wtJbContents());
     else if (p === 'palette' || p === 'typeCounts') { var pe = document.getElementById('jb-palette'); if (pe && !com) pe.outerHTML = _wtJbPalette(); if (p === 'typeCounts') set('jb-contents', _wtJbContents()); }
