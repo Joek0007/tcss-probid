@@ -407,7 +407,7 @@ function _syncOfflineBar(online, pending){
     } else if (b._wasOff || (b.classList.contains('back'))){
       b._wasOff = false;
       b.className = 'offline-header-bar back';
-      b.textContent = pending>0 ? '● Back online — sending ' + pending + '…' : '✓ Back online — everything is sent';
+      b.textContent = pending>0 ? '● Sending ' + pending + ' waiting…' : '✓ Back online — everything is sent';   // r689: true in a dead spot too (online, nothing gets through)
       clearTimeout(b._t);
       if (pending === 0) b._t = setTimeout(function(){ if (!document.body.classList.contains('is-offline')) b.className = 'offline-header-bar'; }, 3500);
     } else {

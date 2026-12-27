@@ -726,6 +726,21 @@ function _wtIsRefusal(e) {
   var m = String((e && (e.message || e.details)) || e || ''), c = e && e.code;
   return c === '42501' || /permission|not allowed|row-level security|Verification is done/i.test(m);
 }
+// r689: the phone says it's online (bars) but nothing gets through (basement, dead spot). That is NOT a refusal —
+// the server never saw it — so field work goes into the same queue as offline work instead of being lost.
+function _wtIsNetworkFail(e) {
+  if (!e || _wtIsRefusal(e)) return false;
+  var m = String(e.message || e.details || e || '');
+  return /Failed to fetch|NetworkError|Network request failed|Load failed|network connection|timed out|ERR_INTERNET|ERR_NETWORK/i.test(m);
+}
+function _wtKeepLocal(co) {
+  var d = WT.data[co.project_id];
+  if (!d) return;
+  var existing = d.checkoffs.find(function(x){ return x.item_id===co.item_id && x.phase===co.phase; });
+  if (existing) { Object.assign(existing, co); }
+  else { d.checkoffs.push(Object.assign({ id:'offline_'+Date.now() }, co)); }
+}
+var WT_NO_SIGNAL_MSG = '📶 No signal — saved on this phone. It sends by itself when the signal is back.';
 var _wtFlushing = false;
 async function wtFlushOfflineQueue(manual) {
   if (_wtFlushing || !WT.online || typeof _sb==='undefined' || !_sb || typeof _currentUser==='undefined' || !_currentUser) return;
@@ -781,8 +796,12 @@ function wtQueueBannerHTML() {
 
 window.addEventListener('online',  function(){ WT.online=true;  wtUpdateOnlineBadge(); wtFlushOfflineQueue(); });
 window.addEventListener('offline', function(){ WT.online=false; wtUpdateOnlineBadge(); });
+// r689: while the phone says it's online, work saved during a dead spot is retried every 30 s (no 'online' event comes)
+if (typeof setInterval === 'function') setInterval(function(){ try { if (WT.online && !_wtFlushing && wtQueueGet().length) wtFlushOfflineQueue(); } catch(e){} }, 30000);
 
 function wtUpdateOnlineBadge() {
+  // r689: the Field View header said "● Online" while the phone was offline (it was only set when the screen drew)
+  document.querySelectorAll('.wt-fv-conn').forEach(function(s){ s.textContent = WT.online ? '● Online' : '● Offline'; s.style.color = WT.online ? '#2e7d32' : '#c62828'; });
   var el = document.getElementById('wt-online-badge');
   if (!el) return;
   el.textContent = WT.online ? '🟢 Online' : '🔴 Offline — changes queued';
@@ -790,7 +809,7 @@ function wtUpdateOnlineBadge() {
 }
 
 // ─── SUPABASE LAYER ───────────────────────────────────────────────────────────
-async function wtLoadProjectData(projId) {
+async function wtLoadProjectData(projId, opts) {
   if (!_sb) return;
   WT.loading = true;
   try {
@@ -808,19 +827,30 @@ async function wtLoadProjectData(projId) {
       _sb.from('wt_assignments').select('*').eq('project_id', projId),
       _sb.from('wt_acknowledgements').select('*').eq('project_id', projId).order('acked_at', {ascending:false}).limit(1),   // r662
     ]);
-    WT.loadedAt = WT.loadedAt || {}; WT.loadedAt[projId] = Date.now();   // r671: background refresh uses this
+    // r689: a part that failed to load keeps what this screen already had (a refresh in a dead spot used to wipe the job
+    // to "No items"); only a part that loaded replaces the old copy.
+    var _prev = WT.data[projId] || {};
+    var _pick = function(res, key){ return (res && !res.error && res.data) ? res.data : (_prev[key] || []); };
+    var _anyErr = [bRes, fRes, rRes, iRes, coRes, rwRes, flRes, asRes].some(function(r){ return r && r.error; });
+    if (!_anyErr) { WT.loadedAt = WT.loadedAt || {}; WT.loadedAt[projId] = Date.now(); }   // r671: background refresh uses this (not stamped when a part failed, so it tries again)
     WT.data[projId] = {
-      buildings: bRes.data  || [],
-      floors:    fRes.data  || [],
-      rooms:     rRes.data  || [],
-      items:     iRes.data  || [],
-      checkoffs: coRes.data || [],
-      reworks:   rwRes.data || [],
-      flags:     flRes.data || [], assignments: (typeof asRes!=="undefined"?asRes.data:[]) || [],
-      lastAck:   (akRes && !akRes.error && akRes.data && akRes.data[0]) || null,   // r662: the office's last stamp
+      buildings: _pick(bRes, 'buildings'),
+      floors:    _pick(fRes, 'floors'),
+      rooms:     _pick(rRes, 'rooms'),
+      items:     _pick(iRes, 'items'),
+      checkoffs: _pick(coRes, 'checkoffs'),
+      reworks:   _pick(rwRes, 'reworks'),
+      flags:     _pick(flRes, 'flags'), assignments: _pick(asRes, 'assignments'),
+      lastAck:   (akRes && !akRes.error && akRes.data && akRes.data[0]) || _prev.lastAck || null,   // r662: the office's last stamp
     };
+    // r689: work still waiting on this phone stays shown as done until it is sent (the server copy doesn't have it yet)
+    try { wtQueueGet().forEach(function(a){ if (a && a.type === 'checkoff' && a.data && a.data.project_id === projId) _wtKeepLocal(a.data); }); } catch(e){}
     var _ld = [['items',iRes],['check-offs',coRes],['rooms',rRes]].filter(function(x){ return x[1] && x[1].error; });
-    if (_ld.length) showToast('Some project data did not load ('+_ld.map(function(x){ return x[0]; }).join(', ')+') — refresh to try again','error',9000);
+    if (_ld.length && !(opts && opts.quiet && (_prev.items || []).length)) {   // r689: the 45 s background refresh stays quiet when the screen still has the job
+      var _had = (_prev.items || []).length > 0;
+      showToast(_had ? '📶 Couldn\'t refresh ('+_ld.map(function(x){ return x[0]; }).join(', ')+') — showing what you had. It tries again by itself.'
+                     : 'Some project data did not load ('+_ld.map(function(x){ return x[0]; }).join(', ')+') — refresh to try again', _had ? 'warning' : 'error', 9000);
+    }
   } finally {
     WT.loading = false;
   }
@@ -829,22 +859,31 @@ async function wtLoadProjectData(projId) {
 async function wtSaveCheckoff(co, skipQueue) {
   if (!WT.online && !skipQueue) {
     wtQueueOffline({ type:'checkoff', data:co });
-    // Optimistically update local cache
-    var d = WT.data[co.project_id];
-    if (d) {
-      var existing = d.checkoffs.find(function(x){ return x.item_id===co.item_id && x.phase===co.phase; });
-      if (existing) { Object.assign(existing, co); }
-      else { d.checkoffs.push(Object.assign({ id:'offline_'+Date.now() }, co)); }
-    }
-    return;
+    _wtKeepLocal(co);   // Optimistically update local cache
+    return { __queued:true };
   }
-  // r671: photos go to storage first — the row keeps only their paths
-  if (co.photos && co.photos.some(_wtIsDataPhoto)) co.photos = await wtStorePhotos(co.photos, co.project_id);
-  // Upsert by (item_id, phase)
-  var { data, error } = await _sb.from('wt_checkoffs')
-    .upsert(co, { onConflict:'item_id,phase' })
-    .select().single();
-  if (error) throw error;
+  var data, error;
+  try {
+    // r671: photos go to storage first — the row keeps only their paths
+    var _ph = co.photos;
+    if (_ph && _ph.some(_wtIsDataPhoto)) _ph = await wtStorePhotos(_ph, co.project_id);
+    var _row = Object.assign({}, co, { photos:_ph });
+    // Upsert by (item_id, phase)
+    var _r = await _sb.from('wt_checkoffs').upsert(_row, { onConflict:'item_id,phase' }).select().single();
+    data = _r.data; error = _r.error;
+    if (error) throw error;
+    // r689: an out-of-date build's write gate answers "no error, no row" — that is NOT saved. Treating it as saved put a
+    // null in the list and would have let the offline queue drop the work as "sent".
+    if (!data) throw new Error('Not saved — ProBid was updated. Tap the blue bar to refresh, then do it again.');
+  } catch(e) {
+    // r689: no signal while "online" → the tech's own work is queued (sent by the 30 s retry), never dropped.
+    // Lead actions (confirm / send back / unlock) are not queued: say plainly it wasn't saved.
+    if (!skipQueue && _wtIsNetworkFail(e)) {
+      if (co.status === 'complete' || co.status === 'pending') { wtQueueOffline({ type:'checkoff', data:co }); _wtKeepLocal(co); return { __queued:true }; }
+      throw new Error('No signal — not saved. Try again when you have signal.');
+    }
+    throw e;
+  }
   WT.rollupAt = 0;   // r662: the list/dashboard numbers changed — re-read them next time they show
   // Update local cache
   var d = WT.data[co.project_id];
@@ -859,11 +898,20 @@ async function wtSaveCheckoff(co, skipQueue) {
 async function wtSaveFlag(flag, skipQueue) {
   if (!WT.online && !skipQueue) {
     wtQueueOffline({ type:'flag', data:flag });
-    return;
+    return { __queued:true };
   }
-  if (flag.photos && flag.photos.some(_wtIsDataPhoto)) flag.photos = await wtStorePhotos(flag.photos, flag.project_id);   // r671
-  var { data, error } = await _sb.from('wt_flags').insert(flag).select().single();
-  if (error) throw error;
+  var data, error;
+  try {
+    var _ph = flag.photos;
+    if (_ph && _ph.some(_wtIsDataPhoto)) _ph = await wtStorePhotos(_ph, flag.project_id);   // r671
+    var _r = await _sb.from('wt_flags').insert(Object.assign({}, flag, { photos:_ph })).select().single();
+    data = _r.data; error = _r.error;
+    if (error) throw error;
+    if (!data) throw new Error('Not saved — ProBid was updated. Tap the blue bar to refresh, then do it again.');   // r689
+  } catch(e) {
+    if (!skipQueue && _wtIsNetworkFail(e)) { wtQueueOffline({ type:'flag', data:flag }); return { __queued:true }; }   // r689
+    throw e;
+  }
   var d = WT.data[flag.project_id];
   if (d) d.flags.unshift(data);
   return data;
@@ -1099,7 +1147,7 @@ async function wtRefreshProjectData(reason) {
   _wtRefreshBusy = true;
   try {
     var before = _wtDataSig(WT.data[pid]);
-    await wtLoadProjectData(pid);
+    await wtLoadProjectData(pid, { quiet:true });
     if (!WT.proj || WT.proj.id !== pid) return false;
     var changed = _wtDataSig(WT.data[pid]) !== before;
     if (changed) {
@@ -1635,10 +1683,11 @@ async function wtSubmitCheckoff() {
   };
 
   try {
-    await wtSaveCheckoff(payload);
+    var _sv = await wtSaveCheckoff(payload);
     closeWTCheckoffModal();
     wtRenderCurrentView();
-    showToast((status==='complete'?'✅':'⏳')+' Check-off saved', 'success');
+    if (_sv && _sv.__queued && WT.online) showToast(WT_NO_SIGNAL_MSG, 'warning', 8000);   // r689
+    else showToast((status==='complete'?'✅':'⏳')+' Check-off saved', 'success');
   } catch(e) {
     showToast('Error saving: '+e.message, 'error');
   }
@@ -1791,7 +1840,7 @@ function wtRenderFieldView() {
       '<div>'+
         '<h3 style="margin:0;font-size:18px;font-weight:800;color:#0d1b2a">📱 Field View</h3>'+
         '<div style="font-size:12px;color:#546e7a;margin-top:2px">'+escHtml(wtCurrentUserName())+
-          (isOffline ? '' : ' · <span style="color:#2e7d32;font-weight:600">● Online</span>')+
+          ' · <span class="wt-fv-conn" style="font-weight:600;color:'+(isOffline?'#c62828':'#2e7d32')+'">'+(isOffline?'● Offline':'● Online')+'</span>'+   // r689: kept current by wtUpdateOnlineBadge
         '</div>'+
       '</div>'+
       '<button class="btn btn-outline btn-sm" onclick="wtAddFlag(null,null)">🚩 Report Issue</button>'+
@@ -2081,7 +2130,7 @@ async function wtMarkUnitDone(roomId, phId) {
   var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || { label: phId };
   var label = (room && (room.room_number||room.name)) || 'this unit';
   if (!(await showConfirm('Mark '+items.length+' items in '+label+' — '+ph.label+' — complete?', { title:'Mark whole unit done', okLabel:'Mark '+items.length+' done' }))) return;
-  var done = 0, failed = '';
+  var done = 0, failed = '', queued = 0;
   for (var k = 0; k < items.length; k++) {
     var it = items[k];
     var co = wtGetCheckoff(it.id, phId) || {};
@@ -2089,13 +2138,14 @@ async function wtMarkUnitDone(roomId, phId) {
     var checkers = Array.isArray(co.checked_by) ? co.checked_by.filter(function(t){ return t && t.user_id !== me.user_id; }) : [];
     checkers.push(me);
     try {
-      await wtSaveCheckoff(Object.assign({}, co, { item_id:it.id, project_id:WT.proj ? WT.proj.id : null, phase:phId, status:'complete',
+      var _sv = await wtSaveCheckoff(Object.assign({}, co, { item_id:it.id, project_id:WT.proj ? WT.proj.id : null, phase:phId, status:'complete',
         note:co.note||'', photos:co.photos||[], checked_by:checkers, checked_at:new Date().toISOString(), offline_id:'offl_'+Date.now()+'_'+k }));
-      done++;
+      done++; if (_sv && _sv.__queued) queued++;
     } catch(e) { failed = (e && e.message) || String(e); break; }
   }
   wtRenderFieldItems();
   if (failed) showToast('Saved '+done+' of '+items.length+' — stopped: '+failed, 'error', 9000);
+  else if (queued && WT.online) showToast(WT_NO_SIGNAL_MSG + ' (' + queued + ' items in ' + label + ')', 'warning', 8000);   // r689
   else showToast('✓ '+done+' items in '+label+' — '+ph.label+' marked complete', 'success');
 }
 function wtRenderFieldItems() {
@@ -2423,9 +2473,10 @@ async function wtQuickComplete(itemId, phId) {
     offline_id: 'offl_'+Date.now(),
   });
   try {
-    await wtSaveCheckoff(payload);
+    var _sv = await wtSaveCheckoff(payload);
     wtRenderFieldItems();
-    showToast('✓ '+(item.name||'Item')+' — '+((WT_PHASES.find(function(p){return p.id===phId;})||{label:phId}).label)+' marked complete', 'success');   // r660: read "undefined marked complete" (misplaced bracket)
+    if (_sv && _sv.__queued && WT.online) showToast(WT_NO_SIGNAL_MSG, 'warning', 8000);   // r689
+    else showToast('✓ '+(item.name||'Item')+' — '+((WT_PHASES.find(function(p){return p.id===phId;})||{label:phId}).label)+' marked complete', 'success');   // r660: read "undefined marked complete" (misplaced bracket)
   } catch(e) {
     showToast('Error: '+e.message, 'error');
   }
@@ -3009,11 +3060,12 @@ async function wtSubmitFlag(itemId, roomId) {
   };
 
   try {
-    await wtSaveFlag(flag);
+    var _sv = await wtSaveFlag(flag);
     document.getElementById('wt-flag-modal').remove();
     window._wtFlagPhotos = [];
     if (WT.view==='flags') wtRenderFlagsView();
-    showToast('🚩 Issue reported', 'success');
+    if (_sv && _sv.__queued && WT.online) showToast(WT_NO_SIGNAL_MSG, 'warning', 8000);   // r689
+    else showToast('🚩 Issue reported', 'success');
   } catch(e) {
     showToast('Error: '+e.message, 'error');
   }

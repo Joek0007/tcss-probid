@@ -49,7 +49,7 @@ const t1 = wk.find(r => r.uid === 'u7'), ld = wk.find(r => r.uid === 'u9');
 ok(t1 && t1.checked === 2 && t1.confirmedMine === 1 && t1.sentBack === 1 && ld && ld.confirmedOthers === 1, 'weekly: checked off, confirmed, sent back, confirmed-for-others per person');
 
 // 6. fresh data
-ok(/await wtLoadProjectData\(pid\)/.test(g('wtRefreshProjectData')) && /if \(changed\)/.test(g('wtRefreshProjectData')) && /wtSafeToRedraw\(\)/.test(g('wtRefreshProjectData')), 'background refresh reloads and redraws only when changed and safe');
+ok(/await wtLoadProjectData\(pid(, \{ quiet:true \})?\)/.test(g('wtRefreshProjectData')) && /if \(changed\)/.test(g('wtRefreshProjectData')) && /wtSafeToRedraw\(\)/.test(g('wtRefreshProjectData')), 'background refresh reloads and redraws only when changed and safe');
 ok(/wtMaybeRefresh\(WT\.view\)/.test(g('wtRenderConfirmView')) && /wtMaybeRefresh\('field'\)/.test(g('wtRenderFieldView')), 'Confirm and Field View refresh when opened');
 ok(/setInterval\(function\(\)\{[\s\S]*?wtRefreshProjectData\('tick'\)/.test(wt) && /visibilitychange/.test(wt), 'every 45 s and when the app comes back');
 ok(ctx._wtDataSig({ checkoffs:[{ status:'complete' }] }) !== ctx._wtDataSig({ checkoffs:[{ status:'confirmed' }] }), 'a status change counts as a change');
@@ -58,7 +58,7 @@ ok(ctx._wtDataSig({ checkoffs:[{ status:'complete' }] }) !== ctx._wtDataSig({ ch
 ok(/data-sp="photo\/x\.jpg"/.test(ctx.wtPhotoTag('photo/x.jpg')) && /src="data:image\/jpeg;base64,AA"/.test(ctx.wtPhotoTag('data:image/jpeg;base64,AA')), 'a stored path gets a signed link; an old base64 photo still shows');
 ok(ctx._wtIsDataPhoto('data:image/jpeg;base64,AA') && !ctx._wtIsDataPhoto('wt/p/1.jpg'), 'tells a shrunk copy from a stored path');
 ok(/compressImage\(file, \{ maxDim:WT_PHOTO_MAX, quality:WT_PHOTO_Q \}\)/.test(g('wtPrepPhoto')) && /storage\.from\('job-photos'\)\.upload\(path/.test(g('wtStorePhoto')) && /!WT\.online\) return v/.test(g('wtStorePhoto')), 'photos are shrunk, uploaded to job-photos, kept as the shrunk copy offline');
-ok(/co\.photos = await wtStorePhotos\(co\.photos, co\.project_id\)/.test(g('wtSaveCheckoff')) && /flag\.photos = await wtStorePhotos/.test(g('wtSaveFlag')) && /resolution_photo: await wtStorePhoto\(_wtResolvePhoto/.test(g('wtSubmitResolve')), 'check-offs, flags and both resolves store paths, not base64');
+ok(/_ph = await wtStorePhotos\(_ph, co\.project_id\)/.test(g('wtSaveCheckoff')) && /_ph = await wtStorePhotos\(_ph, flag\.project_id\)/.test(g('wtSaveFlag')) && /resolution_photo: await wtStorePhoto\(_wtResolvePhoto/.test(g('wtSubmitResolve')), 'check-offs, flags and both resolves store paths, not base64');
 ok(/wtPhotoRowHTML\(g\.co\.photos, 48\)/.test(g('wtRenderConfirmView')), 'the confirm list shows the photos themselves');
 
 // 25. the queue never drops work
