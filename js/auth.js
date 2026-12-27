@@ -5455,6 +5455,10 @@ async function doSignIn() {
     if (msg.includes('Email not confirmed')) msg = 'Check your inbox — you need to verify your email before signing in.';
     showAuthError(msg);
     if (btn) { btn.textContent='Sign In →'; btn.disabled=false; }
+  } else {
+    // r686: never keep the password on the page after a sign-in (the box stays in the page, hidden, for the whole session)
+    var pw = document.getElementById('auth-password'); if (pw) pw.value = '';
+    if (btn) { btn.textContent='Sign In →'; btn.disabled=false; }
   }
 }
 
