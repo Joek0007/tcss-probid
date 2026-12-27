@@ -338,3 +338,4 @@ echo "── r686 sign-in clears the password box ──"; node tests/signin_cle
 echo "── r687 reach-list fixes (drag fill, finger drag, next number, row ✕, dialog on top, WO link list, catalog/templates, dark dialogs) ──"; node tests/reach_fixes_r687.test.js || exit 1
 echo "── r688 Work Tracking dark mode (list, page, phase bars) ──"; node tests/wt_dark_mode_r688.test.js || exit 1
 echo "── r689 Work Tracking dead spot, failed refresh, out-of-date build, Field View online label ──"; node tests/wt_dead_spot_r689.test.js || exit 1
+echo "── r690 Confirm screen: by-tech buttons, confirmed items stay on screen, office counts labelled ──"; node tests/wt_confirm_by_tech_r690.test.js || exit 1

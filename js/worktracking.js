@@ -2536,18 +2536,71 @@ function wtConfirmedSinceAck(d) {
   var since = d.lastAck ? (d.lastAck.through_at || d.lastAck.acked_at) : null;
   return (d.checkoffs||[]).filter(function(c){ return c.status==='confirmed' && (!since || (c.confirmed_at && c.confirmed_at > since)); });
 }
+// r690: Joe 12/27 — a working lead checks one tech's work at a time. Who checked a check-off off, as keys (user id,
+// or "name:…" for old rows with no id). A check-off two techs did counts for both.
+function _wtCoTechKeys(co) {
+  return (Array.isArray(co && co.checked_by) ? co.checked_by : []).filter(Boolean)
+    .map(function(t){ return t.user_id || ('name:' + (t.user_name || '')); });
+}
+// The techs with work waiting, with counts, A→Z.
+function wtConfirmTechList(pending) {
+  var m = {};
+  pending.forEach(function(co){
+    (Array.isArray(co.checked_by) ? co.checked_by : []).filter(Boolean).forEach(function(t){
+      var k = t.user_id || ('name:' + (t.user_name || ''));
+      if (!m[k]) m[k] = { key:k, name: t.user_id ? wtPersonName(t.user_id, t.user_name) : (t.user_name || 'Unknown'), n:0, mine: t.user_id && t.user_id === wtCurrentUserId() };
+      m[k].n++;
+    });
+  });
+  return Object.keys(m).map(function(k){ return m[k]; }).sort(function(a, b){ return a.name.localeCompare(b.name); });
+}
+// The tech picked on this project's Confirm screen, or null for everyone (a pick from another job, or a tech with
+// nothing left waiting, falls back to everyone).
+function wtConfirmTechPick(pending) {
+  var k = WT.confirmTech, pid = WT.proj && WT.proj.id;
+  if (!k || WT.confirmTechProj !== pid) return null;
+  return pending.some(function(co){ return _wtCoTechKeys(co).indexOf(k) >= 0; }) ? k : null;
+}
+function wtSetConfirmTech(k) {
+  WT.confirmTech = k || null; WT.confirmTechProj = WT.proj && WT.proj.id;
+  wtRenderConfirmView();
+}
 function wtRenderConfirmView() {
   var el = document.getElementById('wt-main'); if (!el) return;
+  // r690: what you confirm stays on screen (green) until you leave the Confirm screen — it used to just vanish
+  if (WT.view !== 'confirm' || WT.justConfirmedProj !== (WT.proj && WT.proj.id)) { WT.justConfirmed = {}; WT.justConfirmedProj = WT.proj && WT.proj.id; }
   WT.view = 'confirm';
   wtMaybeRefresh(WT.view); wtSaveViewState();   // r671
   var d = wtProjData();
+  var canReopen = typeof hasPermission!=='function' || hasPermission('wt.reopen');
+  var just = WT.justConfirmed || {};
   var canConfirm = typeof hasPermission!=='function' || hasPermission('wt.confirm');
   var canAck = typeof hasPermission!=='function' || hasPermission('wt.acknowledge');
-  var pending = wtSortCheckoffsByPlace(d, (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; }));   // r671: in unit order
+  var allPending = wtSortCheckoffsByPlace(d, (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; }));   // r671: in unit order
+  var techs = wtConfirmTechList(allPending), pick = wtConfirmTechPick(allPending);   // r690: by tech
+  var pickName = pick ? ((techs.find(function(t){ return t.key===pick; }) || {}).name || '') : '';
+  var pending = pick ? allPending.filter(function(co){ return _wtCoTechKeys(co).indexOf(pick) >= 0; }) : allPending;
   var others = pending.filter(function(c){ return !wtIsMyCheckoff(c); });
+  var byPick = function(co){ return !pick || _wtCoTechKeys(co).indexOf(pick) >= 0; };
+  var justDone = (d.checkoffs||[]).filter(function(c){ return c.status==='confirmed' && c.id && just[c.id] && byPick(c); });
+  var shown = wtSortCheckoffsByPlace(d, pending.concat(justDone));   // the ones you just confirmed stay in their place
+  var today = new Date().toDateString();
+  var doneToday = (d.checkoffs||[]).filter(function(c){ return c.status==='confirmed' && !(c.id && just[c.id]) && c.confirmed_at && new Date(c.confirmed_at).toDateString()===today && byPick(c); })
+    .sort(function(a, b){ return String(b.confirmed_at).localeCompare(String(a.confirmed_at)); });
+  var chip = function(k, label, n, on){
+    return '<button type="button" class="wt-tech-chip" aria-pressed="'+(on?'true':'false')+'" onclick="wtSetConfirmTech('+(k?'\''+escHtml(k).replace(/'/g,'&#39;')+'\'':'null')+')" '+
+      'style="min-height:40px;padding:6px 12px;border-radius:20px;font-size:13px;font-weight:700;cursor:pointer;border:1.5px solid '+(on?'#1565c0':'#cfd8e3')+';background:'+(on?'#1565c0':'#fff')+';color:'+(on?'#fff':'#37474f')+'">'+
+      escHtml(label)+' · '+n+'</button>';
+  };
+  var techBar = (techs.length < 1) ? '' :
+    '<div style="padding:10px 16px;border-bottom:1px solid #eef2f6;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
+      '<span style="font-size:12px;font-weight:700;color:#546e7a;margin-right:2px">Checked off by</span>'+
+      chip(null, 'Everyone', allPending.length, !pick)+
+      techs.map(function(t){ return chip(t.key, t.mine ? t.name+' (you)' : t.name, t.n, t.key===pick); }).join('')+
+    '</div>';
   // group by building · floor · phase
   var groups = {}, order = [];
-  pending.forEach(function(co){
+  shown.forEach(function(co){
     var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
     var pl = _wtPlaceLabel(d, item), ph = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
     var key = (pl.group||'—') + ' · ' + (ph.label||co.phase);
@@ -2558,14 +2611,16 @@ function wtRenderConfirmView() {
     '<div class="card" style="margin-bottom:12px;padding:0;overflow:hidden">'+
       '<div style="padding:14px 16px;border-bottom:1px solid #eef2f6;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'+
         '<div><div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#e65100">CONFIRM</div>'+
-          '<div style="font-size:16px;font-weight:800;color:#0d1b2a">Waiting for confirmation · '+pending.length+'</div>'+
+          '<div style="font-size:16px;font-weight:800;color:#0d1b2a">Waiting for confirmation · '+allPending.length+'</div>'+
+          (pick ? '<div style="font-size:13px;font-weight:700;color:#1565c0">Showing '+pending.length+' from '+escHtml(pickName)+'</div>' : '')+
           '<div style="font-size:12px;color:#546e7a">You confirm what others checked off. Your own check-offs are confirmed by another lead or a manager.</div></div>'+
-        (others.length ? '<button class="btn btn-success" style="min-height:44px" onclick="wtConfirmAllVisible()">Confirm all '+others.length+' from others</button>' : '')+
-      '</div>'+
-      (!pending.length ? '<div style="text-align:center;padding:32px;color:#90a4ae">🎉 Nothing waiting — all caught up!</div>' :
+        (others.length ? '<button class="btn btn-success" style="min-height:44px" onclick="wtConfirmAllVisible()">Confirm all '+others.length+' from '+(pick ? escHtml(pickName) : 'others')+'</button>' : '')+
+      '</div>'+ techBar +
+      (!shown.length ? '<div style="text-align:center;padding:32px;color:#90a4ae">🎉 Nothing waiting — all caught up!</div>' :
         order.map(function(key){
           return '<div style="padding:8px 16px 4px;font-size:11px;font-weight:700;color:#546e7a;letter-spacing:.05em;text-transform:uppercase;background:#fafbfc;border-top:1px solid #eef2f6">'+escHtml(key)+'</div>'+
             groups[key].map(function(g){
+              if (g.co.status === 'confirmed') return wtConfirmedRowHTML(g.co, g.item, g.pl, canReopen, true);   // r690
               var mine = wtIsMyCheckoff(g.co);
               var techs = Array.isArray(g.co.checked_by) ? g.co.checked_by.map(function(t){ return t.user_name||''; }).filter(Boolean).join(', ') : '';
               var when = g.co.checked_at ? new Date(g.co.checked_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '';
@@ -2581,6 +2636,14 @@ function wtRenderConfirmView() {
                     '<button class="btn btn-outline btn-sm" style="min-height:40px;color:#c62828;border-color:#ffcdd2" onclick="wtRejectCheckoffPrompt(\''+g.co.item_id+'\',\''+g.co.phase+'\')">Send back</button>')+
               '</div>';
             }).join('');
+        }).join(''))+
+      (!doneToday.length ? '' :
+        '<div style="padding:10px 16px 4px;font-size:11px;font-weight:700;color:#2e7d32;letter-spacing:.05em;text-transform:uppercase;background:#f1f8f1;border-top:1px solid #dcefdc">'+
+          'Confirmed today'+(pick ? ' · '+escHtml(pickName) : '')+' · '+doneToday.length+'</div>'+
+        doneToday.map(function(co){
+          var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
+          var pl = _wtPlaceLabel(d, item), ph = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
+          return wtConfirmedRowHTML(co, item, pl, canReopen, false, (pl.group ? pl.group+' · ' : '')+(ph.label||co.phase));
         }).join(''))+
     '</div>';
   var since = wtConfirmedSinceAck(d);
@@ -2604,7 +2667,7 @@ function wtRenderConfirmView() {
         ? ackOrder.map(function(k){ var g = ackGroups[k];
             return '<div style="display:flex;justify-content:space-between;align-items:center;padding:9px 16px;border-top:1px solid #f0f3f6;font-size:13px">'+
               '<div><b>'+escHtml(k)+'</b><div style="font-size:12px;color:#546e7a">confirmed by '+escHtml(Object.keys(g.by).join(', ')||'—')+'</div></div>'+
-              '<div style="font-size:16px;font-weight:800">'+g.n+'</div></div>'; }).join('')+
+              '<div style="text-align:right"><div style="font-size:16px;font-weight:800">'+g.n+'</div><div style="font-size:11px;color:#546e7a">item'+(g.n===1?'':'s')+' confirmed</div></div></div>'; }).join('')+
           '<div style="padding:12px 16px;border-top:1px solid #eef2f6"><button class="btn btn-primary" style="min-height:44px;width:100%" onclick="wtAcknowledge()">Acknowledge '+since.length+' confirmed</button>'+
           '<div style="font-size:12px;color:#546e7a;margin-top:6px">This stamps your name and the time. It doesn\'t lock anything — it moves your "since last look" mark.</div></div>'
         : '<div style="text-align:center;padding:24px;color:#90a4ae">Nothing new since your last look.</div>')+
@@ -2613,6 +2676,27 @@ function wtRenderConfirmView() {
     '<div class="card" style="text-align:center;padding:32px;color:#90a4ae">You don\'t have permission to confirm or acknowledge on this project.</div>');
 }
 
+// r690: a confirmed line on the Confirm screen — green, who confirmed it and when, who did the work. Only a manager
+// (wt.reopen, the same rule as the server's trg_wt_checkoff_guard) gets Undo; everyone else sees it's locked.
+function wtConfirmedRowHTML(co, item, pl, canReopen, justNow, where) {
+  var techs = Array.isArray(co.checked_by) ? co.checked_by.map(function(t){ return t && t.user_name || ''; }).filter(Boolean).join(', ') : '';
+  var at = co.confirmed_at ? new Date(co.confirmed_at).toLocaleTimeString([], { hour:'numeric', minute:'2-digit' }) : '';
+  var byMe = co.confirmed_by && co.confirmed_by === wtCurrentUserId();
+  return '<div class="wt-confirmed-row" style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #dcefdc;flex-wrap:wrap;background:'+(justNow?'#e8f5e9':'#f7fbf7')+'">'+
+    '<div style="flex:1;min-width:200px">'+
+      (where ? '<div style="font-size:11px;font-weight:700;color:#607d8b">'+escHtml(where)+'</div>' : '')+
+      '<div style="font-size:14px;font-weight:700;color:#1b5e20">✓ '+escHtml(((pl&&pl.room&&pl.room.name)?pl.room.name+' · ':'')+((item&&item.name)||'Unknown item'))+'</div>'+
+      '<div style="font-size:12px;color:#2e7d32">Confirmed by '+(byMe?'<b>you</b>':escHtml(co.confirmed_by_name||'—'))+(at?' · '+escHtml(at):'')+
+        ' · checked off by '+escHtml(techs||'—')+'</div></div>'+
+    (canReopen
+      ? '<button class="btn btn-outline btn-sm" style="min-height:40px" onclick="wtUnlockCheckoff(\''+co.item_id+'\',\''+co.phase+'\')">Undo</button>'
+      : '<div style="font-size:12px;font-weight:700;color:#2e7d32;border:1px solid #c8e6c9;border-radius:6px;padding:10px 12px">🔒 Locked</div>')+
+  '</div>';
+}
+function _wtMarkJustConfirmed(itemId, phase) {
+  var co = wtGetCheckoff(itemId, phase);
+  if (co && co.id) { if (!WT.justConfirmed) WT.justConfirmed = {}; WT.justConfirmed[co.id] = true; WT.justConfirmedProj = WT.proj && WT.proj.id; }
+}
 async function wtAcknowledge() {
   if (typeof hasPermission==='function' && !hasPermission('wt.acknowledge')) { showToast('You do not have permission to acknowledge','error'); return; }
   var d = wtProjData(), since = wtConfirmedSinceAck(d);
@@ -2636,6 +2720,7 @@ async function wtConfirmCheckoff(itemId, phase) {
   if (!WT.online) { showToast('Confirming needs a connection — try again when you\'re online','warning'); return; }
   try {
     await wtConfirmCheckoff_silent(itemId, phase);
+    _wtMarkJustConfirmed(itemId, phase);   // r690
     closeWTCheckoffModal();
     wtRenderCurrentView();
     showToast('✅ Check-off confirmed and locked', 'success');
@@ -2648,14 +2733,17 @@ async function wtConfirmAllVisible() {
   if (typeof hasPermission==='function' && !hasPermission('wt.confirm')) { showToast('You do not have permission to confirm check-offs','error'); return; }
   if (!WT.online) { showToast('Confirming needs a connection — try again when you\'re online','warning'); return; }
   var d = wtProjData();
-  var pending = (d.checkoffs||[]).filter(function(c){ return c.status==='complete' && !wtIsMyCheckoff(c); });
+  var all = (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; });
+  var pick = wtConfirmTechPick(all);   // r690: only the tech on screen
+  var pickName = pick ? ((wtConfirmTechList(all).find(function(t){ return t.key===pick; }) || {}).name || '') : '';
+  var pending = all.filter(function(c){ return !wtIsMyCheckoff(c) && (!pick || _wtCoTechKeys(c).indexOf(pick) >= 0); });
   if (!pending.length) return;
-  if (!(await showConfirm('Confirm all '+pending.length+' check-offs from others?', { title:'Confirm check-offs', okLabel:'Confirm' }))) return;   // r369: in-app dialog
+  if (!(await showConfirm('Confirm all '+pending.length+' check-offs from '+(pick ? pickName : 'others')+'?', { title:'Confirm check-offs', okLabel:'Confirm' }))) return;   // r369: in-app dialog
   showSpinner('Confirming…');
   var ok = 0, failed = [];
   try {
     for (var co of pending) {
-      try { await wtConfirmCheckoff_silent(co.item_id, co.phase); ok++; }
+      try { await wtConfirmCheckoff_silent(co.item_id, co.phase); _wtMarkJustConfirmed(co.item_id, co.phase); ok++; }
       catch(e) { failed.push(e.message||String(e)); }   // r662: one refusal doesn't stop the rest
     }
   } finally { hideSpinner(); }
