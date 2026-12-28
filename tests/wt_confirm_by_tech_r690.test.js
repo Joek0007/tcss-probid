@@ -9,7 +9,7 @@ let pass = 0, fail = 0;
 function ok(c, m) { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } }
 
 const el = () => ({ style:{}, classList:{ add(){}, remove(){}, toggle(){}, contains(){ return false; } }, addEventListener(){}, appendChild(){}, setAttribute(){}, querySelectorAll(){ return []; } });
-const main = el(); main.innerHTML = '';
+const main = el(); main.innerHTML = ''; main.querySelector = sel => (sel === '[data-wt-confirm-view]' && /data-wt-confirm-view/.test(main.innerHTML)) ? {} : null;
 const store = {};
 const sb = { DB:{ settings:{}, workOrders:[] }, console, setTimeout, clearTimeout, setInterval(){ return 1; }, clearInterval(){}, JSON, Math, Date, Promise, Object, Array,
   localStorage:{ getItem:k => store[k] ?? null, setItem:(k,v) => { store[k] = String(v); }, removeItem:k => { delete store[k]; } },
@@ -98,8 +98,11 @@ wtProjData = function(){ return WT.data.p1; };`);
   run("hasPermission = function(k){ return k !== 'wt.reopen'; }; wtRenderConfirmView()");
   ok(!/>Undo</.test(main.innerHTML) && /🔒 Locked/.test(main.innerHTML), 'a lead without reopen sees "Locked" — same rule as the server');
   ok(/✓ 101 · Item 1/.test(main.innerHTML), 'it stays put while you stay on the Confirm screen');
-  run("hasPermission = function(){ return true; }; WT.view = 'dashboard'; wtRenderConfirmView()");
-  ok(!/Confirmed by <b>you<\/b>[^]*Item 1/.test(main.innerHTML.split('Confirmed today')[0]) && /Confirmed today · 2/.test(main.innerHTML), 'leave and come back: it has moved into "Confirmed today"');
+  // the real way back in: Back draws the project screen, then the Confirm button calls wtNav('confirm'), which sets
+  // WT.view = 'confirm' BEFORE drawing (r690's first try checked WT.view, so this never reset — caught live)
+  main.innerHTML = '<div>project screen</div>';
+  run("hasPermission = function(){ return true; }; WT.view = 'confirm'; wtRenderConfirmView()");
+  ok(!/Item 1/.test(main.innerHTML.split('Confirmed today')[0]) && /Confirmed today · 2/.test(main.innerHTML), 'leave and come back (WT.view already "confirm"): it has moved into "Confirmed today"');
 
   // ── the office card's numbers say what they are (Joe: "39 what?")
   run("WT.data.p1.lastAck = null; wtRenderConfirmView()");
@@ -109,7 +112,7 @@ wtProjData = function(){ return WT.data.p1; };`);
   const idx = R('index.html'), sw = R('sw.js');
   ok(/body\.dark-mode \.wt-tech-chip\[aria-pressed="false"\]/.test(idx), 'dark mode styles the unpressed buttons');
   ok(/body\.dark-mode \.wt-confirmed-row\{/.test(idx), 'dark mode colours the green confirmed lines');
-  ok(/worktracking\.js\?v=r690/.test(idx) && /APP_BUILD = 'v9 · r690'/.test(idx) && /SHELL_VERSION = 'r690'/.test(sw), 'build r690: worktracking.js token, APP_BUILD and SHELL_VERSION bumped');
+  ok(/worktracking\.js\?v=r69[01]/.test(idx) && /APP_BUILD = 'v9 · r69[01]'/.test(idx) && /SHELL_VERSION = 'r69[01]'/.test(sw), 'build r690: worktracking.js token, APP_BUILD and SHELL_VERSION bumped');
 
   console.log(`\nwt_confirm_by_tech_r690: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

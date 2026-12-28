@@ -2568,7 +2568,8 @@ function wtSetConfirmTech(k) {
 function wtRenderConfirmView() {
   var el = document.getElementById('wt-main'); if (!el) return;
   // r690: what you confirm stays on screen (green) until you leave the Confirm screen — it used to just vanish
-  if (WT.view !== 'confirm' || WT.justConfirmedProj !== (WT.proj && WT.proj.id)) { WT.justConfirmed = {}; WT.justConfirmedProj = WT.proj && WT.proj.id; }
+  // Arriving = the Confirm screen isn't what's on screen now (wtNav sets WT.view before drawing, so WT.view can't tell).
+  if (!el.querySelector('[data-wt-confirm-view]') || WT.justConfirmedProj !== (WT.proj && WT.proj.id)) { WT.justConfirmed = {}; WT.justConfirmedProj = WT.proj && WT.proj.id; }
   WT.view = 'confirm';
   wtMaybeRefresh(WT.view); wtSaveViewState();   // r671
   var d = wtProjData();
@@ -2672,7 +2673,7 @@ function wtRenderConfirmView() {
           '<div style="font-size:12px;color:#546e7a;margin-top:6px">This stamps your name and the time. It doesn\'t lock anything — it moves your "since last look" mark.</div></div>'
         : '<div style="text-align:center;padding:24px;color:#90a4ae">Nothing new since your last look.</div>')+
     '</div>';
-  el.innerHTML = wtNavBar() + (leadCard || ackCard ? leadCard + ackCard :
+  el.innerHTML = '<span data-wt-confirm-view hidden></span>' + wtNavBar() + (leadCard || ackCard ? leadCard + ackCard :
     '<div class="card" style="text-align:center;padding:32px;color:#90a4ae">You don\'t have permission to confirm or acknowledge on this project.</div>');
 }
 
