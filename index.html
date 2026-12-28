@@ -1236,7 +1236,7 @@ body.dark-mode .wt-building-card{background:#1e1e1e!important;border-color:#333!
 body.dark-mode .wt-building-header{background:#151515!important;border-color:#2a2a2a!important}
 body.dark-mode .wt-room-chip{background:#252525!important;border-color:#444!important;color:#a0a0a0!important}
 body.dark-mode .wt-tech-chip[aria-pressed="false"]{background:#252525!important;border-color:#444!important;color:#cfd8dc!important}
-body.dark-mode .wt-confirmed-row{background:#16261a!important;border-color:#24402a!important}body.dark-mode .wt-confirmed-row :is([style*="color:#1b5e20"],[style*="color:#2e7d32"]){color:#9ed9a4!important}
+body.dark-mode .wt-confirmed-row{background:#16261a!important;border-color:#24402a!important}body.dark-mode .wt-confirmed-head{background:#1d3322!important;border-color:#24402a!important;color:#9ed9a4!important}body.dark-mode .wt-proj-tab[aria-pressed="false"]{background:#252525!important;border-color:#444!important;color:#cfd8dc!important}body.dark-mode .wt-floor-head{background:#1e2329!important;border-color:#3a3f45!important}body.dark-mode .wt-floor-bar{background:#3a3f45!important}body.dark-mode .wt-floor-bar>div:last-child{color:#e9eef3!important}body.dark-mode .wt-btn-todo{background:#16263a!important;border-color:#2f5f93!important;color:#9fc8f5!important}body.dark-mode .wt-room-flag{background:#252525!important;border-color:#5a3030!important}body.dark-mode .wt-btn-done{outline-color:#90caf9!important}body.dark-mode .wt-confirmed-row :is([style*="color:#1b5e20"],[style*="color:#2e7d32"]){color:#9ed9a4!important}
 /* r671 (Story 10): Work Tracking in dark mode — its screens are drawn with inline light colours, so unit numbers and
    item names were dark text on a dark page. Lift the text, darken the white panels; the report preview (#wt-rpt-preview)
    stays paper-white because it is what gets printed. */
@@ -8320,7 +8320,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/vehicles.js?v=r679"></script>
 <script src="js/dispatch.js?v=r682"></script>
 <script src="js/permissions.js?v=r620"></script>
-<script src="js/worktracking.js?v=r691"></script>
+<script src="js/worktracking.js?v=r692"></script>
 <script src="js/wtbuilder.js?v=r687"></script>
 <script src="js/wtreport.js?v=r671"></script>   <!-- r664: Work Tracking progress report (Look A / B) -->
 <script src="js/payroll.js?v=r621"></script>
@@ -9425,7 +9425,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r691';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r692';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

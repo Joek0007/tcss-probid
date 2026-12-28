@@ -1038,7 +1038,26 @@ function wtNavBar() {
         return parts.join(' &rsaquo; ');
       })()+
     '</div>'+
-  '</div>';
+  '</div>' + wtProjTabsHTML();
+}
+
+// r692 (Joe 12/27): jump straight between the project's screens — no Back first. Same gates as the dashboard toolbar.
+function wtProjTabsHTML() {
+  var v = WT.view;
+  if (['field','confirm','reworks','flags','reports'].indexOf(v) < 0) return '';
+  var can = function(k){ return typeof hasPermission !== 'function' || hasPermission(k); };
+  var tabs = [['field','📱 Field View']];
+  if (can('wt.confirm') || can('wt.acknowledge')) tabs.push(['confirm', '✅ ' + ((typeof hasPermission==='function' && !hasPermission('wt.confirm')) ? 'Acknowledge' : 'Confirm')]);
+  if (can('wt.rework') || can('wt.confirm')) tabs.push(['reworks','🔄 Reworks']);
+  tabs.push(['flags','🚩 Flags']);
+  if (!wtIsFieldTech()) tabs.push(['reports','📈 Reports']);
+  return '<div class="wt-proj-tabs" style="display:flex;gap:6px;overflow-x:auto;padding:0 0 12px;margin-top:-6px">' +
+    tabs.map(function(t){
+      var on = t[0] === v;
+      return '<button type="button" class="wt-proj-tab" aria-pressed="'+(on?'true':'false')+'" onclick="wtNav(\''+t[0]+'\')" '+
+        'style="flex:0 0 auto;min-height:38px;padding:6px 12px;border-radius:20px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;'+
+        'border:1.5px solid '+(on?'#1565c0':'#cfd8e3')+';background:'+(on?'#1565c0':'#fff')+';color:'+(on?'#fff':'#37474f')+'">'+t[1]+'</button>';
+    }).join('') + '</div>';
 }
 
 // r660: opening the project list asks the server for this person's projects, so a tech assigned a minute ago sees
@@ -2235,19 +2254,21 @@ function wtRenderFieldItems() {
       var headerColor = pct===100?'#2e7d32':pct>0?'#1565c0':'#546e7a';
       var phaseLabel  = phActive ? (WT_PHASE_LABELS[phActive]||phActive)+': ' : '';
 
+      // r692 (Joe 12/27): "39/39" sat far right next to the first unit — he couldn't tell it was the whole floor. Now the
+      // bar sits right under the floor name and says what it counts, in words.
       html += '<div style="margin-bottom:20px">'+
-        '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#f5f7fa;border-radius:10px 10px 0 0;border:1px solid #e0e0e0;border-bottom:none">'+
-          '<div style="font-size:13px;font-weight:800;color:'+headerColor+'">'+
-            (bldg&&!bldgFilter?escHtml(bldg.name)+' &rsaquo; ':'')+
-            escHtml(floor?floor.name:'No Floor')+
-          '</div>'+
-          '<div style="display:flex;align-items:center;gap:10px">'+
-            (phaseLabel?'<span style="font-size:11px;color:#546e7a;font-weight:600">'+escHtml(phaseLabel)+'</span>':'')+
-            '<div style="background:#e0e0e0;border-radius:4px;height:8px;width:80px">'+
-              '<div style="background:'+headerColor+';height:8px;border-radius:4px;width:'+pct+'%;transition:width .3s"></div>'+
+        '<div class="wt-floor-head" style="padding:10px 14px 9px;background:#f5f7fa;border-radius:10px 10px 0 0;border:1px solid #e0e0e0;border-bottom:none">'+
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'+
+            '<div style="font-size:13px;font-weight:800;color:'+headerColor+'">'+
+              (bldg&&!bldgFilter?escHtml(bldg.name)+' &rsaquo; ':'')+
+              escHtml(floor?floor.name:'No Floor')+
             '</div>'+
-            '<span style="font-size:12px;font-weight:700;color:'+headerColor+'" title="confirmed of total">'+doneCount+'/'+totalCount+' ✓</span>'+
-            (waitCount ? '<span style="font-size:11px;font-weight:700;color:#1565c0;white-space:nowrap">· '+waitCount+' waiting</span>' : '')+
+            (waitCount ? '<span style="font-size:11px;font-weight:700;color:#1565c0;white-space:nowrap">'+waitCount+' waiting</span>' : '')+
+          '</div>'+
+          '<div class="wt-floor-bar" style="position:relative;margin-top:6px;background:#e0e0e0;border-radius:6px;height:18px;overflow:hidden" title="whole floor, confirmed of total">'+
+            '<div style="background:'+headerColor+';opacity:.85;height:18px;width:'+pct+'%;transition:width .3s"></div>'+
+            '<div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 8px;font-size:11px;font-weight:800;color:#0d1b2a">'+
+              escHtml(phaseLabel ? phaseLabel.replace(/: $/,'') + ' · ' : '')+doneCount+' of '+totalCount+(phaseLabel?'':' items')+' done</div>'+
           '</div>'+
         '</div>'+
         // Rooms
@@ -2270,8 +2291,13 @@ function wtRenderFieldItems() {
                 (wtUnitDef(room.unit_type).bg||'#f5f5f5')+';color:'+(wtUnitDef(room.unit_type).color||'#546e7a')+'">'+
                 escHtml(room.unit_type)+'</span>':'') +
             '</div>'+
-            (rAllDone?'<span style="font-size:12px;font-weight:700;color:#2e7d32">✅ Done</span>':
-              '<span style="font-size:11px;color:#90a4ae">'+rDone+'/'+rItems.length+' done</span>')+
+            '<div style="display:flex;align-items:center;gap:8px">'+
+              (rAllDone?'<span style="font-size:12px;font-weight:700;color:#2e7d32">✅ Done</span>':
+                '<span style="font-size:11px;color:#90a4ae">'+rDone+'/'+rItems.length+' done</span>')+
+              // r692 (Joe 12/27): report an issue right where it is — the room is filled in; just say what's wrong + photo
+              (room ? '<button type="button" class="wt-room-flag" title="Report an issue in '+escHtml(room.name||'')+'" aria-label="Report an issue in '+escHtml(room.name||'')+'" '+
+                'onclick="wtAddFlag(null,\''+room.id+'\')" style="min-width:40px;min-height:36px;border:1px solid #ffcdd2;background:#fff;border-radius:8px;font-size:15px;cursor:pointer">🚩</button>' : '')+
+            '</div>'+
           '</div>'+
           wtUnitIssuesHTML(d, rId) +
           wtUnitDoneButtonHTML(rId, rItems, phFilter, room) +
@@ -2351,11 +2377,13 @@ function wtBigPhaseButton(item, phId) {
   var s  = WT_ST[st] || WT_ST.pending;
 
   // ── Confirmed — locked, solid green, no tap ───────────────────────────────
+  // r692 (Joe 12/27): pale = not done, the same blue much darker = done; dashed outline while it waits on a lead,
+  // solid once confirmed. Gray stays for can't-tap only.
   if (st === 'confirmed') {
-    return '<div style="padding:14px;background:#2e7d32;border-radius:12px;'+
-      'color:#fff;font-size:14px;font-weight:700;text-align:center;'+
+    return '<div class="wt-btn-done wt-btn-confirmed" style="padding:14px;background:#1565c0;border-radius:12px;outline:2px solid #0d47a1;outline-offset:2px;'+
+      'color:#fff;font-size:14px;font-weight:800;text-align:center;'+
       'display:flex;align-items:center;justify-content:center;gap:8px">'+
-      '✅ Confirmed</div>';
+      '✓ Done · Confirmed</div>';
   }
 
   // ── Rejected ──────────────────────────────────────────────────────────────
@@ -2388,15 +2416,14 @@ function wtBigPhaseButton(item, phId) {
   if (st === 'complete') {
     // r667 (Story 9): Undo only on YOUR OWN unconfirmed check-off (or with wt.reopen) — the same rule the server enforces
     // (live 12/25 the helper had Undo on the lead's work and the server let anyone delete anyone's check-off).
+    var _doneSt = 'padding:14px;background:#1565c0;border-radius:12px;outline:2px dashed #0d47a1;outline-offset:2px;color:#fff;font-size:14px;font-weight:800;text-align:center';
     if (!wtCanUndoCheckoff(co)) {
       var who = (co && Array.isArray(co.checked_by) ? co.checked_by.map(function(t){ return t && t.user_name; }).filter(Boolean).join(', ') : '') || 'another tech';
-      return '<div style="padding:14px;background:#e3f2fd;border:2px solid #1565c0;border-radius:12px;'+
-        'color:#1565c0;font-size:14px;font-weight:700;text-align:center">&#x2714; Submitted · '+escHtml(who)+'</div>';
+      return '<div class="wt-btn-done wt-btn-waiting" title="Done — waiting for a lead to confirm" style="'+_doneSt+'">&#x2714; Done · '+escHtml(who)+'</div>';
     }
     return '<div style="display:flex;gap:8px">'+
-      '<div style="flex:1;padding:14px;background:#e3f2fd;border:2px solid #1565c0;border-radius:12px;'+
-        'color:#1565c0;font-size:14px;font-weight:700;text-align:center">'+
-        '&#x2714; Submitted</div>'+
+      '<div class="wt-btn-done wt-btn-waiting" title="Done — waiting for a lead to confirm" style="flex:1;'+_doneSt+'">'+
+        '&#x2714; Done</div>'+
       '<button onclick="wtUndoComplete(\''+item.id+'\',\''+phId+'\')" '+
         'title="Undo — mark as not done" '+
         'style="padding:14px 18px;border:3px solid #c62828;border-radius:12px;background:#fff;'+
@@ -2413,10 +2440,10 @@ function wtBigPhaseButton(item, phId) {
   }
 
   // ── Pending — one-tap complete ────────────────────────────────────────────
-  return '<button onclick="wtQuickComplete(\''+item.id+'\',\''+phId+'\')" '+
-    'style="width:100%;padding:18px;border:none;border-radius:12px;'+
-    'background:#1565c0;color:#fff;font-size:15px;font-weight:800;cursor:pointer">'+
-    '✓ Mark '+escHtml(ph.short)+' Complete</button>';
+  return '<button class="wt-btn-todo" onclick="wtQuickComplete(\''+item.id+'\',\''+phId+'\')" aria-label="Tap to complete '+escHtml(ph.label||ph.short||'')+'" '+
+    'style="width:100%;padding:18px;border:2px solid #90caf9;border-radius:12px;'+
+    'background:#e3f2fd;color:#0d47a1;font-size:15px;font-weight:800;cursor:pointer">'+
+    'Tap to complete</button>';
 }
 
 async function wtUndoComplete(itemId, phId) {
@@ -2639,7 +2666,7 @@ function wtRenderConfirmView() {
             }).join('');
         }).join(''))+
       (!doneToday.length ? '' :
-        '<div style="padding:10px 16px 4px;font-size:11px;font-weight:700;color:#2e7d32;letter-spacing:.05em;text-transform:uppercase;background:#f1f8f1;border-top:1px solid #dcefdc">'+
+        '<div class="wt-confirmed-head" style="padding:10px 16px 4px;font-size:11px;font-weight:700;color:#2e7d32;letter-spacing:.05em;text-transform:uppercase;background:#f1f8f1;border-top:1px solid #dcefdc">'+
           'Confirmed today'+(pick ? ' · '+escHtml(pickName) : '')+' · '+doneToday.length+'</div>'+
         doneToday.map(function(co){
           var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
