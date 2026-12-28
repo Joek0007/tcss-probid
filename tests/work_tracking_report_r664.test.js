@@ -16,9 +16,8 @@ function grab(src, name) {
 const ctx = { console, Date, Math, JSON, String, Number, Array, Object };
 vm.createContext(ctx);
 vm.runInContext('var WT_PHASES = ' + JSON.stringify([
-  { id:'rough_in', label:'Rough-In', short:'RI', color:'#e65100' }, { id:'rough_in_verify', label:'Rough-In Verification', short:'RIV', color:'#f57c00' },
-  { id:'devicing', label:'Devicing & Terminating', short:'D&T', color:'#1565c0' }, { id:'testing', label:'Testing & Labeling', short:'T&L', color:'#2e7d32' },
-  { id:'final_verify', label:'Final Verification', short:'FV', color:'#6a1b9a' }]) + ';\n' + grab(wt, 'wtRollupStatus') + '\n' + rpt, ctx);
+  { id:'rough_in', label:'Rough-In', short:'RI', color:'#e65100' },
+  { id:'devicing', label:'Devicing & Terminating', short:'D&T', color:'#1565c0' }, { id:'testing', label:'Testing & Labeling', short:'T&L', color:'#2e7d32' }]) /* r694: verify steps retired */ + ';\n' + grab(wt, 'wtRollupStatus') + '\n' + rpt, ctx);
 const now = '2027-01-20T15:00:00Z';
 const proj = { id:'p1', name:'Riverside Ph 2', customer_name:'Sample Co', job_shape:'apartments', start_date:'2027-01-01', target_date:'2027-02-28', budget_hours:40, next_steps:'Finish Building B rough-in\nTest floor 1', created_at:'2027-01-01T00:00:00Z' };
 const items = [{ id:'i1', room_id:'r1', building_id:'b1' }, { id:'i2', room_id:'r1', building_id:'b1' }, { id:'i3', room_id:'r2', building_id:'b1' }];
@@ -32,13 +31,13 @@ const d = { buildings:[{ id:'b1', name:'Bldg A', sort_order:0 }], floors:[{ id:'
 ctx.__a = [proj, d, now];
 const rd = vm.runInContext('wtReportData(__a[0], __a[1], { now: __a[2], rollup: { actual_hours: 52.5 } })', ctx);
 // numbers come from the rows
-ok(rd.total === 15 && rd.done === 2 && rd.pct === 13, 'overall % = confirmed phases ÷ all phases (2 of 15 = 13%)');
+ok(rd.total === 9 && rd.done === 2 && rd.pct === 22, 'overall % = confirmed steps ÷ all steps (2 of 9 = 22%; r694: 3 steps, verify retired)');
 ok(rd.byPhase[0].done === 2 && rd.byPhase[0].total === 3 && rd.byPhase[0].pct === 67 && rd.byPhase[2].done === 0, 'each phase counts only confirmed check-offs (a checked-off-but-unconfirmed item doesn\'t count)');
-ok(rd.weekPct === 7 && rd.doneWeek.length === 1 && rd.doneWeek[0] === 'Bldg A · Floor 1 — Rough-In (1)', 'this week = confirmed in the last 7 days, by place and phase');
+ok(rd.weekPct === 11 && rd.doneWeek.length === 1 && rd.doneWeek[0] === 'Bldg A · Floor 1 — Rough-In (1)', 'this week = confirmed in the last 7 days, by place and phase');
 ok(rd.issues.length === 2 && /Drywall closed/.test(rd.issues[0].text) && rd.issues[0].where === '102' && /^Rework \(our fault\): /.test(rd.issues[1].text) && rd.issues[1].internal === true, 'open issues = open flags + open reworks (resolved left out), with their room');
 ok(rd.next === 'Finish Building B rough-in\nTest floor 1', 'next week is the project\'s own typed note (never invented)');
 ok(rd.tiles.length === 1 && rd.tiles[0].rooms[0].level === 1 && rd.tiles[0].rooms[1].level === 0 && rd.roomsDone === 0 && rd.roomsTotal === 2, 'tiles: a room\'s colour = the furthest phase EVERY item in it has confirmed');
-ok(rd.areaRows.length === 1 && rd.areaRows[0].pct.rough_in === 67 && rd.areaRows[0].pct.devicing === 0 && rd.areaRows[0].overall === 13, 'building/floor table from the same rows');
+ok(rd.areaRows.length === 1 && rd.areaRows[0].pct.rough_in === 67 && rd.areaRows[0].pct.devicing === 0 && rd.areaRows[0].overall === 22, 'building/floor table from the same rows');
 ok(rd.team.actualHours === 52.5 && rd.team.budgetHours === 40 && rd.team.reworks === 1 && rd.team.reworksTech === 1, 'team numbers: hours actual vs budget, reworks this week');
 ok(rd.team.people.some(p => p.name === 'Test Tech' && p.checked === 3) && rd.team.people.some(p => p.name === 'Lead Tech' && p.confirmed === 1), 'who checked off and who confirmed this week');
 ok(rd.weeksLeft === 6, 'weeks left to the target finish');
@@ -49,7 +48,7 @@ const A = vm.runInContext('wtReportHTML(__r[0], __r[1], { look:"A", team:false, 
 const AT = vm.runInContext('wtReportHTML(__r[0], __r[1], { look:"A", team:true, co:__r[2], wo:{ woNumber:"WO-1" } })', ctx);
 const B = vm.runInContext('wtReportHTML(__r[0], __r[1], { look:"B", team:false, co:__r[2] })', ctx);
 const BT = vm.runInContext('wtReportHTML(__r[0], __r[1], { look:"B", team:true, co:__r[2] })', ctx);
-ok(/PROGRESS REPORT/.test(A) && />13%</.test(A) && /By building and floor/.test(A) && /WO-1/.test(A) && !/Visual|at a glance/.test(A), 'Look A: summary with %, phases, area table, WO number');
+ok(/PROGRESS REPORT/.test(A) && />22%</.test(A) && /By building and floor/.test(A) && /WO-1/.test(A) && !/Visual|at a glance/.test(A), 'Look A: summary with %, phases, area table, WO number');
 ok(/at a glance/.test(B) && />101</.test(B) && /Units fully done/.test(B) && /Needs attention/.test(B), 'Look B: banner, key numbers, one tile per unit, needs attention');
 ok(!/Team copy only/.test(A) && !/budgeted|Hours:/.test(A) && !/Team copy only/.test(B) && !/Hours:/.test(B), 'customer copy has NO team box and NO hours');
 ok(/Team copy only/.test(AT) && /52\.5<\/b> of 40 budgeted/.test(AT) && /color:#c62828/.test(AT.slice(AT.indexOf('Hours:'))) && /Team copy only/.test(BT) && /budgeted/.test(BT), 'team copy adds who did what and hours (over budget shown red)');

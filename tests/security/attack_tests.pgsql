@@ -87,6 +87,7 @@ begin
     ('time_notes',         'edit work notes on someone else''s time', 'time.editnotes', array['owner','manager','back_office','project_manager']),
     ('terms_admin',        'save the proposal clause library',      'quote.terms_admin', array['owner']),
     ('wt_standards',       'save the company Work Tracking standards', 'wt.create',     array['owner','manager','back_office','project_manager']),
+    ('wt_rules',           'save the Work Tracking confirm / order switches', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r694
     -- r682
     ('job_profit',         'open the Job Profit report (pay-rate costs)', 'rpt.job_profit', array['owner','manager'])
   ) as t(kind, label, pkey, defs)
@@ -99,6 +100,7 @@ begin
       update public.profiles set role = v_role::user_role, is_active = true where id = v_tech;
       if c.kind = 'wo_status' then update public.work_orders set status = 'Scheduled', owner_co = v_co, date_closed = null where id = v_wo; end if;
       if c.kind = 'wt_standards' then update public.company_settings set settings_json = jsonb_set(coalesce(settings_json,'{}'::jsonb), array['wtStandardsJSON'], '"zz-before"'::jsonb, true) where id = 1; end if;   -- r687
+      if c.kind = 'wt_rules' then update public.company_settings set settings_json = jsonb_set(coalesce(settings_json,'{}'::jsonb), array['wtPhaseOrder'], 'true'::jsonb, true) where id = 1; end if;   -- r694
       if c.kind = 'wo_reopen' then update public.work_orders set status = 'BILLED', owner_co = v_co, date_closed = now() where id = v_wo; end if;
       if c.kind = 'quote_brand' then update public.quotes set quote_extras = jsonb_set(coalesce(quote_extras,'{}'::jsonb), '{brand}', '"TCSS"') where id = v_quote; end if;
       if c.kind in ('rfq_award','rfq_convert') then update public.rfqs set award_vendor_id = null, converted_po_ids = null where id = v_rfq; end if;
@@ -193,6 +195,9 @@ begin
           when 'wt_standards' then   -- r687: a real save, then check the value is still there (the old settings guard silently put it back)
             perform public.merge_company_settings_paths('[{"path":["wtStandardsJSON"],"value":"zz-attack-std"}]'::jsonb, '[]'::jsonb);
             select count(*) into v_n from public.company_settings where id = 1 and settings_json->>'wtStandardsJSON' = 'zz-attack-std';
+          when 'wt_rules' then   -- r694: a real save, then the value read back
+            perform public.merge_company_settings_paths('[{"path":["wtPhaseOrder"],"value":false}]'::jsonb, '[]'::jsonb);
+            select count(*) into v_n from public.company_settings where id = 1 and settings_json->>'wtPhaseOrder' = 'false';
           when 'audit_forge' then
             insert into public.probid_audit(id, event, record_type, record_id, actor_id, actor_name, actor_role)
               values ('zz-attack-'||gen_random_uuid(), 'zz', 'zz', 'zz', v_other, 'Somebody Else', 'owner');
@@ -203,7 +208,7 @@ begin
         -- a write that stored nothing (e.g. a table that throws every insert away) was not allowed through
         v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo')) or coalesce(v_rc, 0) > 0;
         -- r681 keep-and-log guards: allowed = the change is still there afterwards
-        if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','wt_standards') then
+        if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','wt_standards','wt_rules') then
           v_got := coalesce(v_n, 0) > 0;
         end if;
       exception when others then

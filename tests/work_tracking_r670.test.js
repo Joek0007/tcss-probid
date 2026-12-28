@@ -9,7 +9,9 @@ const perms = {}; const cos = {};
 const ctx = { console, Array, Object, String, JSON, hasPermission: k => !!perms[k], escHtml: s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])),
   wtGetCheckoff: (i, p) => cos[i + '|' + p] || null };
 vm.createContext(ctx);
-const m = /var WT_PHASES = \[[\s\S]*?\];/.exec(wt); vm.runInContext(m[0].replace('var WT_PHASES', 'WT_PHASES'), ctx);
+// r694: the full list is WT_PHASES_ALL; WT_PHASES = the work steps (verify retired). Rule helpers come along.
+const m = /var WT_PHASES_ALL = \[[\s\S]*?\];/.exec(wt); vm.runInContext(m[0].replace('var WT_PHASES_ALL', 'WT_PHASES_ALL') + '\nWT_PHASES = WT_PHASES_ALL.filter(function(p){ return !p.isVerify; }); WT = {};', ctx);
+['wtItemPhases','_wtRuleOn','wtConfirmOn','wtOrderOn','wtCoCounts','wtOrderBlock','wtOrderBlockMsg'].forEach(n => { const src = grab(n); if (!src) ok(false, n + ' exists'); else vm.runInContext(src, ctx); });
 ['wtCanVerify','wtIsVerifyPhase','wtPriorWorkPhase','wtPriorWorkDone','wtBigPhaseButton','wtUnitIssuesHTML','wtUnitPendingItems','wtUnitDoneButtonHTML'].forEach(n => { const src = grab(n); if (!src) ok(false, n + ' exists'); else vm.runInContext(src, ctx); });
 ctx.wtCanUndoCheckoff = () => true; ctx.wtRejectedNoteHTML = () => ''; ctx.WT_ST = { pending:{ bg:'', border:'', color:'' } };
 

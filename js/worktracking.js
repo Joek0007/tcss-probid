@@ -654,13 +654,35 @@ var WT_OFFLINE_KEY   = (typeof _envKey==='function') ? _envKey('wt_offline_queue
 var WT_CACHE_PREFIX  = 'wt_proj_';
 
 // ─── PHASES ───────────────────────────────────────────────────────────────────
-var WT_PHASES = [
+var WT_PHASES_ALL = [
   { id:'rough_in',        label:'Rough-In',              short:'RI',  color:'#e65100', bg:'#fff3e0', isVerify:false },
   { id:'rough_in_verify', label:'Rough-In Verification', short:'RIV', color:'#f57c00', bg:'#fff8e1', isVerify:true  },
   { id:'devicing',        label:'Devicing & Terminating', short:'D&T', color:'#1565c0', bg:'#e3f2fd', isVerify:false },
   { id:'testing',         label:'Testing & Labeling',    short:'T&L', color:'#2e7d32', bg:'#e8f5e9', isVerify:false },
   { id:'final_verify',    label:'Final Verification',    short:'FV',  color:'#6a1b9a', bg:'#f3e5f5', isVerify:true  },
 ];
+// r694 (Joe 12/27, walkthrough #9 "two touches"): the separate verify steps are retired — the lead's confirm IS the
+// verification. WT_PHASES = the steps people work and count; WT_PHASES_ALL keeps the old ids for labels only.
+// Old verify check-offs stay in the database untouched and are no longer shown or counted.
+var WT_PHASES = WT_PHASES_ALL.filter(function(p){ return !p.isVerify; });
+// The steps an item has, without the retired verify steps — every count and list uses this.
+function wtItemPhases(item) {
+  var req = (item && Array.isArray(item.phases_required) && item.phases_required.length) ? item.phases_required : WT_PHASES.map(function(p){ return p.id; });
+  return req.filter(function(id){ return !wtIsVerifyPhase(id); });
+}
+// r694 (#9, #7): the two switches. Job override ('on'/'off') → company setting → ON. Same order as the server's app_wt_rule.
+function _wtRuleOn(proj, col, key) {
+  proj = proj || WT.proj || {};
+  if (proj[col] === 'on') return true;
+  if (proj[col] === 'off') return false;
+  var v = (typeof DB !== 'undefined' && DB.settings) ? DB.settings[key] : undefined;
+  if (v === false || v === 'false' || v === 'off') return false;
+  return true;
+}
+function wtConfirmOn(proj) { return _wtRuleOn(proj, 'confirm_mode', 'wtConfirmRequired'); }
+function wtOrderOn(proj)   { return _wtRuleOn(proj, 'order_mode', 'wtPhaseOrder'); }
+// One rule for "this check-off counts as finished": confirmed, or Done on a job without a confirm step.
+function wtCoCounts(co, proj) { return !!co && (co.status === 'confirmed' || (co.status === 'complete' && !wtConfirmOn(proj))); }
 
 // ─── ITEM TYPES ───────────────────────────────────────────────────────────────
 var WT_ITEM_TYPES = {
@@ -921,7 +943,7 @@ async function wtSaveFlag(flag, skipQueue) {
 function wtProjData() { return WT.proj ? (WT.data[WT.proj.id] || {}) : {}; }
 
 function wtPhaseLabel(phaseId) {
-  var p = WT_PHASES.find(function(x){ return x.id===phaseId; });
+  var p = WT_PHASES_ALL.find(function(x){ return x.id===phaseId; });
   return p ? p.label : phaseId;
 }
 
@@ -947,12 +969,12 @@ function wtGetCheckoff(itemId, phase) {
 function wtItemPct(item) {
   // r667 (Story 9): 0-100 by CONFIRMED phases only — the same rule as the project list, dashboard and progress report
   // (live 12/25 this screen said 2% / RI 8% while the list and report said 0% for the same work).
-  var phases = (item.phases_required || ['rough_in','rough_in_verify','devicing','testing','final_verify']);
+  var phases = wtItemPhases(item);
   var done = phases.filter(function(ph){
     var co = wtGetCheckoff(item.id, ph);
-    return co && co.status==='confirmed';
+    return wtCoCounts(co);
   }).length;
-  return Math.round((done / phases.length) * 100);
+  return phases.length ? Math.round((done / phases.length) * 100) : 0;
 }
 
 function wtBuildingPct(buildingId) {
@@ -969,7 +991,7 @@ function wtPhasePct(phase, buildingId) {
   if (!items.length) return 0;
   var done = items.filter(function(i){
     var co = wtGetCheckoff(i.id, phase);
-    return co && co.status==='confirmed';   // r667: confirmed only (same rule as the report)
+    return wtCoCounts(co);   // r667/r694: counts = confirmed, or Done where the job has no confirm step
   }).length;
   return Math.round((done/items.length)*100);
 }
@@ -989,7 +1011,7 @@ function wtCurrentUserId() {
 function wtCanVerify() {
   return typeof hasPermission !== 'function' || hasPermission('wt.confirm') || hasPermission('wt.reopen');
 }
-function wtIsVerifyPhase(phId) { var ph = WT_PHASES.find(function(x){ return x.id===phId; }); return !!(ph && ph.isVerify); }
+function wtIsVerifyPhase(phId) { var ph = WT_PHASES_ALL.find(function(x){ return x.id===phId; }); return !!(ph && ph.isVerify); }
 function wtIsVerifyRole() {
   return typeof hasPermission!=='function' || hasPermission('wt.confirm');
 }
@@ -1400,7 +1422,7 @@ function wtDayDrill() {
           '<div style="font-size:15px;font-weight:800;color:#0d1b2a;margin-bottom:12px">👷 '+escHtml(name)+' &mdash; '+checks.length+' items</div>'+
           '<table style="width:100%;border-collapse:collapse">'+
             checks.map(function(c){
-              var ph = WT_PHASES.find(function(x){ return x.id===c.phase; }) || {};
+              var ph = WT_PHASES_ALL.find(function(x){ return x.id===c.phase; }) || {};
               return '<tr>'+
                 '<td style="padding:8px 12px;border-bottom:1px solid #f0f0f0;font-size:13px">'+escHtml((c.item&&c.item.name)||'Unknown item')+'</td>'+
                 '<td style="padding:8px 12px;border-bottom:1px solid #f0f0f0"><span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:'+(ph.bg||'#f5f5f5')+';color:'+(ph.color||'#546e7a')+'">'+escHtml(ph.short||c.phase)+'</span></td>'+
@@ -1483,7 +1505,7 @@ function openWTCheckoffModal(itemId, phase) {
   _wtCheckoffPhotos = [];
   if (!_wtCheckoffItem) return;
 
-  var ph = WT_PHASES.find(function(x){ return x.id===phase; }) || {};
+  var ph = WT_PHASES_ALL.find(function(x){ return x.id===phase; }) || {};
   var co = wtGetCheckoff(itemId, phase);
   var isVerify = ph.isVerify;
   var canVerify = wtIsVerifyRole();
@@ -1682,6 +1704,12 @@ async function wtSubmitCheckoff() {
   var note = (document.getElementById('wt-co-note')||{}).value || '';
   var projId = WT.proj ? WT.proj.id : null;
   var co = wtGetCheckoff(_wtCheckoffItem.id, _wtCheckoffPhase) || {};
+  // r694 (#7) work in order · (#10, Joe: "when someone fixes something, they should always have to submit a picture")
+  var _blk = (status === 'complete' || status === 'in_progress') && co.status !== 'complete' && co.status !== 'confirmed' ? wtOrderBlock(_wtCheckoffItem, _wtCheckoffPhase) : null;
+  if (_blk) { showToast(wtOrderBlockMsg(_blk), 'warning', 7000); return; }
+  if (co.status === 'rejected' && status === 'complete' && !_wtCheckoffPhotos.length) {
+    showToast('A fix needs a photo — add one, then resubmit.', 'warning', 7000); return;
+  }
 
   // Build or update checked_by array (multi-tech support)
   var checkers = Array.isArray(co.checked_by) ? co.checked_by.slice() : [];
@@ -1831,7 +1859,7 @@ function wtRenderFieldView() {
   if (!WT.fieldPhase) {
     var phaseCounts = {};
     (d.items||[]).forEach(function(item){
-      var phases = item.phases_required || WT_PHASES.map(function(p){return p.id;});
+      var phases = wtItemPhases(item);
       for (var pi=0; pi<phases.length; pi++) {
         var co = wtGetCheckoff(item.id, phases[pi]);
         var st = co ? co.status : 'pending';
@@ -1970,7 +1998,11 @@ function wtDupNumbers(items) {
   (items||[]).forEach(function(i){ var k = String(i.name||''); if (seen[k] > 1) { n[k] = (n[k]||0) + 1; out[i.id] = n[k]; } });
   return out;
 }
-function wtFieldPhaseFilter() { return (WT.fieldPhase && WT.fieldPhase !== 'all') ? WT.fieldPhase : ''; }
+function wtFieldPhaseFilter() {
+  // r694: a step saved before the verify steps were retired (RIV/FV) falls back to All
+  if (WT.fieldPhase && WT.fieldPhase !== 'all' && !WT_PHASES.some(function(p){ return p.id === WT.fieldPhase; })) WT.fieldPhase = 'all';
+  return (WT.fieldPhase && WT.fieldPhase !== 'all') ? WT.fieldPhase : '';
+}
 function wtPhaseFilterButtons(activePhase) {
   var isAll = !activePhase || activePhase === 'all';
   var all = '<button onclick="wtSetPhaseFilter(\'all\')" '+
@@ -2053,14 +2085,14 @@ function wtToggleMyItems() {
 
 // ─── FIELD ITEMS RENDER — IMPROVED ────────────────────────────────────────────
 function wtItemPhaseCount(item) {
-  var phases = item.phases_required || WT_PHASES.map(function(p){ return p.id; });
+  var phases = wtItemPhases(item);
   var done = phases.filter(function(phId){
     var co = wtGetCheckoff(item.id, phId);
     return co && (co.status === 'confirmed' || co.status === 'complete');
   }).length;
   var confirmed = phases.filter(function(phId){
     var co = wtGetCheckoff(item.id, phId);
-    return co && co.status === 'confirmed';
+    return wtCoCounts(co);
   }).length;
   return { done: done, confirmed: confirmed, total: phases.length };
 }
@@ -2098,17 +2130,29 @@ function wtUnitIssuesHTML(d, roomId) {
 // phase before it (RIV → Rough-In, FV → Test & Label): the single button warns and asks; the whole-unit button
 // verifies only items whose work is done and says how many it left out.
 function wtPriorWorkPhase(item, phId) {
-  var need = (item && item.phases_required) || WT_PHASES.map(function(p){ return p.id; });
+  var need = item ? (Array.isArray(item.phases_required) && item.phases_required.length ? item.phases_required : WT_PHASES_ALL.map(function(p){ return p.id; })) : WT_PHASES.map(function(p){ return p.id; });
   var idx = need.indexOf(phId);
-  for (var k = idx - 1; k >= 0; k--) { var p = WT_PHASES.find(function(x){ return x.id===need[k]; }); if (p && !p.isVerify) return p; }
+  for (var k = idx - 1; k >= 0; k--) { var p = WT_PHASES_ALL.find(function(x){ return x.id===need[k]; }); if (p && !p.isVerify) return p; }
   return null;
 }
 function wtPriorWorkDone(item, phId) {
-  if (!wtIsVerifyPhase(phId)) return true;
+  if (!wtIsVerifyPhase(phId)) return !wtOrderBlock(item, phId);
   var p = wtPriorWorkPhase(item, phId); if (!p) return true;
   var co = wtGetCheckoff(item.id, p.id);
   return !!co && (co.status === 'complete' || co.status === 'confirmed');
 }
+// r694 (Joe 12/27, walkthrough #7): on a job that "works in order", Device & Terminate waits for that item's Rough-In,
+// and Testing & Labeling for its Device & Terminate — "finished" = Done, or confirmed when the job has a confirm step.
+// Returns the step it waits on, or null. Same rule as the server's trg_wt_checkoff_rules.
+function wtOrderBlock(item, phId) {
+  if (!item || (phId !== 'devicing' && phId !== 'testing') || !wtOrderOn()) return null;
+  var steps = wtItemPhases(item), idx = steps.indexOf(phId);
+  if (idx <= 0) return null;
+  var prev = steps[idx - 1];
+  if (wtCoCounts(wtGetCheckoff(item.id, prev))) return null;
+  return WT_PHASES_ALL.find(function(x){ return x.id === prev; }) || { id:prev, label:prev };
+}
+function wtOrderBlockMsg(p) { return (p && p.label || 'The step before') + ' has to be ' + (wtConfirmOn() ? 'confirmed' : 'done') + ' first on this item — this job works in order.'; }
 async function wtTapVerify(itemId, phId) {
   var item = (wtProjData().items||[]).find(function(i){ return i.id===itemId; });
   if (item && !wtPriorWorkDone(item, phId)) {
@@ -2119,7 +2163,7 @@ async function wtTapVerify(itemId, phId) {
 }
 function wtUnitPendingItems(rItems, phId, readyOnly) {
   return (rItems||[]).filter(function(i){
-    var need = i.phases_required || WT_PHASES.map(function(p){ return p.id; });
+    var need = wtItemPhases(i);
     if (need.indexOf(phId) < 0) return false;
     var co = wtGetCheckoff(i.id, phId);
     if (co && co.status && co.status !== 'pending') return false;
@@ -2132,12 +2176,12 @@ function wtUnitDoneButtonHTML(roomId, rItems, phId, room) {
   if (wtIsVerifyPhase(phId) && !wtCanVerify()) return '';
   var all = wtUnitPendingItems(rItems, phId).length, n = wtUnitPendingItems(rItems, phId, true).length;
   if (n < 2) return '';
-  var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || {};
+  var ph = WT_PHASES_ALL.find(function(x){ return x.id===phId; }) || {};
   var skipped = all - n, prior = skipped ? (wtPriorWorkPhase((rItems||[])[0], phId) || {}).label : '';
   return '<button onclick="wtMarkUnitDone(\''+roomId+'\',\''+phId+'\')" '+
     'style="width:100%;margin:-2px 0 10px;padding:12px;border:2px solid '+(ph.color||'#1565c0')+';border-radius:12px;background:#fff;'+
     'color:'+(ph.color||'#1565c0')+';font-size:14px;font-weight:800;cursor:pointer">✓ Mark all '+n+' '+escHtml(ph.short||phId)+' done in '+escHtml((room && (room.room_number||room.name)) || 'this unit')+
-    (skipped ? '<span style="display:block;font-size:12px;font-weight:600;color:#78909c">'+skipped+' left out — '+escHtml(prior||'work')+' not done yet</span>' : '')+'</button>';
+    (skipped ? '<span style="display:block;font-size:12px;font-weight:600;color:#78909c">'+skipped+' left out — '+escHtml(prior||'work')+' not '+(wtIsVerifyPhase(phId)||!wtConfirmOn()?'done':'confirmed')+' yet</span>' : '')+'</button>';
 }
 async function wtMarkUnitDone(roomId, phId) {
   if (typeof hasPermission === 'function' && !hasPermission('wt.checkoff')) { showToast('You do not have permission to complete check-offs','error'); return; }
@@ -2146,7 +2190,7 @@ async function wtMarkUnitDone(roomId, phId) {
   var room = (d.rooms||[]).find(function(r){ return r.id===roomId; });
   var items = wtUnitPendingItems((d.items||[]).filter(function(i){ return i.room_id===roomId; }), phId, true);   // r671: verify only finished work
   if (!items.length) return;
-  var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || { label: phId };
+  var ph = WT_PHASES_ALL.find(function(x){ return x.id===phId; }) || { label: phId };
   var label = (room && (room.room_number||room.name)) || 'this unit';
   if (!(await showConfirm('Mark '+items.length+' items in '+label+' — '+ph.label+' — complete?', { title:'Mark whole unit done', okLabel:'Mark '+items.length+' done' }))) return;
   var done = 0, failed = '', queued = 0;
@@ -2237,12 +2281,11 @@ function wtRenderFieldItems() {
       if (phActive) {
         // r671 (Story 10): this header counted SUBMITTED (5/10) while the unit said "0/5 done" and items 0% (confirmed
         // only). Now one rule: the bar and number are confirmed; submitted-but-not-confirmed shows as "N waiting".
-        totalCount = allFloorItems.filter(function(i){ return (i.phases_required||WT_PHASES.map(function(p){return p.id;})).indexOf(phActive) >= 0; }).length;
+        totalCount = allFloorItems.filter(function(i){ return wtItemPhases(i).indexOf(phActive) >= 0; }).length;
         doneCount  = allFloorItems.filter(function(i){
-          var co = wtGetCheckoff(i.id, phActive);
-          return co && co.status==='confirmed';
+          return wtCoCounts(wtGetCheckoff(i.id, phActive));
         }).length;
-        waitCount  = allFloorItems.filter(function(i){
+        waitCount  = !wtConfirmOn() ? 0 : allFloorItems.filter(function(i){   // r694: no confirm step → nothing waits
           var co = wtGetCheckoff(i.id, phActive);
           return co && co.status==='complete';
         }).length;
@@ -2280,8 +2323,8 @@ function wtRenderFieldItems() {
         var rItems = bldgMap[bId][fId][rId];
         // r693: with a step picked, the unit's "x/y done" counts that step (confirmed) — it said "0/6 done" under a floor
         // bar reading "6 of 6 done" because it counted all steps.
-        var rCount = phFilter ? rItems.filter(function(i){ return (i.phases_required||WT_PHASES.map(function(p){return p.id;})).indexOf(phFilter) >= 0; }) : rItems;
-        var rDone = phFilter ? rCount.filter(function(i){ var co = wtGetCheckoff(i.id, phFilter); return co && co.status==='confirmed'; }).length
+        var rCount = phFilter ? rItems.filter(function(i){ return wtItemPhases(i).indexOf(phFilter) >= 0; }) : rItems;
+        var rDone = phFilter ? rCount.filter(function(i){ return wtCoCounts(wtGetCheckoff(i.id, phFilter)); }).length
                              : rItems.filter(function(i){ return wtItemPct(i)===100; }).length;
         var rAllDone = rCount.length > 0 && rDone === rCount.length;
         var _dupNo = wtDupNumbers(rItems);   // r671
@@ -2307,7 +2350,7 @@ function wtRenderFieldItems() {
           wtUnitDoneButtonHTML(rId, rItems, phFilter, room) +
           // Items
           rItems.map(function(item){
-            var phases = item.phases_required || WT_PHASES.map(function(p){ return p.id; });
+            var phases = wtItemPhases(item);
             var phasesToShow = phFilter ? phases.filter(function(p){ return p===phFilter; }) : phases;
             var overallPct = wtItemPct(item);
 
@@ -2359,13 +2402,15 @@ function wtStIcon(st) {
 }
 
 function wtSmallPhaseButton(item, phId) {
-  var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || {};
+  var ph = WT_PHASES_ALL.find(function(x){ return x.id===phId; }) || {};
   var co = wtGetCheckoff(item.id, phId);
   var st = co ? co.status : 'pending';
   var s  = WT_ST[st] || WT_ST.pending;
-  var locked = st === 'confirmed' || (!!ph.isVerify && !wtCanVerify());   // r670: verification = lead's
+  var blk = (st === 'pending' || st === 'in_progress') ? wtOrderBlock(item, phId) : null;   // r694: works in order
+  var locked = st === 'confirmed' || (!!ph.isVerify && !wtCanVerify()) || !!blk;   // r670: verification = lead's
   var onclick = locked ? '' : ((ph.isVerify ? 'wtTapVerify' : 'openWTCheckoffModal')+'(\''+item.id+'\',\''+phId+'\')');   // r671: verify warns if the work isn't done
-  return '<button '+(onclick?'onclick="'+onclick+'"':'')+' '+
+  if (blk) s = { border:'#cfd8dc', bg:'#eceff1', color:'#90a4ae' };   // gray = can't tap (rule 236)
+  return '<button '+(onclick?'onclick="'+onclick+'"':'')+(blk?' title="'+escHtml(wtOrderBlockMsg(blk))+'"':'')+' '+
     'style="padding:10px 4px;border:2px solid '+s.border+';border-radius:10px;'+
     'background:'+s.bg+';color:'+s.color+';'+
     'font-size:11px;font-weight:700;cursor:'+(locked?'default':'pointer')+';'+
@@ -2375,7 +2420,7 @@ function wtSmallPhaseButton(item, phId) {
 }
 
 function wtBigPhaseButton(item, phId) {
-  var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || {};
+  var ph = WT_PHASES_ALL.find(function(x){ return x.id===phId; }) || {};
   var co = wtGetCheckoff(item.id, phId);
   var st = co ? co.status : 'pending';
   var s  = WT_ST[st] || WT_ST.pending;
@@ -2416,17 +2461,26 @@ function wtBigPhaseButton(item, phId) {
       vLabel+'</button>';
   }
 
+  // r694 (#7): this job works in order and the step before isn't finished — gray, can't tap (rule 236)
+  var blk = (st === 'pending' || st === 'in_progress') ? wtOrderBlock(item, phId) : null;
+  if (blk) {
+    return '<div class="wt-btn-blocked" title="'+escHtml(wtOrderBlockMsg(blk))+'" style="padding:16px;background:#eceff1;border:2px solid #cfd8dc;border-radius:12px;'+
+      'color:#78909c;font-size:14px;font-weight:800;text-align:center">🔒 '+escHtml(blk.label)+' first</div>';
+  }
+
   // ── Complete (awaiting confirmation) ──────────────────────────────────────
   if (st === 'complete') {
     // r667 (Story 9): Undo only on YOUR OWN unconfirmed check-off (or with wt.reopen) — the same rule the server enforces
     // (live 12/25 the helper had Undo on the lead's work and the server let anyone delete anyone's check-off).
-    var _doneSt = 'padding:14px;background:#1565c0;border-radius:12px;outline:2px dashed #0d47a1;outline-offset:2px;color:#fff;font-size:14px;font-weight:800;text-align:center';
+    // r694 (#9): no confirm step on this job → Done is finished (solid outline); else dashed while it waits on a lead
+    var _noConf = !wtConfirmOn();
+    var _doneSt = 'padding:14px;background:#1565c0;border-radius:12px;outline:2px '+(_noConf?'solid':'dashed')+' #0d47a1;outline-offset:2px;color:#fff;font-size:14px;font-weight:800;text-align:center';
     if (!wtCanUndoCheckoff(co)) {
       var who = (co && Array.isArray(co.checked_by) ? co.checked_by.map(function(t){ return t && t.user_name; }).filter(Boolean).join(', ') : '') || 'another tech';
-      return '<div class="wt-btn-done wt-btn-waiting" title="Done — waiting for a lead to confirm" style="'+_doneSt+'">&#x2714; Done · '+escHtml(who)+'</div>';
+      return '<div class="wt-btn-done '+(_noConf?'wt-btn-confirmed':'wt-btn-waiting')+'" title="'+(_noConf?'Done':'Done — waiting for a lead to confirm')+'" style="'+_doneSt+'">&#x2714; Done · '+escHtml(who)+'</div>';
     }
     return '<div style="display:flex;gap:8px">'+
-      '<div class="wt-btn-done wt-btn-waiting" title="Done — waiting for a lead to confirm" style="flex:1;'+_doneSt+'">'+
+      '<div class="wt-btn-done '+(_noConf?'wt-btn-confirmed':'wt-btn-waiting')+'" title="'+(_noConf?'Done':'Done — waiting for a lead to confirm')+'" style="flex:1;'+_doneSt+'">'+
         '&#x2714; Done</div>'+
       '<button onclick="wtUndoComplete(\''+item.id+'\',\''+phId+'\')" '+
         'title="Undo — mark as not done" '+
@@ -2486,6 +2540,8 @@ async function wtQuickComplete(itemId, phId) {
   var d = wtProjData();
   var item = (d.items||[]).find(function(i){ return i.id===itemId; });
   if (!item) return;
+  var _blk = wtOrderBlock(item, phId);   // r694
+  if (_blk) { showToast(wtOrderBlockMsg(_blk), 'warning', 7000); return; }
   var co = wtGetCheckoff(itemId, phId) || {};
   var checkers = Array.isArray(co.checked_by) ? co.checked_by.slice() : [];
   var myEntry = { user_id:wtCurrentUserId(), user_name:wtCurrentUserName(), checked_at:new Date().toISOString() };
@@ -2507,7 +2563,7 @@ async function wtQuickComplete(itemId, phId) {
     var _sv = await wtSaveCheckoff(payload);
     wtRenderFieldItems();
     if (_sv && _sv.__queued && WT.online) showToast(WT_NO_SIGNAL_MSG, 'warning', 8000);   // r689
-    else showToast('✓ '+(item.name||'Item')+' — '+((WT_PHASES.find(function(p){return p.id===phId;})||{label:phId}).label)+' marked complete', 'success');   // r660: read "undefined marked complete" (misplaced bracket)
+    else showToast('✓ '+(item.name||'Item')+' — '+((WT_PHASES_ALL.find(function(p){return p.id===phId;})||{label:phId}).label)+' marked complete', 'success');   // r660: read "undefined marked complete" (misplaced bracket)
   } catch(e) {
     showToast('Error: '+e.message, 'error');
   }
@@ -2565,7 +2621,13 @@ function wtSortCheckoffsByPlace(d, list) {
 }
 function wtConfirmedSinceAck(d) {
   var since = d.lastAck ? (d.lastAck.through_at || d.lastAck.acked_at) : null;
-  return (d.checkoffs||[]).filter(function(c){ return c.status==='confirmed' && (!since || (c.confirmed_at && c.confirmed_at > since)); });
+  // r694 (#9): on a job with no confirm step, Done work is what the office sees (by when it was done); verify rows are retired
+  var noConf = !wtConfirmOn();
+  return (d.checkoffs||[]).filter(function(c){
+    if (wtIsVerifyPhase(c.phase) || !wtCoCounts(c)) return false;
+    var t = (c.status === 'confirmed' ? c.confirmed_at : null) || (noConf ? c.checked_at : null);
+    return !since || (t && t > since);
+  });
 }
 // r690: Joe 12/27 — a working lead checks one tech's work at a time. Who checked a check-off off, as keys (user id,
 // or "name:…" for old rows with no id). A check-off two techs did counts for both.
@@ -2608,7 +2670,8 @@ function wtRenderConfirmView() {
   var just = WT.justConfirmed || {};
   var canConfirm = typeof hasPermission!=='function' || hasPermission('wt.confirm');
   var canAck = typeof hasPermission!=='function' || hasPermission('wt.acknowledge');
-  var allPending = wtSortCheckoffsByPlace(d, (d.checkoffs||[]).filter(function(c){ return c.status==='complete'; }));   // r671: in unit order
+  // r694: retired verify rows never wait; a job with no confirm step has nothing waiting (Done = finished)
+  var allPending = !wtConfirmOn() ? [] : wtSortCheckoffsByPlace(d, (d.checkoffs||[]).filter(function(c){ return c.status==='complete' && !wtIsVerifyPhase(c.phase); }));   // r671: in unit order
   var techs = wtConfirmTechList(allPending), pick = wtConfirmTechPick(allPending);   // r690: by tech
   var pickName = pick ? ((techs.find(function(t){ return t.key===pick; }) || {}).name || '') : '';
   var pending = pick ? allPending.filter(function(co){ return _wtCoTechKeys(co).indexOf(pick) >= 0; }) : allPending;
@@ -2634,7 +2697,7 @@ function wtRenderConfirmView() {
   var groups = {}, order = [];
   shown.forEach(function(co){
     var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
-    var pl = _wtPlaceLabel(d, item), ph = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
+    var pl = _wtPlaceLabel(d, item), ph = WT_PHASES_ALL.find(function(x){ return x.id===co.phase; }) || {};
     var key = (pl.group||'—') + ' · ' + (ph.label||co.phase);
     if (!groups[key]) { groups[key] = []; order.push(key); }
     groups[key].push({ co:co, item:item, pl:pl, ph:ph });
@@ -2648,7 +2711,8 @@ function wtRenderConfirmView() {
           '<div style="font-size:12px;color:#546e7a">You confirm what others checked off. Your own check-offs are confirmed by another lead or a manager.</div></div>'+
         (others.length ? '<button class="btn btn-success" style="min-height:44px" onclick="wtConfirmAllVisible()">Confirm all '+others.length+' from '+(pick ? escHtml(pickName) : 'others')+'</button>' : '')+
       '</div>'+ techBar +
-      (!shown.length ? '<div style="text-align:center;padding:32px;color:#90a4ae">🎉 Nothing waiting — all caught up!</div>' :
+      (!shown.length ? (!wtConfirmOn() ? '<div class="wt-noconfirm-note" style="text-align:center;padding:26px 18px;color:#546e7a;font-size:14px">This job has no confirm step — a tech\'s <b>Done</b> counts as finished.<div style="font-size:12px;color:#90a4ae;margin-top:4px">Turn the confirm step on for this job in ✏ Edit, or for the company in Work Tracking → ⚙ Rules.</div></div>'
+                                       : '<div style="text-align:center;padding:32px;color:#90a4ae">🎉 Nothing waiting — all caught up!</div>') :
         order.map(function(key){
           return '<div style="padding:8px 16px 4px;font-size:11px;font-weight:700;color:#546e7a;letter-spacing:.05em;text-transform:uppercase;background:#fafbfc;border-top:1px solid #eef2f6">'+escHtml(key)+'</div>'+
             groups[key].map(function(g){
@@ -2674,7 +2738,7 @@ function wtRenderConfirmView() {
           'Confirmed today'+(pick ? ' · '+escHtml(pickName) : '')+' · '+doneToday.length+'</div>'+
         doneToday.map(function(co){
           var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
-          var pl = _wtPlaceLabel(d, item), ph = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
+          var pl = _wtPlaceLabel(d, item), ph = WT_PHASES_ALL.find(function(x){ return x.id===co.phase; }) || {};
           return wtConfirmedRowHTML(co, item, pl, canReopen, false, (pl.group ? pl.group+' · ' : '')+(ph.label||co.phase));
         }).join(''))+
     '</div>';
@@ -2682,7 +2746,7 @@ function wtRenderConfirmView() {
   var ackGroups = {}, ackOrder = [];
   since.forEach(function(co){
     var item = (d.items||[]).find(function(i){ return i.id===co.item_id; });
-    var pl = _wtPlaceLabel(d, item), ph = WT_PHASES.find(function(x){ return x.id===co.phase; }) || {};
+    var pl = _wtPlaceLabel(d, item), ph = WT_PHASES_ALL.find(function(x){ return x.id===co.phase; }) || {};
     var key = (pl.group||'—') + ' · ' + (ph.label||co.phase);
     if (!ackGroups[key]) { ackGroups[key] = { n:0, by:{} }; ackOrder.push(key); }
     ackGroups[key].n++; if (co.confirmed_by_name) ackGroups[key].by[co.confirmed_by_name] = 1;
@@ -4151,7 +4215,7 @@ async function wtAbwCreate() {
                 category:ci.category,item_type:ci.item_type,
                 cable_count:ci.cable_count||0,cable_types:ci.cable_types||[],
                 outlet_type:ci.outlet_type||null,
-                phases_required:['rough_in','rough_in_verify','devicing','testing','final_verify'],
+                phases_required:WT_PHASES.map(function(p){ return p.id; }),
                 sort_order:sort++
               });
             }
@@ -5805,7 +5869,7 @@ async function wtCreateProject() {
             var ci=it.ci;
             itemIns.push({ room_id:rRec.id, building_id:bRec.id, project_id:proj.id, name:it.name,
               category:ci.category, item_type:ci.item_type, cable_count:ci.cable_count||0, cable_types:ci.cable_types||[], outlet_type:ci.outlet_type||null,
-              phases_required:['rough_in','rough_in_verify','devicing','testing','final_verify'], sort_order:sort++ });
+              phases_required:WT_PHASES.map(function(p){ return p.id; }), sort_order:sort++ });
           });
         }
         // Insert items in batches of 100
@@ -5894,7 +5958,7 @@ function wtItemsFromCounts(rooms, roomRecs, buildingId, projectId){
         name:ci.name+(n>1?' #'+(q+1):'')+' — '+area,
         category:ci.category, item_type:ci.item_type,
         cable_count:ci.cable_count||0, cable_types:ci.cable_types||[], outlet_type:ci.outlet_type||null,
-        phases_required:['rough_in','rough_in_verify','devicing','testing','final_verify'],
+        phases_required:WT_PHASES.map(function(p){ return p.id; }),
         sort_order:sort++
       });
     });
@@ -6115,7 +6179,7 @@ async function wtPickerAddItems() {
         cable_count: ci.cable_count||0,
         cable_types: ci.cable_types||[],
         outlet_type: ci.outlet_type||null,
-        phases_required: ['rough_in','rough_in_verify','devicing','testing','final_verify'],
+        phases_required: WT_PHASES.map(function(p){ return p.id; }),
         sort_order:  sortStart + inserts.length,
       });
     }
@@ -6446,6 +6510,11 @@ async function wtEditProject(focus) {
         '<div><label class="wiz-label" for="wte-target">TARGET FINISH</label><input id="wte-target" type="date" class="form-control" value="'+v(p.target_date)+'"></div>'+
       '</div>'+
       '<div><label class="wiz-label" for="wte-budget">BUDGET HOURS <span style="font-weight:400;text-transform:none">(internal)</span></label><input id="wte-budget" type="number" min="0" step="0.5" class="form-control" value="'+v(p.budget_hours)+'"></div>'+
+      // r694 (#9, #7): this job's rules — company default unless set here
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+
+        wtRuleSelectHTML('wte-confirm', 'CONFIRM STEP', p.confirm_mode, wtConfirmOn({}), 'A lead or the office confirms Done work', 'Done counts as finished')+
+        wtRuleSelectHTML('wte-order', 'WORK IN ORDER', p.order_mode, wtOrderOn({}), 'Device & Terminate waits for Rough-In', 'Steps can be done in any order')+
+      '</div>'+
       '<div style="font-size:12px;color:#546e7a">Job type: <b>'+(p.job_shape==='commercial'?'Commercial':'Apartments')+'</b></div>'+
       // r671 (Story 10): there was no way to close a finished job — they stayed on the list and dashboard forever
       ((typeof hasPermission!=='function' || hasPermission('wt.close'))
@@ -6484,6 +6553,57 @@ function wtEditWOPick(woId){
   var w = woId ? (DB.workOrders||[]).find(function(x){ return x.id===woId; }) : null, c = document.getElementById('wte-cust');
   if (w && c && !c.value.trim() && w.customerName) c.value = w.customerName;
 }
+// r694 (Joe 12/27 #9 #7): the two rules. Company switches live in Work Tracking → ⚙ Rules; a job can override them in ✏ Edit.
+function wtCanEditRules(){ return (typeof hasPermission !== 'function') || hasPermission('wt.create') || hasPermission('settings.company'); }
+function wtRuleSelectHTML(id, label, cur, companyOn, onText, offText) {
+  var o = function(v, t){ return '<option value="'+v+'"'+((cur||'')===v?' selected':'')+'>'+escHtml(t)+'</option>'; };
+  return '<div><label class="wiz-label" for="'+id+'">'+escHtml(label)+'</label><select id="'+id+'" class="form-control">'+
+    o('', 'Company default ('+(companyOn?'On':'Off')+')') + o('on', 'On — '+onText) + o('off', 'Off — '+offText) + '</select></div>';
+}
+function wtOpenRules() {
+  if (!wtCanEditRules()) { showToast('Only people who can create projects can change the Work Tracking rules.', 'error'); return; }
+  var old = document.getElementById('wt-rules-modal'); if (old) old.remove();
+  var c = wtConfirmOn({}), o = wtOrderOn({});
+  var row = function(id, on, title, onTxt, offTxt){
+    return '<label style="display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid #e0e6ee;border-radius:10px;cursor:pointer">'+
+      '<input type="checkbox" id="'+id+'" '+(on?'checked':'')+' style="width:22px;height:22px;margin-top:2px">'+
+      '<span><b style="font-size:14px;color:#0d1b2a">'+escHtml(title)+'</b>'+
+      '<span style="display:block;font-size:12.5px;color:#546e7a;margin-top:2px">On: '+escHtml(onTxt)+'<br>Off: '+escHtml(offTxt)+'</span></span></label>';
+  };
+  var m = document.createElement('div'); m.id = 'wt-rules-modal'; m.className = 'modal-overlay'; m.style.display = 'flex';
+  m.innerHTML = '<div class="modal" style="max-width:520px;width:94vw">'+
+    '<div class="modal-head"><h3>⚙ Work Tracking rules</h3><button class="btn-icon" onclick="document.getElementById(\'wt-rules-modal\').remove()">✕</button></div>'+
+    '<div style="padding:16px;display:flex;flex-direction:column;gap:12px">'+
+      '<div style="font-size:13px;color:#546e7a">The company default for every job. Any job can change these in its ✏ Edit window.</div>'+
+      row('wt-rule-confirm', c, 'Confirm step', 'a tech\'s Done waits for a lead or the office to confirm it (dashed → solid).', 'a tech\'s Done counts as finished — no confirm step.')+
+      row('wt-rule-order', o, 'Work in order', 'Device & Terminate waits for that item\'s Rough-In, and Testing & Labeling for its Device & Terminate.', 'steps can be done in any order (finished spaces, one tech pulling while another jacks).')+
+      '<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-outline" onclick="document.getElementById(\'wt-rules-modal\').remove()">Cancel</button>'+
+      '<button class="btn btn-primary" id="wt-rules-save" data-save-main onclick="wtSaveRules()">Save for everyone</button></div>'+
+    '</div></div>';
+  document.body.appendChild(m);
+}
+// Saves only these two settings, only once this session has the company's settings (r676), then reads the row back (rule 234).
+async function wtSaveRules() {
+  if (!wtCanEditRules()) return;
+  var c = !!(document.getElementById('wt-rule-confirm')||{}).checked, o = !!(document.getElementById('wt-rule-order')||{}).checked;
+  var btn = document.getElementById('wt-rules-save'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  var fail = function(m){ showToast('Not saved — ' + m, 'error', 9000); if (btn) { btn.disabled = false; btn.textContent = 'Save for everyone'; } };
+  try {
+    if (typeof _sb === 'undefined' || !_sb) return fail('not connected');
+    if (!window.__settingsBaseline) return fail('company settings are still loading. Try again in a moment.');
+    var res = await _sb.rpc('merge_company_settings_paths', { p_sets: [{ path:['wtConfirmRequired'], value:c }, { path:['wtPhaseOrder'], value:o }], p_removes: [] });
+    if (res.error) return fail(/settings_not_allowed/.test(String(res.error.message||res.error)) ? 'your login can\'t change the Work Tracking rules' : (res.error.message || String(res.error)));
+    var chk = await _sb.from('company_settings').select('settings_json').eq('id', 1).maybeSingle();
+    var sj = (chk && chk.data && chk.data.settings_json) || {};
+    if (String(sj.wtConfirmRequired) !== String(c) || String(sj.wtPhaseOrder) !== String(o)) return fail('the server kept the old values.');
+    DB.settings = DB.settings || {}; DB.settings.wtConfirmRequired = c; DB.settings.wtPhaseOrder = o;
+    try { window.__settingsBaseline.wtConfirmRequired = c; window.__settingsBaseline.wtPhaseOrder = o; } catch(e){}
+    if (typeof saveDB === 'function') saveDB();
+    var mm = document.getElementById('wt-rules-modal'); if (mm) mm.remove();
+    showToast('✓ Rules saved for everyone', 'success');
+    WT.rollupAt = 0; wtRenderCurrentView();
+  } catch(e) { fail((e && e.message) || String(e)); }
+}
 async function wtSaveProjectDetails() {
   if (_wtDenyManage()) return;
   var g = function(id){ return ((document.getElementById(id)||{}).value||'').trim(); };
@@ -6492,6 +6612,10 @@ async function wtSaveProjectDetails() {
   if (start && target && target < start) { showToast('Target finish is before the start date','warning'); return; }
   var upd = { name:name, customer_name:g('wte-cust')||null, start_date:start, target_date:target,
               budget_hours:(bh===''||isNaN(parseFloat(bh)))?null:parseFloat(bh), updated_at:new Date().toISOString() };
+  // r694: '' = company default (null)
+  var _cm = g('wte-confirm'), _om = g('wte-order');
+  if (document.getElementById('wte-confirm')) upd.confirm_mode = (_cm === 'on' || _cm === 'off') ? _cm : null;
+  if (document.getElementById('wte-order'))   upd.order_mode   = (_om === 'on' || _om === 'off') ? _om : null;
   var btn=document.getElementById('wte-save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try {
     var newWO = window._wteWO, oldWO = WT.proj.work_order_id || '';
@@ -6771,7 +6895,9 @@ async function wtDeleteItem(itemId) {
 // hours only with wt.viewall). The dashboard card shows the top 5 of the same list.
 function wtRollupStatus(p, r, now) {
   now = now || new Date();
-  var pct = (r && r.phases_total) ? Math.min(100, Math.round(r.phases_confirmed / r.phases_total * 100)) : 0;
+  // r694 (#9): a job without a confirm step counts Done work (the rollup returns both counts)
+  var _cnt = r ? ((typeof wtConfirmOn !== 'function' || wtConfirmOn(p)) ? r.phases_confirmed : (r.phases_done != null ? r.phases_done : r.phases_confirmed)) : 0;
+  var pct = (r && r.phases_total) ? Math.min(100, Math.round(_cnt / r.phases_total * 100)) : 0;
   var day = 86400000, today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   var d = function(x){ if (!x) return null; var a = String(x).slice(0,10).split('-'); return new Date(+a[0], +a[1]-1, +a[2]).getTime(); };
   var start = d(p.start_date), target = d(p.target_date);
@@ -6837,7 +6963,7 @@ function wtRenderProjectList() {
   var rows = wtRollupRows(projects);
   var loaded = !!WT.rollup;
   var kpi = function(label, val, color){ return '<div class="card" style="margin:0;padding:12px 14px"><div style="font-size:11px;font-weight:700;color:'+(color||'#546e7a')+';letter-spacing:.05em">'+label+'</div><div style="font-size:26px;font-weight:800;color:'+(color||'#0d1b2a')+'">'+val+'</div></div>'; };
-  var sum = function(k){ return rows.reduce(function(a,x){ return a + ((x.r && x.r[k]) || 0); }, 0); };
+  var sum = function(k){ return rows.reduce(function(a,x){ return a + ((x.r && x.r[k] && !(k === 'waiting_confirm' && !wtConfirmOn(x.p))) ? x.r[k] : 0); }, 0); };   // r694: no confirm step → nothing waits
   var th = 'text-align:left;padding:10px 12px;font-size:11px;font-weight:700;color:#546e7a;letter-spacing:.05em;text-transform:uppercase;background:#f5f7fa;border-bottom:1px solid #e6ebf0';
   var td = 'padding:11px 12px;border-bottom:1px solid #eef2f6;vertical-align:middle;font-size:13.5px';
   el.innerHTML =
@@ -6847,6 +6973,7 @@ function wtRenderProjectList() {
         '<span id="wt-online-badge" style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;background:#f5f5f5"></span>'+
         (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenCatalogManager()">🔌 Item Catalog</button>' : '')+
         (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenTemplateManager()">📋 Room Templates</button>' : '')+
+        (wtCanEditRules() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenRules()">⚙ Rules</button>' : '')+   // r694
         (canCreate ? '<button class="btn btn-primary" onclick="openNewProjectWizard()">+ New Project</button>' : '')+
       '</div>'+
     '</div>'+
@@ -7120,7 +7247,7 @@ function wtRenderRoomView() {
 
 // ─── UPDATED ITEM CHECKLIST CARD (adds edit/delete) ───────────────────────────
 function wtItemChecklistCard(item, d) {
-  var phases = item.phases_required || ['rough_in','rough_in_verify','devicing','testing','final_verify'];
+  var phases = wtItemPhases(item);
   var pct    = wtItemPct(item);
   var itype  = WT_ITEM_TYPES[item.item_type] || WT_ITEM_TYPES.other;
 
@@ -7143,7 +7270,7 @@ function wtItemChecklistCard(item, d) {
     '</div>'+
     '<div style="display:flex;gap:4px;flex-wrap:nowrap">'+
       phases.map(function(phId){
-        var ph = WT_PHASES.find(function(x){ return x.id===phId; }) || {};
+        var ph = WT_PHASES_ALL.find(function(x){ return x.id===phId; }) || {};
         var co = wtGetCheckoff(item.id, phId);
         var st = co ? co.status : 'pending';
         var bg = st==='confirmed'?ph.color:st==='complete'?ph.bg:'#f5f5f5';
@@ -7268,7 +7395,7 @@ async function wtDuplicateBuilding(srcBldgId) {
             outlet_type:item.outlet_type||null, device_model:item.device_model||null,
             device_serial:item.device_serial||null, source_location:item.source_location||null,
             dest_location:item.dest_location||null,
-            phases_required:item.phases_required||['rough_in','rough_in_verify','devicing','testing','final_verify'],
+            phases_required:wtItemPhases(item),
             photo_required_phases:item.photo_required_phases||[],
             sort_order:item.sort_order||0
           });

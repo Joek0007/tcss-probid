@@ -6,7 +6,7 @@
 // Letterhead = the project's company (wt_projects.brand, from its work order) through _brandFor — never a hardwired company.
 // The same HTML is the on-screen preview, the PDF and the emailed attachment.
 
-var WT_RPT_PHASES = ['rough_in','rough_in_verify','devicing','testing','final_verify'];
+var WT_RPT_PHASES = ['rough_in','devicing','testing'];   // r694: the verify steps are retired (the confirm is the verification)
 
 // Everything the report shows, worked out from the project's own rows (no invented numbers).
 function wtReportData(proj, d, opts) {
@@ -15,9 +15,14 @@ function wtReportData(proj, d, opts) {
   var now = opts.now ? new Date(opts.now) : new Date();
   var weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString();
   var items = d.items || [], cos = d.checkoffs || [];
-  var conf = {};   // item|phase → confirmed check-off
-  cos.forEach(function(c){ if (c && c.status === 'confirmed') conf[c.item_id + '|' + c.phase] = c; });
-  var req = function(i){ return (Array.isArray(i.phases_required) && i.phases_required.length) ? i.phases_required : WT_RPT_PHASES; };
+  // r694 (#9): "finished" = confirmed, or Done on a job with no confirm step — the same rule as the app (wtCoCounts)
+  var confOn = (typeof wtConfirmOn === 'function') ? wtConfirmOn(proj) : true;
+  var counts = function(c){ return !!c && (c.status === 'confirmed' || (!confOn && c.status === 'complete')); };
+  var whenDone = function(c){ return (c.status === 'confirmed' ? c.confirmed_at : null) || (!confOn ? c.checked_at : null); };
+  var isVer = function(ph){ return ph === 'rough_in_verify' || ph === 'final_verify'; };
+  var conf = {};   // item|phase → finished check-off
+  cos.forEach(function(c){ if (counts(c) && !isVer(c.phase)) conf[c.item_id + '|' + c.phase] = c; });
+  var req = function(i){ return ((Array.isArray(i.phases_required) && i.phases_required.length) ? i.phases_required : WT_RPT_PHASES).filter(function(ph){ return !isVer(ph); }); };
   var phases = (typeof WT_PHASES !== 'undefined' ? WT_PHASES : WT_RPT_PHASES.map(function(id){ return { id:id, label:id, short:id }; }));
   // by phase
   var byPhase = phases.map(function(ph){
@@ -27,7 +32,7 @@ function wtReportData(proj, d, opts) {
   });
   var total = byPhase.reduce(function(a,p){ return a + p.total; }, 0);
   var done = byPhase.reduce(function(a,p){ return a + p.done; }, 0);
-  var weekDone = cos.filter(function(c){ return c.status === 'confirmed' && c.confirmed_at && c.confirmed_at >= weekAgo; }).length;
+  var weekDone = cos.filter(function(c){ var t = counts(c) && !isVer(c.phase) && whenDone(c); return t && t >= weekAgo; }).length;
   // place helpers
   var rooms = d.rooms || [], floors = d.floors || [], bldgs = d.buildings || [];
   var roomOf = {}; rooms.forEach(function(r){ roomOf[r.id] = r; });
@@ -77,7 +82,7 @@ function wtReportData(proj, d, opts) {
   // done this week: confirmed in the last 7 days, by place + phase
   var wk = {}, wkOrder = [];
   cos.forEach(function(c){
-    if (c.status !== 'confirmed' || !c.confirmed_at || c.confirmed_at < weekAgo) return;
+    var _t = counts(c) && !isVer(c.phase) && whenDone(c); if (!_t || _t < weekAgo) return;   // r694
     var it = items.find(function(i){ return i.id === c.item_id; }); if (!it) return;
     var ph = phases.find(function(p){ return p.id === c.phase; }) || { label:c.phase };
     var k = placeKey(it) + ' — ' + ph.label;
@@ -105,7 +110,7 @@ function wtReportData(proj, d, opts) {
   });
   var reworksWeek = (d.reworks || []).filter(function(w){ return w.created_at && w.created_at >= weekAgo; });
   var last = cos.reduce(function(a,c){ var t = c.updated_at || c.confirmed_at || c.checked_at; return (t && (!a || t > a)) ? t : a; }, null);
-  var st = (typeof wtRollupStatus === 'function') ? wtRollupStatus(proj, { phases_total: total, phases_confirmed: done, last_activity: last || proj.created_at }, now) : { key:'', label:'', pct: total ? Math.round(done/total*100) : 0 };
+  var st = (typeof wtRollupStatus === 'function') ? wtRollupStatus(proj, { phases_total: total, phases_confirmed: done, phases_done: done, last_activity: last || proj.created_at }, now) : { key:'', label:'', pct: total ? Math.round(done/total*100) : 0 };
   var rr = opts.rollup || null;
   return {
     pct: total ? Math.round(done / total * 100) : 0, weekPct: total ? Math.round(weekDone / total * 100) : 0,

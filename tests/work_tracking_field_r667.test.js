@@ -67,7 +67,7 @@ ok(/id="flag-floor"/.test(af) && /id="flag-room"/.test(af) && typeof grab(wt, 'w
 ok(/floor_id:\s+floorId\|\|null/.test(sf) && /roomId = \(document\.getElementById\('flag-room'\)\|\|\{\}\)\.value/.test(sf), 'the flag saves floor_id and room_id');
 
 // 7. Percent = confirmed only
-ok(/return co && co\.status==='confirmed';/.test(grab(wt, 'wtItemPct')) && /return co && co\.status==='confirmed';/.test(grab(wt, 'wtPhasePct')), 'project screen % counts confirmed only (same as list and report)');
+ok(/return wtCoCounts\(co\);/.test(grab(wt, 'wtItemPct')) && /return wtCoCounts\(co\);/.test(grab(wt, 'wtPhasePct')), 'project screen % uses the one counting rule (r694 wtCoCounts: confirmed, or Done with no confirm step — same as list and report)');
 
 // 8. Confirm closes the sent-back rework on screen too
 ok(/rw\.checkoff_id === co\.id && rw\.status !== 'resolved'\) rw\.status = 'resolved'/.test(grab(wt, 'wtConfirmCheckoff_silent')), 'confirming marks that check-off\'s rework resolved on screen (server does the same)');

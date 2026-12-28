@@ -18,7 +18,8 @@ const ctx = { console, Array, Object, String, JSON, Math, Date, Number, Promise,
   hasPermission: () => true, DB: { team:[] }, localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
   wtCurrentUserId: () => 'me', wtCurrentUserName: () => 'Me', _envKey: k => 'staging:' + k, showToast: () => {}, _updateConnPill: () => {} };
 vm.createContext(ctx);
-const ph = /var WT_PHASES = \[[\s\S]*?\];/.exec(wt); vm.runInContext(ph[0].replace('var WT_PHASES', 'WT_PHASES'), ctx);
+const ph = /var WT_PHASES_ALL = \[[\s\S]*?\];/.exec(wt); vm.runInContext(ph[0].replace('var WT_PHASES_ALL', 'WT_PHASES_ALL') + '\nWT_PHASES = WT_PHASES_ALL.filter(function(p){ return !p.isVerify; });', ctx);   // r694
+['wtItemPhases','_wtRuleOn','wtConfirmOn','wtOrderOn','wtCoCounts','wtOrderBlock','wtOrderBlockMsg'].forEach(n => vm.runInContext(g(n), ctx));
 ['wtProjData','wtGetCheckoff','wtPhaseLabel','wtFieldPhaseFilter','wtItemNameParts','wtDupNumbers','wtPersonName','_wtFmtWhen','wtLocationText','_wtPlaceLabel',
  'wtSortCheckoffsByPlace','wtIsVerifyPhase','wtPriorWorkPhase','wtPriorWorkDone','wtPhotoTag','_wtIsDataPhoto','wtQueueGet','wtQueueSet','_wtIsRefusal','_wtDataSig',
  'wtWeeklyRows','wtIsClosed'].forEach(n => { const s = g(n); if (!s) ok(false, n + ' exists'); else vm.runInContext(s, ctx); });
@@ -126,7 +127,7 @@ ok(so.map(c => c.item_id).join() === 'x3,x1,x2', 'confirm list in unit order (10
 ok(/showPrompt\('Send back', 'Why is it going back\?/.test(g('wtRejectCheckoffPrompt')), 'the window says Send back');
 
 // 19. floor header numbers
-ok(/co && co\.status==='confirmed';/.test(g('wtRenderFieldItems')) && /waiting<\/span>/.test(g('wtRenderFieldItems')), 'floor header: confirmed count + "N waiting"');
+ok(/return wtCoCounts\(wtGetCheckoff\(i\.id, phActive\)\);/.test(g('wtRenderFieldItems')) && /waiting<\/span>/.test(g('wtRenderFieldItems')) && /waitCount  = !wtConfirmOn\(\) \? 0/.test(g('wtRenderFieldItems')), 'floor header: finished count (r694 one rule) + "N waiting" (none when the job has no confirm step)');
 
 // 20. location on cards
 WT.data.p.floors[0].name = 'Floor 1';

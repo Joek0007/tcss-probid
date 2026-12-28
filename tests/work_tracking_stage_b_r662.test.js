@@ -30,11 +30,11 @@ function grab(src, name) {
 // 2. commercial items come from typed counts (the real builder)
 {
   const cat = { itm_01: { name: 'Cat6 Outlet — Single', category: 'outlet', item_type: 'outlet', cable_count: 1, cable_types: ['Cat6'] }, itm_09: { name: 'Wireless AP — Ceiling', category: 'device', item_type: 'ap', cable_count: 1, cable_types: ['Cat6'] } };
-  const f = new Function('wtCatalogItem', grab(wt, 'wtItemsFromCounts') + '; return wtItemsFromCounts;')(id => cat[id]);
+  const f = new Function('wtCatalogItem', 'WT_PHASES', grab(wt, 'wtItemsFromCounts') + '; return wtItemsFromCounts;')(id => cat[id], [{ id:'rough_in' }, { id:'devicing' }, { id:'testing' }]);   // r694: verify steps retired
   const items = f([{ number: 'East office wing', counts: { itm_01: 3, itm_09: 1, gone: 5 } }, { number: 'MDF', counts: { itm_01: 0 } }], [{ id: 'r1' }, { id: 'r2' }], 'b1', 'p1');
   ok(items.length === 4, 'counts make one item each (3 outlets + 1 AP; 0 and unknown items make none)');
   ok(items[0].name === 'Cat6 Outlet — Single #1 — East office wing' && items[3].name === 'Wireless AP — Ceiling — East office wing', 'item names say what and where');
-  ok(items.every(i => i.room_id === 'r1' && i.building_id === 'b1' && i.project_id === 'p1' && i.phases_required.length === 5), 'items sit in their area with all five phases');
+  ok(items.every(i => i.room_id === 'r1' && i.building_id === 'b1' && i.project_id === 'p1' && i.phases_required.join() === 'rough_in,devicing,testing'), 'items sit in their area with the three work steps (r694: verify steps retired)');
 }
 {
   const cp = grab(wt, 'wtCreateProject');
@@ -67,7 +67,7 @@ function grab(src, name) {
   ok(/canVerify&&!wtIsMyCheckoff\(co\)/.test(wt), 'the check-off window has no Confirm button on your own work');
   ok(/hasPermission\('wt\.confirm'\)/.test(grab(wt, 'wtIsVerifyRole')) && !/back_office/.test(grab(wt, 'wtIsVerifyRole')), 'confirming follows the permission matrix, not a role list');
   ok(/canAck/.test(cv) && /wtConfirmedSinceAck\(d\)/.test(cv) && /Acknowledge '\+since\.length\+' confirmed/.test(cv), 'the office sees confirmed-since-last-look and an Acknowledge button');
-  const since = new Function(grab(wt, 'wtConfirmedSinceAck') + '; return wtConfirmedSinceAck;')();
+  const since = new Function('wtConfirmOn', 'wtCoCounts', 'wtIsVerifyPhase', grab(wt, 'wtConfirmedSinceAck') + '; return wtConfirmedSinceAck;')(() => true, c => !!c && c.status === 'confirmed', () => false);   // r694 helpers (confirm step on)
   const d = { lastAck: { through_at: '2026-12-20T10:00:00Z' }, checkoffs: [{ status: 'confirmed', confirmed_at: '2026-12-21T09:00:00Z' }, { status: 'confirmed', confirmed_at: '2026-12-19T09:00:00Z' }, { status: 'complete' }] };
   ok(since(d).length === 1 && since({ checkoffs: d.checkoffs }).length === 2, 'only confirmations after the last acknowledgement are new');
   ok(/from\('wt_acknowledgements'\)\.insert\(\{ project_id: WT\.proj\.id, confirmed_count: since\.length \}\)/.test(grab(wt, 'wtAcknowledge')), 'Acknowledge writes the stamp (the server fills who and when)');

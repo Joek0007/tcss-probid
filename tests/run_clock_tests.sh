@@ -340,3 +340,4 @@ echo "── r688 Work Tracking dark mode (list, page, phase bars) ──"; node
 echo "── r689 Work Tracking dead spot, failed refresh, out-of-date build, Field View online label ──"; node tests/wt_dead_spot_r689.test.js || exit 1
 echo "── r690 Confirm screen: by-tech buttons, confirmed items stay on screen, office counts labelled ──"; node tests/wt_confirm_by_tech_r690.test.js || exit 1
 echo "── r692 Batch A: screen pills, floor bar in words, Tap to complete / Done dashed / solid, 🚩 per room ──"; node tests/wt_batch_a_r692.test.js || exit 1
+echo "── r694 Batch B rules: verify retired, confirm + order switches, a fix needs a photo ──"; node tests/wt_rules_r694.test.js || exit 1
