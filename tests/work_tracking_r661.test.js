@@ -24,26 +24,15 @@ function grab(src, name) {
     ok(threw2 === 'boom', 'a server error still comes through as itself');
     ok(must({ error: null, data: [{ id: 1 }] }).length === 1, 'a real change passes');
   }
-  // run the real wtRemoveAssignment against a server that refuses
-  {
-    const toasts = []; const d = { assignments: [{ id: 'a1', assigned_to_name: 'Test Tech #3' }] };
-    const sb = { from: () => ({ delete: () => ({ eq: () => ({ select: () => Promise.resolve({ error: null, data: [] }) }) }) }) };
-    const fn = new Function('_sb', 'showToast', 'showConfirm', 'wtProjData', 'wtRenderDashboard', 'hasPermission',
-      grab(wt, 'wtCanManage') + grab(wt, '_wtDenyManage') + grab(wt, '_wtMustChange') + grab(wt, 'wtRemoveAssignment') + '; return wtRemoveAssignment;')
-      (sb, (m, t) => toasts.push([m, t]), async () => true, () => d, () => {}, () => true);
-    await fn('a1');
-    ok(d.assignments.length === 1, 'refused removal: the tech stays on screen');
-    ok(toasts.some(t => t[1] === 'error' && /did not save/.test(t[0])) && !toasts.some(t => /Tech removed/.test(t[0])), 'refused removal: says it was not saved, never "Tech removed"');
-  }
+  // r695: wtRemoveAssignment is gone (the team comes from the work order); the refused-save rule is kept by _wtMustChange above
   // 2. setup/team buttons follow the permission matrix (wt.create), not a role list — live: lead tech saw Assign/Remove/Edit/+ Building
   {
     const head = wt.slice(wt.indexOf('wtRenderAssignmentPanel()+'), wt.indexOf('wtRenderAssignmentPanel()+') + 2200);
     ok(/wtCanManage\(\) \? '<button class="btn btn-outline btn-sm" onclick="wtEditProject\(\)">/.test(head), 'Edit shows only with wt.create');
     ok(/wtCanManage\(\) \? '<button class="btn btn-primary btn-sm" onclick="wtAddBuilding\(\)">/.test(head), '+ Building shows only with wt.create');
-    ok(/wtCanManage\(\) \? '<button class="btn btn-outline btn-sm" onclick="wtOpenAssignModal\(\)">/.test(head), 'Team shows only with wt.create');
     const panel = grab(wt, 'wtRenderAssignmentPanel');
-    ok(/\(wtCanManage\(\)\s*\?'<button onclick="wtRemoveAssignment/.test(panel) && /\(wtCanManage\(\)\s*\?'<button onclick="wtOpenAssignModal/.test(panel), 'Assign / Remove show only with wt.create');
-    const fns = ['wtOpenAssignModal', 'wtSaveAssignments', 'wtRemoveAssignment', 'wtEditProject', 'wtEditBuilding', 'wtDeleteBuilding', 'wtEditFloor', 'wtDeleteFloor', 'wtEditRoom', 'wtDeleteRoom', 'wtEditItem', 'wtDeleteItem', 'wtAddBuilding', 'wtAddFloor', 'wtAddRoom'];
+    ok(!/wtOpenAssignModal|wtRemoveAssignment/.test(wt) && /canWO \? '<button onclick="wtOpenProjWO\(\)"/.test(panel), 'r695: no Assign / Remove; "Change on WO" shows only with wo.edit');
+    const fns = ['wtEditProject', 'wtEditBuilding', 'wtDeleteBuilding', 'wtEditFloor', 'wtDeleteFloor', 'wtEditRoom', 'wtDeleteRoom', 'wtEditItem', 'wtDeleteItem', 'wtAddBuilding', 'wtAddFloor', 'wtAddRoom'];
     const missing = fns.filter(f => !/if \(_wtDenyManage\(\)\) return;/.test(grab(wt, f).slice(0, 220)));
     ok(missing.length === 0, 'every setup/team action refuses without wt.create' + (missing.length ? ' — missing: ' + missing.join(',') : ''));
     const can = new Function('hasPermission', grab(wt, 'wtCanManage') + '; return wtCanManage;');

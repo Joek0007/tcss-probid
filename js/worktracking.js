@@ -1082,6 +1082,17 @@ function wtProjTabsHTML() {
     }).join('') + '</div>';
 }
 
+// r695: the team is the work order's techs, so a tech taken off the work order loses the job. When a download says the
+// open job is no longer his, leave it (a saved copy on the phone could otherwise keep showing an empty job).
+function wtProjSig(list) { return (list||[]).map(function(p){ return p.id+'|'+(p.updated_at||''); }).join(','); }
+function wtLeaveIfNotMine() {
+  if (typeof WT === 'undefined' || !WT.proj || WT.view === 'list' || WT.view === 'builder') return false;
+  if (wtIsClosed(WT.proj) || (DB.wtProjects||[]).some(function(p){ return p.id === WT.proj.id; })) return false;
+  wtClearViewState(); WT.proj = null; WT.view = 'list';
+  if (_wtPageShowing()) wtRenderProjectList();
+  showToast('That job is no longer on your list — you were taken off its work order, or it was closed.', 'warning', 9000);
+  return true;
+}
 // r660: opening the project list asks the server for this person's projects, so a tech assigned a minute ago sees
 // the project now, not after the next full sync. Redraws only when the list changed.
 var _wtRefreshing = false;
@@ -1091,10 +1102,10 @@ async function wtRefreshProjects(){
   try {
     var r = await _sb.from('wt_projects').select('*').in('status',['active','paused']).order('created_at',{ ascending:false });
     if (r && !r.error && r.data) {
-      var before = (DB.wtProjects||[]).map(function(p){ return p.id+'|'+(p.updated_at||''); }).join(',');
       DB.wtProjects = r.data;
-      var after = r.data.map(function(p){ return p.id+'|'+(p.updated_at||''); }).join(',');
-      if (before !== after && (WT.view === 'list' || !WT.proj)) wtRenderProjectList();
+      if (wtLeaveIfNotMine()) return;
+      // r695: compare with what the list on screen shows (another download may have changed DB.wtProjects already)
+      if ((WT.view === 'list' || !WT.proj) && wtProjSig(r.data) !== WT._listSig && _wtPageShowing()) wtRenderProjectList();
     }
   } catch(e) { console.warn('wtRefreshProjects', e); }
   finally { _wtRefreshing = false; }
@@ -1214,6 +1225,7 @@ if (typeof window !== 'undefined' && !window._wtRefreshTimer) {
   window._wtRefreshTimer = setInterval(function(){
     if (WT._redrawPending && wtSafeToRedraw() && _wtPageShowing() && WT.view !== 'reports') { WT._redrawPending = false; WT._refreshing = true; try { wtRenderCurrentView(); } finally { WT._refreshing = false; } }
     wtRefreshProjectData('tick');
+    if (WT.proj && _wtPageShowing()) wtRefreshProjects();   // r695: notices being taken off the work order
   }, WT_REFRESH_MS);
   document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') wtMaybeRefresh('visible'); });
 }
@@ -2951,7 +2963,7 @@ function wtOpenReworkModal(itemId) {
   _wtReworkTarget = itemId || null;
   var d = wtProjData();
   // r671 (Story 10): the list was the whole company A–Z; this job's techs come first
-  var _onJob = {}; (d.assignments||[]).forEach(function(a){ if (a.assigned_to_name) _onJob[a.assigned_to_name] = 1; });
+  var _onJob = {}; wtWOTeamNames().forEach(function(n){ _onJob[n] = 1; });   // r695: this job's team = its work order's techs
   var _opt = function(m){ return '<option value="'+m.id+'">'+escHtml(m.name)+'</option>'; };
   var _team = (DB.team||[]).filter(function(m){ return m && m.name && m.active !== false; });
   var _job = _team.filter(function(m){ return _onJob[m.name]; }), _rest = _team.filter(function(m){ return !_onJob[m.name]; });
@@ -5804,6 +5816,8 @@ async function wtWizNext(fromStep) {
 // ─── CREATE PROJECT ───────────────────────────────────────────────────────────
 async function wtCreateProject() {
   if (typeof hasPermission==='function' && !hasPermission('wt.create')) { showToast('You do not have permission to create Work Tracking projects','error'); return; }
+  // r695 (Joe #3): every project hangs off a work order — the builder's Create is gray without one, and the server refuses too
+  if (!(_wiz && _wiz.proj && _wiz.proj.jobId)) { showToast('Pick the work order first — every Work Tracking project belongs to one.','warning',7000); return; }
   var btn=document.getElementById('wiz-create-btn');
   if(btn){ btn.disabled=true; btn.textContent='Creating… one moment'; }
   try {
@@ -6254,193 +6268,61 @@ function wtGetVisibleProjects() {
   return DB.wtProjects || [];
 }
 
-// ── Assignment panel on project dashboard ─────────────────────────────────────
+// ── r695 (Joe #4): the team IS the work order's techs ────────────────────────
+// The office assigns techs on the work order; Work Tracking shows them read-only. The server gives a tech the job only
+// when he is on its work order (app_wt_can_see). Work Tracking's own Assign/Remove (wt_assignments) is gone — that table
+// is read-only history. Being put on the team rings his bell from the work order (trg_notif_wo_assigned, one engine).
+function wtProjWO(p) {
+  p = p || WT.proj; if (!p) return null;
+  var list = DB.workOrders || [];
+  return (p.work_order_id && list.find(function(w){ return w.id === p.work_order_id; })) ||
+         list.find(function(w){ return w.wtProjectId === p.id; }) || null;
+}
+function wtWOTeamNames(p) {
+  var wo = wtProjWO(p);
+  return ((wo && wo.assignedTechs) || []).map(function(t){ return typeof t === 'string' ? t : ((t && (t.name || t.techName)) || ''); })
+    .map(function(n){ return String(n).trim(); }).filter(Boolean);
+}
+function wtCanChangeWOTeam() { return typeof hasPermission !== 'function' || hasPermission('wo.edit'); }
+function wtOpenProjWO() {
+  var wo = wtProjWO();
+  if (!wo) { if (WT.proj && WT.proj.work_order_id && typeof openWorkOrder === 'function') return openWorkOrder(WT.proj.work_order_id); showToast('This project has no work order yet — link one in ✏ Edit.', 'warning', 6000); return; }
+  if (typeof openWorkOrder === 'function') openWorkOrder(wo.id);
+}
+// Called by the WO team window after the server took the change — redraw if this project is on screen
+function wtAfterWOTeamChange(woId) {
+  if (typeof WT === 'undefined' || !WT.proj || WT.view !== 'dashboard') return;
+  var wo = wtProjWO(); if (!wo || wo.id !== woId) return;
+  if (document.getElementById('wt-team-panel') && typeof wtRenderDashboard === 'function') wtRenderDashboard();
+}
 function wtRenderAssignmentPanel() {
-  var d = wtProjData();
-  var assignments = d.assignments || [];
-  if (!assignments.length && !wtCanManage()) return '';   // r662: the empty panel is only useful to people who can assign
-
-  var items = assignments.length
-    ? assignments.map(function(a){
-        return '<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f0f0f0">'+
-          '<div style="display:flex;align-items:center;gap:8px">'+
-            '<div style="width:32px;height:32px;border-radius:50%;background:#1565c0;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700">'+
-              escHtml((a.assigned_to_name||'?').charAt(0).toUpperCase())+
-            '</div>'+
-            '<div>'+
-              '<div style="font-size:13px;font-weight:700;color:#0d1b2a">'+escHtml(a.assigned_to_name||'Unknown')+'</div>'+
-              '<div style="font-size:11px;color:#90a4ae">'+escHtml(a.role_on_project||'tech')+'</div>'+
-            '</div>'+
-          '</div>'+
-          (wtCanManage()
-            ?'<button onclick="wtRemoveAssignment(\''+a.id+'\')" '+
-              'style="padding:4px 8px;font-size:11px;border:1px solid #ffcdd2;border-radius:6px;background:#fff;color:#c62828;cursor:pointer">Remove</button>'
-            :'')+
-        '</div>';
+  var p = WT.proj; if (!p) return '';
+  var wo = wtProjWO(p), names = wtWOTeamNames(p), canWO = wtCanChangeWOTeam();
+  var role = function(n){ var m = (DB.team||[]).find(function(t){ return t && t.name === n; }); return m && m.role ? String(m.role).replace(/_/g, ' ') : ''; };
+  var woLabel = wo ? (wo.woNumber || 'the work order') : (p.work_order_id ? 'the work order' : '');
+  if (!p.work_order_id && !wo) {
+    return '<div class="card" id="wt-team-panel" data-wt-team-panel style="margin-bottom:16px;border-left:4px solid #e65100">'+
+      '<div style="font-size:14px;font-weight:800;color:#0d1b2a;margin-bottom:6px">👥 Team</div>'+
+      '<div style="font-size:13px;color:#bf360c">No work order — techs can\'t see this job. '+(wtCanManage() ? 'Link one in ✏ Edit; the team comes from it.' : 'Ask the office to link one.')+'</div></div>';
+  }
+  var items = names.length
+    ? names.map(function(n){
+        return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f0f0f0">'+
+          '<div style="width:32px;height:32px;border-radius:50%;background:#1565c0;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700">'+escHtml(n.charAt(0).toUpperCase())+'</div>'+
+          '<div><div style="font-size:13px;font-weight:700;color:#0d1b2a">'+escHtml(n)+'</div>'+
+          (role(n) ? '<div style="font-size:11px;color:#90a4ae">'+escHtml(role(n))+'</div>' : '')+'</div></div>';
       }).join('')
-    : '<div style="font-size:13px;color:#90a4ae;padding:8px 0">No techs assigned yet.</div>';
-
-  return '<div class="card" style="margin-bottom:16px">'+
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">'+
-      '<div style="font-size:14px;font-weight:800;color:#0d1b2a">👥 Assigned Techs</div>'+
-      (wtCanManage()
-        ?'<button onclick="wtOpenAssignModal()" class="btn btn-outline btn-sm">+ Assign</button>'
-        :'')+
+    : '<div style="font-size:13px;color:#90a4ae;padding:8px 0">No techs on '+escHtml(woLabel)+' yet — techs see this job once they are on it.</div>';
+  return '<div class="card" id="wt-team-panel" data-wt-team-panel style="margin-bottom:16px">'+
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px">'+
+      '<div><div style="font-size:14px;font-weight:800;color:#0d1b2a">👥 Team</div>'+
+      '<div style="font-size:11.5px;color:#546e7a">from '+escHtml(woLabel)+' · '+names.length+' tech'+(names.length===1?'':'s')+'</div></div>'+
+      (canWO ? '<button onclick="wtOpenProjWO()" class="btn btn-outline btn-sm" title="The team is set on the work order">Change on '+escHtml(woLabel)+'</button>' : '')+
     '</div>'+
     items+
   '</div>';
 }
 
-// ── Assign tech modal ─────────────────────────────────────────────────────────
-function wtOpenAssignModal() {
-  if (_wtDenyManage()) return;   // r661: matrix, not role list
-  var d = wtProjData();
-  var assigned = (d.assignments||[]).map(function(a){ return a.assigned_to_name||''; });
-  var team = (DB.team||[]).filter(function(m){
-    return m.role === 'helper_tech' || m.role === 'lead_tech' ||
-           m.role === 'field' || m.role === 'field_tech';
-  });
-  // Also include profiles from DB if available
-  var profiles = DB.profiles || [];
-
-  var rows = team.map(function(m){
-    var isAssigned = assigned.indexOf(m.name) >= 0;
-    return '<label style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #f0f0f0;cursor:pointer">'+
-      '<input type="checkbox" data-tname="'+escHtml(m.name)+'" '+(isAssigned?'checked':'')+' style="width:18px;height:18px">'+
-      '<div style="width:36px;height:36px;border-radius:50%;background:#546e7a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0">'+
-        escHtml((m.name||'?').charAt(0).toUpperCase())+
-      '</div>'+
-      '<div>'+
-        '<div style="font-size:13px;font-weight:700;color:#0d1b2a">'+escHtml(m.name||'')+'</div>'+
-        '<div style="font-size:11px;color:#90a4ae">'+escHtml(m.role||'')+(m.phone?' · '+escHtml(m.phone):'')+'</div>'+
-      '</div>'+
-    '</label>';
-  }).join('');
-
-  if (!rows) rows = '<div style="color:#90a4ae;font-size:13px;padding:16px 0">No techs found in your team. Add team members first.</div>';
-
-  var html = '<div class="modal-overlay open" id="wt-assign-modal" onclick="if(event.target===this)this.remove()">'+
-    '<div class="modal-box sm">'+
-      '<div class="modal-head"><h3>👥 Assign Techs</h3>'+
-        '<button class="btn-icon" onclick="document.getElementById(\'wt-assign-modal\').remove()">&#x2715;</button></div>'+
-      '<div class="modal-body">'+
-        '<p style="font-size:13px;color:#546e7a;margin:0 0 14px">Select who is working on <strong>'+escHtml(WT.proj?WT.proj.name:'this project')+'</strong>. Assigned techs will see this project in their Field View.</p>'+
-        '<div style="max-height:340px;overflow-y:auto">'+rows+'</div>'+
-        '<button data-save-main class="btn btn-primary" style="width:100%;margin-top:16px" onclick="wtSaveAssignments()">Save Assignments</button>'+
-      '</div>'+
-    '</div>'+
-  '</div>';
-  var e = document.getElementById('wt-assign-modal'); if(e) e.remove();
-  document.body.insertAdjacentHTML('beforeend', html);
-}
-
-async function wtSaveAssignments() {
-  if (_wtDenyManage()) return;   // r661: matrix, not role list
-  var d = wtProjData();
-  var projId = WT.proj ? WT.proj.id : null;
-  if (!projId) return;
-
-  var checked = [];
-  document.querySelectorAll('#wt-assign-modal [data-tname]:checked').forEach(function(cb){
-    checked.push(cb.getAttribute('data-tname'));
-  });
-
-  var btn = document.querySelector('#wt-assign-modal .btn-primary');
-  if (btn) { btn.disabled=true; btn.textContent='Saving...'; }
-
-  try {
-    // Get current assignments
-    var current = d.assignments || [];
-    var currentNames = current.map(function(a){ return a.assigned_to_name||''; });
-
-    // Figure out who to add and who to remove
-    var toAdd    = checked.filter(function(n){ return currentNames.indexOf(n) < 0; });
-    var toRemove = current.filter(function(a){ return checked.indexOf(a.assigned_to_name||'') < 0; });
-
-    // Remove unchecked
-    for (var ri=0; ri<toRemove.length; ri++) {
-      if (_sb) _wtMustChange(await _sb.from('wt_assignments').delete().eq('id', toRemove[ri].id).select('id'), 'the removal of '+(toRemove[ri].assigned_to_name||'a tech'));
-    }
-
-    // Add new
-    var newAssignments = [];
-    var noLogin = [];
-    for (var ai=0; ai<toAdd.length; ai++) {
-      var techName = toAdd[ai];
-      var teamMember = (DB.team||[]).find(function(m){ return m.name===techName; });
-      var rec = {
-        project_id:       projId,
-        assigned_to:      null,   // r660: the database fills in the tech's login from their name (team ids are not login ids) — never the assigner
-        assigned_to_name: techName,
-        assigned_by:      wtCurrentUserId(),
-        role_on_project:  (teamMember&&teamMember.role)||'tech',
-        assignment_date:  getTodayISO(),
-      };
-      if (_sb) {
-        var { data:newRec, error } = await _sb.from('wt_assignments').insert(rec).select().single();
-        if (error) throw error;
-        newAssignments.push(newRec);
-        // Create notification for the assigned tech (r660: only when they have a ProBid login — never to the assigner)
-        if (newRec && newRec.assigned_to) await wtNotifyAssignment(newRec, techName);
-        else noLogin.push(techName);
-        // Send SMS
-        sendAssignmentSMS(techName, WT.proj ? WT.proj.name : 'a project', null);
-      }
-    }
-
-    // Update local cache
-    d.assignments = current
-      .filter(function(a){ return checked.indexOf(a.assigned_to_name||'') >= 0; })
-      .concat(newAssignments);
-
-    document.getElementById('wt-assign-modal').remove();
-    wtRenderDashboard();
-    showToast('👥 Assignments saved — '+checked.length+' tech'+(checked.length>1?'s':'')+' assigned'+
-      (noLogin.length ? '. No ProBid login, so no alert was sent to: '+noLogin.join(', ') : ''), noLogin.length ? 'warning' : 'success', noLogin.length ? 9000 : 3000);
-
-  } catch(e) {
-    console.error('wtSaveAssignments:', e);
-    showToast('Error: '+e.message, 'error');
-    if (btn) { btn.disabled=false; btn.textContent='Save Assignments'; }
-  }
-}
-
-async function wtRemoveAssignment(assignmentId) {
-  if (_wtDenyManage()) return;   // r661: matrix, not role list
-  var _asg = (wtProjData().assignments||[]).find(function(a){ return a.id===assignmentId; });
-  if (!(await showConfirm('Remove '+((_asg && _asg.assigned_to_name) || 'this tech')+' from the project? They will no longer see it.', { title:'Remove tech', okLabel:'Remove', danger:true }))) return;   // r671: name who
-  try {
-    if (_sb) {
-      _wtMustChange(await _sb.from('wt_assignments').delete().eq('id', assignmentId).select('id'), 'the removal');
-    }
-    var d = wtProjData();
-    if (d.assignments) {
-      var idx = d.assignments.findIndex(function(a){ return a.id===assignmentId; });
-      if (idx>=0) d.assignments.splice(idx,1);
-    }
-    wtRenderDashboard();
-    showToast('Tech removed from project', 'success');
-  } catch(e) {
-    showToast('Error: '+e.message, 'error');
-  }
-}
-
-// ── Notifications ─────────────────────────────────────────────────────────────
-async function wtNotifyAssignment(assignment, techName) {
-  if (!_sb || !WT.proj || !assignment || !assignment.assigned_to) return;   // r660: no login → no bell (it used to go to the assigner)
-  try {
-    await _sb.from('wt_notifications').insert({
-      user_id:    assignment.assigned_to,
-      user_name:  techName,
-      type:       'assignment',
-      title:      'You have been assigned to a project',
-      message:    'You are now assigned to ' + (WT.proj.name||'a project') + '. Open Work Tracking to get started.',
-      project_id: assignment.project_id,
-    });
-  } catch(e) {
-    console.warn('wtNotifyAssignment:', e);
-  }
-}
 
 async function wtLoadNotifications() {
   if (!_sb || !_currentUser) return;
@@ -6531,9 +6413,10 @@ async function wtEditProject(focus) {
   if (fid) { var fe = document.getElementById(fid); if (fe) { fe.focus(); fe.style.boxShadow = '0 0 0 3px #ffcc80'; } }
 }
 function wtWOCurrentLabel(woId){
-  if (!woId) return '<span style="color:#90a4ae">Not linked</span>';
+  if (!woId) return '<span style="color:#e65100">No work order — techs can\'t see this job until one is linked</span>';
   var w = (DB.workOrders||[]).find(function(x){ return x.id===woId; });
-  return '🔗 '+escHtml(w ? _wtWOLabel(w) : woId)+' <button type="button" class="btn btn-outline btn-sm" style="margin-left:6px;padding:1px 8px;min-height:0" onclick="wtEditWOPick(\'\')">Unlink</button>';
+  // r695 (Joe #3): a project always has a work order — it can be changed here, never removed
+  return '🔗 '+escHtml(w ? _wtWOLabel(w) : woId);
 }
 function wtEditWOSearch(q){
   var box = document.getElementById('wte-wo-res'); if (!box) return;
@@ -6546,8 +6429,9 @@ function wtEditWOSearch(q){
   }).join('') : '<div style="padding:8px 10px;font-size:13px;color:#90a4ae">No work order matches</div>';
 }
 function wtEditWOPick(woId){
-  window._wteWO = woId || '';
-  var cur = document.getElementById('wte-wo-cur'); if (cur) cur.innerHTML = woId ? wtWOCurrentLabel(woId) : '<span style="color:#e65100">Will be unlinked when you save</span>';
+  if (!woId) return;   // r695: never unlink — a project always has a work order
+  window._wteWO = woId;
+  var cur = document.getElementById('wte-wo-cur'); if (cur) cur.innerHTML = wtWOCurrentLabel(woId);
   var q = document.getElementById('wte-wo-q'); if (q) q.value = '';
   var r = document.getElementById('wte-wo-res'); if (r) { r.style.display='none'; r.innerHTML=''; }
   var w = woId ? (DB.workOrders||[]).find(function(x){ return x.id===woId; }) : null, c = document.getElementById('wte-cust');
@@ -6619,7 +6503,6 @@ async function wtSaveProjectDetails() {
   var btn=document.getElementById('wte-save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try {
     var newWO = window._wteWO, oldWO = WT.proj.work_order_id || '';
-    if (newWO !== undefined && newWO !== oldWO && !newWO) upd.work_order_id = null;
     var rows = _wtMustChange(await _sb.from('wt_projects').update(upd).eq('id',WT.proj.id).select('*'), 'the project');
     Object.assign(WT.proj, rows[0]);
     // r684: change the one link both ways — the old work order lets go, the new one points here
@@ -6958,6 +6841,7 @@ function wtRenderProjectList() {
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'list';
   var projects = (typeof wtGetVisibleProjects==='function') ? wtGetVisibleProjects() : (DB.wtProjects || []);
+  WT._listSig = wtProjSig(projects);   // r695: what this screen shows, so a refresh knows when it's out of date
   var canCreate = typeof hasPermission!=='function' || hasPermission('wt.create');
   var showHours = typeof hasPermission!=='function' || hasPermission('wt.viewall');
   var rows = wtRollupRows(projects);
@@ -7010,7 +6894,7 @@ function wtRenderProjectList() {
                 hrs = '<span style="font-weight:700'+(b!=null&&a>b?';color:#c62828':'')+'">'+a.toLocaleString()+'</span>'+(b!=null?' / '+b.toLocaleString()+' h':' h · no budget');
               }
               return '<tr style="cursor:pointer" onclick="wtOpenProject(\''+p.id+'\')">'+
-                '<th scope="row" style="'+td+';text-align:left;text-transform:none;letter-spacing:normal;font-weight:400"><div style="font-weight:800;color:#0d1b2a">'+escHtml(p.name||'')+'</div>'+(sub?'<div style="font-size:12px;color:#546e7a;font-weight:400">'+escHtml(sub)+'</div>':'')+'</th>'+
+                '<th scope="row" style="'+td+';text-align:left;text-transform:none;letter-spacing:normal;font-weight:400"><div style="font-weight:800;color:#0d1b2a">'+escHtml(p.name||'')+(p.work_order_id?'':' <span class="wt-nowo" title="No work order — techs can\'t see this job" style="font-size:10.5px;font-weight:800;color:#bf360c;background:#fff3e0;border-radius:8px;padding:2px 7px;margin-left:4px">No WO</span>')+'</div>'+(sub?'<div style="font-size:12px;color:#546e7a;font-weight:400">'+escHtml(sub)+'</div>':'')+'</th>'+
                 '<td style="'+td+'">'+(p.job_shape==='commercial'?'Commercial':'Apartments')+'</td>'+
                 '<td style="'+td+'">'+(r ? '<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:#edf0f4;border-radius:4px"><div style="width:'+st.pct+'%;height:8px;background:#1565c0;border-radius:4px"></div></div><b>'+st.pct+'%</b></div>' : '<span style="color:#90a4ae">'+(loaded?'—':'…')+'</span>')+'</td>'+
                 '<td style="'+td+'">'+escHtml(_wtFmtDate(p.target_date))+'</td>'+
@@ -7071,7 +6955,7 @@ function wtRenderDashboard() {
           ((typeof hasPermission!=='function'||hasPermission('wt.rework')||hasPermission('wt.confirm')) ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'reworks\')">🔄 Reworks</button>' : '')+
           '<button class="btn btn-outline btn-sm" onclick="wtNav(\'flags\')">🚩 Flags</button>'+
           (!wtIsFieldTech() ? '<button class="btn btn-outline btn-sm" onclick="wtNav(\'reports\')">📈 Reports</button>' : '')+
-          (wtCanManage() ? '<button class="btn btn-outline btn-sm" onclick="wtOpenAssignModal()">&#x1F465; Team</button>' : '')+
+          // r695: no Team button — the team comes from the work order (panel → "Change on WO-…")
           (wtCanManage() ? '<button class="btn btn-primary btn-sm" onclick="wtAddBuilding()">+ Building</button>' : '')+
         '</div>'+
       '</div>'+

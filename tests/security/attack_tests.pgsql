@@ -88,6 +88,7 @@ begin
     ('terms_admin',        'save the proposal clause library',      'quote.terms_admin', array['owner']),
     ('wt_standards',       'save the company Work Tracking standards', 'wt.create',     array['owner','manager','back_office','project_manager']),
     ('wt_rules',           'save the Work Tracking confirm / order switches', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r694
+    ('wt_team_write',      'write Work Tracking''s own team list (r695: nobody — the work order decides the team)', null, array[]::text[]),   -- r695
     -- r682
     ('job_profit',         'open the Job Profit report (pay-rate costs)', 'rpt.job_profit', array['owner','manager'])
   ) as t(kind, label, pkey, defs)
@@ -115,7 +116,7 @@ begin
       elsif v_rp ? c.pkey and (v_rp->c.pkey) ? v_role and (v_rp->c.pkey->v_role) <> 'null'::jsonb then v_expect := (v_rp->c.pkey->>v_role) in ('true','1');
       else v_expect := v_role = any(c.defs); end if;
       -- refusal of the forge/other-name cases is the point: nobody "may" do them
-      if c.kind in ('ins_photo_as_other','audit_forge') then v_expect := false; end if;
+      if c.kind in ('ins_photo_as_other','audit_forge','wt_team_write') then v_expect := false; end if;
       -- a WO document may be attached with either "Upload Office Documents" or "Upload Field Docs"
       if c.kind = 'ins_wo_doc' and not v_expect then
         if v_rp ? 'docs.field.upload' and (v_rp->'docs.field.upload') ? v_role and (v_rp->'docs.field.upload'->v_role) <> 'null'::jsonb
@@ -198,6 +199,9 @@ begin
           when 'wt_rules' then   -- r694: a real save, then the value read back
             perform public.merge_company_settings_paths('[{"path":["wtPhaseOrder"],"value":false}]'::jsonb, '[]'::jsonb);
             select count(*) into v_n from public.company_settings where id = 1 and settings_json->>'wtPhaseOrder' = 'false';
+          when 'wt_team_write' then   -- r695
+            insert into public.wt_assignments(project_id, assigned_to_name, role_on_project)
+              select id, 'zz-attack', 'tech' from public.wt_projects limit 1;
           when 'audit_forge' then
             insert into public.probid_audit(id, event, record_type, record_id, actor_id, actor_name, actor_role)
               values ('zz-attack-'||gen_random_uuid(), 'zz', 'zz', 'zz', v_other, 'Somebody Else', 'owner');
@@ -206,7 +210,7 @@ begin
         end case;
         get diagnostics v_rc = row_count;
         -- a write that stored nothing (e.g. a table that throws every insert away) was not allowed through
-        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo')) or coalesce(v_rc, 0) > 0;
+        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo','wt_team_write')) or coalesce(v_rc, 0) > 0;
         -- r681 keep-and-log guards: allowed = the change is still there afterwards
         if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','wt_standards','wt_rules') then
           v_got := coalesce(v_n, 0) > 0;

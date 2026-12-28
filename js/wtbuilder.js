@@ -526,11 +526,12 @@ function _wtJbS1(){
   var woBox = w
     ? '<div class="jb-wo-picked"><div><b>' + escHtml(w.woNumber || '') + '</b> · ' + escHtml(w.customerName || '') + '<span>' + escHtml(wtPlainText(w.description || '').slice(0, 90)) + '</span></div>' +
         '<button type="button" class="btn btn-outline btn-sm" onclick="wtJbPickWO(\'\')">Change</button></div>'
-    : '<div class="jb-wo-search"><input id="jb-wo-q" class="form-control" autocomplete="off" placeholder="🔎  Type a WO number or customer (recommended — fills the rest for you)" oninput="wtJbWOSearch(this.value)">' +
+    : '<div class="jb-wo-search"><input id="jb-wo-q" class="form-control" autocomplete="off" placeholder="🔎  Type a WO number or customer — required, it fills the rest for you" oninput="wtJbWOSearch(this.value)">' +
         '<div id="jb-wo-results" class="jb-wo-results" style="display:none"></div></div>';
   var shapeBtn = function(id, t, d, ic){ var on = (p.shape || 'apartments') === id; return '<button type="button" class="jb-choice' + (on ? ' on' : '') + '" onclick="wtJbSetShape(\'' + id + '\')"><span class="jb-ic">' + ic + '</span><b>' + t + '</b><span>' + d + '</span></button>'; };
   var stBtn = function(id, t){ var on = (p.structureType || 'multi') === id; return '<button type="button" class="jb-pill' + (on ? ' on' : '') + '" onclick="wtJbSetStructure(\'' + id + '\')">' + t + '</button>'; };
-  return '<div class="jb-field"><label>Work order</label>' + woBox + '</div>' +
+  // r695 (Joe #3): required — every project belongs to a work order (its techs are the team; it's what gets billed)
+  return '<div class="jb-field"><label>Work order <em>*</em></label>' + woBox + (w ? '' : '<div class="jb-muted" style="margin-top:4px">The techs on the work order are this job\'s team. No work order yet? Make it in Work Orders first.</div>') + '</div>' +
     '<div class="jb-grid2"><div class="jb-field"><label for="jb-name">Project name <em>*</em></label><input id="jb-name" class="form-control" value="' + escHtml(p.name || '') + '" placeholder="e.g. Eagle Landing — Phase 2" oninput="wtJbSet(\'name\',this.value)"></div>' +
       '<div class="jb-field"><label for="jb-cust">Customer</label><input id="jb-cust" class="form-control" value="' + escHtml(p.customerName || '') + '" placeholder="Customer / property" oninput="wtJbSet(\'customerName\',this.value)"></div></div>' +
     '<div class="jb-grid3"><div class="jb-field"><label for="jb-start">Start</label><input id="jb-start" type="date" class="form-control" value="' + escHtml(p.startDate || '') + '" onchange="wtJbSet(\'startDate\',this.value)"></div>' +
@@ -652,7 +653,9 @@ function _wtJbContents(){
 function _wtJbPreview(){
   var p = _wiz.proj, s = wtPlanSummary(), com = p.shape === 'commercial';
   var unitWord = com ? 'area' : 'unit';
+  var _wo1 = p.jobId ? (DB.workOrders || []).find(function(x){ return x.id === p.jobId; }) : null;
   var warn = [];
+  if (!p.jobId) warn.push(['need', 'Pick the work order — every project belongs to one', 'jb-s1']);   // r695 (Joe #3)
   if (!(p.name || '').trim()) warn.push(['need', 'Give the project a name', 'jb-name']);
   if (!s.units) warn.push(['need', com ? 'Add at least one area' : 'Set units per floor', com ? 'jb-s3' : 'jb-s2']);
   if (s.units && !s.items) warn.push(['need', com ? 'Type how many of each item the areas get' : 'Give the units a type — that\'s what makes their items', 'jb-s3']);
@@ -662,7 +665,6 @@ function _wtJbPreview(){
   if (p.startDate && p.targetDate && p.targetDate < p.startDate) warn.push(['need', 'Target finish is before the start date', 'jb-target']);   // r687: said before Create, not after
   var emptyB = (_wiz.buildings || []).filter(function(b){ return !(b.floors || []).some(function(f){ return (f.rooms || []).length; }); });
   if (s.units && emptyB.length) warn.push(['warn', emptyB.map(function(b){ return b.name || 'A building'; }).join(', ') + (emptyB.length === 1 ? ' has' : ' have') + ' no ' + (com ? 'areas' : 'units') + ' yet', 'jb-s2']);
-  if (!p.jobId) warn.push(['tip', 'Not linked to a work order — techs on the WO won\'t see it', 'jb-s1']);
   if (!p.targetDate) warn.push(['tip', 'No target finish — the list can\'t say On track / Behind', 'jb-target']);
   var blocked = warn.some(function(x){ return x[0] === 'need'; });
   var items = Object.keys(s.byItem).sort(function(a, b){ return s.byItem[b] - s.byItem[a]; });
@@ -674,7 +676,7 @@ function _wtJbPreview(){
       '<div><b>' + s.units + '</b><span>' + unitWord + (s.units === 1 ? '' : 's') + '</span></div><div class="big"><b>' + s.items + '</b><span>items to track</span></div></div>' +
     (items.length ? '<div class="jb-pv-items">' + shown.map(function(n){ return '<div><span>' + escHtml(n) + '</span><b>' + s.byItem[n] + '</b></div>'; }).join('') +
       (items.length > 6 ? '<button type="button" class="jb-link" onclick="_jb.showAllItems=!_jb.showAllItems;wtJbRefresh([\'preview\'])">' + (_jb.showAllItems ? 'Show fewer' : 'Show all ' + items.length) + '</button>' : '') + '</div>' : '') +
-    '<div class="jb-pv-note">Each item is tracked through 5 phases: rough-in, verify, devices, test & label, final verify.</div>' +
+    '<div class="jb-pv-note">Each item is tracked through ' + WT_PHASES.length + ' steps: ' + WT_PHASES.map(function(ph){ return ph.label; }).join(', ') + '.' + (_wo1 ? ' Team: the techs on ' + escHtml(_wo1.woNumber || 'the work order') + '.' : '') + '</div>' +
     (warn.length ? '<div class="jb-warns">' + warn.map(function(x){ return '<button type="button" class="jb-w ' + x[0] + '" onclick="wtJbGo(\'' + x[2] + '\')">' + (x[0] === 'need' ? '● ' : x[0] === 'warn' ? '▲ ' : 'ⓘ ') + escHtml(x[1]) + '</button>'; }).join('') + '</div>' : '<div class="jb-ready">✓ Ready to create</div>') +
     '<button type="button" class="btn btn-primary jb-create" id="wiz-create-btn" ' + (blocked ? 'disabled' : '') + ' onclick="wtJbCreate()">' + (blocked ? 'Finish the items marked ●' : 'Create project — ' + s.items + ' items') + '</button>' +
     '<button type="button" class="jb-cancel" onclick="wtJbCancel()">Cancel</button>';
@@ -686,7 +688,7 @@ function wtJbGo(id){
   else { el.classList.add('jb-flash'); setTimeout(function(){ el.classList.remove('jb-flash'); }, 1200); }
 }
 function _wtJbMobileBar(){
-  var s = wtPlanSummary(), blocked = !(_wiz.proj.name || '').trim() || !s.units || !s.items;
+  var s = wtPlanSummary(), blocked = !_wiz.proj.jobId || !(_wiz.proj.name || '').trim() || !s.units || !s.items;   // r695: no work order → no Create
   return '<div class="jb-mbar"><div><b>' + s.items + '</b> items · ' + s.units + (_wiz.proj.shape === 'commercial' ? ' areas' : ' units') + (s.untyped ? ' · <span class="w">' + s.untyped + ' untyped</span>' : '') + '</div>' +
     '<button type="button" class="btn btn-primary btn-sm" ' + (blocked ? 'disabled' : '') + ' onclick="wtJbCreate()">Create</button></div>';
 }
@@ -729,13 +731,14 @@ async function wtJbCancel(){
 }
 async function wtJbCreate(){
   var s = wtPlanSummary();
+  if (!_wiz.proj.jobId) { wtJbGo('jb-s1'); wtJbHint('Pick the work order first — every project belongs to one.'); return; }   // r695 (Joe #3)
   if (!(_wiz.proj.name || '').trim()) { wtJbGo('jb-name'); wtJbHint('Give the project a name first.'); return; }
   if (!s.units) { wtJbGo('jb-s2'); return; }
   if (!s.items) { wtJbGo('jb-s3'); wtJbHint('Give the units a type first — that is what makes their items.'); return; }
   if (_wiz.proj.startDate && _wiz.proj.targetDate && _wiz.proj.targetDate < _wiz.proj.startDate) { showToast('Target finish is before the start date', 'warning'); wtJbGo('jb-target'); return; }
   if (_wiz.proj.shape !== 'commercial' && s.untyped && !(await showConfirm(s.untyped + ' unit' + (s.untyped === 1 ? ' has' : 's have') + ' no type, so ' + (s.untyped === 1 ? 'it gets' : 'they get') + ' no items. You can add items to them later. Create anyway?', { title:'Units without a type', okLabel:'Create anyway' }))) return;
   var _wo = _wiz.proj.jobId ? (DB.workOrders || []).find(function(x){ return x.id === _wiz.proj.jobId; }) : null, _has = wtJbTrackedBy(_wo);
-  if (_has) { showToast('That work order is already tracked in "' + (_has.name || 'another project') + '". Pick a different work order or clear it.', 'error', 9000); wtJbGo('jb-s1'); return; }   // one project per work order
+  if (_has) { showToast('That work order is already tracked in "' + (_has.name || 'another project') + '". Pick a different work order.', 'error', 9000); wtJbGo('jb-s1'); return; }   // one project per work order
   _wiz.proj.name = _wiz.proj.name.trim();
   if (typeof wtCreateProject === 'function') await wtCreateProject();
 }
@@ -750,14 +753,14 @@ function wtNextStepsCard(p){
   _wtJbStyles();   // the card's look lives with the builder's styles; a reload can land here first
   var d = (typeof wtProjData === 'function') ? wtProjData() : {};
   var steps = [
-    { done: (d.assignments || []).length > 0, t:'Assign your techs', s:'They get a bell and see the job on their phone.', btn:'Assign', fn:'wtOpenAssignModal()' },
-    { done: !!p.work_order_id, t:'Link the work order', s:'Techs on that work order see this project; hours come from it.', btn:'Link', fn:'wtEditProject(\'wo\')' },
+    // r695 (Joe #4): the team is the work order's techs — set on the work order, not here
+    { done: wtWOTeamNames(p).length > 0, t:'Put techs on ' + ((wtProjWO(p) || {}).woNumber || 'the work order'), s:'The techs on the work order are this job\'s team — they get a bell and see it on their phone.', btn:'Open WO', fn:'wtOpenProjWO()' },
     { done: !!p.target_date, t:'Set a target finish', s:'So the list can tell you On track or Behind.', btn:'Set date', fn:'wtEditProject(\'date\')' },
     { done: !!st.field, t:'Show the crew Field View', s:'Big buttons to check off work, unit by unit.', btn:'Open', fn:'wtNextStepsField()' }
   ];
   var left = steps.filter(function(x){ return !x.done; }).length;
   if (!left) { st.dismissed = true; wtNextStepsSet(p.id, st); return ''; }
-  return '<div class="card jb-ns" data-nofit><div class="jb-ns-h"><div><b>🎉 Project created — ' + (4 - left) + ' of 4 set up</b><span>A few quick things and your crew can start.</span></div>' +
+  return '<div class="card jb-ns" data-nofit><div class="jb-ns-h"><div><b>🎉 Project created — ' + (steps.length - left) + ' of ' + steps.length + ' set up</b><span>A few quick things and your crew can start.</span></div>' +
       '<button type="button" class="jb-link" onclick="wtNextStepsDismiss(\'' + p.id + '\')">Hide</button></div>' +
     '<div class="jb-ns-list">' + steps.map(function(x){
       return '<div class="jb-ns-i' + (x.done ? ' done' : '') + '"><span class="jb-ns-c">' + (x.done ? '✓' : '') + '</span><div><b>' + x.t + '</b><span>' + x.s + '</span></div>' + (x.done ? '' : '<button type="button" class="btn btn-outline btn-sm" onclick="' + x.fn + '">' + x.btn + '</button>') + '</div>';

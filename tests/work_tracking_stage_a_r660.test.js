@@ -47,7 +47,7 @@ ok(/showToast\('Project not created: '[^;]*12000\)/.test(grab(wt, 'wtCreateProje
 
 function rest() {
   ok(/proj = \(DB\.wtProjects\|\|\[\]\)\.find\(function\(p\)\{ return p\.work_order_id === woId; \}\)/.test(wo), 'the WO Phases tab finds a project by its work_order_id');
-  ok(/wtLinkWorkOrder\(wo\.id, projId\)/.test(wo) && /update\(\{ work_order_id: null \}\)/.test(wo), 'WO screen link / unlink keep both sides in step');
+  ok(/wtLinkWorkOrder\(wo\.id, projId\)/.test(wo) && !/update\(\{ work_order_id: null \}\)/.test(wo), 'WO screen link keeps both sides in step; r695: no unlink (a project always has its work order)');
 
   // 3. Systems step decides the items
   const sys = new Function(grab(wt, 'wtItemFitsSystems').replace('function wtItemFitsSystems', 'var WT_ITEM_SYSTEMS=' + wt.match(/var WT_ITEM_SYSTEMS = (\{[\s\S]*?\});/)[1] + '; function wtItemFitsSystems') + '; return wtItemFitsSystems;')();
@@ -57,11 +57,8 @@ function rest() {
   ok(sys('camera', []) && sys('my_custom_type', picked), 'nothing picked keeps everything; a company\'s own item type is never dropped');
   ok(/wtPlanRoomItems\(_pr, [^)]*_wiz\.proj\.systems\)/.test(grab(wt, 'wtCreateProject')), 'project create applies the Systems filter (r684: through wtPlanRoomItems, the same plan the builder previews)');
 
-  // 4. assignments: never the assigner; bell only to a real login
-  const sa = grab(wt, 'wtSaveAssignments');
-  ok(/assigned_to:\s+null,/.test(sa) && !/wtCurrentUserId\(\), \/\/ fallback to assigner/.test(wt), 'assignment sends assigned_to null — the server fills the tech\'s login (no assigner fallback)');
-  ok(/if \(newRec && newRec\.assigned_to\) await wtNotifyAssignment/.test(sa) && /No ProBid login, so no alert was sent/.test(sa), 'the alert goes only to the tech\'s login; no login → the office is told');
-  ok(/if \(!_sb \|\| !WT\.proj \|\| !assignment \|\| !assignment\.assigned_to\) return;/.test(grab(wt, 'wtNotifyAssignment')), 'no login → no bell (it went to the assigner on r659)');
+  // 4. r695 (Joe #4) supersedes: Work Tracking no longer assigns — the team is the work order's techs (the WO alerts them)
+  ok(!/function wtSaveAssignments|function wtNotifyAssignment|function wtOpenAssignModal|function wtRemoveAssignment/.test(wt) && !/from\('wt_assignments'\)\.(insert|delete|update)/.test(wt), 'r695: no Work Tracking assign/remove (team = the work order\'s techs)');
 
   // 5. who sees what: the server decides; field devices download their projects
   ok(/return \(DB\.wtProjects\|\|\[\]\)\.some/.test(grab(wt, 'wtIsAssigned')) && /return DB\.wtProjects \|\| \[\];/.test(grab(wt, 'wtGetVisibleProjects')), 'the app shows exactly the projects the server gave (no role-name / name-match gate)');

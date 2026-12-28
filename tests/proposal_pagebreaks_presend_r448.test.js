@@ -99,8 +99,9 @@ function phases(locked, linked){
 }
 ok('closed + not linked: no Link / Create', !/woLinkWTProject|woCreateWTProject/.test(phases(true, false)) && /closed/.test(phases(true, false)));
 ok('closed + linked: Open Project stays, no Unlink', /woOpenWTProject/.test(phases(true, true)) && !/woUnlinkWTProject/.test(phases(true, true)));
-ok('open WO: Link / Create / Unlink as before', /woLinkWTProject/.test(phases(false, false)) && /woUnlinkWTProject/.test(phases(false, true)));
-ok('link / unlink / create refuse on a closed WO', (wosrc.match(/_woChildWriteBlocked\(_woCurrentId, 'its project link'\)\) return;   \/\/ r448/g) || []).length === 3);
+ok('open WO: Link / Create as before; no Unlink (r695: a project always has its work order)', /woLinkWTProject/.test(phases(false, false)) && !/woUnlinkWTProject/.test(phases(false, true)) && /woOpenWTProject/.test(phases(false, true)));
+ok('link / create refuse on a closed WO', (wosrc.match(/_woChildWriteBlocked\(_woCurrentId, 'its project link'\)\) return;   \/\/ r448/g) || []).length === 2);
+ok('r695: woUnlinkWTProject only explains, never writes', /function woUnlinkWTProject\(\) \{\n  showToast\(/.test(wosrc) && !/update\(\{ work_order_id: null \}\)/.test(wosrc));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

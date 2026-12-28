@@ -170,9 +170,15 @@ function dispatchPoolCardDrop(e, woId) {
 
   // Sync to Supabase
   if (typeof _sb !== 'undefined' && _sb) {
+    // r695: the work order's team is also who sees its Work Tracking job — a refused save must never look saved (rule 222)
     _sb.from('work_orders').update({ assigned_techs: wo.assignedTechs, assigned_tech_ids: _woTechIds(wo.assignedTechs) })
-      .eq('id', wo.id).then(function(r){
-        if (r && r.error) console.warn('[Dispatch] assign error:', r.error.message);
+      .eq('id', wo.id).select('id').then(function(r){
+        if (r && (r.error || !(r.data||[]).length)) {
+          wo.assignedTechs = wo.assignedTechs.filter(function(t){ return (typeof t === 'string' ? t : (t && t.name) || '') !== techName; });
+          saveDB();
+          if (typeof renderDispatchBoard === 'function') { try { renderDispatchBoard(); } catch(e) {} }
+          if (typeof showToast === 'function') showToast(techName + ' was NOT added — ' + (r.error ? (r.error.message || r.error) : 'the server kept the old team'), 'error', 9000);
+        }
       });
   }
 

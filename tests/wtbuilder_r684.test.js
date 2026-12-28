@@ -70,7 +70,7 @@ ok(/case 'builder':/.test(wt) && /WT\.view === 'builder' \|\| !_wtPageShowing/.t
 ok(/wtNextStepsCard\(p\)/.test(wt), 'Next steps card on the new project dashboard');
 ok(/wtPlanRoomItems\(_pr,/.test(wt), 'Create makes items with the same plan function as the preview');
 ok(/_wtCreating/.test(wt) && /from\('wt_projects'\)\.delete\(\)\.eq\('id', _half\)/.test(wt), 'a failed create removes the half-made project');
-ok(/js\/wtbuilder\.js\?v=r68[4-9]/.test(ix) && /APP_BUILD = 'v9 · r6(8[4-9]|9\d)'/.test(ix) && /SHELL_VERSION = 'r6(8[4-9]|9\d)'/.test(sw2), 'script tag + build numbers');
+ok(/js\/wtbuilder\.js\?v=r6(8[4-9]|9\d)/.test(ix) && /APP_BUILD = 'v9 · r6(8[4-9]|9\d)'/.test(ix) && /SHELL_VERSION = 'r6(8[4-9]|9\d)'/.test(sw2), 'script tag + build numbers');
 ok(!/document\.getElementById\('wt-wizard-modal'\)\.remove\(\)/.test(wt), 'no crash removing a pop-up that isn\'t there');
 
 // ── found on the real r684 build (12/27 2 AM)

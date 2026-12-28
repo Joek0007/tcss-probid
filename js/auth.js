@@ -2514,7 +2514,7 @@ async function _syncAllFromCloudImpl(silent) {
       try {
         var _wtF = await _sbSelectAll(function(){ return _sb.from('wt_projects').select('*').in('status',['active','paused']).order('created_at', { ascending: false }); });
         if (_wtF.error) { errors.push('wt_projects: '+_wtF.error.message); }
-        else if (_wtF.data) { DB.wtProjects = _wtF.data; }
+        else if (_wtF.data) { DB.wtProjects = _wtF.data; if (typeof wtLeaveIfNotMine === 'function') wtLeaveIfNotMine(); }   // r695
       } catch(e) { errors.push('wt_projects: '+e.message); }
     }
 
@@ -2607,7 +2607,7 @@ async function _syncAllFromCloudImpl(silent) {
     try {
       var { data: wtProjRows, error: wtpe } = await _sbSelectAll(function(){ return _sb.from('wt_projects').select('*').in('status',['active','paused']).order('created_at', { ascending: false }); });
       if (wtpe) { errors.push('wt_projects: '+wtpe.message); }
-      else if (wtProjRows) { DB.wtProjects = wtProjRows; }
+      else if (wtProjRows) { DB.wtProjects = wtProjRows; if (typeof wtLeaveIfNotMine === 'function') wtLeaveIfNotMine(); }   // r695
     } catch(e) { errors.push('wt_projects: '+e.message); }
     try {
       var { data: wtTplRows, error: wtte } = await _sbSelectAll(function(){ return _sb.from('wt_templates').select('id,name,template_type,customer_id,created_at').order('created_at', { ascending: false }); });

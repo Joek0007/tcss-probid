@@ -2643,7 +2643,8 @@ function renderWOTrackingTab(woId) {
       '</div>' +
       '<div style="display:flex;gap:6px">' +
         '<button class="btn btn-primary btn-sm" onclick="woOpenWTProject()">Open Project</button>' +
-        (_phLocked ? '' : '<button class="btn btn-ghost btn-sm" style="color:#c62828" onclick="woUnlinkWTProject()">✕ Unlink</button>') +
+        // r695 (Joe #3): a Work Tracking project always has a work order — no Unlink here; change it from the project's ✏ Edit
+
       '</div>' +
     '</div>' +
     (_phLocked ? '<div data-wo-phases-locked="1" style="font-size:12px;color:#546e7a;margin:-4px 0 12px">🔒 This work order is closed — the project link can\'t be changed. Re-open it to change it.</div>' : '') +
@@ -2682,22 +2683,10 @@ function woLinkWTProject() {
   switchWOTab('tracking');
 }
 
+// r695 (Joe #3): a Work Tracking project always has its work order. Unlinking is refused (the server refuses it too:
+// trg_wt_project_needs_wo); the project's ✏ Edit window can move it to another work order.
 function woUnlinkWTProject() {
-  if (typeof _woChildWriteBlocked==='function' && _woChildWriteBlocked(_woCurrentId, 'its project link')) return;   // r448
-  var wo = (DB.workOrders||[]).find(function(w){ return w.id===_woCurrentId; });
-  if (!wo) return;
-  var oldProj = wo.wtProjectId;
-  wo.wtProjectId = null;
-  // r660: clear both sides of the link
-  if (oldProj && typeof _sb !== 'undefined' && _sb) {
-    _sb.from('wt_projects').update({ work_order_id: null }).eq('id', oldProj).eq('work_order_id', wo.id).then(function(){});
-    _sb.from('work_orders').update({ wt_project_id: null }).eq('id', wo.id).then(function(){});
-  }
-  var el = document.getElementById('wo-form-wrap');
-  if (el) el.setAttribute('data-wt-project','');
-  saveDB();
-  switchWOTab('tracking');
-  showToast('Project unlinked','info',2000);
+  showToast('A Work Tracking project always has a work order. To move it, open the project and change the work order in ✏ Edit.', 'info', 8000);
 }
 
 function woOpenWTProject() {
@@ -4877,8 +4866,16 @@ function saveTeamModal() {if (typeof _staleSaveStop==='function' && _staleSaveSt
 
   saveDB();
   // Push to Supabase
+  // r695: the work order's team is also its Work Tracking team (who sees the job), so a refused save must never look saved (rule 222)
+  var _teamWoId = wo.id;
   if (_sb && _currentUser) {
-    _sb.from('work_orders').update({assigned_techs:wo.assignedTechs, assigned_tech_ids:_woTechIds(wo.assignedTechs)}).eq('id',wo.id).then(function(){});
+    _sb.from('work_orders').update({assigned_techs:wo.assignedTechs, assigned_tech_ids:_woTechIds(wo.assignedTechs)}).eq('id',wo.id).select('id').then(function(r){
+      if (r && (r.error || !(r.data||[]).length)) {
+        wo.assignedTechs = prev; saveDB();
+        if (_woCurrentId === _teamWoId) renderAssignedTechs(_teamWoId);
+        showToast('Team NOT saved — ' + (r.error ? (r.error.message || r.error) : 'the server kept the old team'), 'error', 9000);
+      } else if (typeof wtAfterWOTeamChange === 'function') wtAfterWOTeamChange(_teamWoId);
+    });
   }
 
   // Sync newly added techs to calendar + send notifications
