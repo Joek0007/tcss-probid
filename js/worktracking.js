@@ -2278,8 +2278,12 @@ function wtRenderFieldItems() {
       roomKeys.forEach(function(rId, rIdx){
         var room = (d.rooms||[]).find(function(r){ return r.id===rId; });
         var rItems = bldgMap[bId][fId][rId];
-        var rDone = rItems.filter(function(i){ return wtItemPct(i)===100; }).length;
-        var rAllDone = rDone === rItems.length;
+        // r693: with a step picked, the unit's "x/y done" counts that step (confirmed) — it said "0/6 done" under a floor
+        // bar reading "6 of 6 done" because it counted all steps.
+        var rCount = phFilter ? rItems.filter(function(i){ return (i.phases_required||WT_PHASES.map(function(p){return p.id;})).indexOf(phFilter) >= 0; }) : rItems;
+        var rDone = phFilter ? rCount.filter(function(i){ var co = wtGetCheckoff(i.id, phFilter); return co && co.status==='confirmed'; }).length
+                             : rItems.filter(function(i){ return wtItemPct(i)===100; }).length;
+        var rAllDone = rCount.length > 0 && rDone === rCount.length;
         var _dupNo = wtDupNumbers(rItems);   // r671
 
         html += '<div style="'+(rIdx>0?'border-top:1px solid #f0f0f0;':'')+'padding:12px 14px">'+
@@ -2293,7 +2297,7 @@ function wtRenderFieldItems() {
             '</div>'+
             '<div style="display:flex;align-items:center;gap:8px">'+
               (rAllDone?'<span style="font-size:12px;font-weight:700;color:#2e7d32">✅ Done</span>':
-                '<span style="font-size:11px;color:#90a4ae">'+rDone+'/'+rItems.length+' done</span>')+
+                '<span style="font-size:11px;color:#90a4ae">'+rDone+'/'+rCount.length+' done</span>')+
               // r692 (Joe 12/27): report an issue right where it is — the room is filled in; just say what's wrong + photo
               (room ? '<button type="button" class="wt-room-flag" title="Report an issue in '+escHtml(room.name||'')+'" aria-label="Report an issue in '+escHtml(room.name||'')+'" '+
                 'onclick="wtAddFlag(null,\''+room.id+'\')" style="min-width:40px;min-height:36px;border:1px solid #ffcdd2;background:#fff;border-radius:8px;font-size:15px;cursor:pointer">🚩</button>' : '')+
@@ -3081,6 +3085,16 @@ function wtRenderFlagsView() {
     (!flags.length ? '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">No flags reported yet.</div>' : '');
 }
 
+// r693: the issue window opened from a room/item didn't say where it was going — a tech couldn't see it said B-101.
+function wtFlagWhereHTML(d, itemId, roomId) {
+  var item = itemId ? (d.items||[]).find(function(i){ return i.id===itemId; }) : null;
+  var room = (d.rooms||[]).find(function(r){ return r.id === (roomId || (item && item.room_id)); });
+  if (!room) return '';
+  var floor = (d.floors||[]).find(function(f){ return f.id===room.floor_id; });
+  var bldg = (d.buildings||[]).find(function(b){ return b.id===(room.building_id || (floor && floor.building_id) || (item && item.building_id)); });
+  var parts = [bldg && bldg.name, floor && floor.name, room.name || room.room_number, item && item.name].filter(Boolean).map(escHtml);
+  return '<div class="wt-flag-where" style="margin-bottom:12px;padding:8px 10px;background:#f5f7fa;border:1px solid #e0e6ee;border-radius:8px;font-size:13px;color:#37474f">📍 <b>'+parts.join(' &rsaquo; ')+'</b></div>';
+}
 function wtAddFlag(itemId, roomId) {
   var d = wtProjData();
   var bldgOptions = (d.buildings||[]).map(function(b){ return '<option value="'+b.id+'">'+escHtml(b.name)+'</option>'; }).join('');
@@ -3097,7 +3111,7 @@ function wtAddFlag(itemId, roomId) {
           '<select id="flag-bldg" class="form-control" onchange="wtFlagLocChanged(\'bldg\')"><option value="">— Building —</option>'+bldgOptions+'</select>'+
           // r667 (Story 9): building only — a tech couldn't say which unit; floor + unit now (saved as floor_id / room_id)
           '<select id="flag-floor" class="form-control" style="margin-top:6px" onchange="wtFlagLocChanged(\'floor\')" disabled><option value="">— Floor —</option></select>'+
-          '<select id="flag-room" class="form-control" style="margin-top:6px" disabled><option value="">— Unit / area —</option></select></div>' : '')+
+          '<select id="flag-room" class="form-control" style="margin-top:6px" disabled><option value="">— Unit / area —</option></select></div>' : wtFlagWhereHTML(d, itemId, roomId))+
         '<div style="margin-bottom:16px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:6px">PHOTOS</label>'+
           '<div id="flag-photo-list" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>'+
           '<label style="cursor:pointer;display:inline-block;padding:8px 14px;background:#f5f7fa;border:2px dashed #ccc;border-radius:8px;font-size:13px;color:#546e7a">'+

@@ -72,9 +72,14 @@ wtProjData = function(){ return WT.data.p1; };`);
   ok(/class="wt-room-flag"[^>]*onclick="wtAddFlag\(null,'r1'\)"/.test(html), 'each room has a 🚩 that opens the issue window with that room filled in');
   ok(/aria-label="Report an issue in 101"/.test(html), 'the 🚩 says what it does (screen readers / long-press)');
 
+  // r693 (found live on r692): the unit line said "0/6 done" under a floor bar reading "6 of 6 done"
+  ok(/>1\/4 done</.test(html), 'r693: with a step picked, the unit count matches the floor bar (1/4 done for Rough-In)');
+  // r693: the issue window says where it's going
+  ok(/class="wt-flag-where"[^>]*>📍 <b>Building A &rsaquo; Floor 1 &rsaquo; 101<\/b>/.test(run("wtFlagWhereHTML(WT.data.p1, null, 'r1')")), 'r693: the 🚩 window shows "📍 Building A › Floor 1 › 101"');
+  ok(run("wtFlagWhereHTML(WT.data.p1, null, null)") === '', 'r693: no room → no location line (the pickers show instead)');
   // the issue window with a room skips Location (already true — proving it)
   const flagSrc = R('js/worktracking.js').match(/function wtAddFlag[\s\S]*?\n}/)[0];
-  ok(/\(!itemId&&!roomId \? '<div[^]*LOCATION/.test(flagSrc) && /Add Photo/.test(flagSrc), 'with a room, the window hides Location and keeps 📸 Add Photo');
+  ok(/\(!itemId&&!roomId \? '<div[^]*LOCATION[^]*wtFlagWhereHTML\(d, itemId, roomId\)/.test(flagSrc) && /Add Photo/.test(flagSrc), 'with a room, the window hides Location and keeps 📸 Add Photo');
 
   // ── dark mode + build
   const idx = R('index.html'), sw = R('sw.js');
