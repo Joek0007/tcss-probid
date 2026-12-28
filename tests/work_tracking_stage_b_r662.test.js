@@ -30,7 +30,7 @@ function grab(src, name) {
 // 2. commercial items come from typed counts (the real builder)
 {
   const cat = { itm_01: { name: 'Cat6 Outlet — Single', category: 'outlet', item_type: 'outlet', cable_count: 1, cable_types: ['Cat6'] }, itm_09: { name: 'Wireless AP — Ceiling', category: 'device', item_type: 'ap', cable_count: 1, cable_types: ['Cat6'] } };
-  const f = new Function('wtCatalogItem', 'WT_PHASES', grab(wt, 'wtItemsFromCounts') + '; return wtItemsFromCounts;')(id => cat[id], [{ id:'rough_in' }, { id:'devicing' }, { id:'testing' }]);   // r694: verify steps retired
+  const f = new Function('wtCatalogItem', 'WT_PHASES', grab(wt, 'wtCatPhotoOn') + grab(wt, 'wtCatPhotoPhases') + grab(wt, 'wtItemsFromCounts') + '; return wtItemsFromCounts;')(id => cat[id], [{ id:'rough_in' }, { id:'devicing' }, { id:'testing' }]);   // r694: verify steps retired · r696: items copy the photo rule
   const items = f([{ number: 'East office wing', counts: { itm_01: 3, itm_09: 1, gone: 5 } }, { number: 'MDF', counts: { itm_01: 0 } }], [{ id: 'r1' }, { id: 'r2' }], 'b1', 'p1');
   ok(items.length === 4, 'counts make one item each (3 outlets + 1 AP; 0 and unknown items make none)');
   ok(items[0].name === 'Cat6 Outlet — Single #1 — East office wing' && items[3].name === 'Wireless AP — Ceiling — East office wing', 'item names say what and where');

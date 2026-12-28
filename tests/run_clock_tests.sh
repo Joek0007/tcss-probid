@@ -342,3 +342,4 @@ echo "── r690 Confirm screen: by-tech buttons, confirmed items stay on scree
 echo "── r692 Batch A: screen pills, floor bar in words, Tap to complete / Done dashed / solid, 🚩 per room ──"; node tests/wt_batch_a_r692.test.js || exit 1
 echo "── r694 Batch B rules: verify retired, confirm + order switches, a fix needs a photo ──"; node tests/wt_rules_r694.test.js || exit 1
 echo "── r695 Batch C: work order required + team from the work order ──"; node tests/wt_wo_anchor_r695.test.js || exit 1
+echo "── r696 photo before Test & Label (per item type) ──"; node tests/wt_photo_tl_r696.test.js || exit 1

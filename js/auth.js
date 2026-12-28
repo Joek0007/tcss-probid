@@ -3227,7 +3227,8 @@ var _WRITE_RPCS = {
   soft_delete_quote:1, soft_delete_contact:1, soft_delete_team:1, soft_delete_job:1, soft_delete_customer:1,
   set_user_role:1, set_role_by_email:1, set_display_name_by_email:1, set_pay_visibility:1,
   set_user_perm_override:1, replace_quote_line_items:1, record_stock_adjustment:1, adjust_item_stock:1,
-  deactivate_user:1, restore_team:1, purge_team_from_list:1, merge_company_settings:1, next_number:1
+  deactivate_user:1, restore_team:1, purge_team_from_list:1, merge_company_settings:1, next_number:1,
+  wt_apply_photo_rule:1   // r696
 };
 // A stand-in for Supabase's PostgrestFilterBuilder: every chained method (.eq/.select/.single/.order/…)
 // returns the same stand-in, and awaiting it yields a benign no-network result, so a suppressed write

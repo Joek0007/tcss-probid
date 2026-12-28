@@ -90,7 +90,7 @@ ok(run('wtLeaveIfNotMine()') === true && run('WT.view') === 'list' && run('WT.pr
 run(`WT.proj = { id:'p7', status:'completed' }; WT.view = 'dashboard';`);
 ok(run('wtLeaveIfNotMine()') === false, 'a closed job opened from "Show closed" is left alone');
 ok(/if \(wtLeaveIfNotMine\(\)\) return;/.test(R('js/worktracking.js')) && /if \(WT\.proj && _wtPageShowing\(\)\) wtRefreshProjects\(\);/.test(R('js/worktracking.js')), 'checked on every project refresh and on the 45 s tick');
-ok((R('js/auth.js').match(/wtLeaveIfNotMine\(\); \}   \/\/ r695/g) || []).length === 2 && /js\/auth\.js\?v=r695/.test(R('index.html')), 'checked after both sign-in downloads (auth.js, token bumped)');
+ok((R('js/auth.js').match(/wtLeaveIfNotMine\(\); \}   \/\/ r695/g) || []).length === 2 && /js\/auth\.js\?v=r69[5-9]/.test(R('index.html')), 'checked after both sign-in downloads (auth.js, token bumped)');
 (async () => {
   // the list on screen is compared with the download, not the previous download (live: SAMPLE came back but the screen said "No projects")
   sb.__listDrawn = false;
@@ -117,7 +117,7 @@ ok(!/wt_assignments/.test(cs) && /wo_assigned\(w\.assigned_techs, w\.assigned_te
 ok(/drop policy if exists wt660_wr on public\.wt_assignments/.test(sql), 'server: wt_assignments can no longer be written');
 const atk = R('tests/security/attack_tests.pgsql');
 ok(/'wt_team_write'/.test(atk) && /'audit_forge','wt_team_write'\) then v_expect := false/.test(atk), 'attack test: every role is refused writing the old team list');
-ok(/js\/worktracking\.js\?v=r695/.test(R('index.html')) && /js\/wtbuilder\.js\?v=r695/.test(R('index.html')) && /js\/workorders\.js\?v=r695/.test(R('index.html')) && /APP_BUILD = 'v9 · r695'/.test(R('index.html')) && /SHELL_VERSION = 'r695'/.test(R('sw.js')), 'build r695: 3 file tokens, APP_BUILD, SHELL_VERSION');
+ok(/js\/worktracking\.js\?v=r69[5-9]/.test(R('index.html')) && /js\/wtbuilder\.js\?v=r695/.test(R('index.html')) && /js\/workorders\.js\?v=r695/.test(R('index.html')) && /APP_BUILD = 'v9 · r69[5-9]'/.test(R('index.html')) && /SHELL_VERSION = 'r69[5-9]'/.test(R('sw.js')), 'build r695: 3 file tokens, APP_BUILD, SHELL_VERSION');
 
 console.log(`\nwt_wo_anchor_r695: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

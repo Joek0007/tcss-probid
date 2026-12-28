@@ -1573,7 +1573,7 @@ function openWTCheckoffModal(itemId, phase) {
               '</div>'+
               // Photo upload
               ((item_photo_required(itemId,phase))
-                ? '<div style="margin-bottom:12px;padding:10px;background:#fff3e0;border-radius:8px;font-size:12px;font-weight:700;color:#e65100">📸 Photo required for this item type</div>'
+                ? '<div data-wt-photo-needed style="margin-bottom:12px;padding:10px;background:#fff3e0;border-radius:8px;font-size:13px;font-weight:700;color:#e65100">📸 Add a photo to finish this step — this item type needs one.</div>'
                 : '')+
               '<div style="margin-bottom:16px">'+
                 '<label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:6px">PHOTOS</label>'+
@@ -1682,10 +1682,20 @@ function wtPhotoRowHTML(list, size) {
 
 function item_photo_required(itemId, phase) {
   var d = wtProjData();
-  var item = (d.items||[]).find(function(i){ return i.id===itemId; });
-  if (!item || !item.photo_required_phases) return false;
-  return item.photo_required_phases.indexOf(phase) >= 0;
+  return wtNeedsPhoto((d.items||[]).find(function(i){ return i.id===itemId; }), phase);
 }
+// r696 (Joe 12/28): an item type can need a photo to finish Test & Label. The item carries it (photo_required_phases,
+// copied from its catalog type when made); the server's trg_wt_checkoff_rules refuses the same thing.
+function wtNeedsPhoto(item, phase) {
+  return !!item && Array.isArray(item.photo_required_phases) && item.photo_required_phases.indexOf(phase) >= 0;
+}
+function wtNeedsPhotoMsg(phase) {
+  var ph = WT_PHASES_ALL.find(function(x){ return x.id === phase; });
+  return 'This item needs a photo to finish ' + ((ph && ph.label) || 'this step') + ' — add one.';
+}
+// The catalog switch: missing = ON (Joe 12/28: default ON). Every item made from the type copies it.
+function wtCatPhotoOn(ci) { return !!ci && ci.photo_tl !== false; }
+function wtCatPhotoPhases(ci) { return wtCatPhotoOn(ci) ? ['testing'] : []; }
 
 async function wtAddCheckoffPhotos(input) {
   if (!input.files) return;
@@ -1721,6 +1731,11 @@ async function wtSubmitCheckoff() {
   if (_blk) { showToast(wtOrderBlockMsg(_blk), 'warning', 7000); return; }
   if (co.status === 'rejected' && status === 'complete' && !_wtCheckoffPhotos.length) {
     showToast('A fix needs a photo — add one, then resubmit.', 'warning', 7000); return;
+  }
+  // r696: the item type needs a photo to finish this step (a photo already on the check-off counts)
+  if (status === 'complete' && co.status !== 'complete' && co.status !== 'confirmed' && wtNeedsPhoto(_wtCheckoffItem, _wtCheckoffPhase) &&
+      !_wtCheckoffPhotos.length && !(Array.isArray(co.photos) && co.photos.length)) {
+    showToast(wtNeedsPhotoMsg(_wtCheckoffPhase), 'warning', 7000); return;
   }
 
   // Build or update checked_by array (multi-tech support)
@@ -2179,7 +2194,7 @@ function wtUnitPendingItems(rItems, phId, readyOnly) {
     if (need.indexOf(phId) < 0) return false;
     var co = wtGetCheckoff(i.id, phId);
     if (co && co.status && co.status !== 'pending') return false;
-    return !readyOnly || wtPriorWorkDone(i, phId);
+    return !readyOnly || (wtPriorWorkDone(i, phId) && !wtNeedsPhoto(i, phId));   // r696: photo items are done one by one
   });
 }
 function wtUnitDoneButtonHTML(roomId, rItems, phId, room) {
@@ -2189,11 +2204,13 @@ function wtUnitDoneButtonHTML(roomId, rItems, phId, room) {
   var all = wtUnitPendingItems(rItems, phId).length, n = wtUnitPendingItems(rItems, phId, true).length;
   if (n < 2) return '';
   var ph = WT_PHASES_ALL.find(function(x){ return x.id===phId; }) || {};
-  var skipped = all - n, prior = skipped ? (wtPriorWorkPhase((rItems||[])[0], phId) || {}).label : '';
+  var pending = wtUnitPendingItems(rItems, phId), photoOut = pending.filter(function(i){ return wtNeedsPhoto(i, phId) && wtPriorWorkDone(i, phId); }).length;
+  var skipped = all - n - photoOut, prior = skipped ? (wtPriorWorkPhase((rItems||[])[0], phId) || {}).label : '';
   return '<button onclick="wtMarkUnitDone(\''+roomId+'\',\''+phId+'\')" '+
     'style="width:100%;margin:-2px 0 10px;padding:12px;border:2px solid '+(ph.color||'#1565c0')+';border-radius:12px;background:#fff;'+
     'color:'+(ph.color||'#1565c0')+';font-size:14px;font-weight:800;cursor:pointer">✓ Mark all '+n+' '+escHtml(ph.short||phId)+' done in '+escHtml((room && (room.room_number||room.name)) || 'this unit')+
-    (skipped ? '<span style="display:block;font-size:12px;font-weight:600;color:#78909c">'+skipped+' left out — '+escHtml(prior||'work')+' not '+(wtIsVerifyPhase(phId)||!wtConfirmOn()?'done':'confirmed')+' yet</span>' : '')+'</button>';
+    (skipped ? '<span style="display:block;font-size:12px;font-weight:600;color:#78909c">'+skipped+' left out — '+escHtml(prior||'work')+' not '+(wtIsVerifyPhase(phId)||!wtConfirmOn()?'done':'confirmed')+' yet</span>' : '')+
+    (photoOut ? '<span style="display:block;font-size:12px;font-weight:600;color:#78909c">'+photoOut+' left out — need'+(photoOut===1?'s':'')+' a photo, do '+(photoOut===1?'it':'them')+' one by one</span>' : '')+'</button>';
 }
 async function wtMarkUnitDone(roomId, phId) {
   if (typeof hasPermission === 'function' && !hasPermission('wt.checkoff')) { showToast('You do not have permission to complete check-offs','error'); return; }
@@ -2513,7 +2530,7 @@ function wtBigPhaseButton(item, phId) {
   return '<button class="wt-btn-todo" onclick="wtQuickComplete(\''+item.id+'\',\''+phId+'\')" aria-label="Tap to complete '+escHtml(ph.label||ph.short||'')+'" '+
     'style="width:100%;padding:18px;border:2px solid #90caf9;border-radius:12px;'+
     'background:#e3f2fd;color:#0d47a1;font-size:15px;font-weight:800;cursor:pointer">'+
-    'Tap to complete</button>';
+    (wtNeedsPhoto(item, phId) ? 'Tap to complete · 📸 photo needed' : 'Tap to complete')+'</button>';
 }
 
 async function wtUndoComplete(itemId, phId) {
@@ -2555,6 +2572,8 @@ async function wtQuickComplete(itemId, phId) {
   var _blk = wtOrderBlock(item, phId);   // r694
   if (_blk) { showToast(wtOrderBlockMsg(_blk), 'warning', 7000); return; }
   var co = wtGetCheckoff(itemId, phId) || {};
+  // r696: a photo is needed — open the check-off window (photo box) instead of a one-tap complete
+  if (wtNeedsPhoto(item, phId) && !(Array.isArray(co.photos) && co.photos.length)) { openWTCheckoffModal(itemId, phId); return; }
   var checkers = Array.isArray(co.checked_by) ? co.checked_by.slice() : [];
   var myEntry = { user_id:wtCurrentUserId(), user_name:wtCurrentUserName(), checked_at:new Date().toISOString() };
   var myIdx = checkers.findIndex(function(t){ return t.user_id===wtCurrentUserId(); });
@@ -4228,6 +4247,7 @@ async function wtAbwCreate() {
                 cable_count:ci.cable_count||0,cable_types:ci.cable_types||[],
                 outlet_type:ci.outlet_type||null,
                 phases_required:WT_PHASES.map(function(p){ return p.id; }),
+                photo_required_phases:wtCatPhotoPhases(ci),   // r696
                 sort_order:sort++
               });
             }
@@ -4468,6 +4488,7 @@ function wtRenderCatalogTable() {
               (item.outlet_type?' · '+escHtml(item.outlet_type.replace('_',' ')):'')+
             '</div>'+
           '</div>'+
+          (wtCatPhotoOn(item) ? '<span data-wt-cat-photo title="A photo is required to complete Test &amp; Label" style="font-size:10px;padding:2px 8px;border-radius:10px;background:#fff3e0;color:#e65100;font-weight:800;flex-shrink:0">📸 T&amp;L</span>' : '')+
           '<span style="font-size:10px;padding:2px 8px;border-radius:10px;background:'+(cats[item.category]||'#f5f5f5')+';color:#546e7a;font-weight:700;flex-shrink:0">'+item.category+'</span>'+
           '<button onclick="wtOpenCatalogItemForm(\''+item.id+'\')" style="padding:5px 10px;font-size:12px;border:1px solid #e0e0e0;border-radius:6px;background:#fff;cursor:pointer;flex-shrink:0">✏</button>'+
           '<button onclick="wtDeleteCatalogItem(\''+item.id+'\')" style="padding:5px 10px;font-size:12px;border:1px solid #ffcdd2;border-radius:6px;background:#fff;color:#c62828;cursor:pointer;flex-shrink:0">🗑</button>'+
@@ -4517,6 +4538,11 @@ function wtOpenCatalogItemForm(itemId) {
         '</div>'+
         '<div style="margin-bottom:16px"><label style="font-size:12px;font-weight:700;color:#546e7a;display:block;margin-bottom:4px">CABLE TYPES <span style="font-weight:400">(comma separated)</span></label>'+
           '<input id="ci-cables" class="form-control" placeholder="Cat6, RG6" value="'+escHtml(cableList)+'"></div>'+
+        // r696 (Joe 12/28): per item type, ON unless turned off
+        '<label style="display:flex;gap:10px;align-items:flex-start;margin-bottom:16px;padding:10px 12px;border:1px solid #ffe0b2;background:#fff8f0;border-radius:10px;cursor:pointer">'+
+          '<input type="checkbox" id="ci-photo-tl" '+(wtCatPhotoOn(item || {})?'checked':'')+' style="width:20px;height:20px;margin-top:1px">'+
+          '<span><b style="font-size:13px;color:#0d1b2a">📸 Photo required to complete Test &amp; Label</b>'+
+          '<span style="display:block;font-size:12px;color:#546e7a">Techs can\'t finish Test &amp; Label on this item without adding a photo.</span></span></label>'+
         '<button data-save-main class="btn btn-primary" style="width:100%" onclick="wtSaveCatalogItem(\''+escHtml(itemId||'')+'\')">'+(item?'Save Changes':'Add to Catalog')+'</button>'+
       '</div>'+
     '</div>'+
@@ -4534,13 +4560,16 @@ function wtSaveCatalogItem(itemId) {
   var outlet = (document.getElementById('ci-outlet')||{}).value||null;
   var cables = ((document.getElementById('ci-cables')||{}).value||'').split(',').map(function(s){ return s.trim(); }).filter(Boolean);
   if (!cnt && cables.length) cnt = cables.length;   // r687: typed cable types but no count — count them, never show "No cable (Cat6)"
+  var _pbox = document.getElementById('ci-photo-tl'), photoTl = _pbox ? !!_pbox.checked : true;   // r696
 
   var catalog = wtGetCatalog();
+  var _was = null;
   if (itemId) {
     var idx = catalog.findIndex(function(i){ return i.id===itemId; });
-    if (idx>=0) catalog[idx] = Object.assign(catalog[idx], { name:name.trim(), category:cat, item_type:type, cable_count:cnt, cable_types:cables, outlet_type:outlet||null });
+    if (idx>=0) { _was = { on: wtCatPhotoOn(catalog[idx]), name: catalog[idx].name, type: catalog[idx].item_type };
+      catalog[idx] = Object.assign(catalog[idx], { name:name.trim(), category:cat, item_type:type, cable_count:cnt, cable_types:cables, outlet_type:outlet||null, photo_tl:photoTl }); }
   } else {
-    catalog.push({ id:'itm_'+Date.now(), name:name.trim(), category:cat, item_type:type, cable_count:cnt, cable_types:cables, outlet_type:outlet||null, sort_order:catalog.length+1 });
+    catalog.push({ id:'itm_'+Date.now(), name:name.trim(), category:cat, item_type:type, cable_count:cnt, cable_types:cables, outlet_type:outlet||null, photo_tl:photoTl, sort_order:catalog.length+1 });
   }
   DB.wtItemCatalog = catalog;
   if (typeof wtSaveStandards === 'function') wtSaveStandards();   // r684: saved for everyone, not just this device
@@ -4549,6 +4578,25 @@ function wtSaveCatalogItem(itemId) {
   var tbl = document.getElementById('wt-catalog-table');
   if (tbl) tbl.innerHTML = wtRenderCatalogTable();
   showToast('✅ Catalog updated','success');
+  // r696: the photo switch changed → offer to update the items already made from this type on open jobs
+  if (_was && _was.on !== photoTl) wtOfferApplyPhotoRule(_was.name, _was.type, photoTl);
+}
+async function wtOfferApplyPhotoRule(name, type, on) {
+  if (typeof _sb === 'undefined' || !_sb) return;
+  if (typeof hasPermission === 'function' && !hasPermission('wt.create')) return;
+  if (!(await showConfirm('Also ' + (on ? 'require' : 'stop requiring') + ' a photo for Test & Label on the "' + name + '" items already on open jobs? (New jobs follow the catalog either way.)',
+        { title:'Apply to open jobs?', okLabel:'Apply to open jobs', cancelLabel:'New jobs only' }))) return;
+  try {
+    var r = await _sb.rpc('wt_apply_photo_rule', { p_name:name, p_type:type, p_on:on });
+    if (r.error) throw r.error;
+    if (r.data == null) throw new Error('nothing came back (ProBid may have been updated — refresh and try again)');   // rule 235: no answer is not "0 changed"
+    var n = r.data;
+    // keep the open job on this device in step (the server already changed the rows)
+    Object.keys(WT.data || {}).forEach(function(pid){ ((WT.data[pid] || {}).items || []).forEach(function(i){
+      if (i.item_type === type && (i.name === name || i.name.indexOf(name + ' — ') === 0 || i.name.indexOf(name + ' #') === 0)) i.photo_required_phases = on ? ['testing'] : [];
+    }); });
+    showToast(n ? (n + ' item' + (n === 1 ? '' : 's') + ' on open jobs updated') : 'No items on open jobs needed changing', 'success', 6000);
+  } catch(e) { showToast('Open jobs not updated: ' + (e.message || e), 'error', 9000); }
 }
 
 async function wtDeleteCatalogItem(itemId) {
@@ -5883,7 +5931,7 @@ async function wtCreateProject() {
             var ci=it.ci;
             itemIns.push({ room_id:rRec.id, building_id:bRec.id, project_id:proj.id, name:it.name,
               category:ci.category, item_type:ci.item_type, cable_count:ci.cable_count||0, cable_types:ci.cable_types||[], outlet_type:ci.outlet_type||null,
-              phases_required:WT_PHASES.map(function(p){ return p.id; }), sort_order:sort++ });
+              phases_required:WT_PHASES.map(function(p){ return p.id; }), photo_required_phases:wtCatPhotoPhases(ci), sort_order:sort++ });   // r696
           });
         }
         // Insert items in batches of 100
@@ -5973,6 +6021,7 @@ function wtItemsFromCounts(rooms, roomRecs, buildingId, projectId){
         category:ci.category, item_type:ci.item_type,
         cable_count:ci.cable_count||0, cable_types:ci.cable_types||[], outlet_type:ci.outlet_type||null,
         phases_required:WT_PHASES.map(function(p){ return p.id; }),
+        photo_required_phases:wtCatPhotoPhases(ci),   // r696
         sort_order:sort++
       });
     });
@@ -6194,6 +6243,7 @@ async function wtPickerAddItems() {
         cable_types: ci.cable_types||[],
         outlet_type: ci.outlet_type||null,
         phases_required: WT_PHASES.map(function(p){ return p.id; }),
+        photo_required_phases: wtCatPhotoPhases(ci),   // r696
         sort_order:  sortStart + inserts.length,
       });
     }
