@@ -838,7 +838,7 @@ async function wtLoadProjectData(projId, opts) {
     // r662 (rule 216): the server returns at most 1,000 rows per request — a 96-unit job has ~1,440 items, so the big
     // tables are read page by page (each ordered by a unique column so pages never skip or repeat a row).
     var _all = function(build){ return (typeof _sbSelectAll==='function') ? _sbSelectAll(build) : build(); };
-    var [bRes, fRes, rRes, iRes, coRes, rwRes, flRes, asRes, akRes] = await Promise.all([
+    var [bRes, fRes, rRes, iRes, coRes, rwRes, flRes, asRes, akRes, hoRes] = await Promise.all([
       _sb.from('wt_buildings').select('*').eq('project_id', projId).order('sort_order'),
       _all(function(){ return _sb.from('wt_floors').select('*').eq('project_id', projId).order('sort_order').order('id'); }),
       _all(function(){ return _sb.from('wt_rooms').select('*').eq('project_id', projId).order('sort_order').order('id'); }),
@@ -848,6 +848,7 @@ async function wtLoadProjectData(projId, opts) {
       _sb.from('wt_flags').select('*').eq('project_id', projId).order('created_at', {ascending:false}),
       _sb.from('wt_assignments').select('*').eq('project_id', projId),
       _sb.from('wt_acknowledgements').select('*').eq('project_id', projId).order('acked_at', {ascending:false}).limit(1),   // r662
+      _sb.from('wt_handouts').select('*').eq('project_id', projId).order('created_at'),   // r697: work handed out
     ]);
     // r689: a part that failed to load keeps what this screen already had (a refresh in a dead spot used to wipe the job
     // to "No items"); only a part that loaded replaces the old copy.
@@ -863,6 +864,7 @@ async function wtLoadProjectData(projId, opts) {
       checkoffs: _pick(coRes, 'checkoffs'),
       reworks:   _pick(rwRes, 'reworks'),
       flags:     _pick(flRes, 'flags'), assignments: _pick(asRes, 'assignments'),
+      handouts:  _pick(hoRes, 'handouts'),   // r697
       lastAck:   (akRes && !akRes.error && akRes.data && akRes.data[0]) || _prev.lastAck || null,   // r662: the office's last stamp
     };
     // r689: work still waiting on this phone stays shown as done until it is sent (the server copy doesn't have it yet)
@@ -1182,7 +1184,7 @@ var WT_REFRESH_MS = 45000, WT_REFRESH_STALE_MS = 10000, _wtRefreshBusy = false;
 function _wtDataSig(d) {
   d = d || {};
   var sig = function(list, f){ var n = 0, mx = '', st = {}; (list||[]).forEach(function(x){ n++; var u = x.updated_at || x.created_at || ''; if (u > mx) mx = u; var s = x[f] || ''; st[s] = (st[s]||0) + 1; }); return n + '/' + mx + '/' + JSON.stringify(st); };
-  return [sig(d.checkoffs,'status'), sig(d.flags,'status'), sig(d.reworks,'status'), sig(d.items,'room_id'), sig(d.rooms,'floor_id'), (d.lastAck && d.lastAck.acked_at) || ''].join('|');
+  return [sig(d.checkoffs,'status'), sig(d.flags,'status'), sig(d.reworks,'status'), sig(d.items,'room_id'), sig(d.rooms,'floor_id'), (d.lastAck && d.lastAck.acked_at) || '', sig(d.handouts,'assigned_to_name')].join('|');   // r697: hand-outs too
 }
 function wtSafeToRedraw() {
   if (document.querySelector('.modal-overlay.open, #wt-photo-viewer')) return false;
@@ -1582,6 +1584,13 @@ function openWTCheckoffModal(itemId, phase) {
                   '📸 Add Photo <input type="file" accept="image/*" multiple onchange="wtAddCheckoffPhotos(this)" style="display:none">'+
                 '</label>'+
               '</div>'+
+              // r697: hand this one item to a tech on the work order (Hand Out Work permission)
+              ((wtCanHandOut() && wtWOTeamNames().length)
+                ? '<div data-wt-handto style="display:flex;gap:6px;align-items:center;margin-bottom:12px;font-size:12px;color:#546e7a"><label for="wt-co-handto" style="font-weight:700;white-space:nowrap">✋ Hand this item to</label>'+
+                    '<select id="wt-co-handto" style="flex:1;min-width:0;padding:6px;border:1px solid #cfd8dc;border-radius:8px"><option value="">— pick a tech —</option>'+
+                    wtWOTeamNames().map(function(n){ return '<option>'+escHtml(n)+'</option>'; }).join('')+'</select>'+
+                    '<button type="button" class="btn btn-outline btn-sm" onclick="wtHandItemFromWindow(\''+itemId+'\')">Hand out</button></div>'
+                : '')+
               '<div style="display:flex;gap:8px">'+
                 '<button class="btn btn-primary" style="flex:1;padding:14px;font-size:14px" onclick="wtSubmitCheckoff()">Submit</button>'+
                 (!wtIsFieldTech()&&co&&(co.status==='complete'||co.status==='in_progress')&&canVerify&&!wtIsMyCheckoff(co)   // r662: never your own
@@ -1762,6 +1771,7 @@ async function wtSubmitCheckoff() {
     wtRenderCurrentView();
     if (_sv && _sv.__queued && WT.online) showToast(WT_NO_SIGNAL_MSG, 'warning', 8000);   // r689
     else showToast((status==='complete'?'✅':'⏳')+' Check-off saved', 'success');
+    if (status === 'complete') setTimeout(wtCheckHandoutDone, 400);   // r697
   } catch(e) {
     showToast('Error saving: '+e.message, 'error');
   }
@@ -1903,6 +1913,12 @@ function wtRenderFieldView() {
   if (!WT.fieldFloorChosen && !WT.fieldFloorFilter && !_wtFieldSearchFor(WT.proj)) WT.fieldFloorFilter = wtBigJobFloor(d, wtFieldPhaseFilter());
 
   var isOffline = !WT.online;
+  // r697: To do shows only when work is handed to me; a room picked on the board belongs to this job only
+  var _myHo = wtMyHandouts(d);
+  if (!_myHo.length) WT.fieldMyItems = false;
+  var _todoN = _myHo.length ? wtMyTodo(d, wtFieldPhaseFilter()).length : 0;
+  if (WT.fieldRoomOnlyProj !== _projKey) { WT.fieldRoomOnly = null; WT.fieldRoomOnlyProj = _projKey; }
+  if (WT.fieldBoardProj !== _projKey) { WT.fieldBoardProj = _projKey; WT.fieldBoard = false; WT.handoutMode = false; WT.boardAll = false; }
 
   el.innerHTML =
     // ── r671: what's waiting on this phone (offline itself shows app-wide — wtSyncOfflineBar) ──
@@ -1940,11 +1956,12 @@ function wtRenderFieldView() {
       '</div>'+
     '</div>'+
 
-    // ── My Items + Search ────────────────────────────────────────────
+    // ── To do (r697) · Rooms · Search ──────────────────────────────────
     '<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;align-items:center">'+
-      '<button onclick="wtToggleMyItems()" id="wt-myitems-btn" '+
-        'style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid '+(WT.fieldMyItems?'#7b1fa2':'#e0e0e0')+';border-radius:20px;background:'+(WT.fieldMyItems?'#f3e5f5':'#fff')+';color:'+(WT.fieldMyItems?'#7b1fa2':'#546e7a')+';cursor:pointer;white-space:nowrap">'+
-        '👤 My Items</button>'+
+      (_myHo.length
+        ? '<button onclick="wtToggleMyItems()" id="wt-myitems-btn" class="wt-pill-btn'+(WT.fieldMyItems?' on':'')+'" aria-pressed="'+(WT.fieldMyItems?'true':'false')+'">📋 To do · '+_todoN+'</button>'
+        : '')+
+      '<button onclick="wtToggleBoard()" id="wt-board-btn" class="wt-pill-btn'+(WT.fieldBoard?' on':'')+'" aria-pressed="'+(WT.fieldBoard?'true':'false')+'">▦ Rooms</button>'+
       '<input id="wt-field-search" placeholder="🔍 Search..." value="'+escHtml(_wtFieldSearchFor(WT.proj))+'" oninput="WT.fieldSearch=this.value;WT.fieldSearchProj=(WT.proj&&WT.proj.id)||null;wtRenderFieldItems();wtSaveViewState()" '+
         'style="flex:1;min-width:120px;padding:8px 12px;border:2px solid #e0e0e0;border-radius:20px;font-size:14px">'+
     '</div>'+
@@ -2099,15 +2116,236 @@ function wtSetPhaseFilter(phase) {
   wtRenderFieldView();
 }
 
+// r697 (Joe 12/27 #2): "My Items" read as "my work to do" but showed what I'd already checked off. It is now "To do" =
+// the items handed to me (whole floor, a unit, or one item) not yet done in the picked step. Shown only when I have work
+// handed to me — with none, I see and help on everything, as before.
 function wtToggleMyItems() {
   WT.fieldMyItems = !WT.fieldMyItems;
-  var btn = document.getElementById('wt-myitems-btn');
-  if (btn) {
-    btn.style.border = '2px solid '+(WT.fieldMyItems?'#7b1fa2':'#e0e0e0');
-    btn.style.background = WT.fieldMyItems?'#f3e5f5':'#fff';
-    btn.style.color = WT.fieldMyItems?'#7b1fa2':'#546e7a';
+  WT.fieldBoard = false;
+  wtRenderFieldView();
+}
+
+// ─── r697 (Joe 12/27 #2 #11): hand out work · To do · room squares · "You're done — what's next?" ───────────────────
+// Who may hand out = "Hand Out Work" in the one permission matrix (wt.handout); the server (wt_handouts row rules +
+// trg_wt_handout_guard) refuses the same thing. Hand-outs split work INSIDE the work order's team (r695).
+function wtCanHandOut() { return typeof hasPermission !== 'function' || hasPermission('wt.handout'); }
+function wtIsMine(h) {
+  var id = wtCurrentUserId(), nm = String(wtCurrentUserName() || '').trim().toLowerCase();
+  return !!h && ((h.assigned_to && h.assigned_to === id) || (!!nm && String(h.assigned_to_name || '').trim().toLowerCase() === nm));
+}
+function wtMyHandouts(d) { d = d || wtProjData(); return (d.handouts || []).filter(wtIsMine); }
+// The items a set of hand-outs covers (a floor = every unit on it; a unit = its items; an item = itself)
+function wtHandoutItemIds(d, list) {
+  var roomsOf = {}; (d.rooms || []).forEach(function(r){ (roomsOf[r.floor_id] = roomsOf[r.floor_id] || []).push(r.id); });
+  var rooms = {}, items = {}, ids = {};
+  (list || []).forEach(function(h){
+    if (h.kind === 'floor') (roomsOf[h.target_id] || []).forEach(function(r){ rooms[r] = 1; });
+    else if (h.kind === 'room') rooms[h.target_id] = 1;
+    else items[h.target_id] = 1;
+  });
+  (d.items || []).forEach(function(i){ if (rooms[i.room_id] || items[i.id]) ids[i.id] = 1; });
+  return ids;
+}
+// "Done" for a tech's own progress = Done or confirmed (#11 note: with the confirm step off, the report's confirmed-only
+// colours would never turn green)
+function wtStepDone(item, ph) { var co = wtGetCheckoff(item.id, ph); return !!co && (co.status === 'complete' || co.status === 'confirmed'); }
+function wtItemAllDone(item) { return wtItemPhases(item).every(function(ph){ return wtStepDone(item, ph); }); }
+function wtMyTodo(d, ph) {
+  d = d || wtProjData();
+  var ids = wtHandoutItemIds(d, wtMyHandouts(d));
+  return (d.items || []).filter(function(i){
+    if (!ids[i.id]) return false;
+    return ph ? (wtItemPhases(i).indexOf(ph) >= 0 && !wtStepDone(i, ph)) : !wtItemAllDone(i);
+  });
+}
+function wtInitials(n) { return String(n || '').trim().split(/\s+/).map(function(w){ return w.charAt(0); }).join('').slice(0, 3).toUpperCase(); }
+
+// A unit's square: white = nothing done, yellow = some, green = all (in the picked step; All = every step). Green is dashed
+// while anything waits for a confirm and solid when all is confirmed (r692 rule). Gray never means "not done".
+function wtRoomStatus(rItems, ph) {
+  var steps = 0, done = 0, conf = 0, confOn = wtConfirmOn();
+  (rItems || []).forEach(function(i){
+    (ph ? (wtItemPhases(i).indexOf(ph) >= 0 ? [ph] : []) : wtItemPhases(i)).forEach(function(p){
+      steps++;
+      var co = wtGetCheckoff(i.id, p);
+      if (co && (co.status === 'complete' || co.status === 'confirmed')) { done++; if (co.status === 'confirmed' || !confOn) conf++; }
+    });
+  });
+  return { steps: steps, done: done, conf: conf, state: (!steps || !done) ? 'none' : (done < steps ? 'some' : 'all') };
+}
+function wtToggleBoard() {
+  WT.fieldBoard = !WT.fieldBoard;
+  if (!WT.fieldBoard) { WT.handoutMode = false; }
+  WT.fieldRoomOnly = null;
+  wtRenderFieldView();
+}
+function wtOpenRoomFromBoard(roomId) {
+  WT.fieldRoomOnly = roomId; WT.fieldRoomOnlyProj = WT.proj && WT.proj.id;
+  WT.fieldBoard = false; WT.handoutMode = false; WT.fieldMyItems = false;
+  var r = (wtProjData().rooms || []).find(function(x){ return x.id === roomId; });
+  if (r) { WT.fieldFloorFilter = ''; WT.fieldFloorChosen = true; WT.fieldFilter = ''; }
+  wtRenderFieldView();
+  if (typeof wtScrollTop === 'function') wtScrollTop();
+}
+function wtRoomBoardHTML(d) {
+  var ph = wtFieldPhaseFilter();
+  var mine = wtMyHandouts(d), myIds = mine.length ? wtHandoutItemIds(d, mine) : null;
+  var onlyMine = !!myIds && !WT.boardAll;
+  var itemsByRoom = {}; (d.items || []).forEach(function(i){ (itemsByRoom[i.room_id] = itemsByRoom[i.room_id] || []).push(i); });
+  // who has each floor / unit (initials under the square)
+  var who = {}; (d.handouts || []).forEach(function(h){ if (h.kind === 'floor' || h.kind === 'room') (who[h.kind + ':' + h.target_id] = who[h.kind + ':' + h.target_id] || []).push(h); });
+  var phLabel = ph ? ((WT_PHASES_ALL.find(function(x){ return x.id === ph; }) || {}).label || ph) : 'All steps';
+  var canHand = wtCanHandOut(), team = canHand ? wtWOTeamNames() : [];
+  var tech = WT.handoutMode ? (WT.handoutTech || '') : '';
+  var html = '<div class="wt-board" data-wt-board>';
+  html += '<div class="wt-board-head"><div><b>▦ Rooms</b> <span class="wt-board-sub">' + escHtml(phLabel) + '</span></div>' +
+    '<div class="wt-board-legend"><span class="wt-sq-key none"></span>Not started <span class="wt-sq-key some"></span>In progress <span class="wt-sq-key all"></span>Done</div></div>';
+  if (myIds) html += '<div class="wt-board-mine">' + (onlyMine ? 'Showing the units handed to you · <button type="button" class="jb-link wt-link" onclick="WT.boardAll=true;wtRenderFieldItems()">Show whole job</button>'
+                                                          : 'Showing the whole job · <button type="button" class="jb-link wt-link" onclick="WT.boardAll=false;wtRenderFieldItems()">Show only mine</button>') + '</div>';
+  if (canHand) {
+    if (!WT.handoutMode) html += '<button type="button" class="btn btn-outline btn-sm wt-handout-btn" onclick="WT.handoutMode=true;wtRenderFieldItems()">✋ Hand out work</button>';
+    else html += '<div class="wt-handout-bar" data-wt-handout-bar><label for="wt-handout-tech"><b>Hand out to</b></label> ' +
+      '<select id="wt-handout-tech" onchange="WT.handoutTech=this.value;wtRenderFieldItems()"><option value="">— pick a tech —</option>' +
+      team.map(function(n){ return '<option' + (n === tech ? ' selected' : '') + '>' + escHtml(n) + '</option>'; }).join('') + '</select>' +
+      '<span class="wt-handout-help">' + (tech ? 'Tap a floor name or units to hand them to ' + escHtml(tech) + '. Tap again to take back.' : (team.length ? 'Pick who gets the work.' : 'No techs on the work order yet.')) + '</span>' +
+      '<button type="button" class="btn btn-primary btn-sm" onclick="WT.handoutMode=false;wtRenderFieldItems()">Done handing out</button></div>';
   }
+  var floorsByB = {}; (d.floors || []).forEach(function(f){ (floorsByB[f.building_id] = floorsByB[f.building_id] || []).push(f); });
+  var roomsByF = {}; (d.rooms || []).forEach(function(r){ (roomsByF[r.floor_id] = roomsByF[r.floor_id] || []).push(r); });
+  var shown = 0;
+  _wtSortKeys(Object.keys(floorsByB), d.buildings).forEach(function(bId){
+    var b = (d.buildings || []).find(function(x){ return x.id === bId; });
+    _wtSortKeys((floorsByB[bId] || []).map(function(f){ return f.id; }), d.floors, 'floor_number').forEach(function(fId){
+      var f = (d.floors || []).find(function(x){ return x.id === fId; });
+      var rooms = _wtSortKeys((roomsByF[fId] || []).map(function(r){ return r.id; }), d.rooms, 'room_number').map(function(id){ return (d.rooms || []).find(function(r){ return r.id === id; }); });
+      if (onlyMine) rooms = rooms.filter(function(r){ return (itemsByRoom[r.id] || []).some(function(i){ return myIds[i.id]; }); });
+      if (!rooms.length) return;
+      shown += rooms.length;
+      var fWho = who['floor:' + fId] || [];
+      var fMineToTech = tech && fWho.some(function(h){ return String(h.assigned_to_name).toLowerCase() === tech.toLowerCase(); });
+      html += '<div class="wt-board-floor"><div class="wt-board-fname">' +
+        (tech ? '<button type="button" class="wt-board-fbtn' + (fMineToTech ? ' on' : '') + '" onclick="wtToggleFloorHandout(\'' + fId + '\')" title="' + (fMineToTech ? 'Take this floor back from ' : 'Hand this whole floor to ') + escHtml(tech) + '">' : '<span>') +
+        escHtml((b && (d.buildings || []).length > 1 ? b.name + ' › ' : '') + (f ? f.name : 'Floor')) +
+        (tech ? (fMineToTech ? ' ✓' : ' ✋') + '</button>' : '</span>') +
+        (fWho.length ? ' <span class="wt-board-who">' + fWho.map(function(h){ return escHtml(h.assigned_to_name); }).join(', ') + ' has the floor</span>' : '') +
+        '</div><div class="wt-board-sqs">';
+      rooms.forEach(function(r){
+        var st = wtRoomStatus(itemsByRoom[r.id] || [], ph);
+        var rWho = (who['room:' + r.id] || []).concat(fWho);
+        var mineToTech = tech && (who['room:' + r.id] || []).some(function(h){ return String(h.assigned_to_name).toLowerCase() === tech.toLowerCase(); });
+        var cls = 'wt-sq ' + st.state + (st.state === 'all' ? (st.conf < st.done ? ' waiting' : ' confirmed') : '') + (mineToTech ? ' handed' : '');
+        html += '<button type="button" class="' + cls + '" data-wt-sq="' + r.id + '" onclick="' + (tech ? 'wtToggleRoomHandout(\'' + r.id + '\')' : 'wtOpenRoomFromBoard(\'' + r.id + '\')') + '" ' +
+          'aria-label="Unit ' + escHtml(r.room_number || r.name || '') + ', ' + st.done + ' of ' + st.steps + ' done">' +
+          '<b>' + escHtml(r.room_number || r.name || '?') + '</b><span>' + st.done + '/' + st.steps + '</span>' +
+          (rWho.length ? '<i>' + rWho.map(function(h){ return escHtml(wtInitials(h.assigned_to_name)); }).join(' ') + '</i>' : '') + '</button>';
+      });
+      html += '</div></div>';
+    });
+  });
+  if (!shown) html += '<div class="wt-board-empty">' + (onlyMine ? 'Nothing handed to you is in this job any more.' : 'No units yet.') + '</div>';
+  // what's handed out (people who may hand out see it, with ✕ to take back)
+  if (canHand && (d.handouts || []).length) {
+    var byTech = {}; (d.handouts || []).forEach(function(h){ (byTech[h.assigned_to_name] = byTech[h.assigned_to_name] || []).push(h); });
+    html += '<div class="wt-board-list"><b>Handed out</b>' + Object.keys(byTech).sort().map(function(n){
+      return '<div class="wt-board-tech"><span>' + escHtml(n) + '</span>' + byTech[n].map(function(h){
+        return '<span class="wt-chip">' + escHtml(wtHandoutLabel(d, h)) + ' <button type="button" aria-label="Take back ' + escHtml(wtHandoutLabel(d, h)) + ' from ' + escHtml(n) + '" onclick="wtTakeBack(\'' + h.id + '\')">✕</button></span>';
+      }).join('') + '</div>';
+    }).join('') + '</div>';
+  }
+  return html + '</div>';
+}
+function wtHandoutLabel(d, h) {
+  if (h.kind === 'floor') { var f = (d.floors || []).find(function(x){ return x.id === h.target_id; }); var b = f && (d.buildings || []).find(function(x){ return x.id === f.building_id; });
+    return ((b && (d.buildings || []).length > 1) ? b.name + ' › ' : '') + (f ? f.name : 'A floor'); }
+  if (h.kind === 'room') { var r = (d.rooms || []).find(function(x){ return x.id === h.target_id; }); return 'Unit ' + (r ? (r.room_number || r.name) : '?'); }
+  var i = (d.items || []).find(function(x){ return x.id === h.target_id; }); var rr = i && (d.rooms || []).find(function(x){ return x.id === i.room_id; });
+  return (i ? wtItemNameParts(i.name).main : 'An item') + (rr ? ' (' + (rr.room_number || rr.name) + ')' : '');
+}
+async function wtHandOut(kind, targetId, name) {
+  if (!wtCanHandOut()) { showToast('Your login can\'t hand out work.', 'error'); return; }
+  if (!WT.proj || !name) return;
+  try {
+    var r = await _sb.from('wt_handouts').insert({ project_id: WT.proj.id, kind: kind, target_id: targetId, assigned_to_name: name }).select().single();
+    if (r.error) throw r.error;
+    if (!r.data) throw new Error('nothing came back (ProBid may have been updated — refresh)');   // rule 235
+    var d = wtProjData(); (d.handouts = d.handouts || []).push(r.data);
+    showToast('✋ ' + wtHandoutLabel(d, r.data) + ' handed to ' + name + (r.data.assigned_to ? '' : ' (no ProBid login — no bell)'), 'success', 4000);
+  } catch(e) { showToast('Not handed out — ' + (e.message || e), 'error', 9000); }
   wtRenderFieldItems();
+}
+async function wtTakeBack(hid) {
+  if (!wtCanHandOut()) return;
+  var d = wtProjData(), h = (d.handouts || []).find(function(x){ return x.id === hid; }); if (!h) return;
+  try {
+    _wtMustChange(await _sb.from('wt_handouts').delete().eq('id', hid).select('id'), 'taking back ' + wtHandoutLabel(d, h));
+    d.handouts = (d.handouts || []).filter(function(x){ return x.id !== hid; });
+    showToast(wtHandoutLabel(d, h) + ' taken back from ' + h.assigned_to_name, 'success', 3500);
+  } catch(e) { showToast('Not taken back — ' + (e.message || e), 'error', 9000); }
+  wtRenderFieldItems();
+}
+function _wtFindHandout(kind, target, name) {
+  return (wtProjData().handouts || []).find(function(h){ return h.kind === kind && h.target_id === target && String(h.assigned_to_name).toLowerCase() === String(name || '').toLowerCase(); });
+}
+function wtToggleRoomHandout(roomId) {
+  var t = WT.handoutTech; if (!t) { showToast('Pick who gets the work first.', 'warning'); return; }
+  var h = _wtFindHandout('room', roomId, t); return h ? wtTakeBack(h.id) : wtHandOut('room', roomId, t);
+}
+function wtToggleFloorHandout(floorId) {
+  var t = WT.handoutTech; if (!t) { showToast('Pick who gets the work first.', 'warning'); return; }
+  var h = _wtFindHandout('floor', floorId, t); return h ? wtTakeBack(h.id) : wtHandOut('floor', floorId, t);
+}
+function wtHandItemFromWindow(itemId) {
+  var sel = document.getElementById('wt-co-handto'); var n = sel && sel.value;
+  if (!n) { showToast('Pick who gets this item.', 'warning'); return; }
+  if (_wtFindHandout('item', itemId, n)) { showToast('Already handed to ' + n + '.', 'info'); return; }
+  return wtHandOut('item', itemId, n);
+}
+
+// "You're done — what's next?" — when a check-off finishes the last of what was handed to me (all steps)
+function wtCheckHandoutDone() {
+  if (!WT.proj) return;
+  var d = wtProjData(), mine = wtMyHandouts(d);
+  if (!mine.length || wtMyTodo(d, '').length) return;
+  var key = 'wtDoneShown_' + WT.proj.id + '_' + mine.map(function(h){ return h.id; }).sort().join(',').slice(0, 300);
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch(e) {}
+  wtShowDoneWhatsNext();
+}
+function wtShowDoneWhatsNext() {
+  var d = wtProjData(), myIds = wtHandoutItemIds(d, wtMyHandouts(d));
+  var itemsByRoom = {}; (d.items || []).forEach(function(i){ (itemsByRoom[i.room_id] = itemsByRoom[i.room_id] || []).push(i); });
+  var myFloors = {}; (d.rooms || []).forEach(function(r){ if ((itemsByRoom[r.id] || []).some(function(i){ return myIds[i.id]; })) myFloors[r.floor_id] = 1; });
+  var left = (d.rooms || []).filter(function(r){ var st = wtRoomStatus(itemsByRoom[r.id] || [], ''); return st.steps && st.state !== 'all'; });
+  left.sort(function(a, b){ return (myFloors[b.floor_id] ? 1 : 0) - (myFloors[a.floor_id] ? 1 : 0) || String(a.room_number || a.name).localeCompare(String(b.room_number || b.name), undefined, { numeric: true }); });
+  var old = document.getElementById('wt-done-modal'); if (old) old.remove();
+  var m = document.createElement('div'); m.id = 'wt-done-modal'; m.className = 'modal-overlay open'; m.style.display = 'flex';
+  m.innerHTML = '<div class="modal" style="max-width:460px;width:94vw"><div class="modal-head"><h3>🎉 You\'re done — what\'s next?</h3>' +
+    '<button class="btn-icon" onclick="document.getElementById(\'wt-done-modal\').remove()">✕</button></div>' +
+    '<div style="padding:16px;display:flex;flex-direction:column;gap:12px">' +
+      '<div style="font-size:14px;color:#37474f">Everything handed to you on this job is done.</div>' +
+      '<button type="button" class="btn btn-primary" id="wt-ask-work" data-save-main style="padding:14px;font-size:15px" onclick="wtAskForWork()">🙋 Ask the lead for more work</button>' +
+      (left.length ? '<div><div style="font-size:12px;font-weight:800;color:#546e7a;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">What\'s left on the job</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px">' + left.slice(0, 12).map(function(r){
+          var st = wtRoomStatus(itemsByRoom[r.id] || [], '');
+          return '<button type="button" class="wt-sq ' + st.state + '" onclick="document.getElementById(\'wt-done-modal\').remove();wtOpenRoomFromBoard(\'' + r.id + '\')"><b>' + escHtml(r.room_number || r.name || '?') + '</b><span>' + st.done + '/' + st.steps + '</span></button>';
+        }).join('') + '</div>' + (left.length > 12 ? '<div style="font-size:12px;color:#78909c;margin-top:4px">+' + (left.length - 12) + ' more units — see ▦ Rooms</div>' : '') + '</div>'
+      : '<div style="font-size:13px;color:#2e7d32;font-weight:700">The whole job is done.</div>') +
+    '</div></div>';
+  document.body.appendChild(m);
+}
+async function wtAskForWork() {
+  if (!WT.proj) return;
+  var btn = document.getElementById('wt-ask-work'); if (btn) { btn.disabled = true; btn.textContent = 'Asking…'; }
+  try {
+    var r = await _sb.rpc('wt_ask_for_work', { p_project: WT.proj.id });
+    if (r.error) throw r.error;
+    if (r.data == null) throw new Error('nothing came back (ProBid may have been updated — refresh and try again)');   // rule 235
+    var msg = r.data ? ('✓ Asked — ' + r.data + ' lead' + (r.data === 1 ? '' : 's') + ' told') : 'Nobody who can hand out work was found to tell — call the office.';
+    showToast(msg, r.data ? 'success' : 'warning', 7000);
+    if (btn) btn.textContent = msg;
+  } catch(e) {
+    showToast('Not sent — ' + (e.message || e), 'error', 9000);
+    if (btn) { btn.disabled = false; btn.textContent = '🙋 Ask the lead for more work'; }
+  }
 }
 
 // ─── FIELD ITEMS RENDER — IMPROVED ────────────────────────────────────────────
@@ -2239,6 +2477,7 @@ async function wtMarkUnitDone(roomId, phId) {
   if (failed) showToast('Saved '+done+' of '+items.length+' — stopped: '+failed, 'error', 9000);
   else if (queued && WT.online) showToast(WT_NO_SIGNAL_MSG + ' (' + queued + ' items in ' + label + ')', 'warning', 8000);   // r689
   else showToast('✓ '+done+' items in '+label+' — '+ph.label+' marked complete', 'success');
+  if (done) setTimeout(wtCheckHandoutDone, 400);   // r697
 }
 function wtRenderFieldItems() {
   var el = document.getElementById('wt-field-items'); if (!el) return;
@@ -2250,6 +2489,12 @@ function wtRenderFieldItems() {
   var myOnly     = WT.fieldMyItems || false;
   var _roomById  = {}; (d.rooms||[]).forEach(function(r){ _roomById[r.id] = r; });   // r671: one lookup table, not a search per item
   var myUid      = wtCurrentUserId();
+  // r697: the room squares replace the list; "To do" = the items handed to me not yet done in the picked step
+  var _tb = document.getElementById('wt-myitems-btn'); if (_tb) _tb.textContent = '📋 To do · ' + wtMyTodo(d, phFilter).length;   // r697: count stays current
+  if (WT.fieldBoard) { el.innerHTML = wtRoomBoardHTML(d); return; }
+  var _todoIds = null;
+  if (myOnly) { _todoIds = {}; wtMyTodo(d, phFilter).forEach(function(i){ _todoIds[i.id] = 1; }); }
+  var roomOnly = WT.fieldRoomOnly || null;
 
   // Filter items
   var items = (d.items||[]).filter(function(i){
@@ -2259,21 +2504,18 @@ function wtRenderFieldItems() {
       if (!room || room.floor_id !== floorFilter) return false;
     }
     if (search && wtFieldSearchText(d, i).indexOf(search) < 0) return false;   // r667: unit number, floor, building too
-    if (myOnly) {
-      var touched = (d.checkoffs||[]).some(function(c){
-        return c.item_id===i.id && Array.isArray(c.checked_by) &&
-          c.checked_by.some(function(t){ return t.user_id===myUid; });
-      });
-      if (!touched) return false;
-    }
+    if (myOnly && !_todoIds[i.id]) return false;   // r697: To do
+    if (roomOnly && i.room_id !== roomOnly) return false;   // r697: a square tapped on the board
     return true;
   });
 
+  var _roomChip = roomOnly ? '<div class="wt-roomonly-chip" data-wt-room-only>Unit '+escHtml((_roomById[roomOnly]||{}).room_number || (_roomById[roomOnly]||{}).name || '')+' only · '+
+      '<button type="button" class="jb-link wt-link" onclick="WT.fieldRoomOnly=null;WT.fieldBoard=true;wtRenderFieldView()">← All rooms</button></div>' : '';
   if (!items.length) {
-    el.innerHTML = '<div style="text-align:center;padding:48px 20px;color:#90a4ae">'+
-      '<div style="font-size:32px;margin-bottom:12px">'+(myOnly?'👤':'🔍')+'</div>'+
-      '<div style="font-size:15px;font-weight:600">'+(myOnly?'No items checked off yet':'No items match your filter')+'</div>'+
-      (myOnly?'<div style="font-size:13px;margin-top:6px">Items you check off will appear here</div>':'')+
+    el.innerHTML = _roomChip + '<div style="text-align:center;padding:48px 20px;color:#90a4ae">'+
+      '<div style="font-size:32px;margin-bottom:12px">'+(myOnly?'✅':'🔍')+'</div>'+
+      '<div style="font-size:15px;font-weight:600">'+(myOnly?'Nothing left in your To do for this step':'No items match your filter')+'</div>'+
+      (myOnly?'<div style="font-size:13px;margin-top:6px">Pick another step, or ▦ Rooms to see the rest of the job.</div>':'')+
     '</div>';
     return;
   }
@@ -2291,7 +2533,7 @@ function wtRenderFieldItems() {
     bldgMap[bId][fId][rId].push(i);
   });
 
-  var html = '';
+  var html = _roomChip;
 
   _wtSortKeys(Object.keys(bldgMap), d.buildings).forEach(function(bId){
     var bldg = (d.buildings||[]).find(function(b){ return b.id===bId; });
@@ -2593,6 +2835,7 @@ async function wtQuickComplete(itemId, phId) {
   try {
     var _sv = await wtSaveCheckoff(payload);
     wtRenderFieldItems();
+    setTimeout(wtCheckHandoutDone, 400);   // r697
     if (_sv && _sv.__queued && WT.online) showToast(WT_NO_SIGNAL_MSG, 'warning', 8000);   // r689
     else showToast('✓ '+(item.name||'Item')+' — '+((WT_PHASES_ALL.find(function(p){return p.id===phId;})||{label:phId}).label)+' marked complete', 'success');   // r660: read "undefined marked complete" (misplaced bracket)
   } catch(e) {

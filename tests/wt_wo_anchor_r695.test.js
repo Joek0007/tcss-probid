@@ -105,7 +105,7 @@ ok((R('js/auth.js').match(/wtLeaveIfNotMine\(\); \}   \/\/ r695/g) || []).length
 })();
 function finish() {
 const dsp = R('js/dispatch.js');
-ok(/\.eq\('id', wo\.id\)\.select\('id'\)\.then\(function\(r\)\{\n        if \(r && \(r\.error \|\| !\(r\.data\|\|\[\]\)\.length\)\)/.test(dsp) && /was NOT added/.test(dsp) && /js\/dispatch\.js\?v=r695/.test(R('index.html')), 'Dispatch board assign: refused → tech taken back off + "NOT added" (rule 222)');
+ok(/\.eq\('id', wo\.id\)\.select\('id'\)\.then\(function\(r\)\{\n        if \(r && \(r\.error \|\| !\(r\.data\|\|\[\]\)\.length\)\)/.test(dsp) && /was NOT added/.test(dsp) && /js\/dispatch\.js\?v=r69[5-9]/.test(R('index.html')), 'Dispatch board assign: refused → tech taken back off + "NOT added" (rule 222)');
 
 // ── server (both DBs) ──
 const sql = R('migrations/r695-batch-c-wo-anchor.sql');

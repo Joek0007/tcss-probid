@@ -803,6 +803,37 @@ body.is-mobile #topbar .conn-pill{display:inline-flex!important}
 .wt-room-chip:hover{background:#e3f2fd;border-color:#90caf9;color:#1565c0}
 .wt-room-chip.done{background:#e8f5e9;border-color:#a5d6a7;color:#2e7d32}
 .wt-room-chip.partial{background:#fff3e0;border-color:#ffb74d;color:#e65100}
+/* r697 (Joe #2 #11): To do / Rooms pills, room squares (white = not started, yellow = in progress, green = done; dashed = waiting for a confirm, solid = confirmed; gray never = not done), hand-out bar */
+.wt-pill-btn{padding:8px 14px;font-size:13px;font-weight:800;border:2px solid #cfd8dc;border-radius:20px;background:#fff;color:#37474f;cursor:pointer;min-height:38px}
+.wt-pill-btn.on{border-color:#1565c0;background:#1565c0;color:#fff}
+.wt-board{display:flex;flex-direction:column;gap:12px}
+.wt-board-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;color:#0d1b2a}
+.wt-board-sub{font-size:12px;font-weight:700;color:#546e7a}
+.wt-board-legend{display:flex;align-items:center;gap:6px;font-size:12px;color:#546e7a;flex-wrap:wrap}
+.wt-sq-key{display:inline-block;width:14px;height:14px;border-radius:4px;border:2px solid #b0bec5;background:#fff;margin-left:6px}
+.wt-sq-key.some{background:#fff3c4;border-color:#f9a825}.wt-sq-key.all{background:#c8e6c9;border-color:#2e7d32}
+.wt-board-mine,.wt-handout-help{font-size:12.5px;color:#546e7a}
+.wt-link{background:none;border:none;padding:0;color:#1565c0;font-weight:800;text-decoration:underline;cursor:pointer;font-size:inherit}
+.wt-handout-btn{align-self:flex-start}
+.wt-handout-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border:2px solid #ffb74d;background:#fff8e1;border-radius:10px;font-size:13px}
+.wt-handout-bar select{min-height:36px;padding:4px 8px;border:1px solid #cfd8dc;border-radius:8px}
+.wt-board-floor{border:1px solid #e0e6ee;border-radius:10px;padding:10px 12px;background:#fff}
+.wt-board-fname{font-size:13px;font-weight:800;color:#0d1b2a;margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wt-board-fbtn{border:2px dashed #ffb74d;background:#fff;border-radius:8px;padding:4px 10px;font-weight:800;color:#e65100;cursor:pointer;min-height:34px}
+.wt-board-fbtn.on{border-style:solid;background:#ffe0b2}
+.wt-board-who{font-size:11.5px;font-weight:600;color:#78909c}
+.wt-board-sqs{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.wt-sq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:58px;min-width:58px;padding:4px;border:2px solid #b0bec5;border-radius:10px;background:#fff;color:#0d1b2a;cursor:pointer;font:inherit}
+.wt-sq b{font-size:15px;font-weight:800;line-height:1.1}.wt-sq span{font-size:11px;font-weight:700;color:#546e7a}.wt-sq i{font-style:normal;font-size:10px;font-weight:800;color:#6a1b9a}
+.wt-sq.some{background:#fff3c4;border-color:#f9a825}
+.wt-sq.all{background:#c8e6c9;border-color:#2e7d32}.wt-sq.all.waiting{border-style:dashed}.wt-sq.all.confirmed{border-style:solid}
+.wt-sq.handed{box-shadow:0 0 0 3px #ffb74d}
+.wt-board-empty{padding:24px;text-align:center;color:#78909c;font-size:14px}
+.wt-board-list{border-top:1px solid #e0e6ee;padding-top:10px;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.wt-board-tech{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wt-board-tech>span:first-child{font-weight:800;color:#37474f;min-width:110px}
+.wt-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 10px;border:1px solid #ffcc80;background:#fff8e1;border-radius:14px;font-size:12px;font-weight:700;color:#5d4037}
+.wt-chip button{border:none;background:none;color:#c62828;font-weight:800;cursor:pointer;min-width:28px;min-height:28px}
+.wt-roomonly-chip{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding:8px 12px;border:1px solid #90caf9;background:#e3f2fd;border-radius:10px;font-size:13px;font-weight:800;color:#0d47a1}
 .wt-item-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f5f5f5}
 .wt-item-row:last-child{border-bottom:none}
 .wt-phase-pill{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700}
@@ -1235,6 +1266,19 @@ body.dark-mode .ts-stat{background:#252525!important}
 body.dark-mode .wt-building-card{background:#1e1e1e!important;border-color:#333!important}
 body.dark-mode .wt-building-header{background:#151515!important;border-color:#2a2a2a!important}
 body.dark-mode .wt-room-chip{background:#252525!important;border-color:#444!important;color:#a0a0a0!important}
+body.dark-mode .wt-pill-btn:not(.on){background:#252525!important;border-color:#444!important;color:#cfd8dc!important}
+body.dark-mode .wt-board-floor{background:#1e1e1e!important;border-color:#333!important}
+body.dark-mode .wt-board-head,body.dark-mode .wt-board-fname,body.dark-mode .wt-board-tech>span:first-child{color:#e9eef3!important}
+body.dark-mode .wt-board-sub,body.dark-mode .wt-board-legend,body.dark-mode .wt-board-mine,body.dark-mode .wt-handout-help,body.dark-mode .wt-board-who{color:#a9b4bf!important}
+body.dark-mode .wt-sq{background:#252525!important;border-color:#607d8b!important;color:#e9eef3!important}body.dark-mode .wt-sq span{color:#b0bec5!important}body.dark-mode .wt-sq i{color:#ce93d8!important}
+body.dark-mode .wt-sq.some{background:#4a3c0f!important;border-color:#f9a825!important}
+body.dark-mode .wt-sq.all{background:#1b3d20!important;border-color:#66bb6a!important}
+body.dark-mode .wt-sq-key{background:#252525!important}body.dark-mode .wt-sq-key.some{background:#4a3c0f!important}body.dark-mode .wt-sq-key.all{background:#1b3d20!important}
+body.dark-mode .wt-handout-bar{background:#3a2e12!important;border-color:#b2802a!important;color:#f1e3c4!important}
+body.dark-mode .wt-board-fbtn{background:#252525!important;color:#ffb74d!important}body.dark-mode .wt-board-fbtn.on{background:#4a3410!important}
+body.dark-mode .wt-chip{background:#3a2e12!important;border-color:#7a5a20!important;color:#f1e3c4!important}
+body.dark-mode .wt-roomonly-chip{background:#16263a!important;border-color:#2f5f93!important;color:#9fc8f5!important}
+body.dark-mode .wt-link{color:#90caf9!important}
 body.dark-mode .wt-tech-chip[aria-pressed="false"]{background:#252525!important;border-color:#444!important;color:#cfd8dc!important}
 body.dark-mode .wt-confirmed-row{background:#16261a!important;border-color:#24402a!important}body.dark-mode .wt-confirmed-head{background:#1d3322!important;border-color:#24402a!important;color:#9ed9a4!important}body.dark-mode .wt-proj-tab[aria-pressed="false"]{background:#252525!important;border-color:#444!important;color:#cfd8dc!important}body.dark-mode .wt-floor-head{background:#1e2329!important;border-color:#3a3f45!important}body.dark-mode .wt-floor-bar{background:#3a3f45!important}body.dark-mode .wt-floor-bar>div:last-child{color:#e9eef3!important}body.dark-mode .wt-btn-todo{background:#16263a!important;border-color:#2f5f93!important;color:#9fc8f5!important}body.dark-mode .wt-room-flag{background:#252525!important;border-color:#5a3030!important}body.dark-mode .wt-btn-done{outline-color:#90caf9!important}body.dark-mode .wt-flag-where{background:#1e2329!important;border-color:#3a3f45!important;color:#e9eef3!important}body.dark-mode .wt-confirmed-row :is([style*="color:#1b5e20"],[style*="color:#2e7d32"]){color:#9ed9a4!important}
 /* r671 (Story 10): Work Tracking in dark mode — its screens are drawn with inline light colours, so unit numbers and
@@ -8318,9 +8362,9 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/field.js?v=r689"></script>
 <script src="js/crm.js?v=r654"></script>
 <script src="js/vehicles.js?v=r679"></script>
-<script src="js/dispatch.js?v=r695"></script>
+<script src="js/dispatch.js?v=r697"></script>
 <script src="js/permissions.js?v=r620"></script>
-<script src="js/worktracking.js?v=r696"></script>
+<script src="js/worktracking.js?v=r697"></script>
 <script src="js/wtbuilder.js?v=r695"></script>
 <script src="js/wtreport.js?v=r694"></script>   <!-- r664: Work Tracking progress report (Look A / B) -->
 <script src="js/payroll.js?v=r621"></script>
@@ -9425,7 +9469,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r696';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r697';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

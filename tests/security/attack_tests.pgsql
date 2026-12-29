@@ -88,6 +88,7 @@ begin
     ('terms_admin',        'save the proposal clause library',      'quote.terms_admin', array['owner']),
     ('wt_standards',       'save the company Work Tracking standards', 'wt.create',     array['owner','manager','back_office','project_manager']),
     ('wt_rules',           'save the Work Tracking confirm / order switches', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r694
+    ('wt_handout',         'hand out work (a floor of a job) to a tech on the work order', 'wt.handout', array['owner','manager','back_office','lead_tech','project_manager']),   -- r697
     ('wt_team_write',      'write Work Tracking''s own team list (r695: nobody — the work order decides the team)', null, array[]::text[]),   -- r695
     -- r682
     ('job_profit',         'open the Job Profit report (pay-rate costs)', 'rpt.job_profit', array['owner','manager'])
@@ -199,6 +200,20 @@ begin
           when 'wt_rules' then   -- r694: a real save, then the value read back
             perform public.merge_company_settings_paths('[{"path":["wtPhaseOrder"],"value":false}]'::jsonb, '[]'::jsonb);
             select count(*) into v_n from public.company_settings where id = 1 and settings_json->>'wtPhaseOrder' = 'false';
+          when 'wt_handout' then   -- r697: a real hand-out of a floor, on a job this login can see, to a tech on its work order
+            insert into public.wt_handouts(project_id, kind, target_id, assigned_to_name)
+              select f.project_id, 'floor', f.id, (select n from unnest(w.assigned_techs) n limit 1)
+                from public.wt_floors f join public.wt_projects pr on pr.id = f.project_id
+                join public.work_orders w on w.id = pr.work_order_id
+               where cardinality(w.assigned_techs) > 0 and public.app_wt_can_see(pr.id)
+                 and not exists (select 1 from public.wt_handouts h where h.target_id = f.id)
+               limit 1;
+            get diagnostics v_rc = row_count;
+            if v_rc = 0 and public.app_wt_perm('wt.handout') then
+              -- nothing this role can see to hand out: treat as could-not-run, not as refused
+              v_fails := v_fails || jsonb_build_object('role', v_role, 'try', c.label, 'note', 'could not run: no job with a work order team visible to this role');
+              continue;
+            end if;
           when 'wt_team_write' then   -- r695
             insert into public.wt_assignments(project_id, assigned_to_name, role_on_project)
               select id, 'zz-attack', 'tech' from public.wt_projects limit 1;
@@ -210,7 +225,7 @@ begin
         end case;
         get diagnostics v_rc = row_count;
         -- a write that stored nothing (e.g. a table that throws every insert away) was not allowed through
-        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo','wt_team_write')) or coalesce(v_rc, 0) > 0;
+        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo','wt_team_write','wt_handout')) or coalesce(v_rc, 0) > 0;
         -- r681 keep-and-log guards: allowed = the change is still there afterwards
         if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','wt_standards','wt_rules') then
           v_got := coalesce(v_n, 0) > 0;
