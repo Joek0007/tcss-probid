@@ -196,7 +196,7 @@ async function wtOpenBuilder(woId){
     var _ds = (typeof wtPlanSummary === 'function') ? wtPlanSummary(draft) : null;
     var _what = nm ? '"' + nm + '"' : 'the job you started' + (_ds && _ds.units ? ' (' + _ds.units + ((draft.proj.shape === 'commercial') ? ' area' : ' unit') + (_ds.units === 1 ? '' : 's') + ', no name yet)' : '');
     if (await showConfirm('Pick up where you left off on ' + _what + '?', { title:'Resume your job?', okLabel:'Resume', cancelLabel:'Start fresh' })) {
-      _wiz = draft; _wiz.builder = true;
+      _wiz = draft; _wiz.builder = true; _wiz._resumed = true;
       (_wiz.buildings || []).forEach(function(b){ (b.floors || []).forEach(function(f){ if (!f.rooms) f.rooms = []; }); if (!b.plan) wtPlanFromFloors(b); });
       if (!Array.isArray(_wiz.proj.systems)) _wiz.proj.systems = [];
     } else { if (typeof wtWizClearDraft === 'function') wtWizClearDraft(); _wiz = _wtBlankWiz(); }
@@ -204,11 +204,13 @@ async function wtOpenBuilder(woId){
     if (typeof wtWizClearDraft === 'function') wtWizClearDraft();
     _wiz = _wtBlankWiz();
   }
+  var _fresh = !_wiz._resumed;
   if (!_wiz.buildings.length) _wiz.buildings.push(wtNewBuilding(0));
   if (woId) wtJbPickWO(woId, true);
   WT.view = 'builder';
   if (typeof goPage === 'function' && (!document.getElementById('wt-main') || document.getElementById('wt-main').offsetParent === null)) goPage('worktracking');
-  wtRenderBuilder();
+  // r701 (Joe #13): a fresh job starts with the step-by-step questions unless this person chose the full page
+  if (_fresh && !wtIvSkipPref()) wtIvStart(woId ? 2 : 1); else wtRenderBuilder();
   if (typeof wtScrollTop === 'function') wtScrollTop();
   try { window.scrollTo(0, 0); } catch(e) {}   // the window is what scrolls here; start at the top every time
 }
@@ -699,7 +701,7 @@ function wtRenderBuilder(){
   var com = _wiz.proj.shape === 'commercial';
   el.innerHTML =
     '<div class="jb" data-nofit>' +   // the builder lays itself out on phones; the app-wide phone fitter (phonefit.js) keeps out
-      '<div class="jb-top"><button type="button" class="jb-back" onclick="wtJbCancel()">← Projects</button><h2>New project</h2><span class="jb-saved" id="wiz-save-badge">✓ Draft saved</span></div>' +
+      '<div class="jb-top"><button type="button" class="jb-back" onclick="wtJbCancel()">← Projects</button><h2>New project</h2><button type="button" class="jb-link jb-iv-open" onclick="wtIvStart(1)" title="Answer a few questions and they fill in this page">↺ Step-by-step</button><span class="jb-saved" id="wiz-save-badge">✓ Draft saved</span></div>' +
       '<div class="jb-cols"><div class="jb-main">' +
         _wtSec(1, 'The job', 'Start from the work order and most of this fills itself in.', '<div id="jb-s1b">' + _wtJbS1() + '</div>', 'jb-s1') +
         _wtSec(2, com ? 'Buildings & floors' : 'Buildings, floors & units', com ? 'Which floors the work is on.' : 'Type the floors and how many units on each — the units appear below as you type.', '<div id="jb-s2b">' + _wtJbS2() + '</div>', 'jb-s2') +
@@ -828,9 +830,296 @@ function wtJbFollow(){
 if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('scroll', wtJbFollow, true); window.addEventListener('resize', wtJbFollow); }
 
 // ─── STYLES (once) ──────────────────────────────────────────────────────────────────────────────────────────────
+// ─── r701 (Joe 12/27 #13): JOB SETUP INTERVIEW — the front door ──────────────────────────────────────────────
+// "A lot of times people say, where should I start?" A few questions, one per screen, that fill in the SAME draft the
+// full page edits (_wiz) with the SAME helpers. Skip at any point lands on the full page with what was answered; the
+// review's Create is the page's own wtJbCreate (one plan function, rule 232). Nothing new is stored.
+var _iv = { step:1, wantAreas:0 };
+var WT_IV_SKIP_KEY = 'wtIvSkip';
+function wtIvSkipPref(){ try { return localStorage.getItem(WT_IV_SKIP_KEY) === '1'; } catch(e){ return false; } }
+function wtIvSetSkipPref(on){ try { if (on) localStorage.setItem(WT_IV_SKIP_KEY, '1'); else localStorage.removeItem(WT_IV_SKIP_KEY); } catch(e){} }
+function wtIvSteps(){
+  var com = _wiz.proj.shape === 'commercial';
+  return [
+    { id:'wo',    title:'Which work order is this job for?' },
+    { id:'kind',  title:'What kind of job is it?' },
+    { id:'bldg',  title:'How many buildings?' },
+    { id:'floors',title: com ? 'Which floors, and how many areas?' : 'Floors and units' },
+    { id:'types', title: com ? 'What will you count in each area?' : 'What type are the units?' },
+    { id:'sys',   title:'What gets installed?' },
+    { id:'dates', title:'Dates and hours' },
+    { id:'review',title:'Here\'s your job' }
+  ];
+}
+function wtIvStart(step){
+  _iv.step = step || 1;
+  var b0 = _wiz.buildings[0];
+  _iv.wantAreas = (_wiz.proj.shape === 'commercial' && b0 && b0.floors && b0.floors[0]) ? (b0.floors[0].rooms || []).length : 0;
+  WT.view = 'builder';
+  wtIvRender();
+  try { window.scrollTo(0, 0); } catch(e) {}
+}
+function wtIvSave(){ if (typeof wtWizSaveDraft === 'function') wtWizSaveDraft(); }
+function wtIvCanNext(){
+  var st = wtIvSteps()[_iv.step - 1]; if (!st) return false;
+  if (st.id === 'wo') return !!_wiz.proj.jobId;
+  if (st.id === 'floors') { var p = (_wiz.buildings[0] || {}).plan || {}; return _wiz.proj.shape === 'commercial' ? true : (parseInt(p.perFloor, 10) > 0); }
+  return true;
+}
+function wtIvNext(){ if (!wtIvCanNext()) return; if (_iv.step < wtIvSteps().length) { _iv.step++; wtIvRender(); } }
+function wtIvBack(){ if (_iv.step > 1) { _iv.step--; wtIvRender(); } }
+function wtIvToPage(){ wtIvSave(); wtRenderBuilder(); if (typeof wtScrollTop === 'function') wtScrollTop(); try { window.scrollTo(0, 0); } catch(e) {} }
+async function wtIvCreate(){ wtIvSave(); wtRenderBuilder(); await wtJbCreate(); }   // the page's own Create: same checks, same plan
+
+// answers → the draft (each one the way the page would set it)
+function wtIvPickWO(woId){
+  var w = (DB.workOrders || []).find(function(x){ return x.id === woId; });
+  if (w && wtJbTrackedBy(w)) { wtJbOpenTracked(wtJbTrackedBy(w).id); return; }
+  wtJbPickWO(woId, true); wtIvRender();
+}
+function wtIvWOSearch(q){
+  var box = document.getElementById('jbiv-wo-results'); if (!box) return;
+  if (!String(q || '').trim()) { box.innerHTML = ''; return; }
+  var list = (typeof wtWizWOMatches === 'function') ? wtWizWOMatches(q) : [];
+  box.innerHTML = list.length ? list.map(function(w){
+    var has = wtJbTrackedBy(w);
+    return '<button type="button" class="jb-wo-opt' + (has ? ' jb-wo-has' : '') + '" onclick="wtIvPickWO(\'' + escHtml(w.id).replace(/'/g, '') + '\')"><b>' + escHtml(w.woNumber || '') + '</b> · ' + escHtml(w.customerName || '') +
+      '<span>' + (has ? 'Already tracked in “' + escHtml(has.name || '') + '” — click to open it' : escHtml(wtPlainText(w.description || '').slice(0, 70))) + '</span></button>';
+  }).join('') : '<div class="jb-wo-none">No work order matches “' + escHtml(q) + '”</div>';
+}
+function _wtIvNameBuildings(){
+  var n = _wiz.buildings.length, first = _wiz.buildings[0]; if (!first) return;
+  _wiz.proj.structureType = n > 1 ? 'multi' : 'single';
+  if (n === 1 && /^Building [A-Z]$/.test(first.name)) first.name = 'Main Building';
+  if (n > 1 && first.name === 'Main Building') first.name = 'Building A';
+}
+function wtIvSetKind(shape){
+  if (_wiz.proj.shape !== shape) {
+    var n = Math.max(1, (_wiz.buildings || []).length);
+    _wiz.proj.shape = shape; _jb.paint = ''; _iv.wantAreas = 0;
+    _wiz.buildings = []; for (var i = 0; i < n; i++) _wiz.buildings.push(wtNewBuilding(i));
+    wtIvSave();
+  }
+  _wtIvNameBuildings(); wtIvSave();   // one building = "Main Building", as the full page names it
+  wtIvNext();
+}
+// N buildings laid out like the first one (the page's ⧉ Copy does the same)
+function wtIvSetBuildings(n){
+  n = Math.max(1, Math.min(26, parseInt(n, 10) || 1));
+  _wiz.proj.structureType = n > 1 ? 'multi' : 'single';   // before making buildings: wtNewBuilding names them from it
+  var first = _wiz.buildings[0] || wtNewBuilding(0);
+  var list = [first];
+  for (var i = 1; i < n; i++) {
+    var b = _wiz.buildings[i] || wtNewBuilding(i);
+    b.plan = JSON.parse(JSON.stringify(first.plan || {})); b.type = first.type;
+    if (_wiz.proj.shape === 'commercial') wtApplyCommercialFloors(b); else wtApplyPlan(b);
+    list.push(b);
+  }
+  _wiz.buildings = list;
+  _wtIvNameBuildings();
+  wtIvApplyAreas();
+  wtIvSave(); wtIvRender();
+}
+// floors / units: the same plan on every building (each can differ on the full page)
+function wtIvPlan(field, val){
+  _wiz.buildings.forEach(function(b){
+    if (!b.plan) b.plan = { floorFrom:1, floorTo:1, perFloor:0, style:'floor', prefix:'' };
+    if (field === 'style') b.plan.style = val;
+    else { var n = parseInt(val, 10); b.plan[field] = isNaN(n) ? '' : n; }
+    if (field === 'floorFrom' && b.plan.floorTo !== '' && b.plan.floorFrom > b.plan.floorTo) b.plan.floorTo = b.plan.floorFrom;
+    b.plan.manual = false;
+    if (_wiz.proj.shape === 'commercial') wtApplyCommercialFloors(b); else wtApplyPlan(b);
+  });
+  wtIvApplyAreas();
+  wtIvSave(); wtIvRefreshLine();
+}
+// commercial: N areas on every floor, named "Area 1…" to rename from the plans (names already typed are kept)
+function wtIvSetAreas(n){ _iv.wantAreas = Math.max(0, Math.min(60, parseInt(n, 10) || 0)); wtIvApplyAreas(); wtIvSave(); wtIvRefreshLine(); }
+function wtIvApplyAreas(){
+  if (_wiz.proj.shape !== 'commercial') return;
+  var want = _iv.wantAreas;
+  _wiz.buildings.forEach(function(b){ (b.floors || []).forEach(function(f){
+    f.rooms = f.rooms || [];
+    while (f.rooms.length < want) f.rooms.push({ id:'r_' + Math.random().toString(36).slice(2), number:'Area ' + (f.rooms.length + 1), unitType:'', counts:{} });
+    if (f.rooms.length > want) f.rooms = f.rooms.slice(0, want);
+  }); });
+}
+function wtIvSetType(typeId){
+  _wiz.buildings.forEach(function(b){ (b.floors || []).forEach(function(f){ (f.rooms || []).forEach(function(r){ r.unitType = typeId; }); }); if (b.plan) b.plan.defaultType = typeId; });
+  _jb.paint = typeId || '';
+  wtIvSave(); wtIvRender();
+}
+function wtIvToggleCol(cid){
+  var cols = wtWizAreaCols().slice(), i = cols.indexOf(cid);
+  if (i >= 0) cols.splice(i, 1); else cols.push(cid);
+  _wiz.proj.areaCols = cols;
+  wtIvSave(); wtIvRender();
+}
+function wtIvToggleSystem(id){
+  var s = _wiz.proj.systems = _wiz.proj.systems || [];
+  var i = s.indexOf(id); if (i >= 0) s.splice(i, 1); else s.push(id);
+  wtIvSave(); wtIvRender();
+}
+function wtIvSetField(field, val){ wtJbSet(field, val, false); }   // same rules as the page (budget hours → number or blank)
+
+// screens
+function _wtIvRangeLine(){
+  var b = _wiz.buildings[0]; if (!b) return '';
+  var s = wtPlanSummary(), nb = _wiz.buildings.length;
+  if (_wiz.proj.shape === 'commercial') {
+    var fl = (b.floors || []).length;
+    return fl + ' floor' + (fl === 1 ? '' : 's') + (nb > 1 ? ' in each building' : '') + ' · ' + s.units + ' area' + (s.units === 1 ? '' : 's') + ' in all';
+  }
+  return (nb > 1 ? 'Each building: ' : '') + _wtRangeText(b) + (nb > 1 ? ' · ' + nb + ' buildings · ' + s.units + ' units in all' : '');
+}
+function wtIvRefreshLine(){
+  var el = document.getElementById('jbiv-line'); if (el) el.textContent = _wtIvRangeLine();
+  var nx = document.getElementById('jbiv-next'); if (nx) nx.disabled = !wtIvCanNext();
+}
+function _wtIvNum(label, val, onch, min, max, id){
+  return '<label class="jbiv-num"><span>' + label + '</span><input id="' + id + '" type="number" inputmode="numeric" min="' + min + '" max="' + max + '" value="' + escHtml(val === '' || val == null ? '' : String(val)) + '" oninput="' + onch + '"></label>';
+}
+function _wtIvBody(st){
+  var p = _wiz.proj, com = p.shape === 'commercial', b0 = _wiz.buildings[0] || {}, pl = b0.plan || {};
+  if (st.id === 'wo') {
+    var w = p.jobId ? (DB.workOrders || []).find(function(x){ return x.id === p.jobId; }) : null;
+    if (w) return '<div class="jb-wo-picked"><div><b>' + escHtml(w.woNumber || '') + '</b> · ' + escHtml(w.customerName || '') + '<span>' + escHtml(wtPlainText(w.description || '').slice(0, 90)) + '</span></div>' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="wtJbPickWO(\'\',true);wtIvRender()">Change</button></div>' +
+      '<p class="jbiv-help">It filled in the name' + (p.budgetHours != null ? ', budget hours' : '') + ' and customer. The techs on it are the team.</p>' +
+      '<div class="jb-field" style="margin-top:12px"><label for="jbiv-name">Project name</label><input id="jbiv-name" class="form-control" value="' + escHtml(p.name || '') + '" oninput="wtIvSetField(\'name\',this.value)"></div>';
+    return '<input id="jbiv-wo-q" class="form-control jbiv-big" autocomplete="off" placeholder="🔎  Type a WO number or customer" oninput="wtIvWOSearch(this.value)">' +
+      '<div id="jbiv-wo-results" class="jbiv-results"></div>' +
+      '<p class="jbiv-help">Every project belongs to a work order — its techs are the team, and it\'s what gets billed. No work order yet? Make it in Work Orders first.</p>';
+  }
+  if (st.id === 'kind') {
+    var c = function(id, t, d, ic){ return '<button type="button" class="jb-choice jbiv-choice' + ((p.shape || 'apartments') === id ? ' on' : '') + '" onclick="wtIvSetKind(\'' + id + '\')"><span class="jb-ic">' + ic + '</span><b>' + t + '</b><span>' + d + '</span></button>'; };
+    return '<div class="jbiv-choices">' + c('apartments', 'Apartments / units', 'Floors of numbered units. Each unit type brings its own outlets and devices.', '🏢') +
+      c('commercial', 'Commercial', 'Floors of areas you name (offices, rooms, closets) with a count of each item.', '🏬') + '</div>';
+  }
+  if (st.id === 'bldg') {
+    var n = _wiz.buildings.length;
+    return '<div class="jbiv-count"><button type="button" class="jbiv-pm" aria-label="One less building" onclick="wtIvSetBuildings(' + (n - 1) + ')"' + (n <= 1 ? ' disabled' : '') + '>−</button>' +
+        '<input id="jbiv-bcount" type="number" inputmode="numeric" min="1" max="26" value="' + n + '" aria-label="Number of buildings" onchange="wtIvSetBuildings(this.value)">' +
+        '<button type="button" class="jbiv-pm" aria-label="One more building" onclick="wtIvSetBuildings(' + (n + 1) + ')"' + (n >= 26 ? ' disabled' : '') + '>+</button></div>' +
+      '<div class="jbiv-quick">' + [1, 2, 3, 4].map(function(k){ return '<button type="button" class="jb-pill' + (k === n ? ' on' : '') + '" onclick="wtIvSetBuildings(' + k + ')">' + k + '</button>'; }).join('') + '</div>' +
+      '<p class="jbiv-help">' + escHtml(_wiz.buildings.map(function(b){ return b.name; }).join(', ')) + ' — you can rename them on the next page. Each one starts laid out the same; change any on the full page.</p>';
+  }
+  if (st.id === 'floors') {
+    var nums = '<div class="jbiv-row">' + _wtIvNum('First floor', pl.floorFrom != null ? pl.floorFrom : 1, 'wtIvPlan(\'floorFrom\',this.value)', -5, 99, 'jbiv-ff') +
+      _wtIvNum('Last floor', pl.floorTo != null ? pl.floorTo : 1, 'wtIvPlan(\'floorTo\',this.value)', -5, 99, 'jbiv-ft') +
+      (com ? _wtIvNum('Areas on each floor', _iv.wantAreas || '', 'wtIvSetAreas(this.value)', 0, 60, 'jbiv-areas')
+           : _wtIvNum('Units on each floor', pl.perFloor || '', 'wtIvPlan(\'perFloor\',this.value)', 0, 300, 'jbiv-per')) + '</div>';
+    var style = com ? '' : '<div class="jbiv-row"><span class="jbiv-lbl">Unit numbers</span><div class="jb-pills">' +
+      '<button type="button" class="jb-pill' + (pl.style !== 'plain' ? ' on' : '') + '" onclick="wtIvPlan(\'style\',\'floor\');wtIvRender()">101, 102 … 201</button>' +
+      '<button type="button" class="jb-pill' + (pl.style === 'plain' ? ' on' : '') + '" onclick="wtIvPlan(\'style\',\'plain\');wtIvRender()">1, 2, 3 …</button></div></div>';
+    return nums + style + '<div class="jbiv-line" id="jbiv-line">' + escHtml(_wtIvRangeLine()) + '</div>' +
+      '<p class="jbiv-help">' + (com ? 'Areas get names like "Area 1" — rename them from the plans on the next page. Leave it at 0 to add them there instead.' : 'A floor with a different count? Fix it on the full page with ✎ Numbers.') + '</p>';
+  }
+  if (st.id === 'types') {
+    if (com) {
+      var cols = wtWizAreaCols(), cat = wtGetCatalog();
+      return '<div class="jbiv-cols">' + cat.map(function(ci){ var on = cols.indexOf(ci.id) >= 0;
+        return '<button type="button" class="jb-sysb' + (on ? ' on' : '') + '" aria-pressed="' + on + '" onclick="wtIvToggleCol(\'' + escHtml(ci.id).replace(/'/g, '') + '\')"><span>' + (on ? '✓' : '+') + '</span><b>' + escHtml(ci.name) + '</b></button>'; }).join('') + '</div>' +
+        '<p class="jbiv-help">These become the columns you type counts into on the next page (e.g. 4 outlets in a conference room).</p>';
+    }
+    var types = wtUnitTypesList(), sum = wtPlanSummary(), allType = '';
+    var typed = Object.keys(sum.byType); if (typed.length === 1 && !sum.untyped) allType = typed[0];
+    return '<div class="jbiv-types">' + types.map(function(u){
+        var n = wtPlanRoomItems({ unitType:u.id }, 'apartments', _wiz.proj.systems).length;
+        return '<button type="button" class="jb-type' + (allType === u.id ? ' on' : '') + '" style="--tc:' + u.color + '" onclick="wtIvSetType(\'' + escHtml(u.id).replace(/'/g, '') + '\')"><b>' + escHtml(u.id) + '</b><span>' + n + ' item' + (n === 1 ? '' : 's') + ' each</span></button>';
+      }).join('') + '</div>' +
+      '<button type="button" class="jb-choice jbiv-mixed' + (!allType ? ' on' : '') + '" onclick="wtIvSetType(\'\')"><b>Mixed</b><span>Different types — I\'ll paint them onto the units on the next page.</span></button>' +
+      '<p class="jbiv-help">' + (allType ? 'All ' + sum.units + ' units are ' + escHtml(allType) + '. Change single units on the next page.' : 'Pick one type for all the units, or Mixed.') + '</p>';
+  }
+  if (st.id === 'sys') {
+    var on = _wiz.proj.systems || [];
+    return '<div class="jb-sys">' + wtGetSystems().map(function(sy){ var sel = on.indexOf(sy.id) >= 0;
+      return '<button type="button" class="jb-sysb' + (sel ? ' on' : '') + '" aria-pressed="' + sel + '" onclick="wtIvToggleSystem(\'' + escHtml(sy.id).replace(/'/g, '') + '\')"><span>' + (sy.icon || '•') + '</span><b>' + escHtml(sy.label) + '</b><i>' + escHtml(sy.desc || '') + '</i><em>' + (sel ? '✓' : '+') + '</em></button>'; }).join('') + '</div>' +
+      '<p class="jbiv-help">' + (com ? 'For the report.' : 'Only items from the systems you pick are made.') + '</p>';
+  }
+  if (st.id === 'dates') {
+    var w2 = p.jobId ? (DB.workOrders || []).find(function(x){ return x.id === p.jobId; }) : null;
+    var qh = (w2 && typeof wtQuoteHoursForWO === 'function') ? wtQuoteHoursForWO(w2) : null;
+    return '<div class="jbiv-row"><label class="jbiv-num"><span>Start</span><input id="jbiv-start" type="date" value="' + escHtml(p.startDate || '') + '" onchange="wtIvSetField(\'startDate\',this.value)"></label>' +
+      '<label class="jbiv-num"><span>Target finish</span><input id="jbiv-target" type="date" value="' + escHtml(p.targetDate || '') + '" onchange="wtIvSetField(\'targetDate\',this.value)"></label>' +
+      '<label class="jbiv-num"><span>Budget hours</span><input id="jbiv-budget" type="number" min="0" step="0.5" value="' + escHtml(p.budgetHours != null ? String(p.budgetHours) : '') + '" placeholder="Optional" oninput="wtIvSetField(\'budgetHours\',this.value)"></label></div>' +
+      '<p class="jbiv-help">All optional. ' + (qh != null && p.budgetHours === qh ? 'Budget hours came from the quote. ' : '') + 'With a target finish the list can say On track / Behind.</p>';
+  }
+  // review
+  var s = wtPlanSummary(), unitWord = com ? 'area' : 'unit';
+  var miss = [];
+  if (!p.jobId) miss.push(['need', 'Pick the work order', 1]);
+  if (!(p.name || '').trim()) miss.push(['need', 'Give the project a name', 1]);
+  if (!s.units) miss.push(['need', com ? 'Add areas (or add them on the full page)' : 'Set units per floor', 4]);
+  if (s.units && !s.items) miss.push([com ? 'warn' : 'need', com ? 'Type how many of each item the areas get — on the full page' : 'Give the units a type', 5]);
+  else if (!com && s.untyped) miss.push(['warn', s.untyped + ' unit' + (s.untyped === 1 ? '' : 's') + ' still need a type — paint them on the full page', 5]);
+  if (com && s.items && s.emptyAreas) miss.push(['warn', s.emptyAreas + ' area' + (s.emptyAreas === 1 ? ' has' : 's have') + ' no item counts — add them on the full page', 4]);   // same warning as the page
+  if (p.startDate && p.targetDate && p.targetDate < p.startDate) miss.push(['need', 'Target finish is before the start date', 7]);
+  var blocked = miss.some(function(x){ return x[0] === 'need'; }) || !s.items;
+  return '<div class="jb-kpis"><div><b>' + s.buildings + '</b><span>building' + (s.buildings === 1 ? '' : 's') + '</span></div><div><b>' + s.floors + '</b><span>floor' + (s.floors === 1 ? '' : 's') + '</span></div>' +
+      '<div><b>' + s.units + '</b><span>' + unitWord + (s.units === 1 ? '' : 's') + '</span></div><div class="big"><b>' + s.items + '</b><span>items to track</span></div></div>' +
+    '<div class="jbiv-sumname">' + escHtml((p.name || '').trim() || 'Untitled job') + '</div>' +
+    (miss.length ? '<div class="jb-warns">' + miss.map(function(x){ return '<button type="button" class="jb-w ' + x[0] + '" onclick="_iv.step=' + x[2] + ';wtIvRender()">' + (x[0] === 'need' ? '● ' : '▲ ') + escHtml(x[1]) + '</button>'; }).join('') + '</div>' : '<div class="jb-ready">✓ Ready to create</div>') +
+    '<div class="jbiv-final">' +
+      (blocked ? '' : '<button type="button" class="btn btn-primary jbiv-create" onclick="wtIvCreate()">Create project — ' + s.items + ' items</button>') +
+      '<button type="button" class="btn ' + (blocked ? 'btn-primary' : 'btn-outline') + '" onclick="wtIvToPage()">' + (blocked ? 'Finish on the full page →' : 'Fine-tune on the full page first') + '</button></div>';
+}
+function wtIvRender(){
+  var el = document.getElementById('wt-main'); if (!el) return;
+  WT.view = 'builder';
+  _wtJbStyles();
+  var steps = wtIvSteps(); if (_iv.step > steps.length) _iv.step = steps.length; if (_iv.step < 1) _iv.step = 1;
+  var st = steps[_iv.step - 1], last = _iv.step === steps.length;
+  el.innerHTML =
+    '<div class="jb jbiv" data-nofit data-jb-iv="' + st.id + '">' +
+      '<div class="jb-top"><button type="button" class="jb-back" onclick="wtJbCancel()">← Projects</button><h2>New project</h2><span class="jb-saved" id="wiz-save-badge">✓ Draft saved</span></div>' +
+      '<div class="jbiv-card">' +
+        '<div class="jbiv-dots" aria-label="Question ' + _iv.step + ' of ' + steps.length + '">' + steps.map(function(x, i){ return '<span class="' + (i + 1 < _iv.step ? 'done' : i + 1 === _iv.step ? 'now' : '') + '"></span>'; }).join('') + '<em>' + _iv.step + ' of ' + steps.length + '</em></div>' +
+        '<h3 class="jbiv-q">' + escHtml(st.title) + '</h3>' +
+        '<div class="jbiv-body">' + _wtIvBody(st) + '</div>' +
+        (last ? '' : '<div class="jbiv-nav">' +
+          (_iv.step > 1 ? '<button type="button" class="btn btn-outline" onclick="wtIvBack()">← Back</button>' : '<span></span>') +
+          (st.id === 'kind' ? '<span></span>' : '<button type="button" id="jbiv-next" class="btn btn-primary" onclick="wtIvNext()"' + (wtIvCanNext() ? '' : ' disabled') + '>Next →</button>') + '</div>') +
+        (last && _iv.step > 1 ? '<div class="jbiv-nav"><button type="button" class="btn btn-outline" onclick="wtIvBack()">← Back</button><span></span></div>' : '') +
+      '</div>' +
+      '<div class="jbiv-skip"><button type="button" class="jb-link" onclick="wtIvToPage()">Skip — I\'ll fill in the full page</button>' +
+        (_iv.step === 1 ? '<label class="jbiv-pref"><input type="checkbox" ' + (wtIvSkipPref() ? 'checked ' : '') + 'onchange="wtIvSetSkipPref(this.checked)"> Always start on the full page</label>' : '') + '</div>' +
+    '</div>';
+  setTimeout(function(){ var f = document.querySelector('.jbiv-body input:not([type=checkbox])'); if (f && window.innerWidth > 700 && st.id !== 'dates') { try { f.focus(); } catch(e){} } }, 0);
+}
+function _wtIvStyles(){
+  return '' +
+'.jbiv{max-width:720px;margin:0 auto}' +
+'.jbiv-card{background:#fff;border:1px solid var(--jb-line);border-radius:16px;padding:22px 24px;box-shadow:0 1px 3px rgba(16,42,80,.06)}' +
+'.jbiv-dots{display:flex;align-items:center;gap:6px;margin-bottom:14px}.jbiv-dots span{width:22px;height:6px;border-radius:3px;background:#dde5ef}.jbiv-dots span.done{background:#90caf9}.jbiv-dots span.now{background:var(--jb-b)}.jbiv-dots em{margin-left:auto;font-style:normal;font-size:12px;color:var(--jb-mut);font-weight:700}' +
+'.jbiv-q{margin:0 0 16px;font-size:22px;font-weight:800;color:var(--jb-ink);line-height:1.25}' +
+'.jbiv-body{min-height:150px}.jbiv-help{font-size:13px;color:var(--jb-mut);margin:12px 0 0}' +
+'.jbiv-big{font-size:16px;padding:12px 14px;min-height:48px}.jbiv-results{margin-top:6px;display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto}' +
+'.jbiv-results .jb-wo-opt{border:1px solid var(--jb-line);border-radius:10px}' +
+'.jbiv-choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}.jbiv-choice{min-height:120px}' +
+'.jbiv-count{display:flex;align-items:center;gap:12px}.jbiv-count input{width:90px;text-align:center;font-size:28px;font-weight:800;padding:8px;border:1px solid #c9d1dc;border-radius:12px}' +
+'.jbiv-pm{width:52px;height:52px;border-radius:50%;border:1px solid #c9d1dc;background:#fff;font-size:26px;font-weight:800;color:var(--jb-b);cursor:pointer}.jbiv-pm:disabled{opacity:.35;cursor:default}' +
+'.jbiv-quick{display:flex;gap:8px;margin-top:12px}.jbiv-quick .jb-pill{min-width:48px}' +
+'.jbiv-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:12px}.jbiv-lbl{font-size:12px;font-weight:700;color:var(--jb-mut);text-transform:uppercase;letter-spacing:.04em;width:100%}' +
+'.jbiv-num{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:var(--jb-mut);text-transform:uppercase;letter-spacing:.04em}' +
+'.jbiv-num input{width:150px;font-size:18px;font-weight:700;padding:10px 12px;border:1px solid #c9d1dc;border-radius:10px;min-height:48px;text-transform:none;letter-spacing:0}' +
+'.jbiv-line{background:var(--jb-soft);border-radius:10px;padding:10px 12px;font-weight:700;color:var(--jb-ink);font-size:14px}' +
+'.jbiv-types{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}.jbiv-mixed{width:100%;min-height:0}' +
+'.jbiv-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}' +
+'.jbiv-nav{display:flex;justify-content:space-between;align-items:center;margin-top:20px;gap:10px}.jbiv-nav .btn{min-height:46px;padding:10px 22px;font-size:15px}' +
+'.jbiv-skip{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 4px}.jbiv-pref{font-size:13px;color:var(--jb-mut);display:flex;gap:6px;align-items:center;cursor:pointer}' +
+'.jbiv-sumname{font-size:18px;font-weight:800;color:var(--jb-ink);margin:14px 0 8px}.jbiv-final{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.jbiv-final .btn{min-height:48px;font-size:15px;padding:10px 20px}' +
+'.jb-iv-open{margin-left:8px}' +
+'.jbiv-pref input{width:18px;height:18px;min-height:0;margin:0;flex:none}.jbiv-nav .btn:disabled{opacity:.4;cursor:not-allowed}' +
+'body.dark-mode .jb-pill.on{background:#1565c0;border-color:#1565c0;color:#fff}.jbiv-num input[type=date]{width:180px}.jbiv-types .jb-type{min-width:112px;padding:10px 14px}' +
+'@media (max-width:700px){.jbiv-card{padding:16px}.jbiv-q{font-size:19px}.jbiv-choices{grid-template-columns:1fr}.jbiv-num input{width:120px}.jbiv-nav .btn{flex:1}.jbiv-final .btn{width:100%}}' +
+'body.dark-mode .jbiv-card,body.dark-mode .jbiv-pm,body.dark-mode .jbiv-results .jb-wo-opt{background:#1e1e1e;border-color:#3a3f45;color:#e6e6e6}' +
+'body.dark-mode .jbiv-count input,body.dark-mode .jbiv-num input{background:#15181b;color:#e9eef3;border-color:#3a3f45}body.dark-mode .jbiv-dots span{background:#3a3f45}body.dark-mode .jbiv-dots span.done{background:#2f5d8a}body.dark-mode .jbiv-dots span.now{background:#64b5f6}';
+}
+
 function _wtJbStyles(){
   if (document.getElementById('jb-css')) return;
-  var css = '' +
+  var css = _wtIvStyles() +
 '.jb{--jb-b:#1565c0;--jb-ink:#0d1b2a;--jb-mut:#5b6b7b;--jb-line:#e3e9f0;--jb-soft:#f5f8fc;padding-bottom:70px}' +
 '.jb-top{display:flex;align-items:center;gap:14px;margin:0 0 14px}.jb-top h2{margin:0;font-size:22px;font-weight:800;color:var(--jb-ink)}' +
 '.jb-back{border:none;background:none;color:var(--jb-b);font-weight:700;cursor:pointer;font-size:14px;padding:6px 0}' +
