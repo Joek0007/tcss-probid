@@ -84,7 +84,7 @@ ok('a tick passes checked, not "on"', /el\.type === 'checkbox' \? el\.checked : 
   x = run(20, true, false, 30);    ok('bypass holder may go below', x.r === false && x.v === '20');
   x = run(0, false, true, 30);     ok('No Margin on → left alone', x.r === false);
 })();
-ok('floor lock runs on commit (change), not each keystroke', /if \(e\.target\.id === 'qq-mk'\) \{ qqEnforceFloor\('typed'\); onMarginManualChange\(\); \}/.test(W) && !/qqEnforceFloor\('typed'\)[^\n]*\n[^\n]*'input'/.test(W));
+ok('floor lock runs on commit (change), not each keystroke', /if \(e\.target\.id === 'qq-mk'\) \{ (window\._qqJtChecked = true; )?qqEnforceFloor\('typed'\); onMarginManualChange\(\);/.test(W) && !/qqEnforceFloor\('typed'\)[^\n]*\n[^\n]*'input'/.test(W));
 ok('job type change raises a typed margin under the new floor', /else qqEnforceFloor\('jobtype'\);/.test(W));
 ok('editor message speaks when fixed lines bring the margin under the floor', /With the fixed-price lines the quote’s margin is/.test(W));
 

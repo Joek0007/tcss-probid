@@ -13,5 +13,5 @@ const el={ style:{}, classList:{ add(){}, remove(){} } };
 const ctx={ getMarginFloor:()=>35, pct:x=>x.toFixed(1)+'%', document:{ getElementById:()=>el } }; vm.createContext(ctx); vm.runInContext(src, ctx);
 ok('34.99999…% at a 35% floor → not below', ctx.checkMarginFloor(34.99999999999999,'New Construction') === false);
 ok('34.9% at a 35% floor → below', ctx.checkMarginFloor(34.9,'New Construction') === true);
-ok('getQData uses the same tolerance', /getMarginFloor\(\(document\.getElementById\('qq-jt'\)\|\|\{\}\)\.value \|\| 'New Construction'\) - 0\.005\)/.test(RP));
+ok('getQData uses the same tolerance', /totals\.achievedMarginPct < _flr - 0\.005\)/.test(RP));
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

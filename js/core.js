@@ -412,7 +412,7 @@ const EQUIPMENT_TYPES = [
 ];
 
 // V5: Default margin floors by job type
-const MF_DEFAULTS = { 'New Construction':35, 'Remodel':40, 'Service Call':50, 'Upgrade':38, 'Addition':36 };
+// r704: MF_DEFAULTS (built-in floors 35/40/50/38/36) removed — a floor comes only from the company's margin_floors list.
 
 // ---- DATABASE ----
 let DB = { quotes:[], customers:[], contacts:[], jobs:[], team:[], catalog:[], templates:[], settings:{}, marginFloors:{}, quoteSeq:1000, jobSeq:1, deletedIds:{quotes:[],team:[],customers:[],contacts:[],jobs:[]}, workOrders:[], woLabor:[], woExpenses:[], woParts:[], woChecklist:[], woSettings:null, woSeq:1000, jobPhotos:[], commsLog:[], invoicePayments:[], purchaseOrders:[], vendors:[], poSeq:1000, invLocations:[], invTransfers:[], vehicles:[], vehicleRollup:null, itemSerials:[], countSessions:[], stockSyncQueue:[] };
@@ -4524,11 +4524,17 @@ function _getMFList() {
   return arr;
 }
 
+// r704 (Joe + Eric 12/30: "38 or 40" on quotes while every floor was set to 30/50): a floor comes ONLY from the company's own
+// list (Settings → Margin Floor Settings, table margin_floors). Before that list has reached this device (a new login, a new
+// device, the first seconds after sign-in) there is no floor — never the old built-in 35/40/38/36 numbers (Remodel 40 and
+// Upgrade 38 were exactly what showed up). The server still decides "below the floor" from margin_floors at send/approve time.
+function marginFloorsReady() { return Array.isArray(DB.marginFloors) && DB.marginFloors.length > 0; }
 function getMarginFloor(jobType) {
-  var list = _getMFList();
-  var entry = list.find(function(x){ return x.jobType===jobType; });
-  if (entry) return parseFloat(entry.floor);
-  return MF_DEFAULTS[jobType] || 35;
+  if (!marginFloorsReady()) return null;
+  var entry = DB.marginFloors.find(function(x){ return x && x.jobType===jobType; });
+  if (!entry) return null;
+  var f = parseFloat(entry.floor);
+  return isNaN(f) ? null : f;
 }
 
 function checkMarginFloor(achievedMarginPct, jobType) {
@@ -4536,6 +4542,7 @@ function checkMarginFloor(achievedMarginPct, jobType) {
   const badge = document.getElementById('mf-floor-badge');
   const approval = document.getElementById('mf-approval');
   if (!badge) return false;
+  if (floor == null) { badge.style.display = 'none'; if (approval) approval.classList.remove('visible'); return false; }   // r704: no floor known yet
   badge.style.display = 'inline-block';
   const belowFloor = achievedMarginPct < floor - 0.005;   // r642: the same half-cent tolerance as the database (35.0% at a 35% floor is not below)
   if (belowFloor) {

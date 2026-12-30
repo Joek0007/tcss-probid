@@ -359,9 +359,9 @@ function getQData(id) {
     equipmentCost: totals.equipCost || 0,
     equipDelivery: (typeof getEquipDelivery==='function') ? getEquipDelivery() : 0, // r108: delivery/pickup (part of equipmentCost; stored separately so the proposal can line-item it)
     permits: getPermitData(),
-    marginFloor: getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction'),
+    marginFloor: getMarginFloor((document.getElementById('qq-jt')||{}).value || ''),   // r704: null until the company's floors are known
     // r637: priced at cost (No Margin) counts as below the floor too; an empty quote ($0) is never below
-    belowMarginFloor: (parseFloat(totals.totalSell)||0) > 0 && ((function(){ var lc = (typeof qqLaborCheck==='function') ? qqLaborCheck(lineItems, (typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', totals.laborSell, totals.discountAmt, totals.sellBeforeTax, totals.totalMaterialCost) : null; return (lc && lc.noMaterials) ? lc.below : ((totals.achievedMarginPct < getMarginFloor((document.getElementById('qq-jt')||{}).value || 'New Construction') - 0.005) || !!(lc && lc.below) || ((typeof qLinesFixedNoCost === 'function') && qLinesFixedNoCost(lineItems))); })()),   // r638: no materials → labor vs standard rates; r644: + a fixed-price line with no cost; r640: labor below standard on every quote
+    belowMarginFloor: (parseFloat(totals.totalSell)||0) > 0 && ((function(){ var lc = (typeof qqLaborCheck==='function') ? qqLaborCheck(lineItems, (typeof _qqBrand==='function') ? _qqBrand() : 'TCSS', totals.laborSell, totals.discountAmt, totals.sellBeforeTax, totals.totalMaterialCost) : null; var _flr = getMarginFloor((document.getElementById('qq-jt')||{}).value || ''); return (lc && lc.noMaterials) ? lc.below : (((_flr != null) && totals.achievedMarginPct < _flr - 0.005) || !!(lc && lc.below) || ((typeof qLinesFixedNoCost === 'function') && qLinesFixedNoCost(lineItems))); })()),   // r638: no materials → labor vs standard rates; r644: + a fixed-price line with no cost; r640: labor below standard on every quote
     // No Margin (price at cost) snapshot — records the intent + who/when, preserving the
     // ORIGINAL attribution across re-saves so a later default change never rewrites history.
     marginBypass: (function(){
@@ -456,6 +456,7 @@ async function clearQQ(skipConfirm) {
   // r637: a new quote starts at its job type's floor (the company Default Target Margin only when the job type has none)
   const mk = document.getElementById('qq-mk'); if(mk) mk.value = (typeof qqStartMargin==='function') ? qqStartMargin() : ((DB.settings.targetMargin!==undefined && DB.settings.targetMargin!==null) ? DB.settings.targetMargin : 30);
   window._qqMkTyped = false;
+  window._qqJtChecked = false;   // r704 (Joe 12/30): a new quote's Job Type gets the red "look at me" outline until someone picks it — it sets the margin
   const tx = document.getElementById('qq-tx'); if(tx) tx.value = DB.settings.taxRate || 0;
   const disc = document.getElementById('qq-disc'); if(disc) disc.value = 0;
   const env = document.getElementById('qq-env'); if(env) env.value = 'office';
@@ -582,6 +583,7 @@ function editQuote(id) {
   // (r186) DCC brand picker — hydrate + only show the row when a DCC profile is configured.
   _applyBrandPickerGate((q.brand==='DCC')?'DCC':'TCSS');   // r212 — lock for users without quote.switch_brand
   window._qqMkTyped = true;   // r637: a saved quote's margin is never overwritten by the job type
+  window._qqJtChecked = true;   // r704: an opened quote's job type was already chosen
   setV('qq-lr', q.laborRate||100); setV('qq-mk', q.targetMargin!==undefined && q.targetMargin!==null ? q.targetMargin : (q.markup!==undefined && q.markup!==null ? q.markup : 35)); setV('qq-tx', q.taxRate||0); setV('qq-disc', (q.discountType==='pct' ? (q.discountValue!=null?q.discountValue:0) : (q.discount||0))); setV('qq-disc-type', q.discountType||'amt');
   setV('qq-labor-class', q.laborClass||'Standard');   // r233: quote default labor class (per-line classes hydrate via quote_extras.lineClass)
   if (typeof refreshAllPaymentTermsDropdowns==='function') refreshAllPaymentTermsDropdowns();

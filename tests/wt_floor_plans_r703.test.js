@@ -124,7 +124,7 @@ ok(/'wt_handout','wt_floor_plan','wt_pin'\)/.test(A), 'attack tests: a write tha
 
 // ── build
 const ix = R('index.html'), sw = R('sw.js');
-ok(/js\/wtplans\.js\?v=r703/.test(ix) && /js\/worktracking\.js\?v=r703/.test(ix) && /js\/wtreport\.js\?v=r703/.test(ix), 'script tags: wtplans.js added, worktracking/wtreport bumped');
+ok(/js\/wtplans\.js\?v=r7(0[3-9]|[1-9]\d)/.test(ix) && /js\/worktracking\.js\?v=r7(0[3-9]|[1-9]\d)/.test(ix) && /js\/wtreport\.js\?v=r7(0[3-9]|[1-9]\d)/.test(ix), 'script tags: wtplans.js added, worktracking/wtreport bumped');
 ok(/APP_BUILD = 'v9 · r7(0[3-9]|[1-9]\d)'/.test(ix) && /SHELL_VERSION = 'r7(0[3-9]|[1-9]\d)'/.test(sw), 'build r703 bumped');
 ok(!/^'use strict'/m.test(R('js/wtplans.js')), 'wtplans.js has no "use strict" line (rule 244: can be test-loaded into a tab)');
 ok(/body\.dark-mode \.wtp-/.test(R('js/wtplans.js')) && /@media \(max-width:700px\)/.test(R('js/wtplans.js')), 'dark mode + phone rules');

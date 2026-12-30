@@ -1208,6 +1208,7 @@ function updateQQStage3UI(){
   if (help) {
     if (!v.cn) help.textContent = 'Enter the customer or company name first.';
     else if (!v.jn) help.textContent = 'Add a clear job name so the quote can be found and trusted later.';
+    else if (qqJtNeedsLook()) help.textContent = 'Check the Job Type — it sets the starting margin' + (function(){ var m = (document.getElementById('qq-mk')||{}).value; return m !== undefined && m !== '' ? ' (now ' + m + '%)' : ''; })() + '.';
     else if (!v.itemsOk) help.textContent = 'Add at least one line item or load a template before saving.';
     else if (!v.dateOk) help.textContent = 'Fix the date range so Valid Until is not earlier than the Quote Date.';
     else if (!v.emailOk) help.textContent = 'Contact email looks incomplete. Fix it or leave it blank.';
@@ -1231,7 +1232,11 @@ function updateQQStage3UI(){
   if (jnEl && !v.jn) jnEl.classList.add('qq-invalid');
   if (emEl && !v.emailOk) emEl.classList.add('qq-invalid');
   if (dtEl && vuEl && !v.dateOk) { dtEl.classList.add('qq-invalid'); vuEl.classList.add('qq-invalid'); }
+  var jtEl = document.getElementById('qq-jt');   // r704: Job Type sets the margin — outlined like a required field until picked
+  if (jtEl) { if (qqJtNeedsLook()) { jtEl.classList.add('qq-invalid'); jtEl.title = 'Pick the job type — it sets the starting margin'; } else { jtEl.classList.remove('qq-invalid'); jtEl.removeAttribute('title'); } }
 }
+// r704: a NEW quote whose job type nobody has picked yet (an opened quote, or one where the job type or margin was set, is done)
+function qqJtNeedsLook() { return window._qqJtChecked === false && !((typeof _qqCurrentId === 'function') && _qqCurrentId()); }
 function initQQStage3Watchers(){
   if (window._qqStage3Watchers) return;
   window._qqStage3Watchers = true;

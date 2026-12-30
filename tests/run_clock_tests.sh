@@ -350,3 +350,4 @@ echo "── r700 hand-out whole job, To do goes, words on every screen ──";
 echo "── r701 quote line drag, Templates button, tiles + tools follow permissions ──"; node tests/eric_fixes_r701.test.js || exit 1
 echo "── r702 job setup interview ──"; node tests/wt_interview_r702.test.js || exit 1
 echo "── r703 floor plans ──"; node tests/wt_floor_plans_r703.test.js || exit 1
+echo "── r704 margin start + Job Type outline ──"; node tests/margin_start_r704.test.js || exit 1

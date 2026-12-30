@@ -11073,6 +11073,7 @@ function qqOnJobTypeChange(){
 // downloading, so it started at the 35 fallback (seen live as Chris: 35 instead of his 30 floor). When the floors arrive,
 // a still-untouched NEW quote (no id, margin not typed, no lines, No Margin off) moves to the job type's start margin.
 function qqRefreshStartMargin(){
+  try { if (typeof populateJTDropdown === 'function') populateJTDropdown(); } catch(e){}   // r704: the job type list is the company's, once it arrives
   var mk = document.getElementById('qq-mk'); if (!mk) return false;
   if (window._qqMkTyped) return false;
   if ((typeof _qqCurrentId === 'function') && _qqCurrentId()) return false;
@@ -11642,7 +11643,7 @@ document.addEventListener('input', function(e) {
 // Job status select and actual hours — event delegation via change/input
 document.addEventListener('change', function(e) {
   if (e.target.id === 'qq-env') { _envManualOverride = false; onEnvChange(); }
-  if (e.target.id === 'qq-mk') { qqEnforceFloor('typed'); onMarginManualChange(); }   // r644: floor lock on commit
+  if (e.target.id === 'qq-mk') { window._qqJtChecked = true; qqEnforceFloor('typed'); onMarginManualChange(); if (typeof updateQQStage3UI === 'function') updateQQStage3UI(); }   // r644: floor lock on commit; r704: setting the margin yourself counts as looking
   if (e.target.id === 'cat-filter') renderCatalog();
   if (e.target.id === 'cp-cat') renderCPick();
   if (e.target.id === 'rpt-date-filter') renderReports();
@@ -11666,7 +11667,7 @@ document.addEventListener('change', function(e) {
       calcTotals();
     }
   }
-  if (e.target.id === 'qq-jt') { qqOnJobTypeChange(); }   // r637: job type sets the starting margin + floor
+  if (e.target.id === 'qq-jt') { window._qqJtChecked = true; qqOnJobTypeChange(); if (typeof updateQQStage3UI === 'function') updateQQStage3UI(); }   // r637: job type sets the starting margin + floor; r704: clears the outline
   // V6: job status change from job card
   if (e.target.classList.contains('job-status-select')) {
     const jid = e.target.getAttribute('data-jobid');
