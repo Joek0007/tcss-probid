@@ -13,9 +13,6 @@ READ_ALL	public.holidays :: holidays: all authenticated can read	everyone's time
 READ_ALL	public.inventory_locations :: inv_loc: active users can read	truck/shop stock locations shown to field staff; writes need inventory keys
 READ_ALL	public.margin_floors :: margin_floors: all can read	quote screens check the floor; writes need settings.margin
 READ_ALL	public.templates :: templates: all can read	quote templates list; writes need page.templates
-READ_ALL	public.tool_checkouts :: tool_checkouts: active users can read	who holds which tool is shown to everyone on the Tools board
-READ_ALL	public.tool_linked_groups :: tool_linked_groups: all can read	kit contents shown on the Tools board
-READ_ALL	public.tools :: tools: all can read	Tools board is visible to all roles; writes need tool.edit
 READ_ALL	public.work_item_types :: work_item_types: all can read	lookup list of work item kinds (no money, no personal data)
 READ_ALL	public.wt_templates :: wt660_sel	Work Tracking template list (lookup)
 READ_NO_MATRIX	public.companies :: companies_read_active_users	company names/letterheads shown on every document
@@ -30,7 +27,6 @@ READ_NO_MATRIX	public.assets :: as_read	vehicle list is shown to anyone reportin
 READ_NO_MATRIX	public.asset_issues :: ai_read	open vehicle issues shown with the vehicle (all roles report issues)
 READ_NO_MATRIX	public.app_state :: aps_read	old shared lists kept read-only for old builds; nothing new is written there
 READ_NO_MATRIX	public.job_photos :: jp_read	job photos are shown on the job to everyone working it
-READ_NO_MATRIX	public.tool_loans :: tl_select	who borrowed which tool is shown on the Tools board
 READ_NO_MATRIX	storage.objects :: job-photos read	files behind job photos / documents; names are random ids and the rows that list them follow the matrix
 WRITE_NO_MATRIX	storage.objects :: job-photos insert	anyone working may add a photo or document file; the row that shows it on a job/WO/customer/vehicle follows the matrix, and deleting needs a delete key
 READ_NO_MATRIX	storage.objects :: tool_photos_public_read	tool pictures are public on purpose (printed tool tags link to them); no personal data

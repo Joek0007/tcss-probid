@@ -1488,6 +1488,8 @@ function _pageFamilyApply(id){
   });
   // Inventory's Scanner button only for people who can open the Scanner (a PM could open Inventory and hit "no access").
   var sb = document.getElementById('inv-btn-scanner'); if (sb) sb.style.display = _canAccessPage('scanner') ? '' : 'none';
+  // r701: the quote editor's way to the Templates page, only for people who can open it
+  var tb = document.getElementById('qq-btn-templates'); if (tb) tb.style.display = _canAccessPage('templates') ? '' : 'none';
   // Light the parent's menu item while a tab page is open — and Inventory while the Scanner (its button) is open (r656).
   var litParent = (fam && fam !== id) ? fam : (id === 'scanner' ? 'inventory' : null);
   if (litParent) {
@@ -2940,6 +2942,13 @@ function initDashChrome() {
   });
 }
 
+// r701: the ONE answer to "may this person see this dashboard tile / card?" (data-needs-perm). renderDash hid the ones a
+// person can't use, then applyDashPrefs cleared every tile's display and brought them all back (Eric saw Tools Out).
+function _dashMayShow(el) {
+  var key = el && el.getAttribute && el.getAttribute('data-needs-perm');
+  return !key || (typeof hasPermission !== 'function') || hasPermission(key);
+}
+
 // Apply the user's (or company-default) hidden tiles/cards, and build the drag/resize
 // grid when the engine is available. Stat tiles are always show/hide by display; the
 // panels are owned by the grid when it's active, else fall back to display show/hide.
@@ -2959,7 +2968,7 @@ function applyDashPrefs() {
   }
   var strip = document.getElementById('dash-stat-strip');
   if (strip) strip.querySelectorAll('[data-dash]').forEach(function (el) {
-    if (hidden.indexOf(el.getAttribute('data-dash')) >= 0) el.style.setProperty('display', 'none', 'important');
+    if (!_dashMayShow(el) || hidden.indexOf(el.getAttribute('data-dash')) >= 0) el.style.setProperty('display', 'none', 'important');
     else el.style.removeProperty('display');
   });
   // Stat strip drag-to-reorder: apply saved order + (re)attach grips & the Sortable.
@@ -2969,7 +2978,7 @@ function applyDashPrefs() {
   _wireStatSortable();
   if (!_dashGrid) { // no grid engine → fallback: show/hide the panels by display
     page.querySelectorAll('.dash-main-grid [data-dash]').forEach(function (el) {
-      if (hidden.indexOf(el.getAttribute('data-dash')) >= 0) el.style.setProperty('display', 'none', 'important');
+      if (!_dashMayShow(el) || hidden.indexOf(el.getAttribute('data-dash')) >= 0) el.style.setProperty('display', 'none', 'important');
       else el.style.removeProperty('display');
     });
   }
@@ -3023,12 +3032,14 @@ function openCustomizeDash() {
   var strip = document.getElementById('dash-stat-strip');
   var statsHtml = '';
   if (strip) strip.querySelectorAll('[data-dash]').forEach(function (el) {
+    if (!_dashMayShow(el)) return;   // r701
     var id = el.getAttribute('data-dash');
     statsHtml += _cmDashRow(id, el.getAttribute('data-dash-label') || id, hidden.indexOf(id) >= 0);
   });
   if (statsHtml) body.innerHTML += '<div class="cm-group">Stat tiles</div>' + statsHtml;
   var panelsHtml = '';
   page.querySelectorAll('.dash-main-grid [data-dash]').forEach(function (el) {
+    if (!_dashMayShow(el)) return;   // r701
     var id = el.getAttribute('data-dash');
     panelsHtml += _cmDashRow(id, el.getAttribute('data-dash-label') || id, hidden.indexOf(id) >= 0);
   });
@@ -3103,6 +3114,13 @@ function _addDashDragHandle(card) {
   }
 }
 
+// r701: when the cards a person may not see all sat on the left, what is left hugged the right edge beside an empty half.
+// Then lay the remaining cards out two per row from the left. Any layout that already uses the left side is untouched.
+function _dashFillLeft(positions) {
+  if (!positions.length || positions.some(function (p) { return (p.x || 0) < 6; })) return positions;
+  return positions.map(function (p, i) { return Object.assign({}, p, { x: (i % 2) * 6, y: Math.floor(i / 2), w: Math.min(p.w || 6, 6) }); });
+}
+
 // (Re)build the dashboard grid from the current hidden set + saved layout.
 function buildDashGrid() {
   if (typeof GridStack === 'undefined') return false;
@@ -3131,10 +3149,14 @@ function buildDashGrid() {
     var la = layById[a] || defaults[a] || { x: 0, y: 999 }, lb = layById[b] || defaults[b] || { x: 0, y: 999 };
     return ((la.y || 0) * 100 + (la.x || 0)) - ((lb.y || 0) * 100 + (lb.x || 0));
   });
+  var _shown = ids.filter(function (id) { return hidden.indexOf(id) < 0 && _dashMayShow(panels[id]); }), _posOf = {};
+  var _noAccess = ids.some(function (id) { return !_dashMayShow(panels[id]); });
+  var _ps = _shown.map(function (id) { return layById[id] || defaults[id] || { x: 0, w: 6 }; });
+  (_noAccess ? _dashFillLeft(_ps) : _ps).forEach(function (p, i) { _posOf[_shown[i]] = p; });
   ids.forEach(function (id) {
     var card = panels[id];
-    if (hidden.indexOf(id) >= 0) { parked.appendChild(card); return; }
-    var pos = layById[id] || defaults[id] || { x: 0, w: 6 };
+    if (hidden.indexOf(id) >= 0 || !_dashMayShow(card)) { parked.appendChild(card); return; }   // r701: no empty box for a card they can't see
+    var pos = _posOf[id];
     var item = document.createElement('div'); item.className = 'grid-stack-item'; item.setAttribute('gs-id', id);
     if (pos.x != null) item.setAttribute('gs-x', pos.x);
     if (pos.y != null) item.setAttribute('gs-y', pos.y);
@@ -3774,7 +3796,25 @@ function addCommentRow() {
   if (typeof updateQQStage3UI==='function') updateQQStage3UI();
 }
 // Drag-to-reorder the quote line items via SortableJS (already loaded app-wide; touch-friendly).
-// Handle = the ⠿ grip; on drop, rebuild lineItems in the new DOM order and re-render.
+// Handle = the whole # cell (dots + line number, r701); on drop, rebuild lineItems in the new DOM order and re-render.
+// r701 (Joe 12/29, Eric "couldn't rearrange the items"): leaving a qty / cost / hours box redraws the table (blur), and the
+// blur comes from the very press that starts the drag — the row was replaced under the pointer and the drag died silently.
+// While a handle is pressed a redraw waits; it runs when the press or drag ends.
+var _liPress = false, _liPending = false;
+function _liPressEnd() {
+  if (!_liPress) return;
+  _liPress = false;
+  if (_liPending) { _liPending = false; renderLI(); }
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('pointerdown', function(e){
+    var on = !!(e.target && e.target.closest && e.target.closest('#li-body .li-grip'));
+    if (!on) { _liPressEnd(); return; }
+    _liPress = true;
+  }, true);
+  // after the drag library's own handlers (it reorders on drop / dragend). pointercancel is NOT an end: Chrome sends it when a drag starts.
+  ['pointerup','drop','dragend'].forEach(function(t){ document.addEventListener(t, function(){ if (_liPress) setTimeout(_liPressEnd, 0); }, true); });
+}
 function _wireLISort() {
   if (typeof Sortable === 'undefined') return;
   var body = document.getElementById('li-body'); if (!body) return;
@@ -3785,6 +3825,7 @@ function _wireLISort() {
       handle:'.li-grip', draggable:'tr', animation:150,
       ghostClass:'li-ghost', chosenClass:'li-chosen',
       onEnd:function(){
+        _liPress = false; _liPending = false;   // r701: the redraw below covers anything that waited
         var order = [].map.call(body.querySelectorAll('tr'), function(tr){ return tr.getAttribute('data-li'); }).filter(function(x){ return x!=null; });
         var byId = {}; lineItems.forEach(function(it){ byId[it._id] = it; });
         var next = order.map(function(id){ return byId[id]; }).filter(Boolean);
@@ -3799,6 +3840,7 @@ function _wireLISort() {
 function renderLI() {
   const body = document.getElementById('li-body');
   if (!body) return;
+  if (_liPress) { _liPending = true; return; }   // r701: never redraw under a pressed handle
   if (lineItems.length === 0) {
     body.innerHTML = '<tr><td colspan="13" style="text-align:center;color:#90a4ae;padding:20px">No items yet. Click &ldquo;+ Add Row&rdquo; or select a template above.</td></tr>';
     return;
@@ -3820,12 +3862,13 @@ function renderLI() {
   let html = '';
   var _liNum = 0;
   lineItems.forEach(function(item, i) {
-    var _grip = '<span class="li-grip" title="Drag to reorder" style="cursor:grab;color:#b0bec5;font-size:15px;margin-right:5px;touch-action:none;user-select:none">⠿</span>';
+    // r701: the dots AND the number are the handle (was the 12px dots alone, in pale gray)
+    var _grip = function(inner){ return '<span class="li-grip" title="Drag up or down to move this line"><span class="li-dots">⠿</span>' + inner + '</span>'; };
     // Comment line — a bold separator bar across the row, not priced. r457: looks the way it prints (bold, shaded,
     // no qty / price), so the estimator sees it is a heading, not an item. "↩ Item" turns it back into a line.
     if (item.isComment) {
       html += '<tr data-li="'+item._id+'" class="li-comment-row" style="background:#eef3f8">'
-        + '<td style="white-space:nowrap;border-left:4px solid #1565c0">'+_grip+'<span style="font-size:13px" title="Comment line — prints bold across the row, no quantity or price">💬</span></td>'
+        + '<td style="white-space:nowrap;border-left:4px solid #1565c0">'+_grip('<span style="font-size:13px" title="Comment line — prints bold across the row, no quantity or price. Drag to move it.">💬</span>')+'</td>'
         + '<td colspan="11"><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" placeholder="Type the heading, then press Enter" style="width:100%;font-weight:700;font-size:13.5px;color:#0d1b2a;border:1px solid #c5d3e2;background:#f8fafc"></td>'
         + '<td style="white-space:nowrap">'
         + '<button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>'
@@ -3840,7 +3883,7 @@ function renderLI() {
     const totalMS = unitMS * item.qty;
     const _fixedNoCost = _fixed && (parseFloat(item.fixedSell)||0) > 0 && !((parseFloat(item.mc)||0) > 0);
     html += '<tr data-li="'+item._id+'">';
-    html += '<td style="white-space:nowrap">' + _grip + '<span style="color:#90a4ae;font-size:11px">' + _liNum + '</span></td>';
+    html += '<td style="white-space:nowrap">' + _grip('<span class="li-num">' + _liNum + '</span>') + '</td>';
     html += '<td><input data-li="'+item._id+'" data-field="desc" value="'+escHtml(item.desc)+'" style="min-width:140px" placeholder="Description"></td>';
     html += '<td><input data-li="'+item._id+'" data-field="cat" value="'+escHtml(item.cat)+'" style="width:90px" placeholder="Category"></td>';
     html += '<td><input data-li="'+item._id+'" data-field="qty" type="number" value="'+item.qty+'" min="0" style="width:60px"></td>';

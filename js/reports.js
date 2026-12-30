@@ -1831,7 +1831,7 @@ function renderDash() {
   // r340: widgets tagged data-needs-perm (quote count, revenue won, quote pipeline) are hidden without that permission.
   // Before, a field tech's dashboard showed company revenue and every quote's customer and amount.
   try { document.querySelectorAll('[data-needs-perm]').forEach(function(el){
-    var ok = (typeof hasPermission!=='function') || hasPermission(el.getAttribute('data-needs-perm'));
+    var ok = (typeof _dashMayShow==='function') ? _dashMayShow(el) : ((typeof hasPermission!=='function') || hasPermission(el.getAttribute('data-needs-perm')));   // r701: one rule
     el.style.display = ok ? '' : 'none';
   }); } catch(_e){}
   // Field techs get their own dashboard — check role directly, no dependency on worktracking.js

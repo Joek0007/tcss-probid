@@ -689,6 +689,13 @@ function _dropUnviewable(){
       if (DB._refused) delete DB._refused[g.table];
       if (_officeSnap && _officeSnap[g.table]) _officeSnap[g.table] = {};
     });
+    // r701: company tools, who has them and loans — same keys as the database's app_can_see_tools()
+    if (!['page.tools','tool.checkout','tool.checkout_other','tool.edit','tool.transfer','tool.inspect','page.scanner'].some(function(k){ return hasPermission(k); })) {
+      ['toolCheckouts','toolLoans','tools'].forEach(function(k){
+        var arr = DB[k]; if (!Array.isArray(arr) || !arr.length) return;
+        dropped += arr.length; DB[k] = [];
+      });
+    }
     // r434: job children (expenses / labor / parts / checklist) of work orders this device no longer holds, for a person who
     // can't see every work order (assigned-only or no Work Orders page). Measured: Test Tech kept 8,006 job expenses → the
     // first cycle after r433 sent each once (17 min of refusals) before the memory stopped them.

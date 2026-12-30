@@ -87,12 +87,14 @@ ok(/>Tap to complete</.test(run(`wtBigPhaseButton(WT.data.p1.items[1], 'testing'
   ok(/if \(_was && _was\.on !== photoTl\) wtOfferApplyPhotoRule/.test(wt), 'only offered when the switch actually changed');
 
   // ── server ──
+  if (require('fs').existsSync(require('path').join(__dirname, '..', 'migrations', 'r696-photo-before-test-label.sql'))) {   // rule 106: *.sql never ships, so CI's copy has none
   const sql = R('migrations/r696-photo-before-test-label.sql');
   ok(/photo_steps \? new\.phase/.test(sql) && /This item needs a photo to finish %/.test(sql) && /'Testing & Labeling'/.test(sql) && /finishing := moving and new\.status = 'complete'/.test(sql), 'server: finishing a step the item lists, with no photo, is refused');
   ok(/A fix needs a photo/.test(sql) && /works in order/.test(sql), 'server: the r694 rules are kept');
   ok(/create or replace function public\.wt_apply_photo_rule/.test(sql) && !/security definer/i.test(sql.slice(sql.indexOf('wt_apply_photo_rule'))) && /revoke all on function public\.wt_apply_photo_rule\(text, text, boolean\) from public, anon/.test(sql), 'server: apply function runs as the caller (row rules decide), not open to signed-out visitors');
   ok(/'\\%'/.test(sql) && /p\.status in \('active','paused'\)/.test(sql), 'server: name wildcards escaped; open jobs only');
-  ok(/js\/worktracking\.js\?v=(r69[6-9]|r7\d\d)/.test(R('index.html')) && /js\/auth\.js\?v=r69[6-9]/.test(R('index.html')) && /APP_BUILD = 'v9 · (r69[6-9]|r7\d\d)'/.test(R('index.html')) && /SHELL_VERSION = '(r69[6-9]|r7\d\d)'/.test(R('sw.js')), 'build r696: tokens, APP_BUILD, SHELL_VERSION');
+  } else console.log('  (SQL file not in this copy — database checks skipped)');
+  ok(/js\/worktracking\.js\?v=(r69[6-9]|r7\d\d)/.test(R('index.html')) && /js\/auth\.js\?v=(r69[6-9]|r7\d\d)/.test(R('index.html')) && /APP_BUILD = 'v9 · (r69[6-9]|r7\d\d)'/.test(R('index.html')) && /SHELL_VERSION = '(r69[6-9]|r7\d\d)'/.test(R('sw.js')), 'build r696: tokens, APP_BUILD, SHELL_VERSION');
 
   console.log(`\nwt_photo_tl_r696: ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);

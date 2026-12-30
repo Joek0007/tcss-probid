@@ -140,12 +140,14 @@ ok(/Handed out/.test(board) && /Take back Building A|Take back Floor 3/.test(boa
   ok(/_sb\.from\('wt_handouts'\)\.select\('\*'\)\.eq\('project_id', projId\)/.test(wt) && /sig\(d\.handouts,'assigned_to_name'\)/.test(wt), 'hand-outs download with the job and a change redraws the screen');
   const dsp = R('js/dispatch.js');
   ok(/\{key:'wt\.handout',\s+label:'Hand Out Work',[^}]*defaults:\{owner:1,manager:1,back_office:1,estimator:0,lead_tech:1,helper_tech:0,project_manager:1,subcontractor:0\}\}/.test(dsp), 'matrix: "Hand Out Work" — owner, manager, back office, lead tech, PM by default');
+  if (require('fs').existsSync(require('path').join(__dirname, '..', 'migrations', 'r697-batch-d-hand-out-work.sql'))) {   // rule 106: *.sql never ships, so CI's copy has none
   const sql = R('migrations/r697-batch-d-hand-out-work.sql');
   ok(/when 'wt\.handout'\s+then array\['owner','manager','back_office','lead_tech','project_manager'\]/.test(sql), 'server: same defaults in app_wt_perm');
   ok(/create policy wt_handouts_ins[\s\S]*app_wt_can_see\(project_id\) and public\.app_wt_perm\('wt\.handout'\)/.test(sql) && /create policy wt_handouts_del/.test(sql), 'server: hand out / take back need the permission and a job you can see');
   ok(/isn''t on this job''s work order/.test(sql) && /That area isn''t part of this job/.test(sql) && /new\.assigned_by := auth\.uid\(\)/.test(sql) && /lower\(btrim\(p\.full_name\)\) = lower\(new\.assigned_to_name\)/.test(sql), 'server: the tech must be on the work order; login from the NAME; area must be in the job; who handed it out is stamped');
   ok(/'handout', 'Work handed to you'/.test(sql) && /'more_work', 'Asking for more work'/.test(sql) && /interval '10 minutes'/.test(sql), 'server: bells (handed to you / asking for more work), once per 10 minutes');
   ok(/app_perm_for\(p\.id, 'wt\.handout', v_defs\)/.test(sql) && /not exists \(select 1 from team\)/.test(sql), 'server: "the lead" = team members who may hand out work, else office people who may — no hard-coded person');
+  } else console.log('  (SQL file not in this copy — database checks skipped)');
   const atk = R('tests/security/attack_tests.pgsql');
   ok(/\('wt_handout',/.test(atk) && /when 'wt_handout' then/.test(atk), 'attack test: hand out work per role');
   ok(/js\/worktracking\.js\?v=r(69[7-9]|70\d)/.test(R('index.html')) && /js\/dispatch\.js\?v=r697/.test(R('index.html')) && /APP_BUILD = 'v9 · r(69[7-9]|70\d)'/.test(R('index.html')) && /SHELL_VERSION = 'r(69[7-9]|70\d)'/.test(R('sw.js')), 'build r697: tokens, APP_BUILD, SHELL_VERSION');

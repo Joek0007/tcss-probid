@@ -45,7 +45,7 @@ ok('an action-header card (Template Library) is flagged so the chevron stays far
    /\.qq-sec-actions'\) \|\| title\.querySelector\('button'\)\) card\.classList\.add\('qq-sec-hasactions'\)/.test(core) &&
    /\.card\.qq-sec-hasactions \.qq-sec-toggle\{margin-left:0\}/.test(html));
 ok('Template Library header carries the Save button in a right-aligned actions group',
-   /class="qq-sec-actions"[^>]*margin-left:auto[\s\S]{0,400}data-action="saveAsTemplate"/.test(html));
+   /class="qq-sec-actions"[^>]*margin-left:auto[\s\S]{0,900}data-action="saveAsTemplate"/.test(html));
 
 // ---- CSS (index.html) ----
 ok('index.html carries the fold CSS (grid-rows collapse + chevron rotate)',

@@ -90,7 +90,7 @@ ok(run('wtLeaveIfNotMine()') === true && run('WT.view') === 'list' && run('WT.pr
 run(`WT.proj = { id:'p7', status:'completed' }; WT.view = 'dashboard';`);
 ok(run('wtLeaveIfNotMine()') === false, 'a closed job opened from "Show closed" is left alone');
 ok(/if \(wtLeaveIfNotMine\(\)\) return;/.test(R('js/worktracking.js')) && /if \(WT\.proj && _wtPageShowing\(\)\) wtRefreshProjects\(\);/.test(R('js/worktracking.js')), 'checked on every project refresh and on the 45 s tick');
-ok((R('js/auth.js').match(/wtLeaveIfNotMine\(\); \}   \/\/ r695/g) || []).length === 2 && /js\/auth\.js\?v=r69[5-9]/.test(R('index.html')), 'checked after both sign-in downloads (auth.js, token bumped)');
+ok((R('js/auth.js').match(/wtLeaveIfNotMine\(\); \}   \/\/ r695/g) || []).length === 2 && /js\/auth\.js\?v=r(69[5-9]|[7-9]\d\d)/.test(R('index.html')), 'checked after both sign-in downloads (auth.js, token bumped)');
 (async () => {
   // the list on screen is compared with the download, not the previous download (live: SAMPLE came back but the screen said "No projects")
   sb.__listDrawn = false;
@@ -108,6 +108,7 @@ const dsp = R('js/dispatch.js');
 ok(/\.eq\('id', wo\.id\)\.select\('id'\)\.then\(function\(r\)\{\n        if \(r && \(r\.error \|\| !\(r\.data\|\|\[\]\)\.length\)\)/.test(dsp) && /was NOT added/.test(dsp) && /js\/dispatch\.js\?v=r69[5-9]/.test(R('index.html')), 'Dispatch board assign: refused → tech taken back off + "NOT added" (rule 222)');
 
 // ── server (both DBs) ──
+  if (require('fs').existsSync(require('path').join(__dirname, '..', 'migrations', 'r695-batch-c-wo-anchor.sql'))) {   // rule 106: *.sql never ships, so CI's copy has none
 const sql = R('migrations/r695-batch-c-wo-anchor.sql');
 ok(/create trigger trg_wt_project_needs_wo before insert or update of work_order_id on public\.wt_projects/.test(sql), 'server: needs-work-order trigger on insert and on link changes');
 ok(/if auth\.uid\(\) is null then return new; end if;/.test(sql) && /old\.work_order_id is null then return new/.test(sql), 'server: hand-run SQL and old unlinked projects are left alone');
@@ -115,6 +116,7 @@ ok(/already has a Work Tracking project/.test(sql) && /wasn''t found/.test(sql),
 const cs = sql.slice(sql.indexOf('function public.app_wt_can_see'), sql.indexOf('$$;', sql.indexOf('function public.app_wt_can_see')));
 ok(!/wt_assignments/.test(cs) && /wo_assigned\(w\.assigned_techs, w\.assigned_tech_ids\)/.test(cs) && /app_wt_perm\('wt\.viewall'\)/.test(cs), 'server: who sees a project = View All or its work order\'s techs (wt_assignments no longer counts)');
 ok(/drop policy if exists wt660_wr on public\.wt_assignments/.test(sql), 'server: wt_assignments can no longer be written');
+  } else console.log('  (SQL file not in this copy — database checks skipped)');
 const atk = R('tests/security/attack_tests.pgsql');
 ok(/'wt_team_write'/.test(atk) && /'audit_forge','wt_team_write'\) then v_expect := false/.test(atk), 'attack test: every role is refused writing the old team list');
 ok(/js\/worktracking\.js\?v=(r69[5-9]|r7\d\d)/.test(R('index.html')) && /js\/wtbuilder\.js\?v=r695/.test(R('index.html')) && /js\/workorders\.js\?v=r69[5-9]/.test(R('index.html')) && /APP_BUILD = 'v9 · (r69[5-9]|r7\d\d)'/.test(R('index.html')) && /SHELL_VERSION = '(r69[5-9]|r7\d\d)'/.test(R('sw.js')), 'build r695: 3 file tokens, APP_BUILD, SHELL_VERSION');

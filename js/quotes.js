@@ -8735,7 +8735,16 @@ function tlibToggleFav(event, id) {
 }
 
 // ---- MAIN RENDER ----
+// r701: until the person picks a category, open on Starred only when something is starred — with nothing starred the quote's
+// Template Library read "No starred templates yet" and looked empty (Eric, 12/29: "no templates").
+var _tlibCatPicked = false;
+function _tlibFirstCat() {
+  if (_tlibCatPicked) return tlibActiveCat;
+  var fav = (DB.settings && DB.settings.favTemplates) || [];
+  return (DB.templates || []).some(function(t){ return fav.indexOf(t.id) >= 0; }) ? 'starred' : 'all';
+}
 function renderTplLibrary() {
+  tlibActiveCat = _tlibFirstCat();
   _buildTlibNav();
   _buildTlibList();
   _buildTlibPreview(tlibActiveId);
@@ -8882,6 +8891,7 @@ function _buildTlibRowHTML(t, favIds) {
 }
 
 function tlibSetCat(cat) {
+  _tlibCatPicked = true;   // r701
   tlibActiveCat = cat;
   tlibActiveId  = null;
   renderTplLibrary();

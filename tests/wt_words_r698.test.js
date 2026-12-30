@@ -107,6 +107,7 @@ run('wtRenderCurrentView = function(){};');
   ok(/function wtReportData\(proj, d, opts\) \{\n  if \(typeof wtApplyWords === 'function'\) wtApplyWords\(\);/.test(rp), 'report applies the words first');
 
   // ── server file ──
+  if (require('fs').existsSync(require('path').join(__dirname, '..', 'migrations', 'r698-your-words.sql'))) {   // rule 106: *.sql never ships, so CI's copy has none
   const sql = R('migrations/r698-your-words.sql');
   ok(/create or replace function public\.app_wt_word\(p_key text, p_default text\)[\s\S]*security invoker[\s\S]*left\(btrim\(coalesce\(\(select cs\.settings_json -> 'wtWords' ->> p_key/.test(sql), 'app_wt_word reads the same setting, trims, caps');
   ok(/revoke all on function public\.app_wt_word\(text, text\) from public, anon;/.test(sql), 'not open to anon');
@@ -114,6 +115,7 @@ run('wtRenderCurrentView = function(){};');
   ok((sql.match(/app_wt_word\('/g) || []).length >= 9, 'bell + photo refusal + order refusal use the words');
   ok(!/then 'Device & Terminate' end/.test(sql) && /raise exception 'A fix needs a photo — add one, then resubmit\.'/.test(sql) && /r696: a step the item lists/.test(sql), 'rules otherwise unchanged (prod text kept)');
   ok(/^begin;/m.test(sql) && /^commit;/m.test(sql) && /as word_fn/.test(sql), 'one transaction + a check query');
+  } else console.log('  (SQL file not in this copy — database checks skipped)');
 
   // ── build ──
   const idx = R('index.html'), sw = R('sw.js');

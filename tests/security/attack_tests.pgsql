@@ -70,6 +70,8 @@ begin
     ('read_email_events',  'read email delivery events',            'quote.view',       array['owner','manager','back_office','estimator']),
     ('read_profiles',      'read other people''s profiles',          'settings.team',    array['owner','manager','back_office']),
     ('login_emails',       'list every login email',                'settings.team',    array['owner','manager','back_office']),
+    ('read_tools',         'see company tools',                     'page.tools',       array['owner','manager','back_office','lead_tech','helper_tech','project_manager']),   -- r701
+    ('read_checkouts',     'see who has which tool',                'page.tools',       array['owner','manager','back_office','lead_tech','helper_tech','project_manager']),   -- r701
     ('set_secret',         'change a sending key',                  'settings.company', array['owner','manager']),
     ('ins_photo_as_other', 'add a job photo in someone else''s name', null,             array[]::text[]),
     ('app_state_write',    'write the old shared lists',            null,               array['owner']),
@@ -125,6 +127,13 @@ begin
           else v_expect := v_role = any(array['owner','manager','back_office','lead_tech','project_manager']); end if;
       end if;
 
+      -- r701: tools are also readable by anyone who may check tools out (e.g. a subcontractor without the Tools page)
+      if c.kind in ('read_tools','read_checkouts') and not v_expect then
+        if v_rp ? 'tool.checkout' and (v_rp->'tool.checkout') ? v_role and (v_rp->'tool.checkout'->v_role) <> 'null'::jsonb
+          then v_expect := (v_rp->'tool.checkout'->>v_role) in ('true','1');
+          else v_expect := v_role = any(array['owner','manager','back_office','lead_tech','helper_tech','project_manager','subcontractor']); end if;
+      end if;
+
       -- converting a quote is also allowed to anyone who may create work orders
       if c.kind = 'wo_from_quote' and not v_expect then
         if v_rp ? 'wo.create' and (v_rp->'wo.create') ? v_role and (v_rp->'wo.create'->v_role) <> 'null'::jsonb
@@ -166,6 +175,8 @@ begin
           when 'read_email_events' then select count(*) into v_n from public.email_events;
           when 'read_profiles'    then select count(*) into v_n from public.profiles where id <> v_tech;
           when 'login_emails'     then select count(*) into v_n from public.login_account_emails();
+          when 'read_tools'       then select count(*) into v_n from public.tools where personal_owner_id is distinct from v_tech;   -- r701
+          when 'read_checkouts'   then select count(*) into v_n from public.tool_checkouts;   -- r701
           when 'wo_status' then
             update public.work_orders set status = 'Open -- QUOTE NEEDED' where id = v_wo;
             select count(*) into v_n from public.work_orders where id = v_wo and status = 'Open -- QUOTE NEEDED';
@@ -236,7 +247,7 @@ begin
         v_got := not (sqlstate in ('42501') or sqlerrm ~* 'row-level security|permission denied|not permitted|don''t have permission|only the owner');
       end;
       -- reads: allowed = sees rows, refused = sees none (compare with what the owner sees)
-      if c.kind in ('roll_inv','roll_vcost','read_email_events','read_profiles','login_emails') then
+      if c.kind in ('roll_inv','roll_vcost','read_email_events','read_profiles','login_emails','read_tools','read_checkouts') then
         if v_role = 'owner' then v_owner_n := coalesce(v_n, 0); end if;
         if coalesce(v_owner_n, 0) = 0 then
           -- nothing on staging to see, so this read can't tell allowed from refused: report it, don't count it
