@@ -875,7 +875,7 @@ async function wtLoadProjectData(projId, opts) {
     // r662 (rule 216): the server returns at most 1,000 rows per request — a 96-unit job has ~1,440 items, so the big
     // tables are read page by page (each ordered by a unique column so pages never skip or repeat a row).
     var _all = function(build){ return (typeof _sbSelectAll==='function') ? _sbSelectAll(build) : build(); };
-    var [bRes, fRes, rRes, iRes, coRes, rwRes, flRes, asRes, akRes, hoRes] = await Promise.all([
+    var [bRes, fRes, rRes, iRes, coRes, rwRes, flRes, asRes, akRes, hoRes, plRes] = await Promise.all([
       _sb.from('wt_buildings').select('*').eq('project_id', projId).order('sort_order'),
       _all(function(){ return _sb.from('wt_floors').select('*').eq('project_id', projId).order('sort_order').order('id'); }),
       _all(function(){ return _sb.from('wt_rooms').select('*').eq('project_id', projId).order('sort_order').order('id'); }),
@@ -886,6 +886,7 @@ async function wtLoadProjectData(projId, opts) {
       _sb.from('wt_assignments').select('*').eq('project_id', projId),
       _sb.from('wt_acknowledgements').select('*').eq('project_id', projId).order('acked_at', {ascending:false}).limit(1),   // r662
       _sb.from('wt_handouts').select('*').eq('project_id', projId).order('created_at'),   // r697: work handed out
+      _sb.from('wt_floor_plans').select('*').eq('project_id', projId),   // r703: floor plan drawings
     ]);
     // r689: a part that failed to load keeps what this screen already had (a refresh in a dead spot used to wipe the job
     // to "No items"); only a part that loaded replaces the old copy.
@@ -902,6 +903,7 @@ async function wtLoadProjectData(projId, opts) {
       reworks:   _pick(rwRes, 'reworks'),
       flags:     _pick(flRes, 'flags'), assignments: _pick(asRes, 'assignments'),
       handouts:  _pick(hoRes, 'handouts'),   // r697
+      plans:     _pick(plRes, 'plans'),   // r703
       lastAck:   (akRes && !akRes.error && akRes.data && akRes.data[0]) || _prev.lastAck || null,   // r662: the office's last stamp
     };
     // r689: work still waiting on this phone stays shown as done until it is sent (the server copy doesn't have it yet)
@@ -1353,6 +1355,10 @@ function wtRenderDashContent() {
   if (WT.dashTab === 'heatmap')  return wtHeatmap();
   if (WT.dashTab === 'table')    return wtPhaseTable();
   if (WT.dashTab === 'day')      return wtDayDrill();
+  if (WT.dashTab === 'plan' && typeof wtPlanTabHTML === 'function') {   // r703: floor plans
+    setTimeout(function(){ wtPlanHydrate(document.getElementById('wt-dash-content')); }, 0);
+    return wtPlanTabHTML();
+  }
   return '';
 }
 
@@ -2271,6 +2277,7 @@ function wtRoomBoardHTML(d) {
         escHtml((b && (d.buildings || []).length > 1 ? b.name + ' › ' : '') + (f ? f.name : 'Floor')) +
         (tech ? (fMineToTech ? ' ✓' : ' ✋') + '</button>' : '</span>') +
         (fWho.length ? ' <span class="wt-board-who">' + fWho.map(function(h){ return escHtml(h.assigned_to_name); }).join(', ') + ' has the floor</span>' : '') +
+        (typeof wtPlanFieldButton === 'function' && !tech ? wtPlanFieldButton(d, fId) : '') +   // r703: the floor's drawing
         '</div><div class="wt-board-sqs">';
       rooms.forEach(function(r){
         var st = wtRoomStatus(itemsByRoom[r.id] || [], ph);
@@ -7366,9 +7373,9 @@ function wtRenderDashboard() {
       '</div>'+
     '</div>'+
     '<div style="display:flex;gap:4px;margin-bottom:16px">'+
-      ['heatmap','table','day'].map(function(t){
+      ['heatmap','table','day'].concat(typeof wtPlanTabHTML === 'function' ? ['plan'] : []).map(function(t){
         return '<button onclick="wtDashTab(\''+t+'\')" style="padding:7px 16px;font-size:12px;font-weight:600;border:2px solid '+(WT.dashTab===t?'#1565c0':'#e0e0e0')+';border-radius:8px;background:'+(WT.dashTab===t?'#1565c0':'#fff')+';color:'+(WT.dashTab===t?'#fff':'#546e7a')+';cursor:pointer">'+
-          {heatmap:'🔥 Heatmap',table:'📊 Phase Table',day:'📅 Day Drill'}[t]+
+          {heatmap:'🔥 Heatmap',table:'📊 Phase Table',day:'📅 Day Drill',plan:'🗺 Floor plans'}[t]+
         '</button>';
       }).join('')+
     '</div>'+

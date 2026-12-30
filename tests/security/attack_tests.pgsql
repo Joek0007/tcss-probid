@@ -92,6 +92,8 @@ begin
     ('wt_rules',           'save the Work Tracking confirm / order switches', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r694
     ('wt_handout',         'hand out work (a floor of a job) to a tech on the work order', 'wt.handout', array['owner','manager','back_office','lead_tech','project_manager']),   -- r697
     ('wt_team_write',      'write Work Tracking''s own team list (r695: nobody — the work order decides the team)', null, array[]::text[]),   -- r695
+    ('wt_floor_plan',      'add a floor plan drawing to a job''s floor', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r703
+    ('wt_pin',             'place a unit''s pin on the floor plan', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r703
     -- r682
     ('job_profit',         'open the Job Profit report (pay-rate costs)', 'rpt.job_profit', array['owner','manager'])
   ) as t(kind, label, pkey, defs)
@@ -225,6 +227,15 @@ begin
               v_fails := v_fails || jsonb_build_object('role', v_role, 'try', c.label, 'note', 'could not run: no job with a work order team visible to this role');
               continue;
             end if;
+          when 'wt_floor_plan' then   -- r703: a real plan row on a floor of a job this login can see
+            insert into public.wt_floor_plans(project_id, floor_id, image_path, width, height)
+              select f.project_id, f.id, 'zz-attack.jpg', 10, 10 from public.wt_floors f
+               where public.app_wt_can_see(f.project_id)
+                 and not exists (select 1 from public.wt_floor_plans x where x.floor_id = f.id)
+               limit 1;
+          when 'wt_pin' then   -- r703: move a unit's pin (a wt_rooms update)
+            update public.wt_rooms set pin_x = 0.5, pin_y = 0.5
+             where id = (select r.id from public.wt_rooms r where public.app_wt_can_see(r.project_id) limit 1);
           when 'wt_team_write' then   -- r695
             insert into public.wt_assignments(project_id, assigned_to_name, role_on_project)
               select id, 'zz-attack', 'tech' from public.wt_projects limit 1;
@@ -236,7 +247,7 @@ begin
         end case;
         get diagnostics v_rc = row_count;
         -- a write that stored nothing (e.g. a table that throws every insert away) was not allowed through
-        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo','wt_team_write','wt_handout')) or coalesce(v_rc, 0) > 0;
+        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo','wt_team_write','wt_handout','wt_floor_plan','wt_pin')) or coalesce(v_rc, 0) > 0;
         -- r681 keep-and-log guards: allowed = the change is still there afterwards
         if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','wt_standards','wt_rules') then
           v_got := coalesce(v_n, 0) > 0;

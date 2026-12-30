@@ -142,7 +142,7 @@ const A = "WT.data.p1.items[0]", B = "WT.data.p1.items[1]", N = "WT.data.p1.item
   }
 
   const idx = R('index.html'), sw = R('sw.js');
-  ok(/worktracking\.js\?v=(r69[4-9]|r7\d\d)/.test(idx) && /wtreport\.js\?v=r69[4-9]/.test(idx) && /APP_BUILD = 'v9 · (r69[4-9]|r7\d\d)'/.test(idx) && /SHELL_VERSION = '(r69[4-9]|r7\d\d)'/.test(sw), 'build r694+: both edited files\' tokens, APP_BUILD and SHELL_VERSION bumped');
+  ok(/worktracking\.js\?v=(r69[4-9]|r7\d\d)/.test(idx) && /wtreport\.js\?v=(r69[4-9]|r7\d\d)/.test(idx) && /APP_BUILD = 'v9 · (r69[4-9]|r7\d\d)'/.test(idx) && /SHELL_VERSION = '(r69[4-9]|r7\d\d)'/.test(sw), 'build r694+: both edited files\' tokens, APP_BUILD and SHELL_VERSION bumped');
 
   console.log(`\nwt_rules_r694: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

@@ -57,7 +57,7 @@ ok(/width:816px/.test(A) && /width:816px/.test(B) && /data-pb-keep/.test(A) && /
 ctx.__x = [Object.assign({}, proj, { name:'<b>x</b>' }), rd, co];
 ok(!/<b>x<\/b>/.test(vm.runInContext('wtReportHTML(__x[0], __x[1], { look:"A", co:__x[2] })', ctx)), 'text from the project is escaped');
 // screen, PDF, email
-ok(/<script src="js\/wtreport\.js\?v=r6\d\d"><\/script>/.test(html), 'the report script loads');
+ok(/<script src="js\/wtreport\.js\?v=r[67]\d\d"><\/script>/.test(html), 'the report script loads');
 ok(/\['progress','weekly','leaderboard','rework_stats'\]/.test(wt) && /wtShowReport\('progress'\);/.test(grab(wt, 'wtRenderReportsView')) && /if \(type === 'progress'\)/.test(grab(wt, 'wtShowReport')), 'Progress report is the first report and opens by default');
 ok(/report_look: st\.look/.test(grab(rpt, 'wtReportSetLook')) && /wtCanManage\(\)/.test(grab(rpt, 'wtReportSetLook')) && /_wtMustChange\(/.test(grab(rpt, 'wtReportSetLook')), 'the project remembers its look (checked on the server)');
 ok(/hasPermission\('wt\.viewall'\)/.test(grab(rpt, 'wtReportParts')) && /var team = st\.team && canTeam/.test(grab(rpt, 'wtReportParts')), 'only people who see all projects can make the team copy');

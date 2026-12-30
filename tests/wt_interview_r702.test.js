@@ -133,7 +133,7 @@ run(`wtCreateProject = async function(){ globalThis.__created = (globalThis.__cr
   ok(/\.jbiv-pref input\{width:18px;height:18px;min-height:0/.test(src) && /\.jbiv-nav \.btn:disabled\{opacity:\.4/.test(src), 'the checkbox is checkbox-sized; a disabled Next looks disabled');
   ok(/body\.dark-mode \.jb-pill\.on\{background:#1565c0/.test(src), 'dark mode: the picked pill shows as picked');
   ok(/body\.dark-mode \.jbiv-card/.test(src) && /@media \(max-width:700px\)\{\.jbiv-card/.test(src), 'dark mode + phone rules');
-  ok(/wtbuilder\.js\?v=r702/.test(idx) && /APP_BUILD = 'v9 · r702'/.test(idx) && /SHELL_VERSION = 'r702'/.test(sw), 'build r702 bumped');
+  ok(/wtbuilder\.js\?v=r7\d\d/.test(idx) && /APP_BUILD = 'v9 · r7(0[2-9]|[1-9]\d)'/.test(idx) && /SHELL_VERSION = 'r7(0[2-9]|[1-9]\d)'/.test(sw), 'build r702+ bumped');
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('  ✗ crashed: ' + (e && e.stack || e)); process.exit(1); });

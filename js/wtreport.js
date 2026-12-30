@@ -275,7 +275,10 @@ function wtRenderProgressReport() {
       '<textarea id="wt-rpt-next" class="form-control" rows="3" ' + (canEdit ? '' : 'readonly ') + 'placeholder="What the crew does next">' + _wtRptE(x.p.next_steps || '') + '</textarea>' +
       (canEdit ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn btn-outline btn-sm" data-save-main onclick="wtReportSaveNext()">Save</button></div>' : '') + '</div>' +
     '<div style="overflow-x:auto;background:#e9edf2;border-radius:10px;padding:16px"><div id="wt-rpt-preview" style="margin:0 auto;width:816px;box-shadow:0 2px 10px rgba(0,0,0,.15)">' +
-      wtReportHTML(x.p, x.rd, { look:x.look, team:x.team, co:x.co, wo:x.wo }) + '</div></div>';
+      wtReportHTML(x.p, x.rd, { look:x.look, team:x.team, co:x.co, wo:x.wo }) + _wtRptPlansNow(x.p) + '</div></div>';
+  // r703: floor plan pages — drawn once with their dots, then the preview redraws
+  if (typeof wtPlanReportPages === 'function' && (wtProjData().plans || []).length && !wtPlanReportReady(x.p, wtProjData()))
+    wtPlanReportPages(x.p, wtProjData()).then(function(){ if (document.getElementById('wt-rpt-preview')) wtRenderProgressReport(); }).catch(function(){});
   if (x.team && !(WT.rollup || {})[x.p.id] && typeof wtLoadRollup === 'function')
     wtLoadRollup(true).then(function(m){ if (m && document.getElementById('wt-rpt-preview')) wtRenderProgressReport(); });
 }
@@ -312,11 +315,19 @@ function wtReportFileName(x) {
   var safe = function(s){ return String(s || '').replace(/[^A-Za-z0-9 _.-]+/g, ' ').replace(/\s+/g, ' ').trim(); };
   return (safe(x.p.name) || 'Project') + ' progress ' + _wtRptLocalYmd(new Date()) + (x.team ? ' team' : '') + '.pdf';
 }
+// r703: the floor plan pages ready for this job now ('' while they are still being drawn)
+function _wtRptPlansNow(p) {
+  if (typeof wtPlanReportReady !== 'function') return '';
+  var pages = wtPlanReportReady(p, wtProjData());
+  if (pages) return wtPlanReportHTML(pages);
+  return (wtProjData().plans || []).length ? '<div data-wtp-rpt-wait style="width:816px;box-sizing:border-box;padding:16px 48px;font-family:Arial,sans-serif;font-size:12px;color:#5b6575;background:#fff">Drawing the floor plan pages…</div>' : '';
+}
 async function wtReportPdf(x) {
   if (typeof _invEnsurePdfLibs === 'function') await _invEnsurePdfLibs();
+  var planPages = (typeof wtPlanReportPages === 'function') ? await wtPlanReportPages(x.p, wtProjData()) : [];   // r703
   var div = document.createElement('div');
   div.style.cssText = 'position:fixed;left:-9999px;top:0;width:816px;background:#fff';
-  div.innerHTML = wtReportHTML(x.p, x.rd, { look:x.look, team:x.team, co:x.co, wo:x.wo });
+  div.innerHTML = wtReportHTML(x.p, x.rd, { look:x.look, team:x.team, co:x.co, wo:x.wo }) + (planPages.length ? wtPlanReportHTML(planPages) : '');
   document.body.appendChild(div);
   try {
     await Promise.race([
