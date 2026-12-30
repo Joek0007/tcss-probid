@@ -855,7 +855,10 @@ function calcTotals() {
         if (_la2) _la2.classList.add('visible');
       }
     }
-    if (belowFloor && readiness === 'READY') { readiness = 'REVIEW'; readClass = 'readiness-review'; }
+    // r705: an approved below-floor quote says so (green) and stays READY; a price change after approval says that
+    var _qaOk = (belowFloor && typeof qaFloorNote === 'function') ? qaFloorNote(true, totalSell) : false;
+    if (!belowFloor && typeof qaFloorNote === 'function') qaFloorNote(false, totalSell);
+    if (belowFloor && !_qaOk && readiness === 'READY') { readiness = 'REVIEW'; readClass = 'readiness-review'; }
   }
   window._qqLastTotals = { discountAmt: discountAmt, achievedMarginPct: achievedMarginPct, hasFixed: fixedMatSell > 0 || lineItems.some(qLineIsFixed), fixedNoCost: qLinesFixedNoCost(lineItems) };   // r644   // r641: the discount note reads it
   if (typeof qqFloorCheck === 'function') { try { qqFloorCheck(); } catch(e){} }   // r638: keep the editor message in step with every change
@@ -1427,6 +1430,8 @@ async function saveQQ() {if (typeof _staleSaveStop==='function' && _staleSaveSto
   renderDash && renderDash();
   showToast('Quote ' + q.num + ' saved ✓', 'success');
   if (typeof updateQQStage3UI === 'function') updateQQStage3UI();
+  // r705: an approver who just priced someone else's quote below the floor is asked to approve it right here
+  if (typeof qaAfterSave === 'function') { (async function(){ try { await _qPushP; } catch(_){} qaAfterSave(q.id); })(); }
 }
 
 // ============================================================

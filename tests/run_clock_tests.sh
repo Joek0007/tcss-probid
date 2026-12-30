@@ -351,3 +351,4 @@ echo "── r701 quote line drag, Templates button, tiles + tools follow permis
 echo "── r702 job setup interview ──"; node tests/wt_interview_r702.test.js || exit 1
 echo "── r703 floor plans ──"; node tests/wt_floor_plans_r703.test.js || exit 1
 echo "── r704 margin start + Job Type outline ──"; node tests/margin_start_r704.test.js || exit 1
+echo "── r705 approved below floor + approve on the spot ──"; node tests/approved_below_floor_r705.test.js || exit 1

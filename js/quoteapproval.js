@@ -239,6 +239,80 @@
   }
   function _wm(on){ try { document.body.classList.toggle('qa-unapproved', !!on); } catch(_){} }
 
+  // r705 (Joe 12/30): the right-panel floor box followed the margin only, so an APPROVED below-floor quote still showed
+  // "🚫 BELOW MARGIN FLOOR" to the approver and the rep. It now says what the approval says. Returns true when the quote
+  // is approved at the price on screen (the caller then doesn't push readiness down to REVIEW).
+  var _MF_RED = '🚫 BELOW MARGIN FLOOR — check the price before sending';
+  function qaFloorState(q, belowFloor){
+    if (!belowFloor || !q) return 'none';
+    var ia = qaIA(q);
+    if (ia.state !== 'approved') return 'open';
+    return qaPriceChanged(q) ? 'changed' : 'approved';
+  }
+  // Called from inside calcTotals with the live total — it must NOT call getQData/_editorQuote (they run calcTotals again).
+  function qaFloorNote(belowFloor, liveTotal){
+    var el = (typeof document !== 'undefined') ? document.getElementById('mf-approval') : null;
+    var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null;
+    var saved = id ? (_db().quotes || []).find(function(x){ return x.id === id; }) : null;
+    var q = saved ? Object.assign({}, saved, liveTotal != null && isFinite(liveTotal) ? { total: liveTotal } : {}) : null;
+    var st = qaFloorState(q, belowFloor);
+    if (!el) return st === 'approved';
+    if (st === 'none') { el.style.background = ''; el.textContent = _MF_RED; return false; }
+    var ia = qaIA(q);
+    if (st === 'approved') {
+      el.style.background = '#2e7d32';
+      el.textContent = '✅ Below floor — approved' + (ia.decidedName ? ' by ' + ia.decidedName : '') + (ia.decidedAt ? ' · ' + _when(ia.decidedAt) : '') + ' · ready to send';
+    } else if (st === 'changed') {
+      el.style.background = '#e65100';
+      el.textContent = '⚠ Price changed after approval (' + _fmt(ia.total) + ' → ' + _fmt(qaTotal(q)) + ') — needs approval again';
+    } else {
+      el.style.background = '';
+      el.textContent = _MF_RED;
+    }
+    el.classList.add('visible');
+    return st === 'approved';
+  }
+
+  // r705 (Joe 12/30): an approver who prices SOMEONE ELSE's quote below the floor is asked right away whether to approve
+  // it at that price, instead of having to find the Approve button afterwards. Once per quote + price per session.
+  var _askedAfterSave = {};
+  function _mfFloorPct(q){
+    var jt = (q && (q.jt || q.jobType)) || ((typeof document !== 'undefined' && document.getElementById('qq-jt')) || {}).value || '';
+    var f = (typeof getMarginFloor === 'function') ? getMarginFloor(jt) : null;
+    return f == null ? null : f;
+  }
+  function _achievedPct(){
+    try { var t = (typeof window !== 'undefined') && window._qqLastTotals; if (t && t.achievedMarginPct != null && isFinite(t.achievedMarginPct)) return t.achievedMarginPct; } catch(_){}
+    return null;
+  }
+  async function qaAfterSave(id){
+    try {
+      if (!id) return false;
+      await _refreshIA(id);   // the server may already have re-approved an approver's own re-price (fn_quote_ia_guard)
+      var s = (_db().quotes || []).find(function(x){ return x.id === id; }); if (!s) return false;
+      var rep = qaRep(s), me = _me().id;
+      if (!rep || !me || rep === me) return false;          // own quote: the bypass rule covers it
+      await qaPrepare(s);
+      if (!qaBlocks(s)) return false;                        // nothing to approve (above floor, or already approved here)
+      if (!(await qaCanDecide(s))) return false;             // not an approver for this rep
+      var key = id + '|' + qaTotal(s).toFixed(2);
+      if (_askedAfterSave[key]) return false;
+      _askedAfterSave[key] = true;
+      var who = _pname(rep) || String(s.rep || '').trim() || (s.ia && s.ia.requestedName) || 'the rep';   // s.rep: the quote's own Sales Rep name
+      var Who = who.charAt(0).toUpperCase() + who.slice(1);
+      var floor = _mfFloorPct(s), ach = _achievedPct();
+      var why = qaBelowFloor(s) ? ('is below the ' + (floor != null ? floor + '% ' : '') + 'margin floor' + (ach != null ? ' (' + ach.toFixed(1) + '%)' : '')) : 'needs approval';
+      var price = (ach != null ? ach.toFixed(1) + '% at ' : '') + _fmt(qaTotal(s));
+      var k = (typeof showChoice === 'function') ? await showChoice('Approve it now?',
+        (s.num || 'This quote') + ' ' + why + '. Approve ' + price + ' for ' + who + '\'s quote? ' + Who + ' is told right away and can send it at this price.',
+        [{ key:'later', label:'Not now', cls:'btn-outline' }, { key:'approve', label:'✅ Approve', cls:'btn-primary' }]) : 'later';
+      if (k !== 'approve') return false;
+      var ok = await qaDecide('approved', id);
+      try { if (typeof calcTotals === 'function') calcTotals(); } catch(_){}
+      return !!ok;
+    } catch(e){ console.warn('[qa] after save', e); return false; }
+  }
+
   async function _refreshIA(id){
     if (!id || typeof _sb === 'undefined' || !_sb) return;
     try {
@@ -472,7 +546,7 @@
   var api = { qaTotal:qaTotal, qaFmt:_fmt, qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaWentOutUnchanged:qaWentOutUnchanged, qaPrepare:qaPrepare, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
               qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
               qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
-              qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal, qaDiscountRuleOn:qaDiscountRuleOn, qaDiscountRequired:qaDiscountRequired };
+              qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal, qaFloorState:qaFloorState, qaFloorNote:qaFloorNote, qaAfterSave:qaAfterSave, qaDiscountRuleOn:qaDiscountRuleOn, qaDiscountRequired:qaDiscountRequired };
   if (typeof window !== 'undefined') Object.keys(api).forEach(function(k){ window[k] = api[k]; });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
