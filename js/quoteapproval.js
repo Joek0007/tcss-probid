@@ -273,6 +273,18 @@
     return st === 'approved';
   }
 
+  // r706 (Joe 12/30): true when the open quote is internally approved AT THE PRICE ON SCREEN. Used to hide the orange
+  // "raise it to the floor" note under Target Margin — the green box already says it's approved; a price change brings it back.
+  function qaApprovedNow(){
+    try {
+      var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : null; if (!id) return false;
+      var saved = (_db().quotes || []).find(function(x){ return x.id === id; }); if (!saved) return false;
+      var lt = (typeof window !== 'undefined' && window._qqLastTotals) || {};
+      var q = Object.assign({}, saved, (lt.totalSell != null && isFinite(lt.totalSell)) ? { total: lt.totalSell } : {});
+      return qaFloorState(q, true) === 'approved';
+    } catch(_){ return false; }
+  }
+
   // r705 (Joe 12/30): an approver who prices SOMEONE ELSE's quote below the floor is asked right away whether to approve
   // it at that price, instead of having to find the Approve button afterwards. Once per quote + price per session.
   var _askedAfterSave = {};
@@ -546,7 +558,7 @@
   var api = { qaTotal:qaTotal, qaFmt:_fmt, qaCfg:qaCfg, qaWaitingItems:qaWaitingItems, qaRenderWaitingOnMe:qaRenderWaitingOnMe, qaPersonCfg:qaPersonCfg, qaCo:qaCo, qaCoCfg:qaCoCfg, qaCoList:qaCoList, qaRequired:qaRequired, qaBlocks:qaBlocks, qaWentOutUnchanged:qaWentOutUnchanged, qaPrepare:qaPrepare, qaPriceChanged:qaPriceChanged, qaGateOut:qaGateOut,
               qaRenderBar:qaRenderBar, qaRequest:qaRequest, qaDecide:qaDecide, qaFromRow:qaFromRow, qaOpenFromNotif:qaOpenFromNotif,
               qaLoadSettingsUI:qaLoadSettingsUI, saveQuoteApprovalSettings:saveQuoteApprovalSettings, qaAccessSectionHTML:qaAccessSectionHTML,
-              qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal, qaFloorState:qaFloorState, qaFloorNote:qaFloorNote, qaAfterSave:qaAfterSave, qaDiscountRuleOn:qaDiscountRuleOn, qaDiscountRequired:qaDiscountRequired };
+              qaAccessSave:qaAccessSave, qaCanDecideLocal:qaCanDecideLocal, qaFloorState:qaFloorState, qaFloorNote:qaFloorNote, qaApprovedNow:qaApprovedNow, qaAfterSave:qaAfterSave, qaDiscountRuleOn:qaDiscountRuleOn, qaDiscountRequired:qaDiscountRequired };
   if (typeof window !== 'undefined') Object.keys(api).forEach(function(k){ window[k] = api[k]; });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

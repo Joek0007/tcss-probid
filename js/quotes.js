@@ -860,7 +860,7 @@ function calcTotals() {
     if (!belowFloor && typeof qaFloorNote === 'function') qaFloorNote(false, totalSell);
     if (belowFloor && !_qaOk && readiness === 'READY') { readiness = 'REVIEW'; readClass = 'readiness-review'; }
   }
-  window._qqLastTotals = { discountAmt: discountAmt, achievedMarginPct: achievedMarginPct, hasFixed: fixedMatSell > 0 || lineItems.some(qLineIsFixed), fixedNoCost: qLinesFixedNoCost(lineItems) };   // r644   // r641: the discount note reads it
+  window._qqLastTotals = { totalSell: totalSell, discountAmt: discountAmt, achievedMarginPct: achievedMarginPct, hasFixed: fixedMatSell > 0 || lineItems.some(qLineIsFixed), fixedNoCost: qLinesFixedNoCost(lineItems) };   // r644   // r641: the discount note reads it
   if (typeof qqFloorCheck === 'function') { try { qqFloorCheck(); } catch(e){} }   // r638: keep the editor message in step with every change
   if (readinessEl) { readinessEl.textContent = readiness; readinessEl.className = 'readiness-badge ' + readClass; }
 

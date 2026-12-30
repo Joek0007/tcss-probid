@@ -11011,6 +11011,9 @@ function qqFloorCheck(){
     var anchor = document.getElementById('qq-nomargin-row') || mk;
     anchor.parentNode.insertBefore(box, anchor.nextSibling);
   }
+  // r706 (Joe 12/30): approved at the price on screen → no "raise it" note (the green box below says approved, by whom).
+  // A price change makes qaApprovedNow false again, so the note comes back with the orange "needs approval again" box.
+  if (typeof qaApprovedNow === 'function' && qaApprovedNow()) { box.style.display = 'none'; box.innerHTML = ''; return; }
   var canGoBelow = (typeof hasPermission !== 'function') || hasPermission('quote.bypass');
   var esc = function(x){ return String(x).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
   // r641: the company's "Any discount needs approval" switch — say so on the quote as soon as a discount is typed
