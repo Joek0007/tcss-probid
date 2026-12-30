@@ -345,3 +345,4 @@ echo "── r695 Batch C: work order required + team from the work order ──
 echo "── r696 photo before Test & Label (per item type) ──"; node tests/wt_photo_tl_r696.test.js || exit 1
 echo "── r697 Batch D: hand out work, To do, room squares, done → what next ──"; node tests/wt_handout_r697.test.js || exit 1
 echo "── r698 Batch E: your own words for steps and statuses ──"; node tests/wt_words_r698.test.js || exit 1
+echo "── r699 work order Phases tab counts the job ──"; node tests/wo_phases_tab_r699.test.js || exit 1

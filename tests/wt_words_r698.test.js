@@ -117,7 +117,7 @@ run('wtRenderCurrentView = function(){};');
 
   // ── build ──
   const idx = R('index.html'), sw = R('sw.js');
-  ok(/worktracking\.js\?v=r698/.test(idx) && /wtreport\.js\?v=r698/.test(idx) && /workorders\.js\?v=r698/.test(idx) && /APP_BUILD = 'v9 · r698'/.test(idx) && /SHELL_VERSION = 'r698'/.test(sw), 'build r698 bumped (3 files)');
+  ok(/worktracking\.js\?v=r698/.test(idx) && /wtreport\.js\?v=r698/.test(idx) && /workorders\.js\?v=r69[8-9]/.test(idx) && /APP_BUILD = 'v9 · r69[8-9]'/.test(idx) && /SHELL_VERSION = 'r69[8-9]'/.test(sw), 'build r698 bumped (3 files)');
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

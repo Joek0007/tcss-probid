@@ -2524,9 +2524,26 @@ function _switchWOTabInner(tab) {
 
 
 // ── WO Work Tracking Phase Tab ─────────────────────────────────────────────
+// r699: the job's data lives in Work Tracking's own store (WT.data, filled by wtLoadProjectData). This read DB.wtData,
+// which nothing fills, so the tab always said "0 items · 0%".
 function wtGetProjData(projId) {
   if (!projId) return {};
-  return (DB.wtData && DB.wtData[projId]) || {};
+  return (typeof WT !== 'undefined' && WT.data && WT.data[projId]) || {};
+}
+var _woWtLoading = {}, _woWtTried = {};
+// Loads a job's Work Tracking data once when the WO's Phases tab needs it, then redraws the tab if it is still open.
+// One try per opening of the tab: if the data still isn't there afterwards (offline, refused) the tab says so instead
+// of loading again and again.
+function _woWtEnsureLoaded(projId, woId) {
+  if (!projId || _woWtLoading[projId] || _woWtTried[projId] || typeof wtLoadProjectData !== 'function') return false;
+  _woWtLoading[projId] = true; _woWtTried[projId] = true;
+  Promise.resolve(wtLoadProjectData(projId, { quiet:true })).catch(function(){}).then(function(){
+    _woWtLoading[projId] = false;
+    if (typeof _woTab !== 'undefined' && _woTab === 'tracking' && _woCurrentId === woId) {
+      var c = document.getElementById('wo-tab-content'); if (c) c.innerHTML = renderWOTrackingTab(woId);
+    }
+  });
+  return true;
 }
 
 function renderWOTrackingTab(woId) {
@@ -2581,25 +2598,39 @@ function renderWOTrackingTab(woId) {
   }
 
   // Project linked — build phase progress
+  projId = proj.id;
   var d = wtGetProjData(projId);
+  // r699: not on this device yet → load it, show a loading line, redraw when it arrives (never a false "0 items")
+  if (!Array.isArray(d.items)) {
+    if (_woWtTried[projId] && !_woWtLoading[projId]) {
+      _woWtTried[projId] = false;   // the next opening of the tab tries again
+      return '<div data-wo-wt-failed="1" style="text-align:center;padding:24px 12px;color:#546e7a;font-size:13px">Couldn\'t load the Work Tracking progress for ' + escHtml(proj.name||'this project') + ' right now. ' +
+        '<button class="btn btn-outline btn-sm" style="margin-left:6px" onclick="switchWOTab(\'tracking\')">Try again</button> <button class="btn btn-primary btn-sm" style="margin-left:4px" onclick="woOpenWTProject()">Open Project</button></div>';
+    }
+    _woWtEnsureLoaded(projId, woId);
+    return '<div data-wo-wt-loading="1" style="text-align:center;padding:24px 12px;color:#546e7a;font-size:13px">Loading the Work Tracking progress for ' + escHtml(proj.name||'this project') + '…</div>';
+  }
   var items = d.items || [];
-  var checkoffs = DB.wtCheckoffs || d.checkoffs || [];
-
-  function getItemCO(itemId, phaseId) {
-    return checkoffs.find(function(c){ return c.item_id===itemId && c.phase===phaseId; });
+  // r699: the job's own check-offs (DB.wtCheckoffs is an old empty list that used to win), latest row per item + step
+  var _coMap = {};
+  (d.checkoffs || []).forEach(function(c){ if (c) _coMap[c.item_id + '|' + c.phase] = c; });
+  function getItemCO(itemId, phaseId) { return _coMap[itemId + '|' + phaseId]; }
+  // One rule for "finished" (rule 237): confirmed, or Done on a job without a confirm step. It counted a status
+  // ("submitted") that doesn't exist, so nothing ever counted.
+  function _counts(co) {
+    if (typeof wtCoCounts === 'function') return wtCoCounts(co, proj);
+    return !!co && co.status === 'confirmed';
+  }
+  function _itemHas(it, phaseId) {
+    if (typeof wtItemPhases === 'function') return wtItemPhases(it).indexOf(phaseId) >= 0;
+    var pr = it.phases_required; return !pr || !pr.length || pr.indexOf(phaseId) >= 0;
   }
 
   function phaseStats(phaseId) {
-    var phItems = items.filter(function(it){
-      var pr = it.phases_required;
-      return !pr || !pr.length || pr.indexOf(phaseId)>=0;
-    });
+    var phItems = items.filter(function(it){ return _itemHas(it, phaseId); });
     var total = phItems.length;
     if (!total) return {total:0,done:0,pct:0,color:'#90a4ae'};
-    var done = phItems.filter(function(it){
-      var co = getItemCO(it.id, phaseId);
-      return co && (co.status==='confirmed'||co.status==='submitted');
-    }).length;
+    var done = phItems.filter(function(it){ return _counts(getItemCO(it.id, phaseId)); }).length;
     var pct = Math.round(done/total*100);
     return {total:total, done:done, pct:pct, color: pct>=100?'#2e7d32':pct>=50?'#1565c0':'#90a4ae'};
   }
@@ -2615,6 +2646,7 @@ function renderWOTrackingTab(woId) {
 
   var phaseRows = phases.map(function(ph){
     var st = phaseStats(ph.id);
+    if (st.total) st.color = ph.color || st.color;   // r699: each step's own colour — gray is for "can't tap" only (rule 236)
     return '<div style="margin-bottom:12px">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">' +
         '<div style="display:flex;align-items:center;gap:6px">' +
@@ -2631,8 +2663,9 @@ function renderWOTrackingTab(woId) {
     '</div>';
   }).join('');
 
+  // r699: overall = finished steps out of the steps the items actually have (items without a step don't count against it)
   var overallDone = phases.reduce(function(s,ph){ return s+phaseStats(ph.id).done; },0);
-  var overallTotal = phases.length * (items.length||1);
+  var overallTotal = phases.reduce(function(s,ph){ return s+phaseStats(ph.id).total; },0);
   var overallPct   = overallTotal>0 ? Math.round(overallDone/overallTotal*100) : 0;
   var overallColor = overallPct>=100 ? '#2e7d32' : '#1565c0';
 

@@ -93,8 +93,8 @@ ok('the Terms section uses the aligned text', /_termAlign\(c\.text, q, cname\)/.
 const ta = wosrc.indexOf('function wtGetProjData('), tb = wosrc.indexOf('\n}\n', wosrc.indexOf('function renderWOTrackingTab(')) + 3;
 function phases(locked, linked){
   const DB = { workOrders: [{ id: 'wo-1', wtProjectId: linked ? 'p1' : null }], wtProjects: [{ id: 'p1', name: 'Proj' }, { id: 'p2', name: 'Other' }], wtData: { p1: { items: [] } }, wtCheckoffs: [] };
-  const fn = new Function('DB', 'document', '_isWOLocked', 'escHtml', wosrc.slice(ta, tb) + '; return renderWOTrackingTab;')(
-    DB, { getElementById: () => null }, () => locked, s => String(s));
+  const fn = new Function('DB', 'document', '_isWOLocked', 'escHtml', 'WT', wosrc.slice(ta, tb) + '; return renderWOTrackingTab;')(
+    DB, { getElementById: () => null }, () => locked, s => String(s), { data: { p1: { items: [], checkoffs: [] } } });   // r699: the job's data is in WT.data
   return fn('wo-1');
 }
 ok('closed + not linked: no Link / Create', !/woLinkWTProject|woCreateWTProject/.test(phases(true, false)) && /closed/.test(phases(true, false)));
