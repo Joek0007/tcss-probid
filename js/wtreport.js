@@ -10,6 +10,7 @@ var WT_RPT_PHASES = ['rough_in','devicing','testing'];   // r694: the verify ste
 
 // Everything the report shows, worked out from the project's own rows (no invented numbers).
 function wtReportData(proj, d, opts) {
+  if (typeof wtApplyWords === 'function') wtApplyWords();   // r698: the company's own step names
   opts = opts || {};
   d = d || {};
   var now = opts.now ? new Date(opts.now) : new Date();
@@ -170,7 +171,7 @@ function wtReportHTML(proj, rd, opts) {
     (woNum ? '<br>Work order <b style="color:' + TXT + '">' + e(woNum) + '</b>' : '') + '<br>Target finish <b style="color:' + TXT + '">' + e(_wtRptDate(proj.target_date)) + '</b></div>';
 
   if (look === 'B') {
-    var C = ['#e2e6ec', '#e65100', '#f9a03f', '#1565c0', '#2e7d32', '#6a1b9a'], F = ['#4a5568', '#1a202c', '#1a202c', '#ffffff', '#ffffff', '#ffffff'];
+    var C = ['#e2e6ec', '#e65100', '#1565c0', '#2e7d32'], F = ['#4a5568', '#ffffff', '#ffffff', '#ffffff'];   // r698: one colour per level (not started + each step's colour; green = all done) — was 6 colours left from the retired verify steps
     var stColor = rd.status && rd.status.key === 'behind' ? '#c62828' : (rd.status && rd.status.key === 'idle' ? '#8a5a00' : '#2e7d32');
     var kpi = function(l, v){ return '<div style="border:1px solid ' + LINE + ';border-radius:6px;padding:9px 12px"><div style="font-size:10px;font-weight:700;letter-spacing:.08em;color:#5b6575;text-transform:uppercase">' + l + '</div><div style="font-size:22px;font-weight:800;color:' + INK + '">' + v + '</div></div>'; };
     return '<div style="width:816px;box-sizing:border-box;font-family:' + FONT + ';color:' + TXT + ';background:#fff">' +
@@ -193,7 +194,7 @@ function wtReportHTML(proj, rd, opts) {
               return '<div style="min-width:40px;padding:0 4px;height:26px;border-radius:3px;background:' + C[r.level] + ';color:' + F[r.level] + ';font-size:9.5px;font-weight:700;display:flex;align-items:center;justify-content:center;box-sizing:border-box">' + e(r.name) + '</div>'; }).join('') + '</div></div>';
         }).join('') +
         '<div style="display:flex;gap:12px;flex-wrap:wrap;font-size:10.5px;color:' + MUTED + ';margin:6px 0 14px">' +
-          ['Not started', 'Rough-In', 'RI verified', 'Devicing & term', 'Tested & labeled', 'Final verified'].map(function(l, i){ return '<div style="display:flex;align-items:center;gap:5px"><div style="width:12px;height:12px;border-radius:2px;background:' + C[i] + '"></div>' + l + '</div>'; }).join('') + '</div>' +
+          ['Not started'].concat((typeof WT_PHASES !== 'undefined' ? WT_PHASES : []).map(function(p){ return p.label; }))   /* r698: was a stale 6-colour key incl. the retired verify steps; squares have Not started + one level per step */.map(function(l, i){ return '<div style="display:flex;align-items:center;gap:5px"><div style="width:12px;height:12px;border-radius:2px;background:' + C[i] + '"></div>' + l + '</div>'; }).join('') + '</div>' +
         '<div data-pb-keep style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:11.5px;line-height:1.45">' +
           '<div style="background:#f1f5fb;border-radius:6px;padding:10px 12px"><div style="' + lbl + ';margin-bottom:4px">Done this week</div>' + weekHTML + '</div>' +
           '<div style="background:#fff7ed;border-radius:6px;padding:10px 12px"><div style="' + lbl + ';color:#9a3412;margin-bottom:4px">Needs attention</div>' + issuesHTML + '</div>' +

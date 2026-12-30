@@ -26,7 +26,7 @@ ok(ctx.wtCanUndoCheckoff(leadCo) === false, 'a tech can NOT undo someone else\'s
 ok(ctx.wtCanUndoCheckoff(Object.assign({}, helperCo, { status:'confirmed' })) === false, 'not even his own once it is confirmed');
 perms['wt.reopen'] = true; ok(ctx.wtCanUndoCheckoff(Object.assign({}, leadCo, { status:'confirmed' })) === true, 'managers (wt.reopen) can'); delete perms['wt.reopen'];
 const big = grab(wt, 'wtBigPhaseButton');
-ok(/if \(!wtCanUndoCheckoff\(co\)\)/.test(big) && /Done · '\+escHtml\(who\)/.test(big), 'Field View shows Undo only when allowed; others\' work shows "Done · name" (r692 wording)');
+ok(/if \(!wtCanUndoCheckoff\(co\)\)/.test(big) && /escHtml\(wtWord\('done'\)\)\+' · '\+escHtml\(who\)/.test(big), 'Field View shows Undo only when allowed; others\' work shows "Done · name" (r692 wording, r698 company word)');
 ok(/!wtCanUndoCheckoff\(wtGetCheckoff\(itemId, phId\)\)/.test(grab(wt, 'wtUndoComplete')), 'Undo itself refuses the same way');
 
 // 2. Sent-back reason shown

@@ -2604,6 +2604,7 @@ function renderWOTrackingTab(woId) {
     return {total:total, done:done, pct:pct, color: pct>=100?'#2e7d32':pct>=50?'#1565c0':'#90a4ae'};
   }
 
+  if (typeof wtApplyWords === 'function') wtApplyWords();   // r698: the company's own step names
   var phases = typeof WT_PHASES!=='undefined' ? WT_PHASES : [
     {id:'rough_in',        label:'Rough-In',        short:'RI',  color:'#e65100',bg:'#fff3e0'},
     {id:'rough_in_verify', label:'RI Verify',        short:'RIV', color:'#f57c00',bg:'#fff8e1'},
