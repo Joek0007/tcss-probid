@@ -112,7 +112,7 @@ wtProjData = function(){ return WT.data.p1; };`);
   const idx = R('index.html'), sw = R('sw.js');
   ok(/body\.dark-mode \.wt-tech-chip\[aria-pressed="false"\]/.test(idx), 'dark mode styles the unpressed buttons');
   ok(/body\.dark-mode \.wt-confirmed-row\{/.test(idx), 'dark mode colours the green confirmed lines');
-  ok(/worktracking\.js\?v=r69\d/.test(idx) && /APP_BUILD = 'v9 · r69\d'/.test(idx) && /SHELL_VERSION = 'r69\d'/.test(sw), 'build r690: worktracking.js token, APP_BUILD and SHELL_VERSION bumped');
+  ok(/worktracking\.js\?v=(r69\d|r7\d\d)/.test(idx) && /APP_BUILD = 'v9 · (r69\d|r7\d\d)'/.test(idx) && /SHELL_VERSION = '(r69\d|r7\d\d)'/.test(sw), 'build r690: worktracking.js token, APP_BUILD and SHELL_VERSION bumped');
 
   console.log(`\nwt_confirm_by_tech_r690: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

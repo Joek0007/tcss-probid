@@ -705,7 +705,13 @@ function wtWordMid(key) { return wtWordCustom(key) || String(WT_WORD_STD[key] ||
 // The short step name (Field View buttons, catalog switch): "Test & Label", or the company's word.
 function wtStepTab(id) { return wtWordCustom(id) || WT_STEP_TAB_STD[id] || wtPhaseLabel(id); }
 // Rewrites the step list from the setting, so every screen that reads a step's name follows it.
+var _wtWordsApplied = { raw: undefined, labels: null };
 function wtApplyWords() {
+  // r700: called from every draw path and step-name read, so it returns at once when the setting hasn't changed
+  var raw = (typeof DB !== 'undefined' && DB.settings) ? DB.settings.wtWords : undefined;
+  var labelsObj = (typeof WT_PHASE_LABELS !== 'undefined') ? WT_PHASE_LABELS : null;
+  if (_wtWordsApplied.raw === raw && _wtWordsApplied.labels === labelsObj && raw !== undefined) return;
+  _wtWordsApplied.raw = raw; _wtWordsApplied.labels = labelsObj;
   WT_PHASES_ALL.forEach(function(p){
     if (!WT_WORD_STD[p.id]) return;
     var c = wtWordCustom(p.id);
@@ -976,6 +982,7 @@ async function wtSaveFlag(flag, skipQueue) {
 function wtProjData() { return WT.proj ? (WT.data[WT.proj.id] || {}) : {}; }
 
 function wtPhaseLabel(phaseId) {
+  wtApplyWords();   // r700
   var p = WT_PHASES_ALL.find(function(x){ return x.id===phaseId; });
   return p ? p.label : phaseId;
 }
@@ -1342,6 +1349,7 @@ function wtDashTab(tab) {
 }
 
 function wtRenderDashContent() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   if (WT.dashTab === 'heatmap')  return wtHeatmap();
   if (WT.dashTab === 'table')    return wtPhaseTable();
   if (WT.dashTab === 'day')      return wtDayDrill();
@@ -1903,6 +1911,7 @@ function _wtFieldScrollRestore(saved) {
   (saved || []).forEach(function(x){ try { x.n.scrollTop = x.top; } catch(_s){} });
 }
 function wtRenderFieldView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   // r668 (Joe 12/25 after Story 9): saving a check-off redrew this whole screen — the search box emptied and the list
   // jumped to the top. Keep what was typed and where the tech was scrolled when the SAME screen is redrawn.
@@ -2223,7 +2232,8 @@ function wtOpenRoomFromBoard(roomId) {
 function wtRoomBoardHTML(d) {
   var ph = wtFieldPhaseFilter();
   var mine = wtMyHandouts(d), myIds = mine.length ? wtHandoutItemIds(d, mine) : null;
-  var onlyMine = !!myIds && !WT.boardAll;
+  // r700: while handing out work, the whole job shows (a lead who was handed units himself could only hand out his own)
+  var onlyMine = !!myIds && !WT.boardAll && !WT.handoutMode;
   var itemsByRoom = {}; (d.items || []).forEach(function(i){ (itemsByRoom[i.room_id] = itemsByRoom[i.room_id] || []).push(i); });
   // who has each floor / unit (initials under the square)
   var who = {}; (d.handouts || []).forEach(function(h){ if (h.kind === 'floor' || h.kind === 'room') (who[h.kind + ':' + h.target_id] = who[h.kind + ':' + h.target_id] || []).push(h); });
@@ -2233,7 +2243,7 @@ function wtRoomBoardHTML(d) {
   var html = '<div class="wt-board" data-wt-board>';
   html += '<div class="wt-board-head"><div><b>▦ Rooms</b> <span class="wt-board-sub">' + escHtml(phLabel) + '</span></div>' +
     '<div class="wt-board-legend"><span class="wt-sq-key none"></span>Not started <span class="wt-sq-key some"></span>In progress <span class="wt-sq-key all"></span>'+escHtml(wtWord('done'))+'</div></div>';
-  if (myIds) html += '<div class="wt-board-mine">' + (onlyMine ? 'Showing the units handed to you · <button type="button" class="jb-link wt-link" onclick="WT.boardAll=true;wtRenderFieldItems()">Show whole job</button>'
+  if (myIds && !WT.handoutMode) html += '<div class="wt-board-mine">' + (onlyMine ? 'Showing the units handed to you · <button type="button" class="jb-link wt-link" onclick="WT.boardAll=true;wtRenderFieldItems()">Show whole job</button>'
                                                           : 'Showing the whole job · <button type="button" class="jb-link wt-link" onclick="WT.boardAll=false;wtRenderFieldItems()">Show only mine</button>') + '</div>';
   if (canHand) {
     if (!WT.handoutMode) html += '<button type="button" class="btn btn-outline btn-sm wt-handout-btn" onclick="WT.handoutMode=true;wtRenderFieldItems()">✋ Hand out work</button>';
@@ -2513,6 +2523,7 @@ async function wtMarkUnitDone(roomId, phId) {
   if (done) setTimeout(wtCheckHandoutDone, 400);   // r697
 }
 function wtRenderFieldItems() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-field-items'); if (!el) return;
   var d = wtProjData();
   var search     = ((document.getElementById('wt-field-search')||{}).value||'').toLowerCase();
@@ -2523,7 +2534,13 @@ function wtRenderFieldItems() {
   var _roomById  = {}; (d.rooms||[]).forEach(function(r){ _roomById[r.id] = r; });   // r671: one lookup table, not a search per item
   var myUid      = wtCurrentUserId();
   // r697: the room squares replace the list; "To do" = the items handed to me not yet done in the picked step
-  var _tb = document.getElementById('wt-myitems-btn'); if (_tb) _tb.textContent = '📋 To do · ' + wtMyTodo(d, phFilter).length;   // r697: count stays current
+  var _tb = document.getElementById('wt-myitems-btn');
+  if (_tb) {
+    if (!wtMyHandouts(d).length) {   // r700: the last hand-out was taken back → the button goes (it stayed as "To do · 0")
+      _tb.remove();
+      if (WT.fieldMyItems) { WT.fieldMyItems = false; setTimeout(function(){ if (typeof wtRenderFieldView === 'function') wtRenderFieldView(); }, 0); }   // the list was filtered to his work — show the whole job again
+    } else _tb.textContent = '📋 To do · ' + wtMyTodo(d, phFilter).length;   // r697: count stays current
+  }
   if (WT.fieldBoard) { el.innerHTML = wtRoomBoardHTML(d); return; }
   var _todoIds = null;
   if (myOnly) { _todoIds = {}; wtMyTodo(d, phFilter).forEach(function(i){ _todoIds[i.id] = 1; }); }
@@ -2966,6 +2983,7 @@ function wtSetConfirmTech(k) {
   wtRenderConfirmView();
 }
 function wtRenderConfirmView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   // r690: what you confirm stays on screen (green) until you leave the Confirm screen — it used to just vanish
   // Arriving = the Confirm screen isn't what's on screen now (wtNav sets WT.view before drawing, so WT.view can't tell).
@@ -3192,6 +3210,7 @@ async function wtCreateRework(itemId, checkoffId, description, category, fault) 
 }
 
 function wtRenderReworksView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'reworks';
   wtMaybeRefresh(WT.view); wtSaveViewState();   // r671
@@ -3411,6 +3430,7 @@ function wtLocationText(d, x) {
 }
 
 function wtRenderFlagsView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'flags';
   wtMaybeRefresh(WT.view); wtSaveViewState();   // r671
@@ -3629,6 +3649,7 @@ async function wtSubmitFlagResolve(flagId) {
 
 // ─── REPORTS VIEW ─────────────────────────────────────────────────────────────
 function wtRenderReportsView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'reports';
   el.innerHTML = wtNavBar()+
@@ -7208,6 +7229,7 @@ function wtRollupRows(projects) {
   });
 }
 function wtRenderProjectList() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'list';
   var projects = (typeof wtGetVisibleProjects==='function') ? wtGetVisibleProjects() : (DB.wtProjects || []);
@@ -7300,6 +7322,7 @@ function wtClosedListHTML() {
 
 // ─── UPDATED DASHBOARD (adds Edit button) ─────────────────────────────────────
 function wtRenderDashboard() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'dashboard';
   var p = WT.proj; if (!p) return;
@@ -7354,6 +7377,7 @@ function wtRenderDashboard() {
 
 // ─── UPDATED BUILDING VIEW (adds edit/delete buttons) ─────────────────────────
 function wtRenderBuildingView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'building';
   var d = wtProjData();
@@ -7419,6 +7443,7 @@ function wtRenderBuildingView() {
 
 // ─── UPDATED FLOOR VIEW (adds edit/delete on rooms) ───────────────────────────
 function wtRenderFloorView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'floor';
   var d = wtProjData();
@@ -7464,6 +7489,7 @@ function wtRenderFloorView() {
 
 // ─── UPDATED ROOM VIEW (adds edit/delete on items) ────────────────────────────
 function wtRenderRoomView() {
+  wtApplyWords();   // r700: every draw path applies the company's words (a screen drawn before settings arrived kept the standard step names)
   var el = document.getElementById('wt-main'); if (!el) return;
   WT.view = 'room';
   var d = wtProjData();

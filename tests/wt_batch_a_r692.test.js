@@ -85,7 +85,7 @@ wtProjData = function(){ return WT.data.p1; };`);
   const idx = R('index.html'), sw = R('sw.js');
   ok(/body\.dark-mode \.wt-proj-tab\[aria-pressed="false"\]/.test(idx) && /body\.dark-mode \.wt-floor-head/.test(idx) && /body\.dark-mode \.wt-btn-todo/.test(idx) && /body\.dark-mode \.wt-room-flag/.test(idx), 'dark mode covers pills, floor header, pale button, 🚩');
   ok(/body\.dark-mode \.wt-confirmed-head\{/.test(idx), 'the "Confirmed today" heading strip has its dark colour (left over from r691)');
-  ok(/worktracking\.js\?v=r69[2-9]/.test(idx) && /APP_BUILD = 'v9 · r69[2-9]'/.test(idx) && /SHELL_VERSION = 'r69[2-9]'/.test(sw), 'build r692 bumped');
+  ok(/worktracking\.js\?v=(r69[2-9]|r7\d\d)/.test(idx) && /APP_BUILD = 'v9 · (r69[2-9]|r7\d\d)'/.test(idx) && /SHELL_VERSION = '(r69[2-9]|r7\d\d)'/.test(sw), 'build r692 bumped');
 
   console.log(`\nwt_batch_a_r692: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
