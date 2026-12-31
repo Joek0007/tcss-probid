@@ -26,7 +26,8 @@ ok('closing a WO / PO / invoice / contact window forgets it', /function closeMod
 ok('closing a lead, leaving a customer profile, or a new quote forgets it',
   /function ldClose\(\)\{ if \(typeof btForgetOpen === 'function'\) btForgetOpen\('lead'\);/.test(fs.readFileSync(path.join(__dirname, '..', 'js', 'leads.js'), 'utf8')) &&
   /function closeCustomerProfile\(\) \{\s*if \(typeof btForgetOpen === 'function'\) btForgetOpen\('customer'\);/.test(fs.readFileSync(path.join(__dirname, '..', 'js', 'crm.js'), 'utf8')) &&
-  /async function clearQQ\(skipConfirm\) \{\s*if \(typeof btForgetOpen === 'function'\) btForgetOpen\('quote'\);/.test(fs.readFileSync(path.join(__dirname, '..', 'js', 'reports.js'), 'utf8')));
+  /async function clearQQ\(skipConfirm\) \{[\s\S]{0,400}if \(typeof btForgetOpen === 'function' && typeof _bootRouteApplied !== 'undefined' && _bootRouteApplied\) btForgetOpen\('quote'\);/.test(fs.readFileSync(path.join(__dirname, '..', 'js', 'reports.js'), 'utf8')));
 const IX = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+ok('r716: start-up clearing of the editor does not forget the quote to reopen', /_bootRouteApplied\) btForgetOpen\('quote'\)/.test(fs.readFileSync(path.join(__dirname, '..', 'js', 'reports.js'), 'utf8')));
 ok('tokens r715 on the 6 edited files + build', ['core','quotes','backtrack','leads','crm','reports'].every(f => new RegExp('js/' + f + '\\.js\\?v=r7(1[5-9]|[2-9]\\d)').test(IX)) && /APP_BUILD = 'v9 · r7(1[5-9]|[2-9]\d)'/.test(IX));
 console.log((fail ? '❌' : '✅') + ' r715: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
