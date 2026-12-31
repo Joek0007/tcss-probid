@@ -353,3 +353,4 @@ echo "── r703 floor plans ──"; node tests/wt_floor_plans_r703.test.js ||
 echo "── r704 margin start + Job Type outline ──"; node tests/margin_start_r704.test.js || exit 1
 echo "── r705 approved below floor + approve on the spot ──"; node tests/approved_below_floor_r705.test.js || exit 1
 echo "── r706 floor note hidden when approved ──"; node tests/floor_note_hidden_when_approved_r706.test.js || exit 1
+echo "── r707 internal copy discount off MSRP ──"; node tests/internal_vendor_discount_r707.test.js || exit 1

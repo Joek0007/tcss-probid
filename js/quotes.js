@@ -2813,7 +2813,19 @@ function buildPrintHTML(q, mode) {
       pdHtml += '<tr><td style="padding-left:12px;color:#7e57c2">After ' + ((DB.settings.perDiemMarkup||0)) + '% markup</td><td style="text-align:right;font-weight:700;color:#4527a0">' + fmt(q.perDiemCost||0) + '</td></tr>';
     }
 
-    return '<div style="background:#fff3cd;border:1px solid #ffc107;padding:14px;border-radius:6px;margin:18px 0"><h4 style="color:#856404;margin-bottom:10px;font-size:13px;text-transform:uppercase">INTERNAL PRICING ANALYSIS — NOT FOR CLIENT DISTRIBUTION</h4><table style="width:100%;font-size:12px"><tbody><tr><td>Material / Equipment Cost</td><td style="text-align:right;font-weight:600">' + fmt(q.totalMaterialCost||0) + '</td></tr><tr><td>Labor Hours (Estimated)</td><td style="text-align:right">' + ((q.totalLaborHours||0).toFixed(2)) + ' hrs</td></tr><tr><td>Labor Sell (' + escHtml(laborRateNote(q.laborSell, q.totalLaborHours, q.laborRate) || (fmt(q.laborRate||0) + '/hr')) + ')</td><td style="text-align:right">' + fmt(q.laborSell||0) + '</td></tr>' + eqHtml + pdHtml + '<tr><td>Total True Cost</td><td style="text-align:right;font-weight:700;border-top:1px solid #ccc;padding-top:4px">' + fmt(q.totalCost||0) + '</td></tr><tr><td>Target Margin</td><td style="text-align:right">' + pct(q.targetMargin||35) + '</td></tr><tr><td>Achieved Margin</td><td style="text-align:right;font-weight:700;color:' + (q.achievedMargin>=35?'#2e7d32':q.achievedMargin>=25?'#e65100':'#c62828') + '">' + pct(q.achievedMargin||0) + '</td></tr><tr><td>Pricing Health</td><td style="text-align:right;font-weight:700">' + (q.pricingHealth||'N/A') + '</td></tr>' + floorHtml + permitHtml + '</tbody></table></div>';
+    // r707: % off MSRP used per vendor on this quote (the editor's deal-reg box), so a reviewer sees it at a glance.
+    let vdHtml = '';
+    const _vd = (typeof qqVendorDiscountRows === 'function') ? qqVendorDiscountRows(q) : [];
+    if (_vd.length) {
+      vdHtml = '<tr><td colspan="2" style="padding-top:8px;font-weight:700;color:#856404">Discount off MSRP</td></tr>';
+      _vd.forEach(function(r){
+        const _n = r.n + ' item' + (r.n !== 1 ? 's' : '');
+        vdHtml += r.pct > 0
+          ? '<tr><td style="padding-left:12px">' + escHtml(r.vendor) + ' — ' + pct(r.pct) + ' off MSRP · ' + _n + ' · list ' + fmt(r.msrpSub) + '</td><td style="text-align:right">cost ' + fmt(r.costSub) + '</td></tr>'
+          : '<tr><td style="padding-left:12px;color:#c62828;font-weight:600">' + escHtml(r.vendor) + ' — no discount entered (cost = full MSRP) · ' + _n + '</td><td style="text-align:right">list ' + fmt(r.msrpSub) + '</td></tr>';
+      });
+    }
+    return '<div style="background:#fff3cd;border:1px solid #ffc107;padding:14px;border-radius:6px;margin:18px 0"><h4 style="color:#856404;margin-bottom:10px;font-size:13px;text-transform:uppercase">INTERNAL PRICING ANALYSIS — NOT FOR CLIENT DISTRIBUTION</h4><table style="width:100%;font-size:12px"><tbody><tr><td>Material / Equipment Cost</td><td style="text-align:right;font-weight:600">' + fmt(q.totalMaterialCost||0) + '</td></tr>' + vdHtml + '<tr><td>Labor Hours (Estimated)</td><td style="text-align:right">' + ((q.totalLaborHours||0).toFixed(2)) + ' hrs</td></tr><tr><td>Labor Sell (' + escHtml(laborRateNote(q.laborSell, q.totalLaborHours, q.laborRate) || (fmt(q.laborRate||0) + '/hr')) + ')</td><td style="text-align:right">' + fmt(q.laborSell||0) + '</td></tr>' + eqHtml + pdHtml + '<tr><td>Total True Cost</td><td style="text-align:right;font-weight:700;border-top:1px solid #ccc;padding-top:4px">' + fmt(q.totalCost||0) + '</td></tr><tr><td>Target Margin</td><td style="text-align:right">' + pct(q.targetMargin||35) + '</td></tr><tr><td>Achieved Margin</td><td style="text-align:right;font-weight:700;color:' + (q.achievedMargin>=35?'#2e7d32':q.achievedMargin>=25?'#e65100':'#c62828') + '">' + pct(q.achievedMargin||0) + '</td></tr><tr><td>Pricing Health</td><td style="text-align:right;font-weight:700">' + (q.pricingHealth||'N/A') + '</td></tr>' + floorHtml + permitHtml + '</tbody></table></div>';
   }
 
   const validUntil = q.vu ? calDate(q.vu).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}) : 'Upon request';
@@ -8438,6 +8450,21 @@ function _qqMsrpVendors() {
     if (m && vends.indexOf(m.vendor) < 0) vends.push(m.vendor);
   });
   return vends.sort();
+}
+// r707: one row per MSRP vendor on a saved/preview quote: {vendor, pct (0-100), n, msrpSub, costSub}.
+// Reads the quote object (q.items + q.vendorDiscounts), not the open editor, so the internal copy works anywhere.
+function qqVendorDiscountRows(q) {
+  var by = {}, order = [];
+  var disc = (q && q.vendorDiscounts && typeof q.vendorDiscounts === 'object') ? q.vendorDiscounts : {};
+  ((q && q.items) || []).forEach(function(it0){
+    var it = Object.assign({}, it0);
+    var m = (typeof _qqLineMsrp === 'function') ? _qqLineMsrp(it) : ((it.priceMode === 'msrp' && it.vendor && it.msrp != null) ? { vendor: it.vendor, msrp: it.msrp } : null);
+    if (!m) return;
+    var qty = parseFloat(it.qty) || 0;
+    if (!by[m.vendor]) { by[m.vendor] = { vendor: m.vendor, pct: Math.round((parseFloat(disc[m.vendor]) || 0) * 10000) / 100, n: 0, msrpSub: 0, costSub: 0 }; order.push(m.vendor); }
+    var r = by[m.vendor]; r.n++; r.msrpSub += (parseFloat(m.msrp) || 0) * qty; r.costSub += (parseFloat(it.mc) || 0) * qty;
+  });
+  return order.sort().map(function(v){ return by[v]; });
 }
 function _recomputeVendorLines(vendor) {
   var disc = (quoteVendorDiscounts && quoteVendorDiscounts[vendor]) ? quoteVendorDiscounts[vendor] : 0;
