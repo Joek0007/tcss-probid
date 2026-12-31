@@ -51,7 +51,7 @@ ok('already-on-quote clauses shown ticked and locked', /already on this quote/.t
 ok('Cancel adds nothing (only ok applies)', /a === 'cancel'\)\{ close\(\); return; \}/.test(pick));
 
 const IX = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-ok('header labels one line: Hrs / Unit Sell / Mat Sell / Labor', /<th title="Labor hours per unit">Hrs<\/th>/.test(IX) && />Unit Sell<\/th>/.test(IX) && />Mat Sell<\/th>/.test(IX) && />Labor<\/th>/.test(IX));
+ok('header labels one line: Hrs / Unit Sell / Mat Total / Labor Total', /<th title="Labor hours per unit">Hrs<\/th>/.test(IX) && />Unit Sell<\/th>/.test(IX) && />Mat Total<\/th>/.test(IX) && />Labor Total<\/th>/.test(IX));
 ok('still 13 header columns (matches 13 row cells)', ((IX.match(/<table id="li-tb">[\s\S]*?<\/thead>/) || [''])[0].match(/<th[ >]/g) || []).length === 13);
 ok('steel blue, no wrap, dark-mode rule', /#li-tb thead th\{background:#5b7fa8;color:#fff;[^}]*white-space:nowrap/.test(IX) && /body\.dark-mode #li-tb thead th\{/.test(IX));
 ok('quotes.js token ≥ r710', /js\/quotes\.js\?v=r7(1\d|[2-9]\d)/.test(IX));

@@ -417,7 +417,7 @@ body.dark-mode .li-dots,body.dark-mode .li-num{color:#b0bec5}body.dark-mode .li-
 body.dark-mode #li-tb thead th{background:#3f5f86!important;color:#fff!important}
 /* r711: the table is the same width empty or full (Joe: "if it's got to be that width, it should start off that wide").
    Fixed columns, so adding a row or typing a long description never stretches the page. */
-#li-tb{table-layout:fixed;width:100%;min-width:1180px}
+#li-tb{table-layout:fixed;width:100%;min-width:1200px}
 #li-tb td>input{max-width:100%;min-width:0!important;box-sizing:border-box}
 #li-tb .li-cur{color:#78909c;font-size:12px;margin-right:2px}
 #li-tb .li-cur+input{max-width:calc(100% - 10px)}
@@ -2807,8 +2807,8 @@ input::placeholder, textarea::placeholder { text-transform: none; }
         <div id="dealreg-discount-panel" style="display:none"></div>
         <div style="overflow-x:auto">
           <table id="li-tb">
-            <colgroup><col style="width:56px"><col><col style="width:100px"><col style="width:66px"><col style="width:58px"><col style="width:96px"><col style="width:70px"><col style="width:170px"><col style="width:88px"><col style="width:100px"><col style="width:84px"><col style="width:84px"><col style="width:44px"></colgroup>
-            <thead><tr><th>#</th><th>Description</th><th>Category</th><th>Qty</th><th>Unit</th><th>Mat Cost</th><th title="Labor hours per unit">Hrs</th><th>Rate</th><th title="Flat labor $ per unit">Flat $</th><th title="Unit material sell">Unit Sell</th><th title="Total material sell">Mat Sell</th><th title="Total labor">Labor</th><th></th></tr></thead>
+            <colgroup><col style="width:56px"><col><col style="width:100px"><col style="width:66px"><col style="width:58px"><col style="width:96px"><col style="width:70px"><col style="width:170px"><col style="width:88px"><col style="width:100px"><col style="width:90px"><col style="width:100px"><col style="width:44px"></colgroup>
+            <thead><tr><th>#</th><th>Description</th><th>Category</th><th>Qty</th><th>Unit</th><th>Mat Cost</th><th title="Labor hours per unit">Hrs</th><th>Rate</th><th title="Flat labor $ per unit">Flat $</th><th title="Unit material sell">Unit Sell</th><th title="Line material total">Mat Total</th><th title="Line labor total">Labor Total</th><th></th></tr></thead>
             <tbody id="li-body"></tbody>
           </table>
         </div>
@@ -8393,7 +8393,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r713"></script>
+<script src="js/core.js?v=r714"></script>
 <script src="js/quotes.js?v=r710"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r706"></script>
@@ -9526,7 +9526,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r713';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r714';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

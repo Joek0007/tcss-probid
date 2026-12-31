@@ -3933,15 +3933,15 @@ function renderLI() {
       + '</select>'
       + (_cust ? '<input data-li="'+item._id+'" data-field="laborRate" type="number" value="'+(item.laborRate!=null?item.laborRate:'')+'" placeholder="$/hr" min="0" step="1" style="width:52px;font-size:11px;margin-left:3px">' : '')
       + '</td>';
-    html += '<td style="white-space:nowrap"><span class="li-cur">$</span><input data-li="'+item._id+'" data-field="flatLabor" type="number" value="'+_liMoneyVal(item.flatLabor!=null?item.flatLabor:0)+'" min="0" step="0.01" style="width:62px" placeholder="$/unit" title="Flat labor $ per unit — added on top of hours × rate"></td>';
+    html += '<td style="white-space:nowrap"><span class="li-cur">$</span><input data-li="'+item._id+'" data-field="flatLabor" type="number" value="'+_liMoneyVal(item.flatLabor!=null?item.flatLabor:0)+'" min="0" step="0.01" style="width:62px" placeholder="0.00" title="Flat labor $ per unit — added on top of hours × rate"></td>';
     // r644: Unit sell column — a 🔒 Fixed tick; ticked, the unit sell is typed here and no margin is added to this line
     var _fxTick = '<label style="display:flex;align-items:center;gap:3px;font-size:10px;color:'+(_fixed?'#e65100':'#90a4ae')+';font-weight:700;cursor:pointer;margin:0 0 2px" title="Fixed price: this line sells at the unit price you type — no margin or markup is added. Still enter its cost so the real margin shows.">'
       + '<input type="checkbox" data-li="'+item._id+'" data-field="fixed"'+(_fixed?' checked':'')+' style="width:auto;margin:0;cursor:pointer">🔒 Fixed</label>';
     html += _fixed
-      ? '<td style="white-space:nowrap">'+_fxTick+'<span class="li-cur">$</span><input data-li="'+item._id+'" data-field="fixedSell" type="number" value="'+_liMoneyVal(item.fixedSell)+'" min="0" step="0.01" placeholder="Sell $" style="width:80px;border:2px solid #ffb74d" title="Unit sell price — goes on the quote exactly as typed"></td>'
+      ? '<td style="white-space:nowrap">'+_fxTick+'<span class="li-cur">$</span><input data-li="'+item._id+'" data-field="fixedSell" type="number" value="'+_liMoneyVal(item.fixedSell)+'" min="0" step="0.01" placeholder="0.00" style="width:80px;border:2px solid #ffb74d" title="Unit sell price — goes on the quote exactly as typed"></td>'
       : '<td style="color:#546e7a;font-size:12px;white-space:nowrap">'+_fxTick+fmt(unitMS)+(i===0?_equivMarginLabel:'')+'</td>';
     html += '<td style="color:#1565c0;font-weight:700;font-size:12px;white-space:nowrap">'+fmt(totalMS)+'</td>';
-    html += '<td style="color:#2e7d32;font-size:12px;white-space:nowrap">'+fmt(qLineLabor(item, getLaborRate()))+'</td>';
+    html += '<td style="color:#2e7d32;font-weight:700;font-size:12px;white-space:nowrap">'+fmt(qLineLabor(item, getLaborRate()))+'</td>';   // r714: bold like Mat Total (both are line totals)
     html += '<td style="white-space:nowrap"><button class="btn btn-danger btn-sm" data-action="delRow" data-id="'+item._id+'">×</button></td>';
     html += '</tr>';
   });
