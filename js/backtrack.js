@@ -126,9 +126,11 @@
   }
 
   // ---- the button and its list ----
-  var FEET_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g transform="translate(24,0) scale(-1,1)">'
-    + '<ellipse cx="8" cy="15" rx="3" ry="4.5" fill="currentColor"/><circle cx="8" cy="8.3" r="1.4" fill="currentColor"/>'
-    + '<ellipse cx="16" cy="9" rx="3" ry="4.5" fill="currentColor"/><circle cx="16" cy="2.6" r="1.4" fill="currentColor"/></g></svg>';
+  // r709 (Joe 12/30 on the live r708: "the feet are going the wrong direction… it looks more like bowling pins"):
+  // real footprints with toes, toes toward the top of the screen, LEFT foot ahead (higher). Mockup choice "2".
+  var FEET_SVG = '<svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true" focusable="false" fill="currentColor">'
+    + '<g transform="translate(48,0) scale(-1,1)"><g><path d="M9 26c0-5 2.5-8 6-8s5.5 3.5 5 8.5c-.4 4-1 7-1.5 9.5-.5 3-1.8 4.5-3.8 4.5s-3.6-1.6-4-4.5C10 33 9 30 9 26z"/><circle cx="10.4" cy="15.6" r="1.6"/><circle cx="13.6" cy="14.4" r="1.6"/><circle cx="16.9" cy="14.8" r="1.4"/><circle cx="19.6" cy="16.4" r="1.2"/></g>'
+    + '<g transform="translate(48,-10) scale(-1,1)"><path d="M9 26c0-5 2.5-8 6-8s5.5 3.5 5 8.5c-.4 4-1 7-1.5 9.5-.5 3-1.8 4.5-3.8 4.5s-3.6-1.6-4-4.5C10 33 9 30 9 26z"/><circle cx="10.4" cy="15.6" r="1.6"/><circle cx="13.6" cy="14.4" r="1.6"/><circle cx="16.9" cy="14.8" r="1.4"/><circle cx="19.6" cy="16.4" r="1.2"/></g></g></svg>';
 
   function _esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 
@@ -136,7 +138,8 @@
     if (document.getElementById('bt-btn')) return;
     var tt = document.getElementById('topbar-title'); if (!tt || !tt.parentNode) return;
     var b = document.createElement('button');
-    b.id = 'bt-btn'; b.type = 'button'; b.title = 'Backtrack'; b.setAttribute('aria-label', 'Backtrack — your last ' + BT_MAX + ' records');
+    b.id = 'bt-btn'; b.type = 'button'; b.title = 'Backtrack — your last ' + BT_MAX + ' records';   // r709 Joe: hover says "Backtrack — your last 15 records"
+    b.setAttribute('aria-label', 'Backtrack — your last ' + BT_MAX + ' records');
     b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', 'false');
     b.innerHTML = FEET_SVG;
     b.addEventListener('click', function(ev){ ev.stopPropagation(); btToggle(); });

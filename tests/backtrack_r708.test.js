@@ -39,7 +39,7 @@ const B = read('backtrack.js');
 ok('server write reads the row back (no error + no row = not saved)', /\.upsert\([\s\S]*?\.select\('id'\)[\s\S]*?r\.data\.length/.test(B));
 ok('no write during View As (read-only)', /__PB_VIEW_AS/.test(B));
 ok('a failed load never replaces the list', /if \(!r \|\| r\.error \|\| !Array\.isArray\(r\.data\)\) return;/.test(B));
-ok('hover says Backtrack; icon only', /b\.title = 'Backtrack'/.test(B) && /FEET_SVG/.test(B) && !/>Backtrack<\/button>/.test(B));
+ok('hover says "Backtrack — your last 15"; icon only', /b\.title = 'Backtrack — your last ' \+ BT_MAX \+ ' records'/.test(B) && /FEET_SVG/.test(B) && !/>Backtrack<\/button>/.test(B) && /^\s*b\.setAttribute\('aria-label'/m.test(B));
 ok('labels are escaped before drawing', /_esc\(e\.label/.test(B) && /_esc\(e\.sub\)/.test(B));
 const M8p = path.join(__dirname, '..', 'migrations', 'r708_user_recent_backtrack.sql');
 if (fs.existsSync(M8p)) {   // rule 106: *.sql never ships, so CI's copy has none
