@@ -1192,8 +1192,14 @@ function updateQQStage3UI(){
       var vu    = calDate(vuVal); vu.setHours(0,0,0,0);   // r342: local calendar day (UTC parse made quotes 'expire' a day early)
       var daysAgo = Math.round((today - vu) / 86400000);
       if (daysAgo > 0) {
-        expiryText.textContent = '⚠️ This quote expired ' + daysAgo + ' day' + (daysAgo===1?'':'s') + ' ago (' + calDate(vuVal).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + '). Update the Valid Until date before sending.';
+        var _canRenew = qqRenewAllowed();
+        expiryText.textContent = '⚠️ This quote expired ' + daysAgo + ' day' + (daysAgo===1?'':'s') + ' ago (' + calDate(vuVal).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ').' + (_canRenew ? ' Click here to renew it.' : ' Update the Valid Until date before sending.');
         expiryBanner.style.display = 'flex';
+        // r717 (Joe 12/31): click the expired bar → pick a new expiration (3 / 7 / 14 / 30 days, 7 picked)
+        expiryBanner.style.cursor = _canRenew ? 'pointer' : '';
+        expiryBanner.title = _canRenew ? 'Renew this quote — pick a new Valid Until date' : '';
+        expiryBanner.onclick = _canRenew ? function(){ qqRenewPick(); } : null;
+        var _rb = document.getElementById('quote-expiry-renew'); if (_rb) _rb.style.display = _canRenew ? '' : 'none';
       } else {
         expiryBanner.style.display = 'none';
       }
@@ -1596,6 +1602,73 @@ function qtApplySystemPick(items, sys, chosenIds){
   return TERM_CARDS.some(function(c){ return (items[c]||[]).some(function(it){ return it.source==='system' && it.sys===sys; }); });
 }
 function qtToggleSystem(sys){ qtPickSystem(sys); }
+// r717 (Joe 12/31: reopening an expired quote is "kind of cumbersome" — the calendar opens on the old date, Today makes it
+// expire today). Click the orange expired bar → one small window: 3 / 7 / 14 / 30 days, 7 picked, each showing its real
+// date. Renew puts the date in Valid Until and marks the quote unsaved — nothing is kept until Save. A quote the customer
+// signed, or one marked Won, is not renewed here (a signed price is its own decision).
+var QQ_RENEW_DAYS = [3, 7, 14, 30], QQ_RENEW_DEFAULT = 7;
+function qqRenewAllowed(){
+  var st = (document.getElementById('qq-status')||{}).value || '';
+  if (st === 'approved' || st === 'won') return false;
+  var id = (typeof _qqCurrentId === 'function') ? _qqCurrentId() : '';
+  var q = id && (typeof DB !== 'undefined') ? (DB.quotes||[]).find(function(x){ return x.id == id; }) : null;
+  if (q && q.approval && q.approval.status === 'approved') return false;
+  return true;
+}
+function qqRenewDate(days, todayISO){
+  var t = calDate(todayISO || ((typeof coDayOf === 'function') ? coDayOf(new Date().toISOString()) : getTodayISO()));
+  t.setDate(t.getDate() + days);
+  return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+}
+function qqRenewPick(){
+  if (!qqRenewAllowed()) return;
+  var id = 'qq-renew-modal';
+  var prev = document.getElementById(id); if (prev) prev.remove();
+  var num = (document.getElementById('qq-num')||{}).value || 'this quote';
+  var pick = QQ_RENEW_DEFAULT;
+  var opts = QQ_RENEW_DAYS.map(function(d){
+    var iso = qqRenewDate(d);
+    var lbl = calDate(iso).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+    return '<button type="button" class="qq-renew-opt'+(d===pick?' on':'')+'" data-rn-days="'+d+'">'+d+' days <span>until '+escHtml(lbl)+'</span></button>';
+  }).join('');
+  var html =
+    '<div class="modal-overlay open" id="'+id+'" style="z-index:100000" data-no-backdrop-close="1">'+
+      '<div class="modal-box" style="max-width:420px">'+
+        '<div class="modal-head"><h3>Renew '+escHtml(num)+'</h3>'+
+          '<button class="btn-icon" data-rn="cancel" aria-label="Close">&#x2715;</button></div>'+
+        '<div class="modal-body">'+
+          '<div style="font-size:13px;color:#546e7a;margin-bottom:12px">How long should the new price be good for? Pick one, then press Renew. Nothing is kept until you save the quote.</div>'+
+          opts+
+          '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">'+
+            '<button class="btn btn-outline" data-rn="cancel">Cancel</button>'+
+            '<button class="btn btn-primary" data-rn="ok">Renew</button></div>'+
+        '</div></div></div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+  var el = document.getElementById(id);
+  if (typeof _dialogOnTop === 'function') _dialogOnTop(el);
+  function close(){ document.removeEventListener('keydown', onKey, true); el.remove(); }
+  function onKey(e){ if (e.key === 'Escape'){ e.stopPropagation(); close(); } }
+  document.addEventListener('keydown', onKey, true);
+  el.addEventListener('click', function(e){
+    var o = e.target.closest ? e.target.closest('[data-rn-days]') : null;
+    if (o){ pick = Number(o.getAttribute('data-rn-days'));
+      [].forEach.call(el.querySelectorAll('[data-rn-days]'), function(b){ b.classList.toggle('on', b === o); }); return; }
+    var b = e.target.closest ? e.target.closest('[data-rn]') : null; if (!b) return;
+    var a = b.getAttribute('data-rn');
+    if (a === 'cancel'){ close(); return; }
+    if (a === 'ok'){
+      var vu = document.getElementById('qq-vu');
+      if (vu){ vu.value = qqRenewDate(pick);
+        try { vu.dispatchEvent(new Event('input', {bubbles:true})); vu.dispatchEvent(new Event('change', {bubbles:true})); } catch(_e){} }
+      close();
+      if (typeof setQQDirty === 'function') setQQDirty(true);
+      if (typeof updateQQStage3UI === 'function') updateQQStage3UI();
+      if (typeof showToast === 'function') showToast('Renewed for '+pick+' days — save to keep it', 'success');
+    }
+  });
+}
+window.qqRenewPick = qqRenewPick; window.qqRenewDate = qqRenewDate; window.qqRenewAllowed = qqRenewAllowed;
+
 function qtPickSystem(sys){
   var id = 'qt-pick-modal';
   var prev = document.getElementById(id); if (prev) prev.remove();

@@ -359,3 +359,4 @@ echo "── r710 terms pick list + header ──"; node tests/terms_pick_header
 echo "── r711 line items table width ──"; node tests/li_table_fixed_r711.test.js || exit 1
 echo "── r712 money boxes ──"; node tests/li_money_r712.test.js || exit 1
 echo "── r715 reopen after refresh ──"; node tests/reopen_after_refresh_r715.test.js || exit 1
+echo "── r717 renew an expired quote ──"; node tests/renew_expired_r717.test.js || exit 1
