@@ -150,7 +150,7 @@ ok(/Handed out/.test(board) && /Take back Building A|Take back Floor 3/.test(boa
   } else console.log('  (SQL file not in this copy — database checks skipped)');
   const atk = R('tests/security/attack_tests.pgsql');
   ok(/\('wt_handout',/.test(atk) && /when 'wt_handout' then/.test(atk), 'attack test: hand out work per role');
-  ok(/js\/worktracking\.js\?v=r(69[7-9]|70\d)/.test(R('index.html')) && /js\/dispatch\.js\?v=r697/.test(R('index.html')) && /APP_BUILD = 'v9 · r(69[7-9]|70\d)'/.test(R('index.html')) && /SHELL_VERSION = 'r(69[7-9]|70\d)'/.test(R('sw.js')), 'build r697: tokens, APP_BUILD, SHELL_VERSION');
+  ok(/js\/worktracking\.js\?v=r(69[7-9]|7\d\d)/.test(R('index.html')) && /js\/dispatch\.js\?v=r697/.test(R('index.html')) && /APP_BUILD = 'v9 · r(69[7-9]|7\d\d)'/.test(R('index.html')) && /SHELL_VERSION = 'r(69[7-9]|7\d\d)'/.test(R('sw.js')), 'build r697: tokens, APP_BUILD, SHELL_VERSION');
   ok(/\.wt-sq\.all\.waiting\{border-style:dashed\}/.test(R('index.html')) && /body\.dark-mode \.wt-sq\{/.test(R('index.html')), 'square styles (dashed waiting) + dark mode');
 
   console.log(`\nwt_handout_r697: ${pass} passed, ${fail} failed`);

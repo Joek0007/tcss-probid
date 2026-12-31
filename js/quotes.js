@@ -1578,11 +1578,74 @@ function qtRowHtml(card, it, i){
   return '<div class="qt-row'+(it.locked?' qt-locked':'')+'" data-qt-card="'+escHtml(card)+'" data-qt-idx="'+i+'">'+grip+tag+
     '<div class="qt-txt"'+txtClick+'>'+escHtml(it.text||'')+edited+'</div>'+ctrls+'</div>';
 }
-function qtToggleSystem(sys){
-  if (QT.systemsOn[sys]){ delete QT.systemsOn[sys]; termDetachSystem(QT.items, sys); }
-  else { QT.systemsOn[sys]=true; termAttachSystem(QT.items, sys); }
-  QT.editing=null; qtMarkDirty(); qtRender();
+// r710: clicking a system no longer drops every clause in blind. It opens a pick list of that
+// system's clauses (full text, one box each); only the ticked ones are added on Accept. Opening a
+// system that is already on shows its clauses ticked, so un-ticking takes them off. Cancel changes nothing.
+function qtApplySystemPick(items, sys, chosenIds){
+  var chosen = {}; (chosenIds||[]).forEach(function(id){ chosen[id] = true; });
+  termSystemClauses(sys).forEach(function(l){
+    var arr = items[l.card]; if (!arr) return;
+    var idx = -1;
+    for (var k=0;k<arr.length;k++){ if (arr[k].libId === l.id){ idx = k; break; } }
+    if (chosen[l.id]){
+      if (idx < 0) arr.push({ text:l.text, source:'system', libId:l.id, sys:l.sys });
+    } else if (idx >= 0 && arr[idx].source === 'system' && arr[idx].sys === sys){
+      arr.splice(idx,1);
+    }
+  });
+  return TERM_CARDS.some(function(c){ return (items[c]||[]).some(function(it){ return it.source==='system' && it.sys===sys; }); });
 }
+function qtToggleSystem(sys){ qtPickSystem(sys); }
+function qtPickSystem(sys){
+  var id = 'qt-pick-modal';
+  var prev = document.getElementById(id); if (prev) prev.remove();
+  var cardWord = { assumptions:'Assumption', exclusions:'Exclusion', terms:'Term' };
+  var list = termSystemClauses(sys);
+  var rows = list.map(function(l, i){
+    var cur = (QT.items[l.card]||[]).find(function(it){ return it.libId === l.id; });
+    var fixed = !!(cur && !(cur.source==='system' && cur.sys===sys));   // already on the quote some other way
+    var on = !!cur;
+    return '<label class="qt-pick-row'+(fixed?' qt-pick-fixed':'')+'">'+
+      '<input type="checkbox" data-qt-pick="'+escHtml(l.id)+'"'+(on?' checked':'')+(fixed?' disabled':'')+'>'+
+      '<span class="qt-pick-body"><span class="qt-pick-kind">'+cardWord[l.card]+(fixed?' · already on this quote':'')+'</span>'+
+      '<span class="qt-pick-text">'+escHtml(l.text)+'</span></span></label>';
+  }).join('') || '<div class="qt-empty">No clauses in this system yet.</div>';
+  var html =
+    '<div class="modal-overlay open" id="'+id+'" style="z-index:100000" data-no-backdrop-close="1">'+
+      '<div class="modal-box" style="max-width:620px">'+
+        '<div class="modal-head"><h3>'+escHtml(sys)+' clauses</h3>'+
+          '<button class="btn-icon" data-qp="cancel" aria-label="Close">&#x2715;</button></div>'+
+        '<div class="modal-body">'+
+          '<div style="font-size:13px;color:#546e7a;margin-bottom:10px">Tick the ones you want on this quote, then press Accept. Nothing is added until you do.</div>'+
+          '<div style="display:flex;gap:14px;margin-bottom:8px;font-size:12.5px">'+
+            '<button type="button" class="qt-pick-link" data-qp="all">Select all</button>'+
+            '<button type="button" class="qt-pick-link" data-qp="none">Clear all</button></div>'+
+          '<div class="qt-pick-list">'+rows+'</div>'+
+          '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">'+
+            '<button class="btn btn-outline" data-qp="cancel">Cancel</button>'+
+            '<button class="btn btn-primary" data-qp="ok">Accept</button></div>'+
+        '</div></div></div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+  var el = document.getElementById(id);
+  if (typeof _dialogOnTop === 'function') _dialogOnTop(el);
+  function boxes(){ return [].slice.call(el.querySelectorAll('input[data-qt-pick]')); }
+  function close(){ document.removeEventListener('keydown', onKey, true); el.remove(); }
+  function onKey(e){ if (e.key === 'Escape'){ e.stopPropagation(); close(); } }
+  document.addEventListener('keydown', onKey, true);
+  el.addEventListener('click', function(e){
+    var b = e.target.closest ? e.target.closest('[data-qp]') : null; if (!b) return;
+    var a = b.getAttribute('data-qp');
+    if (a === 'cancel'){ close(); return; }
+    if (a === 'all' || a === 'none'){ boxes().forEach(function(c){ if (!c.disabled) c.checked = (a==='all'); }); return; }
+    if (a === 'ok'){
+      var ids = boxes().filter(function(c){ return c.checked && !c.disabled; }).map(function(c){ return c.getAttribute('data-qt-pick'); });
+      var keep = qtApplySystemPick(QT.items, sys, ids);
+      if (keep) QT.systemsOn[sys] = true; else delete QT.systemsOn[sys];
+      close(); QT.editing=null; qtMarkDirty(); qtRender();
+    }
+  });
+}
+window.qtPickSystem = qtPickSystem; window.qtApplySystemPick = qtApplySystemPick;
 function qtMove(card, i, dir){
   var arr = QT.items[card]; var j = i + dir;
   if (!arr || j<0 || j>=arr.length) return;

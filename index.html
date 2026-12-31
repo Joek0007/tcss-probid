@@ -411,6 +411,10 @@ body.dark-mode .li-dots,body.dark-mode .li-num{color:#b0bec5}body.dark-mode .li-
 #li-tb input:focus{background:#fff;border:1px solid #1976d2;border-radius:4px}
 #li-tb select{background:#fff;border:1px solid #e0e0e0;font-size:12px;padding:4px 6px}
 #li-tb td{padding:6px 8px}
+/* r710: line items header — one line, steel blue, each label over its column (Joe picked option 4) */
+#li-tb thead th{background:#5b7fa8;color:#fff;text-transform:none;letter-spacing:.2px;font-size:12px;font-weight:600;white-space:nowrap;padding:9px 8px;border-bottom:none}
+#li-tb thead th:nth-child(n+2):nth-child(-n+9){padding-left:14px}
+body.dark-mode #li-tb thead th{background:#3f5f86!important;color:#fff!important}
 
 .tpl-card{background:#f8fafc;border:1.5px solid #e0e0e0;border-radius:10px;padding:12px;cursor:pointer;transition:all .2s;text-align:center}
 .tpl-card:hover{border-color:#1976d2;background:#e3f2fd;transform:translateY(-1px)}
@@ -2621,6 +2625,19 @@ input::placeholder, textarea::placeholder { text-transform: none; }
           #qt-card .qt-systog{display:inline-flex;align-items:center;gap:6px;border:1px solid #cfd8dc;background:#fff;color:#37474f;border-radius:16px;padding:5px 11px;font-size:12px;font-weight:600;cursor:pointer;user-select:none}
           #qt-card .qt-systog[aria-pressed="true"]{background:#e0f2f1;border-color:#4db6ac;color:#00695c}
           #qt-card .qt-systog .qt-chk{width:13px;text-align:center;font-weight:800}
+          .qt-pick-list{max-height:52vh;overflow-y:auto;border:1px solid #e0e6ed;border-radius:8px}
+          .qt-pick-row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-bottom:1px solid #eef2f6;cursor:pointer}
+          .qt-pick-row:last-child{border-bottom:none}
+          .qt-pick-row input{margin-top:3px;width:17px;height:17px;flex:0 0 auto}
+          .qt-pick-body{display:flex;flex-direction:column;gap:2px}
+          .qt-pick-kind{font-size:11px;font-weight:700;color:#5b7fa8;text-transform:uppercase;letter-spacing:.4px}
+          .qt-pick-text{font-size:13.5px;font-weight:400;color:#263238;line-height:1.45}
+          .qt-pick-fixed{opacity:.6;cursor:default}
+          .qt-pick-link{background:none;border:none;color:#1565c0;font-weight:600;cursor:pointer;padding:0}
+          body.dark-mode .qt-pick-list{border-color:#3a3f45}
+          body.dark-mode .qt-pick-row{border-color:#2c3136}
+          body.dark-mode .qt-pick-text{color:#e0e6eb}
+          body.dark-mode .qt-pick-link{color:#90caf9}
           #qt-card .qt-systog .qt-sc{font-size:10px;color:#90a4ae;background:#eceff1;border-radius:8px;padding:0 5px}
           #qt-card .qt-systog[aria-pressed="true"] .qt-sc{background:#b2dfdb;color:#00695c}
           #qt-card .qt-cardhdr{display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px}
@@ -2781,7 +2798,7 @@ input::placeholder, textarea::placeholder { text-transform: none; }
         <div id="dealreg-discount-panel" style="display:none"></div>
         <div style="overflow-x:auto">
           <table id="li-tb">
-            <thead><tr><th>#</th><th>Description</th><th>Category</th><th>Qty</th><th>Unit</th><th>Mat Cost</th><th>Lbr Hrs</th><th>Rate</th><th>Flat $</th><th>Unit Mat Sell</th><th>Total Mat Sell</th><th>Total Labor</th><th></th></tr></thead>
+            <thead><tr><th>#</th><th>Description</th><th>Category</th><th>Qty</th><th>Unit</th><th>Mat cost</th><th title="Labor hours per unit">Hrs</th><th>Rate</th><th title="Flat labor $ per unit">Flat $</th><th title="Unit material sell">Unit sell</th><th title="Total material sell">Mat sell</th><th title="Total labor">Labor</th><th></th></tr></thead>
             <tbody id="li-body"></tbody>
           </table>
         </div>
@@ -8367,7 +8384,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r704"></script>
-<script src="js/quotes.js?v=r708"></script>
+<script src="js/quotes.js?v=r710"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r706"></script>
 <script src="js/backtrack.js?v=r709"></script>
@@ -9499,7 +9516,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r709';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r710';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

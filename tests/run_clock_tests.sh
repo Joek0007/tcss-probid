@@ -355,3 +355,4 @@ echo "── r705 approved below floor + approve on the spot ──"; node tests
 echo "── r706 floor note hidden when approved ──"; node tests/floor_note_hidden_when_approved_r706.test.js || exit 1
 echo "── r707 internal copy discount off MSRP ──"; node tests/internal_vendor_discount_r707.test.js || exit 1
 echo "── r708 Backtrack ──"; node tests/backtrack_r708.test.js || exit 1
+echo "── r710 terms pick list + header ──"; node tests/terms_pick_header_r710.test.js || exit 1
