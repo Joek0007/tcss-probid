@@ -16,6 +16,10 @@ ok('Mat cost, Flat $ and fixed Unit sell use it, each with a $ sign', /<span cla
 ok('Flat $ accepts cents (step 0.01)', /data-field="flatLabor"[^>]*step="0\.01"/.test(C));
 const W = fs.readFileSync(path.join(__dirname, '..', 'js', 'worktracking.js'), 'utf8');
 ok('redraw happens on blur only for these fields (typing is not reformatted)', /field === 'mc' \|\| field === 'lh' \|\| field === 'flatLabor' \|\| field === 'laborRate' \|\| field === 'fixedSell'/.test(W) && /Pass false — don't re-render on every keystroke/.test(W));
+ok('r713: clicking into a number box selects it, so typing replaces 0.00', /addEventListener\('focusin'/.test(C) && /el\.closest\('#li-tb'\)/.test(C) && /el\.select\(\)/.test(C));
+ok('r713: a zero in Mat cost / Flat $ / Hrs empties on click', /\(f === 'mc' \|\| f === 'flatLabor' \|\| f === 'lh'\) && el\.value !== '' && parseFloat\(el\.value\) === 0\) \{ el\.value = ''; return; \}/.test(C));
+ok('r713: left empty → back to 0 before the save', /if \(el\.value === '' && \(field === 'mc' \|\| field === 'flatLabor' \|\| field === 'lh'\)\) el\.value = '0';/.test(W));
+ok('r713: after the redraw, focus goes back to the box you were moving to (read before the redraw)', /var nx = e\.relatedTarget[\s\S]{0,400}updateLI\(el\.getAttribute\('data-li'\), field, el\.value, true\)[\s\S]{0,500}back\.focus\(\)/.test(W));
 const IX = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 ok('$ sign styled, box shrinks to fit, dark mode', /#li-tb \.li-cur\{/.test(IX) && /#li-tb \.li-cur\+input\{max-width:calc\(100% - 10px\)\}/.test(IX) && /body\.dark-mode #li-tb \.li-cur\{/.test(IX));
 ok('core.js token, APP_BUILD, SHELL_VERSION ≥ r712', /js\/core\.js\?v=r7(1[2-9]|[2-9]\d)/.test(IX) && /APP_BUILD = 'v9 · r7(1[2-9]|[2-9]\d)'/.test(IX) && /SHELL_VERSION = 'r7(1[2-9]|[2-9]\d)'/.test(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')));

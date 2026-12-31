@@ -3840,6 +3840,20 @@ function _wireLISort() {
 // r711: money boxes on a quote line (Mat cost, Flat $, fixed Unit sell) show dollars and cents once you leave them
 // (Joe 12/30: "it's a dollar amount… dollars and cents"). Typing stays plain; the line redraws on blur.
 function _liMoneyVal(v){ if (v === '' || v == null) return ''; var n = parseFloat(v); return isNaN(n) ? '' : n.toFixed(2); }
+// r713: clicking into a number box on a quote line selects what's there, so typing replaces it
+// (Joe 12/30: clicking into 0.00 and typing 60 gave 0.600). Mouse, keyboard Tab and touch alike.
+if (typeof document !== 'undefined' && !window._liSelectWired){
+  window._liSelectWired = true;
+  document.addEventListener('focusin', function(e){
+    var el = e.target;
+    if (!el || el.tagName !== 'INPUT' || el.type !== 'number' || !el.closest || !el.closest('#li-tb')) return;
+    // Joe: "the 0.00 should disappear and you should have a free entry" — a zero empties on click
+    // (the line still holds 0 until you type); any other number is selected so typing replaces it.
+    var f = el.getAttribute('data-field');
+    if ((f === 'mc' || f === 'flatLabor' || f === 'lh') && el.value !== '' && parseFloat(el.value) === 0) { el.value = ''; return; }
+    setTimeout(function(){ try { if (document.activeElement === el) el.select(); } catch(_e){} }, 0);
+  });
+}
 function renderLI() {
   const body = document.getElementById('li-body');
   if (!body) return;

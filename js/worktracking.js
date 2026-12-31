@@ -11583,7 +11583,18 @@ document.addEventListener('blur', function(e) {
     // what fires the hours↔flat mutual-exclusion (r169) and refreshes the custom-rate line's Total Labor.
     // Without flatLabor here, entering a flat never zeroed the hours and the line double-counted.
     if (field === 'qty' || field === 'mc' || field === 'lh' || field === 'flatLabor' || field === 'laborRate' || field === 'fixedSell') {   // r644: + fixedSell
+      // r713: the redraw replaces the row's boxes, so Tab/click into the next box lost its place
+      // (found testing Joe's 0.600 report). Remember where focus was going and put it back after the redraw.
+      if (el.value === '' && (field === 'mc' || field === 'flatLabor' || field === 'lh')) el.value = '0';   // r713: left empty → back to 0.00
+      var nx = e.relatedTarget, nxLi = null, nxField = null;
+      if (nx && nx.closest && nx.closest('#li-tb') && nx.hasAttribute && nx.hasAttribute('data-li')) { nxLi = nx.getAttribute('data-li'); nxField = nx.getAttribute('data-field'); }
       updateLI(el.getAttribute('data-li'), field, el.value, true); // re-render on blur
+      if (nxLi != null && nxField) {
+        setTimeout(function(){
+          var back = document.querySelector('#li-body [data-li="'+String(nxLi).replace(/"/g,'')+'"][data-field="'+String(nxField).replace(/"/g,'')+'"]');
+          if (back && document.activeElement !== back) { try { back.focus(); if (back.type === 'number' || back.type === 'text' || !back.type) back.select && back.select(); } catch(_e){} }
+        }, 0);
+      }
     }
   }
 }, true); // capture phase so blur fires on inputs

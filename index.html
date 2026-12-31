@@ -2808,7 +2808,7 @@ input::placeholder, textarea::placeholder { text-transform: none; }
         <div style="overflow-x:auto">
           <table id="li-tb">
             <colgroup><col style="width:56px"><col><col style="width:100px"><col style="width:66px"><col style="width:58px"><col style="width:96px"><col style="width:70px"><col style="width:170px"><col style="width:88px"><col style="width:100px"><col style="width:84px"><col style="width:84px"><col style="width:44px"></colgroup>
-            <thead><tr><th>#</th><th>Description</th><th>Category</th><th>Qty</th><th>Unit</th><th>Mat cost</th><th title="Labor hours per unit">Hrs</th><th>Rate</th><th title="Flat labor $ per unit">Flat $</th><th title="Unit material sell">Unit sell</th><th title="Total material sell">Mat sell</th><th title="Total labor">Labor</th><th></th></tr></thead>
+            <thead><tr><th>#</th><th>Description</th><th>Category</th><th>Qty</th><th>Unit</th><th>Mat Cost</th><th title="Labor hours per unit">Hrs</th><th>Rate</th><th title="Flat labor $ per unit">Flat $</th><th title="Unit material sell">Unit Sell</th><th title="Total material sell">Mat Sell</th><th title="Total labor">Labor</th><th></th></tr></thead>
             <tbody id="li-body"></tbody>
           </table>
         </div>
@@ -8393,7 +8393,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r712"></script>
+<script src="js/core.js?v=r713"></script>
 <script src="js/quotes.js?v=r710"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r706"></script>
@@ -8420,7 +8420,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/vehicles.js?v=r679"></script>
 <script src="js/dispatch.js?v=r697"></script>
 <script src="js/permissions.js?v=r620"></script>
-<script src="js/worktracking.js?v=r708"></script>
+<script src="js/worktracking.js?v=r713"></script>
 <script src="js/wtbuilder.js?v=r702"></script>
 <script src="js/wtreport.js?v=r703"></script>   <!-- r664: Work Tracking progress report (Look A / B) -->
 <script src="js/wtplans.js?v=r703"></script>   <!-- r703: floor plans -->
@@ -9526,7 +9526,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r712';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r713';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
