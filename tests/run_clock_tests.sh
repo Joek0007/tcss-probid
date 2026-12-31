@@ -357,3 +357,4 @@ echo "── r707 internal copy discount off MSRP ──"; node tests/internal_v
 echo "── r708 Backtrack ──"; node tests/backtrack_r708.test.js || exit 1
 echo "── r710 terms pick list + header ──"; node tests/terms_pick_header_r710.test.js || exit 1
 echo "── r711 line items table width ──"; node tests/li_table_fixed_r711.test.js || exit 1
+echo "── r712 money boxes ──"; node tests/li_money_r712.test.js || exit 1

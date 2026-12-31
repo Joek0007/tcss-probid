@@ -10,6 +10,6 @@ const cols = (tbl.match(/<col[ >]/g) || []).length, ths = (tbl.match(/<th[ >]/g)
 ok('one <col> per header column (13)', cols === 13 && ths === 13);
 ok('description column has no fixed width (takes the rest)', /<colgroup><col style="width:\d+px"><col>/.test(tbl));
 ok('fixed layout, full width, a minimum width', /#li-tb\{table-layout:fixed;width:100%;min-width:\d+px\}/.test(IX));
-ok('inputs never spill out of their cell', /#li-tb td>input\{max-width:100%;box-sizing:border-box\}/.test(IX));
+ok('inputs never spill out of their cell', /#li-tb td>input\{max-width:100%;min-width:0!important;box-sizing:border-box\}/.test(IX));
 ok('APP_BUILD and SHELL_VERSION ≥ r711', /APP_BUILD = 'v9 · r7(1[1-9]|[2-9]\d)'/.test(IX) && /SHELL_VERSION = 'r7(1[1-9]|[2-9]\d)'/.test(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')));
 console.log((fail ? '❌' : '✅') + ' r711: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
