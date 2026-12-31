@@ -11396,17 +11396,8 @@ document.addEventListener('click', function(e) {
   const modal = el.getAttribute('data-modal');
 
   switch(action) {
-    case 'newQuote': 
-      clearQQ(true); 
-      goPage('qq'); 
-      setTimeout(function(){
-        var notesEl = document.getElementById('qq-notes');
-        if (notesEl && notesEl.contentEditable === 'true') { 
-          notesEl.innerHTML = ''; 
-          if(typeof qqNotesUpdatePlaceholder==='function') qqNotesUpdatePlaceholder(); 
-        }
-        showToast('✨ New Quote started — fill in customer and job name to auto-save', 'info', 4000);
-      }, 100);
+    case 'newQuote':   // r718: one path for every "new quote" button — blank editor, asks first if there are unsaved changes
+      if (typeof qqStartNewQuote === 'function') qqStartNewQuote(); else { clearQQ(true); goPage('qq'); }
       break;
     case 'saveQQ': saveQQ(); break;
     case 'clearQQ': clearQQ(); break;

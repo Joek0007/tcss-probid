@@ -319,6 +319,7 @@ function getQData(id) {
     tc:  (document.getElementById('qq-tc') ? (document.getElementById('qq-tc').value||'') : (existing ? (existing.tc||'') : '')), // r95: qq-tc box removed (Proposal Terms builder owns terms); preserve a legacy quote's stored tc instead of blanking it
     notes: (function(){var _n=document.getElementById('qq-notes'); if(!_n) return ''; var _v=_n.value; if(_v!=null&&_v!=='') return _v; if(_n.isContentEditable||_n.getAttribute('contenteditable')!=null){ if(!(_n.textContent||'').trim()) return ''; return _n.innerHTML||''; } return '';})(),
     intNotes: (document.getElementById('qq-int')||{}).value || '',
+    internalNotes: (document.getElementById('qq-int')||{}).value || '',   // r718: same text under the synced name
     status: (document.getElementById('qq-status')||{}).value || 'draft',
     // r311: the Issue-under picker is the source of truth in BOTH directions. _applyBrandPickerGate always
     // sets #qq-brand to the quote's brand on open (even when locked/hidden), so its value is authoritative.
@@ -582,7 +583,7 @@ function editQuote(id) {
       if (typeof qqNotesUpdatePlaceholder === 'function') qqNotesUpdatePlaceholder();
     } else { setV('qq-notes', _nc); }
   })();
-  setV('qq-int', q.intNotes||q.int||'');
+  setV('qq-int', q.intNotes||q.internalNotes||q.int||'');   // r718: a quote pulled from the server carries internalNotes
   setV('qq-status', q.status||'draft');
   // (r186) DCC brand picker — hydrate + only show the row when a DCC profile is configured.
   _applyBrandPickerGate((q.brand==='DCC')?'DCC':'TCSS');   // r212 — lock for users without quote.switch_brand

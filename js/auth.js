@@ -2343,6 +2343,7 @@ async function _syncAllFromCloudImpl(silent) {
             approvalToken: (q.approval_token || null),
             createdBy: q.created_by || null,   // r410: keep the real creator (the push used to overwrite it with whoever saved)
             internalNotes: q.internal_notes,
+            intNotes: q.internal_notes || '',   // r718: the quote editor reads/writes intNotes — keep both names in step
             tc: q.quote_terms || null,
             priority: q.priority,
             lumpSum: q.lump_sum_enabled ? { enabled: true, label: q.lump_sum_label, showItems: true } : null,
@@ -3693,7 +3694,7 @@ async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
       margin_bypass_by: (q.marginBypass && q.marginBypass.by) || null,
       margin_bypass_at: (q.marginBypass && q.marginBypass.at) || null,
       scope_notes: q.notes || null,
-      internal_notes: q.internalNotes || null,
+      internal_notes: (('intNotes' in q) ? q.intNotes : q.internalNotes) || null,   // r718: editor field is intNotes; internalNotes alone never reached the server
       quote_terms: q.tc || null,
       priority: q.priority || 'Normal',
       lump_sum_enabled: !!(q.lumpSum && q.lumpSum.enabled),
@@ -4466,7 +4467,7 @@ function _pushErr(label, res, table, rec, rowH) {
           margin_bypass_by: (q.marginBypass && q.marginBypass.by) || null,
           margin_bypass_at: (q.marginBypass && q.marginBypass.at) || null,
           scope_notes: q.notes || null,
-          internal_notes: q.internalNotes || null,
+          internal_notes: (('intNotes' in q) ? q.intNotes : q.internalNotes) || null,   // r718: editor field is intNotes; internalNotes alone never reached the server
           quote_terms: q.tc || null,
           priority: q.priority || 'Normal',
           lump_sum_enabled: !!(q.lumpSum && q.lumpSum.enabled),

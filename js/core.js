@@ -2436,7 +2436,7 @@ function _listSearchReset(listId){
 
 
 var QUICK_ADD = {
-  quotes:         { go: 'qq',                                     title: 'New quote',          perm: 'quote.create' },
+  quotes:         { fn: 'qqStartNewQuote',                        title: 'New quote',          perm: 'quote.create' },   // r718: was go:'qq' alone, which showed whatever quote was last in the editor
   workorders:     { go: 'workorders',     fn: 'openNewWorkOrder', title: 'New work order',     perm: 'wo.create' },
   customers:      { go: 'customers',      fn: 'newCustomer',      title: 'New customer',       perm: 'cust.edit' },
   vehicles:       { go: 'vehicles',       fn: 'openNewFleetWorkOrder', title: 'New work order for a vehicle', perm: 'wo.create' },
@@ -2453,6 +2453,24 @@ var QUICK_ADD = {
 };
 
 // Fired by a menu item's "+". Navigates to the entity's page, then opens its add form.
+// r718 (Joe + Dawn 12/31): the sidebar "+" by Quotes and the top "+ New Quote" both start a BLANK quote. If the editor
+// holds unsaved changes, ask first instead of throwing them away.
+async function qqStartNewQuote(){
+  if (typeof _qqDirty !== 'undefined' && _qqDirty) {
+    var num = (document.getElementById('qq-num')||{}).value || 'this quote';
+    var ok = (typeof showConfirm === 'function') ? await showConfirm('You have unsaved changes on ' + num + '. Start a new quote anyway? Those changes will be lost.', { title:'Start a new quote?', okLabel:'Start new quote' }) : true;
+    if (!ok) { if (typeof goPage === 'function') goPage('qq'); return false; }
+  }
+  if (typeof clearQQ === 'function') await clearQQ(true);
+  if (typeof goPage === 'function') goPage('qq');
+  setTimeout(function(){
+    var notesEl = document.getElementById('qq-notes');
+    if (notesEl && notesEl.contentEditable === 'true') { notesEl.innerHTML = ''; if (typeof qqNotesUpdatePlaceholder === 'function') qqNotesUpdatePlaceholder(); }
+    if (typeof showToast === 'function') showToast('✨ New Quote started — fill in customer and job name to auto-save', 'info', 4000);
+  }, 100);
+  return true;
+}
+window.qqStartNewQuote = qqStartNewQuote;
 function quickAdd(page) {
   var m = QUICK_ADD[page]; if (!m) return;
   // Permission guard — don't let a "+" (or a stray call) create a record the role can't.

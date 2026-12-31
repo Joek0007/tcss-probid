@@ -360,3 +360,4 @@ echo "── r711 line items table width ──"; node tests/li_table_fixed_r711
 echo "── r712 money boxes ──"; node tests/li_money_r712.test.js || exit 1
 echo "── r715 reopen after refresh ──"; node tests/reopen_after_refresh_r715.test.js || exit 1
 echo "── r717 renew an expired quote ──"; node tests/renew_expired_r717.test.js || exit 1
+echo "── r718 new quote blank + internal notes ──"; node tests/new_quote_and_int_notes_r718.test.js || exit 1
