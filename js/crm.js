@@ -79,6 +79,7 @@ function cpStat(val, label, icon, tab, titleText) {
 }
 
 function closeCustomerProfile() {
+  if (typeof btForgetOpen === 'function') btForgetOpen('customer');   // r715: back to the list → a refresh stays on the list
   var overlay = document.getElementById('customer-profile-overlay');
   if (overlay) overlay.style.display='none';
   document.body.style.overflow='';

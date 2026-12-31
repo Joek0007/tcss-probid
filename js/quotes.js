@@ -1599,16 +1599,22 @@ function qtToggleSystem(sys){ qtPickSystem(sys); }
 function qtPickSystem(sys){
   var id = 'qt-pick-modal';
   var prev = document.getElementById(id); if (prev) prev.remove();
-  var cardWord = { assumptions:'Assumption', exclusions:'Exclusion', terms:'Term' };
+  // r715 (Joe 12/30): grouped under one heading per section — Assumptions, then Exclusions, then Terms —
+  // instead of a small label on every clause.
+  var cardTitle = { assumptions:'Assumptions', exclusions:'Exclusions', terms:'Terms & Conditions' };
   var list = termSystemClauses(sys);
-  var rows = list.map(function(l, i){
-    var cur = (QT.items[l.card]||[]).find(function(it){ return it.libId === l.id; });
-    var fixed = !!(cur && !(cur.source==='system' && cur.sys===sys));   // already on the quote some other way
-    var on = !!cur;
-    return '<label class="qt-pick-row'+(fixed?' qt-pick-fixed':'')+'">'+
-      '<input type="checkbox" data-qt-pick="'+escHtml(l.id)+'"'+(on?' checked':'')+(fixed?' disabled':'')+'>'+
-      '<span class="qt-pick-body"><span class="qt-pick-kind">'+cardWord[l.card]+(fixed?' · already on this quote':'')+'</span>'+
-      '<span class="qt-pick-text">'+escHtml(l.text)+'</span></span></label>';
+  var rows = TERM_CARDS.map(function(card){
+    var inCard = list.filter(function(l){ return l.card === card; });
+    if (!inCard.length) return '';
+    return '<div class="qt-pick-group">'+cardTitle[card]+'</div>' + inCard.map(function(l){
+      var cur = (QT.items[l.card]||[]).find(function(it){ return it.libId === l.id; });
+      var fixed = !!(cur && !(cur.source==='system' && cur.sys===sys));   // already on the quote some other way
+      var on = !!cur;
+      return '<label class="qt-pick-row'+(fixed?' qt-pick-fixed':'')+'">'+
+        '<input type="checkbox" data-qt-pick="'+escHtml(l.id)+'"'+(on?' checked':'')+(fixed?' disabled':'')+'>'+
+        '<span class="qt-pick-body">'+(fixed?'<span class="qt-pick-kind">Already on this quote</span>':'')+
+        '<span class="qt-pick-text">'+escHtml(l.text)+'</span></span></label>';
+    }).join('');
   }).join('') || '<div class="qt-empty">No clauses in this system yet.</div>';
   var html =
     '<div class="modal-overlay open" id="'+id+'" style="z-index:100000" data-no-backdrop-close="1">'+
@@ -4370,7 +4376,8 @@ function openModal(id) { const m=document.getElementById(id); if(m){
       } else { m.style.zIndex=''; }
     } catch(e){}
     m.classList.add('open'); const box=m.querySelector('.modal-box'); if(box) box.scrollTop=0; const body=m.querySelector('.modal-body'); if(body) body.scrollTop=0; m.scrollTop=0; } }
-function closeModal(id) { const m=document.getElementById(id); if(m){ m.classList.remove('open'); m.style.zIndex=''; }
+function closeModal(id) { if (typeof btForgetModal === 'function') btForgetModal(id);   /* r715: closed → a refresh won't reopen it */
+  const m=document.getElementById(id); if(m){ m.classList.remove('open'); m.style.zIndex=''; }
   if (id === 'modal-work-order' && window._woRtfFullId && typeof woRtfCollapse === 'function') woRtfCollapse();   // r443
   // Hide the document prev/next arrows when a document modal closes
   if (typeof hideDocNav === 'function' && ['modal-view-quote','modal-work-order','modal-invoice','modal-contract'].indexOf(id) >= 0) hideDocNav();

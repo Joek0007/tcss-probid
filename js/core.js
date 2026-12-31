@@ -1772,6 +1772,8 @@ function _applyBootRoute() {
   if (id && PAGE_TITLES[id]) {
     // Deep link / refresh: land on the page named in the hash.
     try { goPage(id); } catch (e) {}
+    // r715: …and reopen the record that was open on that page in this tab (quote, WO, PO, invoice, customer, contact, lead).
+    try { if (typeof btReopenAfterBoot === 'function') btReopenAfterBoot(id); } catch (e) {}
   } else {
     // No hash on this boot — stamp the current landing page onto the ROOT history
     // entry (replace, not push) so Back walks pages cleanly and the very first

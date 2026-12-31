@@ -47,7 +47,8 @@ ok('clicking a system chip opens the pick list (no blind add)', /qtPickSystem\(s
 const pick = grab('qtPickSystem');
 ok('pick list: Accept / Cancel / Select all / Clear all, Escape closes', /data-qp="ok">Accept/.test(pick) && /data-qp="cancel">Cancel/.test(pick) && /Select all/.test(pick) && /Clear all/.test(pick) && /Escape/.test(pick));
 ok('pick list shows full clause text, escaped', /escHtml\(l\.text\)/.test(pick) && !/qtShort\(l\.text\)/.test(pick));
-ok('already-on-quote clauses shown ticked and locked', /already on this quote/.test(pick) && /disabled/.test(pick));
+ok('already-on-quote clauses shown ticked and locked', /Already on this quote/i.test(pick) && /disabled/.test(pick));
+ok('r715: clauses grouped under one heading per section (Assumptions, Exclusions, Terms)', /qt-pick-group">'\+cardTitle\[card\]/.test(pick) && /TERM_CARDS\.map\(function\(card\)/.test(pick));
 ok('Cancel adds nothing (only ok applies)', /a === 'cancel'\)\{ close\(\); return; \}/.test(pick));
 
 const IX = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');

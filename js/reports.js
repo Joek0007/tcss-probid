@@ -410,6 +410,7 @@ function qqFieldIds(){
 }
 
 async function clearQQ(skipConfirm) {
+  if (typeof btForgetOpen === 'function') btForgetOpen('quote');   // r715: a new/cleared quote → a refresh won't reopen the old one
   if (!skipConfirm && lineItems.length > 0 && !(await showConfirm('Clear the current quote form?', { title:'Please confirm', okLabel:'OK' }))) return;   // r370: in-app dialog
   // Reset auto-save protection so the NEXT quote can auto-save again. Without this the
   // stub only ever fired once per page load, because _autoSaveStubDone was only reset

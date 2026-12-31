@@ -927,7 +927,7 @@ async function ldConvert(id, kind){
   if (kind === 'wo') return ldCreateWO(id);
   return ldMakeCustomer(id);
 }
-function ldClose(){ var m = document.getElementById('modal-ld'); if (m) m.remove(); }
+function ldClose(){ if (typeof btForgetOpen === 'function') btForgetOpen('lead'); var m = document.getElementById('modal-ld'); if (m) m.remove(); }   // r715
 
 // Fill the company-dependent lists (pipelines, stages, sources, lost reasons) — they change with the company.
 function _ldFormFill(co, pipe, stageId, sourceId, lostId, l){

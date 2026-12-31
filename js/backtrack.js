@@ -96,8 +96,60 @@
       }, function(){ return false; });
   }
 
+  // ---- r715: a refresh puts you back on the record you had open (Joe 12/30: "anytime you're in a module,
+  // it always kicks you out of it when you do a hard refresh"). Kept per TAB (sessionStorage), 12 hours max.
+  // Opening goes through the same opener as Backtrack, so its permission and not-found checks apply.
+  // Work Tracking already restores its own job and screen (rule 225), so it is left to that.
+  var BT_REOPEN_MODAL = { wo:'modal-work-order', po:'modal-po', invoice:'modal-invoice', contact:'modal-contact', lead:'modal-ld' };
+  var BT_REOPEN_MAX_MS = 12 * 3600 * 1000;
+  // Two slots per tab: the PAGE record (quote editor, customer profile) and a WINDOW over it (WO, PO, invoice,
+  // contact, lead). Closing the window forgets only the window, so the quote under it still comes back.
+  function _reKey(slot){ return 'pb_reopen_' + ((typeof window !== 'undefined' && window.PROBID_ENV) || 'prod') + '_' + slot; }
+  function _reSlot(t){ return BT_REOPEN_MODAL[t] ? 'win' : 'page'; }
+  function _rePage(){ try { var el = document.querySelector('.page.active'); return el && el.id ? el.id.replace(/^page-/, '') : ''; } catch(_) { return ''; } }
+  function _reRead(slot){ try { return JSON.parse(sessionStorage.getItem(_reKey(slot)) || 'null'); } catch(_) { return null; } }
+  function btRememberOpen(t, id){
+    if (!BT_TYPES[t] || t === 'wt' || id == null || id === '') return;
+    setTimeout(function(){   // after the opener has switched pages
+      try {
+        var slot = _reSlot(t), page = _rePage();
+        sessionStorage.setItem(_reKey(slot), JSON.stringify({ t: t, id: String(id), page: page, at: Date.now() }));
+        // opening a page record on a page drops a stale window from before
+        if (slot === 'page') { var w = _reRead('win'); if (w && w.page !== page) sessionStorage.removeItem(_reKey('win')); }
+      } catch(_) {}
+    }, 0);
+  }
+  function btForgetOpen(t){
+    ['page','win'].forEach(function(slot){ var o = _reRead(slot); if (o && (!t || o.t === t)) { try { sessionStorage.removeItem(_reKey(slot)); } catch(_) {} } });
+  }
+  function btForgetModal(modalId){ for (var t in BT_REOPEN_MODAL) if (BT_REOPEN_MODAL[t] === modalId) btForgetOpen(t); }
+  // Decide what to reopen at start-up: only a record opened on the page the refresh landed on, recent enough.
+  function btReopenPick(o, bootPage, now){
+    if (!o || !o.t || !o.id || !BT_TYPES[o.t] || o.t === 'wt') return null;
+    if (!(now - (+o.at || 0) <= BT_REOPEN_MAX_MS)) return null;
+    if (!bootPage || o.page !== bootPage) return null;
+    return o;
+  }
+  function _reOpenWhenReady(o, done){
+    var store = { wo:'workOrders', customer:'customers', contact:'contacts' }[o.t];   // openers that need the list loaded
+    var t0 = Date.now();
+    (function wait(){
+      var ready = !store || (typeof DB !== 'undefined' && Array.isArray(DB[store]) && DB[store].length > 0);
+      if (!ready && Date.now() - t0 < 15000) return setTimeout(wait, 250);
+      try { BT_TYPES[o.t].open(o.id); } catch(_) {}
+      if (done) setTimeout(done, 1200);
+    })();
+  }
+  function btReopenAfterBoot(bootPage){
+    var now = Date.now();
+    var p = btReopenPick(_reRead('page'), bootPage, now), w = btReopenPick(_reRead('win'), bootPage, now);
+    if (p) _reOpenWhenReady(p, w ? function(){ _reOpenWhenReady(w); } : null);
+    else if (w) _reOpenWhenReady(w);
+  }
+
   function btRecord(t, id, label, sub){
     try {
+      btRememberOpen(t, id);
       if (!BT_TYPES[t] || id == null || id === '' || !_ensureUser()) return;
       var e = { t: t, id: String(id), label: String(label || '').slice(0, 200), sub: String(sub || '').slice(0, 200), at: new Date().toISOString(), p: true };
       _bt.list = btPush(_bt.list, e);
@@ -198,6 +250,8 @@
   }
 
   var api = { btRecord: btRecord, btRefresh: btRefresh, btOpen: btOpen, btClose: btClose, btToggle: btToggle,
+              btRememberOpen: btRememberOpen, btForgetOpen: btForgetOpen, btForgetModal: btForgetModal,
+              btReopenPick: btReopenPick, btReopenAfterBoot: btReopenAfterBoot,
               btPush: btPush, btMerge: btMerge, btAgo: btAgo, BT_TYPES: BT_TYPES, BT_MAX: BT_MAX, _bt: _bt };
   if (typeof window !== 'undefined') { for (var k in api) window[k] = api[k]; }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
