@@ -4941,6 +4941,7 @@ function reprintInvoice(invId) {
     if (typeof fetchInvoiceById==='function') { fetchInvoiceById(invId).then(function(f){ if(f){ reprintInvoice(invId); } else { showToast && showToast('Invoice not found','error'); } }); }
     return;
   }
+  if (typeof btRecord === 'function') btRecord('invoice', invId, [inv.num||'Invoice', inv.billName || (inv.job && inv.job.customer)].filter(Boolean).join(' · '), '');   // r708 Backtrack
   // r343: the invoice prints its work order number. An older closed WO may be outside the loaded window — fetch it
   // once (per invoice, per page) so the number appears, then carry on. Never blocks: a failed fetch just prints none.
   if (inv.woId && !inv.woNum && !(DB.workOrders||[]).some(function(w){ return w.id===inv.woId; })

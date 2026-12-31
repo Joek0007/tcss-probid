@@ -520,6 +520,7 @@ async function clearQQ(skipConfirm) {
 function editQuote(id) {
   const q = DB.quotes.find(function(x){return x.id==id});
   if (!q) return;
+  if (typeof btRecord === 'function') btRecord('quote', q.id, [q.num||'Quote', q.cn].filter(Boolean).join(' · '), q.jn||'');   // r708 Backtrack
   function setV(elId, val) { const el=document.getElementById(elId); if(el) el.value = (val!==undefined&&val!==null) ? val : ''; }
   setV('qq-cn', q.cn); setV('qq-ph', q.ph); setV('qq-em', q.em);
   // Split address fields — use stored split values if available, else parse the combined ad string

@@ -1584,6 +1584,7 @@ function openWorkOrder(id) {
     return;
   }
   _woCurrentId = id;
+  if (typeof btRecord === 'function') btRecord('wo', id, [wo.woNumber||'Work order', wo.customerName].filter(Boolean).join(' · '), wo.jobName||'');   // r708 Backtrack
   if (typeof tlkWOButton === 'function') tlkWOButton(id);   // r398: 💡 Spotted more work
   _woClearLockUI();   // r343: start from an unlocked form; _applyWOLockUI re-locks below if THIS order is closed
 

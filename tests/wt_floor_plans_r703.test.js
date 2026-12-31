@@ -120,7 +120,7 @@ if (exists('migrations/r703-floor-plans.sql')) {   // rule 106: *.sql never ship
 } else console.log('  (SQL file not in this copy — database checks skipped)');
 const A = R('tests/security/attack_tests.pgsql');
 ok(/\('wt_floor_plan',[^\n]*'wt\.create'/.test(A) && /\('wt_pin',[^\n]*'wt\.create'/.test(A), 'attack tests: adding a drawing and moving a dot, per role');
-ok(/'wt_handout','wt_floor_plan','wt_pin'\)/.test(A), 'attack tests: a write that stored nothing counts as refused');
+ok(/'wt_handout','wt_floor_plan','wt_pin'[^)]*\)/.test(A), 'attack tests: a write that stored nothing counts as refused');
 
 // ── build
 const ix = R('index.html'), sw = R('sw.js');

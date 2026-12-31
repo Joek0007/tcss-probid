@@ -1322,6 +1322,7 @@ async function wtOpenProject(projId) {
       if (!p) { showToast('Project not found — try refreshing the page','error'); return; }
     }
     WT.proj = p;
+    if (typeof btRecord === 'function') btRecord('wt', p.id, p.name||'Job', p.customer_name||'');   // r708 Backtrack
     WT.bldgId = null; WT.floorId = null; WT.roomId = null;
     // Field techs skip the dashboard entirely — go straight to Field View
     WT.view = wtIsFieldTech() ? 'field' : 'dashboard';

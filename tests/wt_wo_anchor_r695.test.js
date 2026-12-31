@@ -118,8 +118,8 @@ ok(!/wt_assignments/.test(cs) && /wo_assigned\(w\.assigned_techs, w\.assigned_te
 ok(/drop policy if exists wt660_wr on public\.wt_assignments/.test(sql), 'server: wt_assignments can no longer be written');
   } else console.log('  (SQL file not in this copy — database checks skipped)');
 const atk = R('tests/security/attack_tests.pgsql');
-ok(/'wt_team_write'/.test(atk) && /'audit_forge','wt_team_write'\) then v_expect := false/.test(atk), 'attack test: every role is refused writing the old team list');
-ok(/js\/worktracking\.js\?v=(r69[5-9]|r7\d\d)/.test(R('index.html')) && /js\/wtbuilder\.js\?v=(r69[5-9]|r7\d\d)/.test(R('index.html')) && /js\/workorders\.js\?v=r69[5-9]/.test(R('index.html')) && /APP_BUILD = 'v9 · (r69[5-9]|r7\d\d)'/.test(R('index.html')) && /SHELL_VERSION = '(r69[5-9]|r7\d\d)'/.test(R('sw.js')), 'build r695: 3 file tokens, APP_BUILD, SHELL_VERSION');
+ok(/'wt_team_write'/.test(atk) && /'audit_forge','wt_team_write'[^)]*\) then v_expect := false/.test(atk), 'attack test: every role is refused writing the old team list');
+ok(/js\/worktracking\.js\?v=(r69[5-9]|r7\d\d)/.test(R('index.html')) && /js\/wtbuilder\.js\?v=(r69[5-9]|r7\d\d)/.test(R('index.html')) && /js\/workorders\.js\?v=(r69[5-9]|r7\d\d)/.test(R('index.html')) && /APP_BUILD = 'v9 · (r69[5-9]|r7\d\d)'/.test(R('index.html')) && /SHELL_VERSION = '(r69[5-9]|r7\d\d)'/.test(R('sw.js')), 'build r695: 3 file tokens, APP_BUILD, SHELL_VERSION');
 
 console.log(`\nwt_wo_anchor_r695: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

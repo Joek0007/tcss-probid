@@ -153,7 +153,30 @@ body.menu-anim-ready .nav-group-body{transition:grid-template-rows .24s ease}
 .nav-item.active{background:rgba(25,118,210,.25);color:#64b5f6;border-left-color:#1976d2}
 .nav-icon{font-size:16px;width:20px;text-align:center}
 #topbar{position:fixed;top:0;left:var(--sidebar);right:0;height:calc(var(--top) + env(safe-area-inset-top,0px));background:#fff;border-bottom:1px solid #e0e0e0;z-index:100;display:flex;align-items:center;padding:0 20px;gap:12px;box-shadow:0 1px 4px rgba(0,0,0,.08);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
-#topbar .page-title{font-size:18px;font-weight:700;color:#0d1b2a;flex:1}
+#topbar .page-title{font-size:18px;font-weight:700;color:#0d1b2a;flex:0 1 auto}
+#topbar .topbar-right{margin-left:auto}
+/* r708 Backtrack: footprints button after the page title + its list */
+#bt-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-height:36px;padding:0;margin-left:-4px;border:1px solid #cfd8e3;border-radius:9px;background:#f5f8fb;color:#37474f;cursor:pointer}
+#bt-btn:hover,#bt-btn[aria-expanded="true"]{background:#e3f2fd;border-color:#90caf9;color:#1565c0}
+#bt-panel{position:fixed;z-index:9000;background:#fff;border:1px solid #cfd8e3;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.14);max-height:min(560px,calc(100vh - 90px));overflow:auto}
+#bt-panel .bt-hd{display:flex;align-items:baseline;gap:8px;padding:10px 14px;border-bottom:1px solid #eef1f4}
+#bt-panel .bt-ti{font-weight:700;font-size:14px;color:#0d1b2a}
+#bt-panel .bt-hn{font-size:12px;color:#78909c}
+#bt-panel .bt-row{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 14px;border:0;border-bottom:1px solid #f2f4f6;background:none;text-align:left;cursor:pointer;font:inherit}
+#bt-panel .bt-row:hover,#bt-panel .bt-row:focus{background:#f5f9ff;outline:none}
+#bt-panel .bt-ic{font-size:18px;flex:none;width:24px;text-align:center}
+#bt-panel .bt-tx{flex:1;min-width:0;display:flex;flex-direction:column}
+#bt-panel .bt-lb{font-size:13.5px;font-weight:600;color:#1a2b3c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bt-panel .bt-sb{font-size:12px;color:#78909c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bt-panel .bt-ag{flex:none;font-size:12px;color:#90a4ae;white-space:nowrap}
+#bt-panel .bt-empty{padding:16px 14px;font-size:13px;color:#607d8b;line-height:1.5}
+body.dark-mode #bt-btn{background:#1c2126;border-color:#37414b;color:#cfd8dc}
+body.dark-mode #bt-btn:hover,body.dark-mode #bt-btn[aria-expanded="true"]{background:#102a43;border-color:#1e88e5;color:#90caf9}
+body.dark-mode #bt-panel{background:#1a1f24;border-color:#33404c}
+body.dark-mode #bt-panel .bt-hd{border-color:#2a333c}
+body.dark-mode #bt-panel .bt-ti,body.dark-mode #bt-panel .bt-lb{color:#e0e6eb}
+body.dark-mode #bt-panel .bt-row{border-color:#252d35}
+body.dark-mode #bt-panel .bt-row:hover,body.dark-mode #bt-panel .bt-row:focus{background:#22303d}
 #topbar .topbar-right{display:flex;align-items:center;gap:10px}
 /* ===== Text-size (A-/A+) control — in the side menu and account menu ===== */
 .textsize-ctrl{display:flex;align-items:center;gap:8px;justify-content:center;padding:9px 14px}
@@ -8344,15 +8367,16 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
 <script src="js/core.js?v=r704"></script>
-<script src="js/quotes.js?v=r707"></script>
+<script src="js/quotes.js?v=r708"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r706"></script>
+<script src="js/backtrack.js?v=r708"></script>
 <script src="js/attention.js?v=r608"></script>
 <script src="js/quoterevisions.js?v=r540"></script>
 <script src="js/sites.js?v=r646"></script>
 <script src="js/windows.js?v=r592"></script>
 <script src="js/unsaved.js?v=r687"></script>
-<script src="js/leads.js?v=r655"></script>
+<script src="js/leads.js?v=r708"></script>
 <script src="js/techleads.js?v=r655"></script>
 <script src="js/settingsave.js?v=r683"></script>
 <script src="js/savekey.js?v=r405"></script>
@@ -8365,24 +8389,24 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/tooltags.js?v=r675"></script>
 <script src="js/geoperm.js?v=r597"></script>
 <script src="js/field.js?v=r689"></script>
-<script src="js/crm.js?v=r654"></script>
+<script src="js/crm.js?v=r708"></script>
 <script src="js/vehicles.js?v=r679"></script>
 <script src="js/dispatch.js?v=r697"></script>
 <script src="js/permissions.js?v=r620"></script>
-<script src="js/worktracking.js?v=r706"></script>
+<script src="js/worktracking.js?v=r708"></script>
 <script src="js/wtbuilder.js?v=r702"></script>
 <script src="js/wtreport.js?v=r703"></script>   <!-- r664: Work Tracking progress report (Look A / B) -->
 <script src="js/wtplans.js?v=r703"></script>   <!-- r703: floor plans -->
 <script src="js/payroll.js?v=r621"></script>
 <script src="js/calendar.js?v=r679"></script>
-<script src="js/workorders.js?v=r699"></script>
+<script src="js/workorders.js?v=r708"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
-<script src="js/purchaseorders.js?v=r579"></script>
+<script src="js/purchaseorders.js?v=r708"></script>
 <script src="js/rfq.js?v=r619"></script>
 <script src="js/inventory_locations_db.js?v=r675"></script>
 <script src="js/inventory.js?v=r561"></script>
-<script src="js/reports.js?v=r704"></script>
+<script src="js/reports.js?v=r708"></script>
 <script src="js/expenses.js?v=r492"></script>
 <script src="js/perdiem.js?v=r501"></script>
 <script src="js/notifrules.js?v=r674"></script>
@@ -9475,7 +9499,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r707';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r708';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

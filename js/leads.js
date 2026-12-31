@@ -807,6 +807,7 @@ function ldOpen(id, stageId){
   if (!_ld.loaded || !_ld.co) { _ldcToast('Leads are still loading — try again in a moment.', 'error'); return; }
   var l = id ? _ld.leads.find(function(x){ return x.id === id; }) : null;
   if (id && !l) return;
+  if (l && typeof btRecord === 'function') btRecord('lead', l.id, l.title || l.company_name || 'Lead', l.title ? (l.company_name||'') : '');   // r708 Backtrack
   var canEdit = _ldCan('lead.edit'), canReassign = _ldCan('lead.reassign'), canDelete = _ldCan('lead.delete');
   var co = l ? l.owner_co : _ld.co, pipe = l ? l.pipeline_id : _ld.pipe;
   var st0 = stageId || (l ? l.stage_id : (_ldStagesOf(pipe).find(function(s){ return s.kind === 'open'; }) || {}).id);

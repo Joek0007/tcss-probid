@@ -11,6 +11,7 @@ function openCustomerProfile(customerId) {
   _cpTab = 'overview';
   var customer = (DB.customers||[]).find(function(c){ return c.id===customerId; });
   if (!customer) return;
+  if (typeof btRecord === 'function') btRecord('customer', customerId, customer.name||'Customer', customer.city||'');   // r708 Backtrack
 
   // Header
   var initials = (customer.name||'?').split(' ').map(function(w){ return w[0]; }).join('').toUpperCase().slice(0,2);
@@ -830,6 +831,7 @@ var _origEditContact = editContact;
 function editContact(id) {
   var c=(DB.contacts||[]).find(function(x){ return x.id==id; });
   if (!c) return;
+  if (typeof btRecord === 'function') btRecord('contact', c.id, c.name||'Contact', c.company||'');   // r708 Backtrack
   function sv(eid,v){ var e=document.getElementById(eid); if(e) e.value=v||''; }
   function sc(eid,v){ var e=document.getElementById(eid); if(e) e.checked=!!v; }
   sv('m-ctname', c.name);

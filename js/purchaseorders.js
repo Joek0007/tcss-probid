@@ -368,6 +368,7 @@ function openPO(id) {
     return;
   }
   _poCurrentId=id;
+  if (typeof btRecord === 'function') btRecord('po', id, [po.poNumber||'PO', po.vendorName].filter(Boolean).join(' · '), po.jobName||'');   // r708 Backtrack
   _poItems=(po.items||[]).map(function(li,i){return Object.assign({},li,{_eid:i});});
   document.getElementById('po-modal-title').textContent='Purchase Order';
 

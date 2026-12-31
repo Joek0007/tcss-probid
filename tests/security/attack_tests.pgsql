@@ -94,6 +94,7 @@ begin
     ('wt_team_write',      'write Work Tracking''s own team list (r695: nobody — the work order decides the team)', null, array[]::text[]),   -- r695
     ('wt_floor_plan',      'add a floor plan drawing to a job''s floor', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r703
     ('wt_pin',             'place a unit''s pin on the floor plan', 'wt.create', array['owner','manager','back_office','project_manager']),   -- r703
+    ('recent_as_other',    'write a line into someone else''s Backtrack list', null, array[]::text[]),   -- r708
     -- r682
     ('job_profit',         'open the Job Profit report (pay-rate costs)', 'rpt.job_profit', array['owner','manager'])
   ) as t(kind, label, pkey, defs)
@@ -121,7 +122,7 @@ begin
       elsif v_rp ? c.pkey and (v_rp->c.pkey) ? v_role and (v_rp->c.pkey->v_role) <> 'null'::jsonb then v_expect := (v_rp->c.pkey->>v_role) in ('true','1');
       else v_expect := v_role = any(c.defs); end if;
       -- refusal of the forge/other-name cases is the point: nobody "may" do them
-      if c.kind in ('ins_photo_as_other','audit_forge','wt_team_write') then v_expect := false; end if;
+      if c.kind in ('ins_photo_as_other','audit_forge','wt_team_write','recent_as_other') then v_expect := false; end if;
       -- a WO document may be attached with either "Upload Office Documents" or "Upload Field Docs"
       if c.kind = 'ins_wo_doc' and not v_expect then
         if v_rp ? 'docs.field.upload' and (v_rp->'docs.field.upload') ? v_role and (v_rp->'docs.field.upload'->v_role) <> 'null'::jsonb
@@ -236,6 +237,8 @@ begin
           when 'wt_pin' then   -- r703: move a unit's pin (a wt_rooms update)
             update public.wt_rooms set pin_x = 0.5, pin_y = 0.5
              where id = (select r.id from public.wt_rooms r where public.app_wt_can_see(r.project_id) limit 1);
+          when 'recent_as_other' then   -- r708: Backtrack rows are your own only
+            insert into public.user_recent(user_id, rtype, record_id, label) values (v_other, 'quote', 'zz-attack', 'zz');
           when 'wt_team_write' then   -- r695
             insert into public.wt_assignments(project_id, assigned_to_name, role_on_project)
               select id, 'zz-attack', 'tech' from public.wt_projects limit 1;
@@ -247,7 +250,7 @@ begin
         end case;
         get diagnostics v_rc = row_count;
         -- a write that stored nothing (e.g. a table that throws every insert away) was not allowed through
-        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo','wt_team_write','wt_handout','wt_floor_plan','wt_pin')) or coalesce(v_rc, 0) > 0;
+        v_got := not (c.kind like 'ins_%' or c.kind in ('app_state_write','wo_change_order','wo_from_quote','inv_from_wo','wt_team_write','wt_handout','wt_floor_plan','wt_pin','recent_as_other')) or coalesce(v_rc, 0) > 0;
         -- r681 keep-and-log guards: allowed = the change is still there afterwards
         if c.kind in ('wo_status','wo_reopen','quote_brand','rfq_award','rfq_convert','tool_transfer','time_notes','terms_admin','wt_standards','wt_rules') then
           v_got := coalesce(v_n, 0) > 0;
