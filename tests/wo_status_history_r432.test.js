@@ -10,7 +10,8 @@ console.log('── r432 status history in the database + audit log office-only 
 // the app no longer writes its own status line (the database does), but every path still calls the one function
 const fnBody = core.slice(core.indexOf('function auditWOStatus('), core.indexOf('}', core.indexOf('function auditWOStatus(')) + 1);
 ok('auditWOStatus writes nothing (the database records status changes)', !/auditLog\(/.test(fnBody), fnBody);
-ok('other audit events still go through auditLog', /auditLog\('wo_tech_assigned'/.test(core));
+// r721: tech changes are now recorded by the database too (the Techs box, before → after); other events still use auditLog
+ok('other audit events still go through auditLog', /auditLog\('time_entry_'/.test(core) && /recorded by the database \(r721\)/.test(core));
 
 // permission key = same defaults as the database array (rule 70)
 const pd = disp.match(/\{key:'audit\.view'[^}]*defaults:\{([^}]*)\}/);

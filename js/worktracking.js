@@ -1102,6 +1102,9 @@ function wtNavBar() {
         return parts.join(' &rsaquo; ');
       })()+
     '</div>'+
+    // r721: every change on this job — who, when, before and after
+    '<button id="wt-hist-btn" onclick="openRecordHistory(\'wt_project\')" title="Every change: who, when, before and after" '+
+      'style="padding:6px 12px;font-size:12px;font-weight:700;border:1px solid #e0e0e0;border-radius:8px;background:#fff;color:#546e7a;cursor:pointer;flex-shrink:0">&#x1F558; History</button>'+
   '</div>' + wtProjTabsHTML();
 }
 

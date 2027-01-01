@@ -3291,18 +3291,9 @@ async function _syncAllFromCloudImpl(silent) {
     }
   } catch(e) { errors.push('count_sessions: '+e.message); }
 
-  // Audit log — read recent history back so the view isn't empty after a reload.
-  try {
-    var { data: auditRows } = await _sb.from('probid_audit').select('*').order('created_at', { ascending: false }).limit(500);
-    if (auditRows) {
-      DB.auditLog = auditRows.map(function(a){ return {
-        id:a.id, event:a.event, recordType:a.record_type, recordId:a.record_id,
-        actorId:a.actor_id, actorName:a.actor_name, actorRole:a.actor_role,
-        oldValue:a.old_value, newValue:a.new_value, note:a.note,
-        ts:a.created_at || '', viewAsMode:a.view_as_mode, realActorName:a.real_actor
-      }; });
-    }
-  } catch(e) { errors.push('audit: '+e.message); }
+  // r721: the Audit Log screen and each record's History window read the log from the server when opened —
+  // the sync no longer downloads 500 audit lines on every pass.
+
 
   // Save to localStorage only — do NOT call saveDB() here as it would schedule a push
   // We just pulled from Supabase so there's nothing to push back

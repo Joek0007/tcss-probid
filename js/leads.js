@@ -876,6 +876,7 @@ function ldOpen(id, stageId){
           (asgName ? '<span id="ld-asg-chip" style="flex-shrink:0;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;background:#eef2f7;border:1px solid #d5dde8;padding:4px 11px 4px 5px;border-radius:999px;font-size:13px;color:#334155"><span aria-hidden="true" style="width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">' + _ldcEsc(_ldInitials(asgName)) + '</span>Assigned to <b>' + _ldcEsc(asgName) + '</b></span>' : '') +
         '</div>' +
         '<div class="ld-head-r" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap;flex-shrink:0">' +
+          (l ? '<button type="button" id="ld-hist-btn" style="' + hb + ';border:1px solid #cbd5e1;border-radius:8px" title="Every change: who, when, before and after" onclick="openRecordHistory(\'lead\',\'' + l.id + '\',\'' + _ldcEsc(String(l.title || l.company_name || 'Lead').replace(/'/g, '')) + '\')">🕘 History</button>' : '') +   // r721
           (l ? '<div role="group" aria-label="Share this lead" style="display:flex;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden">' +
             '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPrint(\'' + l.id + '\')">Print</button>' +
             '<button type="button" style="' + hb + ';border-right:1px solid #cbd5e1" onclick="ldSheetPdf(\'' + l.id + '\')">Save PDF</button>' +
@@ -988,7 +989,7 @@ async function ldSave(id, opts){
       if (r.error) { _ldcToast(r.error.code === '42501' ? 'Not saved — you can only create leads assigned to yourself in your own companies.' : ('Not saved: ' + (r.error.message || 'error')), 'error'); return; }
       if (!r.data || !r.data.length) { _ldcToast('Not saved — you may not have permission to create leads.', 'error'); return; }
       _ld.leads.unshift(r.data[0]); var newId = r.data[0].id; if (typeof attnLeadsChanged === 'function') attnLeadsChanged();
-      if (typeof auditLog === 'function') auditLog('lead_created', 'lead', r.data[0].id, { new: { title: title || company, company: co }, note: 'Lead "' + (title || company) + '" created (' + coShortName(co) + ')' });
+      // r721: creation is recorded by the database
       _ldcToast('Lead saved');
       _ldRedrawView(); ldOpen(newId);   // r608 (Joe): Save keeps the lead open — now as the saved lead, with Log activity + timeline
       return true;
@@ -1023,7 +1024,7 @@ async function ldTrash(id){
   if (r.error || !r.data || !r.data.length || !r.data[0].deleted_at) { _ldcToast('Not trashed — you may not have permission to delete leads.', 'error'); return; }
   _ld.leads = _ld.leads.filter(function(x){ return x.id !== id; }); if (typeof attnLeadsChanged === 'function') attnLeadsChanged();
   var name = l.title || l.company_name || 'Lead';
-  if (typeof auditLog === 'function') auditLog('lead_deleted', 'lead', id, { old: { title: name }, note: 'Lead "' + name + '" trashed (' + coShortName(l.owner_co) + ')' });
+  // r721: the database records the trash / restore (who, when)
   var m = document.getElementById('modal-ld'); if (m && document.getElementById('ld-f-trash') && m.innerHTML.indexOf("ldTrash('" + id + "')") >= 0) ldClose();
   _ldRedrawView();
   _ldUndoBar('🗑 "' + name + '" moved to Trash', function(){ return ldRestore(id); });
@@ -1034,7 +1035,7 @@ async function ldRestore(id){
   var row = r.data[0]; if (typeof attnLeadsChanged === 'function') attnLeadsChanged();
   _ld.leads = _ld.leads.filter(function(x){ return x.id !== id; }); _ld.leads.unshift(row);
   if (_ld.trash) _ld.trash = _ld.trash.filter(function(x){ return x.id !== id; });
-  if (typeof auditLog === 'function') auditLog('lead_restored', 'lead', id, { new: { title: row.title || row.company_name }, note: 'Lead "' + (row.title || row.company_name) + '" restored from Trash' });
+  // r721: the database records the trash / restore (who, when)
   _ldcToast('Lead restored'); _ldRedrawView();
   return true;
 }

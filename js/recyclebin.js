@@ -158,7 +158,7 @@ async function rbRestore(kind, id, btn){
     try {
       var lr = await _sb.from('leads').update({ deleted_at: null }).eq('id', id).select('id,deleted_at,title,company_name');
       if (lr.error || !lr.data || !lr.data.length || lr.data[0].deleted_at) { if(btn){btn.disabled=false;btn.textContent='↩ Restore';} showToast('Not restored — you may not have permission to restore leads.','error',6000); return; }
-      if (typeof auditLog==='function') auditLog('lead_restored','lead',id,{ note:'Lead "'+(lr.data[0].title||lr.data[0].company_name||'')+'" restored from the Recycle Bin' });
+      // r721: the database records the trash / restore (who, when)
       showToast('Lead restored ✓','success');
       renderRecycleBin();
     } catch(e){ if(btn){btn.disabled=false;btn.textContent='↩ Restore';} showToast('Restore failed: '+String(e),'error',6000); }

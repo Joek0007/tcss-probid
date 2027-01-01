@@ -66,7 +66,8 @@ eval(leads.replace(/^var (_ld\w*|_LD\w+|_LDC\w+) =/gm, 'global.$1 ='));
   // ── Recycle Bin ──
   ok('Recycle Bin lists deleted leads (row security limits it to the person\'s companies)', /from\('leads'\)\.select\('id,title,company_name,owner_co,est_value,deleted_at,deleted_by'\)\.not\('deleted_at','is',null\)/.test(rb) && /section\('Leads','🎯','lead', dleads/.test(rb));
   ok('restoring a lead clears deleted_at, reads it back, says "Not restored" if the database kept it deleted', /update\(\{ deleted_at: null \}\)\.eq\('id', id\)\.select\('id,deleted_at,title,company_name'\)/.test(rb) && /Not restored — you may not have permission to restore leads/.test(rb));
-  ok('restores are audited', /auditLog\('lead_restored'/.test(rb));
+  // r721: the database records the restore (deleted_at cleared → "Restored"); the app no longer writes its own line.
+  ok('restores are audited (by the database, r721)', /r721: the database records the trash \/ restore/.test(rb));
 
   // ── tokens ──
   ['leads','core','recyclebin','notifrules','worktracking'].forEach(f => ok(f + '.js has an r-number token', new RegExp('js/' + f + '\\.js\\?v=r[0-9]+').test(html)));

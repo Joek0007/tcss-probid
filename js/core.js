@@ -4793,19 +4793,9 @@ async function _pushAuditEntry(entry) {
 // (it was best-effort: lost when offline or when the insert failed, and missing for any path that skipped it).
 function auditWOStatus(woId, woNumber, oldStatus, newStatus) { /* recorded by the database (r432) */ }
 
-function auditWOTechAssigned(woId, woNumber, techName) {
-  auditLog('wo_tech_assigned', 'work_order', woId, {
-    new: techName,
-    note: woNumber + ': assigned ' + techName
-  });
-}
-
-function auditWOTechUnassigned(woId, woNumber, techName) {
-  auditLog('wo_tech_unassigned', 'work_order', woId, {
-    old: techName,
-    note: woNumber + ': unassigned ' + techName
-  });
-}
+// r721: tech changes are recorded by the database (the work order's Techs box, before → after).
+function auditWOTechAssigned(woId, woNumber, techName) { /* recorded by the database (r721) */ }
+function auditWOTechUnassigned(woId, woNumber, techName) { /* recorded by the database (r721) */ }
 
 function auditTimeEntry(action, entryId, techName, details) {
   auditLog('time_entry_' + action, 'time_entry', entryId, {
@@ -4824,145 +4814,130 @@ function auditPermChange(roleId, permKey, oldVal, newVal) {
 // AUDIT LOG RENDER
 // ============================================================
 
-// Pull the latest audit_log from the cloud, then render. Ensures the page reflects
-// events (like a delete that just happened) without waiting for the next full sync.
-// Falls back to whatever is local if the fetch fails (offline).
-async function loadAuditLogFromCloud() {
+// r721: the company-wide Audit Log screen. Reads straight from the server with the filters applied there (date range,
+// record type, person, action, search), 200 lines at a time with "Load more", and downloads the filtered lines as CSV.
+// Reading the whole log is office-only (audit.view, enforced by the database).
+var _al = { rows:[], off:0, done:false, busy:false, seq:0 };
+var AL_PAGE = 200;
+
+function _alFilters(){
+  var v = function(id){ var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+  return { type:v('al-filter-type'), actor:v('al-filter-actor'), action:v('al-filter-action'), from:v('al-filter-from'), to:v('al-filter-to'), q:v('al-filter-q') };
+}
+
+function _alQuery(f, cols){
+  var q = _sb.from('probid_audit').select(cols || '*');
+  if (f.type) {
+    var also = (typeof AH_TYPES !== 'undefined' && AH_TYPES[f.type]) ? AH_TYPES[f.type].also : [];
+    q = q.in('record_type', [f.type].concat(also));
+  }
+  if (f.actor) q = q.eq('actor_name', f.actor);
+  if (f.action === 'created' || f.action === 'changed' || f.action === 'deleted' || f.action === 'restored') q = q.eq('event', f.action);
+  else if (f.action === 'other') q = q.not('event', 'in', '(created,changed,deleted,restored)');
+  if (f.from) q = q.gte('created_at', new Date(f.from + 'T00:00:00').toISOString());
+  if (f.to)   { var t = new Date(f.to + 'T00:00:00'); t.setDate(t.getDate() + 1); q = q.lt('created_at', t.toISOString()); }
+  if (f.q) {
+    var s = f.q.replace(/[,()*%\\]/g, ' ').trim();
+    if (s) q = q.or('record_label.ilike.*' + s + '*,note.ilike.*' + s + '*,record_id.eq.' + s);
+  }
+  return q.order('created_at', { ascending:false });
+}
+
+async function loadAuditLogFromCloud(more) {
   var el = document.getElementById('audit-log-content');
   // r432: reading the audit log is office-only (audit.view, enforced by the database) — say so instead of an empty list.
   if (el && typeof hasPermission === 'function' && !hasPermission('audit.view')) {
     el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">Viewing the audit log needs the “See Audit Log & Status History” permission (Settings → Permissions).</div>';
     return;
   }
-  if (el && !(DB.auditLog && DB.auditLog.length)) {
-    el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">Loading audit history…</div>';
-  }
+  _alDefaults();
+  if (!more) { _al.rows = []; _al.off = 0; _al.done = false; if (el) el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">Loading…</div>'; }
+  if (!_sb || !_currentUser) { if (el) el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">The audit log needs a connection.</div>'; return; }
+  var seq = ++_al.seq; _al.busy = true;
   try {
-    if (_sb && _currentUser) {
-      var { data: rows } = await _sb.from('probid_audit').select('*').order('created_at', { ascending: false }).limit(500);
-      if (rows) {
-        DB.auditLog = rows.map(function(a){ return {
-          id:a.id, event:a.event, recordType:a.record_type, recordId:a.record_id,
-          actorId:a.actor_id, actorName:a.actor_name, actorRole:a.actor_role,
-          oldValue:a.old_value, newValue:a.new_value, note:a.note,
-          ts:a.created_at || '', viewAsMode:a.view_as_mode, realActorName:a.real_actor
-        }; });
-      }
-    }
-  } catch(e) { /* offline or transient — render whatever we have locally */ }
+    var res = await _alQuery(_alFilters()).range(_al.off, _al.off + AL_PAGE - 1);
+    if (seq !== _al.seq) return;          // a newer filter change won
+    if (res.error) throw res.error;
+    var got = res.data || [];
+    _al.rows = _al.rows.concat(got); _al.off += got.length; _al.done = got.length < AL_PAGE;
+  } catch(e) {
+    if (seq !== _al.seq) return;
+    if (el) el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#c62828">Could not load the audit log: ' + escHtml((e && e.message) || String(e)) + '</div>';
+    _al.busy = false; return;
+  }
+  _al.busy = false;
   renderAuditLog();
 }
+
+function _alDefaults(){
+  var fromEl = document.getElementById('al-filter-from'), toEl = document.getElementById('al-filter-to');
+  if (fromEl && !fromEl.value) { var d = new Date(); d.setDate(d.getDate() - 7); fromEl.value = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+  if (toEl && !toEl.value) toEl.value = getTodayISO();
+  var sel = document.getElementById('al-filter-actor');
+  if (sel && sel.options.length <= 1) {
+    var names = ['System'];
+    (DB.team || []).forEach(function(t){ if (t && (t.name || t.full_name)) names.push(t.name || t.full_name); });
+    names = names.filter(function(n, i){ return names.indexOf(n) === i; }).sort();
+    names.forEach(function(n){ var o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+  }
+}
+
+// Filters changed → read again from the server.
+function alFilterChanged(){ loadAuditLogFromCloud(false); }
 
 function renderAuditLog() {
   var el = document.getElementById('audit-log-content');
   if (!el) return;
-
-  var myRole = _currentUser ? _currentUser.role : '';
-  var isAdmin = myRole==='owner'||myRole==='office'||myRole==='back_office'||myRole==='manager';
-  if (!isAdmin) {
-    el.innerHTML = '<div style="text-align:center;padding:40px;color:#90a4ae">Access restricted to owner and office.</div>';
-    return;
-  }
-
-  // Filters
-  var filterType  = (document.getElementById('al-filter-type')||{}).value  || '';
-  var filterActor = (document.getElementById('al-filter-actor')||{}).value || '';
-  var filterFrom  = (document.getElementById('al-filter-from')||{}).value  || '';
-  var filterTo    = (document.getElementById('al-filter-to')||{}).value    || '';
-
-  // Populate actor filter
-  var actorSel = document.getElementById('al-filter-actor');
-  if (actorSel && actorSel.options.length <= 1) {
-    var actors = [...new Set((DB.auditLog||[]).map(function(e){ return e.actorName; }))].sort();
-    actors.forEach(function(a){
-      var o = document.createElement('option'); o.value=a; o.textContent=a; actorSel.appendChild(o);
-    });
-  }
-
-  // Set default date range to last 7 days
-  var fromEl = document.getElementById('al-filter-from');
-  var toEl   = document.getElementById('al-filter-to');
-  if (fromEl && !fromEl.value) {
-    var d = new Date(); d.setDate(d.getDate()-7);
-    fromEl.value = d.toISOString().split('T')[0];
-  }
-  if (toEl && !toEl.value) {
-    toEl.value = getTodayISO();
-  }
-  filterFrom = (document.getElementById('al-filter-from')||{}).value || '';
-  filterTo   = (document.getElementById('al-filter-to')||{}).value   || '';
-
-  var entries = (DB.auditLog||[]).filter(function(e){
-    if (filterType  && e.recordType !== filterType)  return false;
-    if (filterActor && e.actorName  !== filterActor) return false;
-    if (filterFrom  && e.ts.split('T')[0] < filterFrom) return false;
-    if (filterTo    && e.ts.split('T')[0] > filterTo)   return false;
-    return true;
-  }).sort(function(a,b){ return b.ts.localeCompare(a.ts); }); // newest first
-
-  if (!entries.length) {
-    el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">No audit entries for the selected filters.</div>';
-    return;
-  }
-
-  var typeColors = {
-    work_order:'#e3f2fd', time_entry:'#e8f5e9', settings:'#f3e5f5',
-    quote:'#fff3e0', invoice:'#fce4ec', purchase_order:'#fff8e1', inventory:'#e0f2f1',
-    customer:'#e8eaf6', contact:'#e0f7fa', job:'#fbe9e7'
-  };
-  var typeIcons = {
-    work_order:'🔨', time_entry:'⏱', settings:'⚙️',
-    quote:'💰', invoice:'📄', purchase_order:'📦', inventory:'🏪',
-    customer:'🏢', contact:'👤', job:'🧰'
-  };
-
-  var html = '<div class="card" style="padding:0;overflow:hidden">'+
-    '<table style="width:100%;border-collapse:collapse;font-size:13px">'+
-    '<thead><tr style="background:#f0f4f8">'+
-      '<th style="padding:10px 14px;text-align:left;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase">When</th>'+
-      '<th style="padding:10px 14px;text-align:left;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase">Who</th>'+
-      '<th style="padding:10px 14px;text-align:left;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase">What</th>'+
-      '<th style="padding:10px 14px;text-align:left;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase">Record</th>'+
-      '<th style="padding:10px 14px;text-align:left;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase">Detail</th>'+
-    '</tr></thead><tbody>';
-
-  entries.forEach(function(e) {
-    var ts   = new Date(e.ts);
-    var when = ts.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ' ' +
-               ts.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
-    var bg   = typeColors[e.recordType] || '#f8f9fa';
-    var icon = typeIcons[e.recordType]  || '•';
-    var eventLabel = (e.event||'').replace(/_/g,' ');
-    var detail = '';
-    if (e.oldValue && e.newValue) detail = e.oldValue + ' → ' + e.newValue;
-    else if (e.newValue) detail = e.newValue;
-    else if (e.oldValue) detail = e.oldValue;
-    if (e.note) detail = e.note;
-
-    html += '<tr style="border-bottom:1px solid #f0f4f8">'+
-      '<td style="padding:10px 14px;font-size:11px;color:#546e7a;white-space:nowrap">'+escHtml(when)+'</td>'+
-      '<td style="padding:10px 14px">'+
-        '<div style="font-weight:600;font-size:12px">'+escHtml(e.actorName||'')+'</div>'+
-        '<div style="font-size:10px;color:#90a4ae">'+escHtml(e.actorRole||'')+'</div>'+
-        (e.viewAsMode?'<div style="font-size:9px;color:#e65100;font-weight:700">VIEW AS MODE</div>':'')+
-      '</td>'+
-      '<td style="padding:10px 14px">'+
-        '<span style="background:'+bg+';padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700">'+
-          icon+' '+escHtml(eventLabel)+
-        '</span>'+
-      '</td>'+
-      '<td style="padding:10px 14px;font-size:12px;color:#546e7a">'+escHtml(e.recordId||'')+'</td>'+
-      '<td style="padding:10px 14px;font-size:12px;color:#37474f;max-width:300px">'+escHtml(detail||'')+'</td>'+
+  var rows = _al.rows;
+  if (!rows.length) { el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">No audit entries for the selected filters.</div>'; return; }
+  var th = function(t){ return '<th style="padding:10px 14px;text-align:left;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase">' + t + '</th>'; };
+  var html = '<div class="card" style="padding:0;overflow:auto"><table class="al-table" style="width:100%;border-collapse:collapse;font-size:13px">' +
+    '<thead><tr style="background:#f0f4f8">' + th('When') + th('Who') + th('Record') + th('What changed') + '</tr></thead><tbody>';
+  rows.forEach(function(r){
+    var d = (typeof ahDescribe === 'function') ? ahDescribe(r) : { what:r.event, before:r.old_value, after:r.new_value };
+    var tw = (typeof AH_TYPES !== 'undefined' && AH_TYPES[r.record_type]) ? AH_TYPES[r.record_type].word : String(r.record_type || '').replace(/_/g, ' ');
+    var canOpen = typeof AH_TYPES !== 'undefined' && AH_TYPES[r.record_type] && r.record_id;
+    var rec = escHtml(r.record_label || r.record_id || '');
+    html += '<tr style="border-top:1px solid #eceff1;vertical-align:top">' +
+      '<td style="padding:9px 14px;white-space:nowrap;color:#546e7a">' + escHtml(typeof ahWhen === 'function' ? ahWhen(r.created_at) : r.created_at) + '</td>' +
+      '<td style="padding:9px 14px"><b>' + escHtml(r.actor_name || 'Unknown') + '</b>' + (r.view_as_mode && r.real_actor ? '<div style="font-size:11px;color:#90a4ae">really ' + escHtml(r.real_actor) + '</div>' : '') + '</td>' +
+      '<td style="padding:9px 14px"><div style="font-size:11px;color:#90a4ae">' + escHtml(tw) + '</div>' +
+        (canOpen ? '<a href="#" onclick="openRecordHistory(\'' + escHtml(r.record_type) + '\',\'' + escHtml(String(r.record_id).replace(/'/g, '')) + '\',\'' + escHtml(String(r.record_label || '').replace(/'/g, '')) + '\');return false" style="color:#1565c0;font-weight:700">' + (rec || '(record)') + '</a>' : rec) + '</td>' +
+      '<td style="padding:9px 14px;max-width:460px;word-break:break-word"><b>' + escHtml(d.what) + '</b>' +
+        ((d.before || d.after) ? '<div style="font-size:12px;color:#546e7a;margin-top:2px">' + escHtml(d.before || '') + (d.before && d.after ? ' → ' : '') + escHtml(d.after || '') + '</div>' : '') + '</td>' +
     '</tr>';
   });
-
-  html += '</tbody></table>'+
-    '<div style="padding:10px 14px;font-size:11px;color:#90a4ae;border-top:1px solid #f0f4f8">'+
-      entries.length+' entries shown · Full history in Supabase'+
-    '</div>'+
-  '</div>';
-
+  html += '</tbody></table><div style="padding:10px 14px;font-size:12px;color:#90a4ae;border-top:1px solid #f0f4f8;display:flex;justify-content:space-between;align-items:center;gap:10px">' +
+    '<span>' + rows.length.toLocaleString() + ' shown' + (_al.done ? ' — that is all for these filters' : '') + '</span>' +
+    (_al.done ? '' : '<button class="btn btn-outline btn-sm" id="al-more" onclick="loadAuditLogFromCloud(true)">Load 200 more</button>') +
+  '</div></div>';
   el.innerHTML = html;
+}
+
+// Download every line that matches the filters (not just what is on screen), up to 20,000.
+async function alDownloadCSV(){
+  if (!_sb) return;
+  var f = _alFilters(), all = [], page = 1000;
+  if (typeof showToast === 'function') showToast('Preparing the download…', 'info');
+  try {
+    for (var off = 0; off < 20000; off += page) {
+      var res = await _alQuery(f).range(off, off + page - 1);
+      if (res.error) throw res.error;
+      all = all.concat(res.data || []);
+      if (!res.data || res.data.length < page) break;
+    }
+  } catch(e) { if (typeof showToast === 'function') showToast('Download failed: ' + ((e && e.message) || e), 'error'); return; }
+  var esc = function(v){ v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var lines = [['Date and time','Who','Role','Record type','Record','Record id','What changed','Before','After','Note'].join(',')];
+  all.forEach(function(r){
+    var d = (typeof ahDescribe === 'function') ? ahDescribe(r) : { what:r.event, before:r.old_value, after:r.new_value };
+    lines.push([new Date(r.created_at).toLocaleString(), r.actor_name, r.actor_role, r.record_type, r.record_label, r.record_id, d.what, d.before, d.after, r.note].map(esc).join(','));
+  });
+  var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type:'text/csv;charset=utf-8' });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'audit-log-' + (f.from || 'start') + '-to-' + (f.to || 'today') + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  if (typeof showToast === 'function') showToast(all.length.toLocaleString() + ' lines downloaded', 'success');
 }
 
 // Populate job type dropdown from dynamic margin floor list

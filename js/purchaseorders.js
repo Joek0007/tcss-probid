@@ -994,6 +994,33 @@ async function savePO() {if (typeof _staleSaveStop==='function' && _staleSaveSto
     : ('PO '+po.poNumber+' saved ✓'),'success',4000);
 }
 
+// r721: what changed in a PO's lines, in words ("Added: Cat6 box × 4; Removed: …; Changed: … qty 2 → 3"), or '' if nothing.
+function poLineChangeNote(oldRows, newItems){
+  var key = function(l){ return [String(l.desc||'').trim(), String(l.partNum||'').trim(), Number(l.qty||0), Number(l.recv||0), Number(l.cost||0).toFixed(2)].join('|'); };
+  var o = (oldRows||[]).map(function(r){ return { desc:r.description||'', partNum:r.part_num||'', qty:r.qty_ordered||0, recv:r.qty_received||0, cost:r.unit_cost||0 }; });
+  var n = (newItems||[]).map(function(li){ return { desc:li.desc||'', partNum:li.partNum||'', qty:li.qtyOrdered||1, recv:li.qtyReceived||0, cost:li.unitCost||0 }; });
+  var left = o.slice(), added = [];
+  n.forEach(function(l){ var i = left.findIndex(function(x){ return key(x) === key(l); }); if (i >= 0) left.splice(i, 1); else added.push(l); });
+  if (!left.length && !added.length) return '';
+  var name = function(l){ return (l.desc || l.partNum || 'line'); };
+  var parts = [], changed = [];
+  added = added.filter(function(a){
+    var i = left.findIndex(function(x){ return name(x) === name(a); });
+    if (i < 0) return true;
+    var b = left.splice(i, 1)[0], bits = [];
+    if (Number(b.qty) !== Number(a.qty)) bits.push('qty ' + b.qty + ' → ' + a.qty);
+    if (Number(b.cost).toFixed(2) !== Number(a.cost).toFixed(2)) bits.push('cost $' + Number(b.cost).toFixed(2) + ' → $' + Number(a.cost).toFixed(2));
+    if (Number(b.recv) !== Number(a.recv)) bits.push('received ' + b.recv + ' → ' + a.recv);
+    if (String(b.partNum) !== String(a.partNum)) bits.push('part # ' + (b.partNum||'(blank)') + ' → ' + (a.partNum||'(blank)'));
+    changed.push(name(a) + (bits.length ? ' (' + bits.join(', ') + ')' : ''));
+    return false;
+  });
+  if (added.length) parts.push('Added: ' + added.map(function(l){ return name(l) + ' × ' + l.qty; }).join('; '));
+  if (left.length) parts.push('Removed: ' + left.map(function(l){ return name(l) + ' × ' + l.qty; }).join('; '));
+  if (changed.length) parts.push('Changed: ' + changed.join('; '));
+  return parts.join(' · ').slice(0, 1500);
+}
+
 async function _pushPOToCloud(po) {
   if(!_sb||!_currentUser) return;
   if (typeof _lwBegin === 'function') _lwBegin('purchase_orders', po && po.id);   // r420: first line — a download that left earlier won't replace this PO
@@ -1016,6 +1043,14 @@ async function _pushPOToCloud(po) {
     });
     if(poErr){console.warn('[PO Push]',poErr.message);return;}
     // Push line items
+    // r721: record which lines really changed (the lines are rewritten on every save, so the database can't tell)
+    try {
+      var _oldLi = await _sb.from('po_line_items').select('description,part_num,qty_ordered,qty_received,unit_cost').eq('po_id',po.id);
+      if (!_oldLi.error) {
+        var _note = poLineChangeNote(_oldLi.data || [], po.items || []);
+        if (_note && typeof auditLog === 'function') auditLog('po_lines_changed', 'purchase_order', po.id, { note: (po.poNumber||'PO') + ': ' + _note });
+      }
+    } catch(_liE) {}
     await _sb.from('po_line_items').delete().eq('po_id',po.id);
     for(var i=0;i<po.items.length;i++){
       var li=po.items[i];

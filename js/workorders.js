@@ -1972,19 +1972,8 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   if (priority==='Urgent' && !(typeof _wasUrgent!=='undefined' && _wasUrgent)) _triggerUrgentAlert(data);
 
   // ---- AUDIT ----
-  if (typeof auditLog === 'function') {
-    if (isNew) {
-      auditLog('wo_created', 'work_order', id, { note: woNum+' — '+custName+' — '+status });
-    } else {
-      var _prevWO = DB.workOrders.find(function(w){ return w.id===id; });
-      var _prevStatus = _prevWO ? _prevWO.status : null;
-      if (_prevStatus && _prevStatus !== status) {
-        auditWOStatus(id, woNum, _prevStatus, status);
-      } else {
-        auditLog('wo_saved', 'work_order', id, { note: woNum+' — '+custName });
-      }
-    }
-  }
+  // r721: the database records the work order's creation and every changed box (who, when, before → after) — the app
+  // no longer writes its own "saved" / "created" lines. Status changes are recorded by trg_wo_status_history (r432).
 
   // Push to Supabase
   _pushWOToCloud(data);
