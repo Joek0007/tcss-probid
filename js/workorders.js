@@ -1832,8 +1832,10 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
 
   // Auto-set dateOpened when time is logged
   var labor = (DB.woLabor||[]).filter(function(l){ return l.woId===id; });
-  var dateOpened = null;
-  if (labor.length) dateOpened = labor[0].clockIn ? labor[0].clockIn.substring(0,10) : today;
+  // r722: keep a date already on the work order — a save on a device that hasn't loaded the time entries wiped it
+  // (seen in the r721 audit log on staging WO-292192: "Date opened 2026-12-31 → (blank)" from an unrelated edit).
+  var dateOpened = (!isNew && typeof _existingWO !== 'undefined' && _existingWO && _existingWO.dateOpened) ? _existingWO.dateOpened : null;
+  if (!dateOpened && labor.length) dateOpened = labor[0].clockIn ? labor[0].clockIn.substring(0,10) : today;
 
   var data = {
     id:           id,
@@ -4381,7 +4383,7 @@ async function _pushWOToCloudNow(wo) {
       site_state:    wo.siteState||null,
       site_zip:      wo.siteZip||null,
       labor_rate:    wo.laborRate||null,
-      tax_rate:      wo.taxRate||null,
+      tax_rate:      (wo.taxRate!=null && wo.taxRate!=='' && !isNaN(Number(wo.taxRate))) ? Number(wo.taxRate) : null,   // r722: 0 stays 0 (was saved as blank)
       date_requested:   wo.dateRequested||null,
       ...(('requestedBy' in wo) ? { requested_by: wo.requestedBy || null } : {}),   // r649: omit-on-absent — an old copy can't wipe it
       scheduled_date:   wo.scheduledDate||null,

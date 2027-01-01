@@ -76,6 +76,11 @@ const note = pc.f(old, [{ desc:'Cat6 box', partNum:'C6', qtyOrdered:3, qtyReceiv
 ok('added, removed and changed lines in words', /Added: Patch cords × 5/.test(note) && /Removed: Jacks × 10/.test(note) && /Changed: Cat6 box \(qty 2 → 3\)/.test(note), note);
 ok('PO save records the note before rewriting the lines', P.indexOf("auditLog('po_lines_changed'") > 0 && P.indexOf("auditLog('po_lines_changed'") < P.indexOf("await _sb.from('po_line_items').delete().eq('po_id',po.id);"));
 
+// r722: found by the r721 log — a WO save wiped "Date opened" (no time entries loaded) and saved a 0% tax rate as blank
+ok('r722: WO save keeps the date opened already on the work order', /var dateOpened = \(!isNew && typeof _existingWO !== 'undefined' && _existingWO && _existingWO\.dateOpened\) \? _existingWO\.dateOpened : null;/.test(W) && /if \(!dateOpened && labor\.length\)/.test(W));
+ok('r722: a 0% tax rate is saved as 0, not blank', /tax_rate:\s+\(wo\.taxRate!=null && wo\.taxRate!=='' && !isNaN\(Number\(wo\.taxRate\)\)\) \? Number\(wo\.taxRate\) : null/.test(W));
+ok('r722: Audit Log filters sit on one row (not full width)', /#page-auditlog \.page-header select,#page-auditlog \.page-header input\{width:auto!important/.test(IX));
+
 // the database side (only when the SQL file is in this checkout)
 const sqlPath = path.join(root, '..', 'sql', 'r721_audit_log.sql');
 if (fs.existsSync(sqlPath)) {
