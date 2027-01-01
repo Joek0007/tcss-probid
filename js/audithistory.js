@@ -147,6 +147,7 @@
     if (row.record_label) return row.record_label;
     var id = row.record_id == null ? '' : String(row.record_id);
     if (rows && id) { var sib = rows.find(function(x){ return x && x.record_label && String(x.record_id) === id; }); if (sib) return sib.record_label; }
+    if (id && AH_LABEL_CACHE[id]) return AH_LABEL_CACHE[id];   // found on the server (ahFillLabels)
     try {
       var D = (typeof DB !== 'undefined') ? DB : {};
       var t = row.record_type, f = function(list){ return (list || []).find(function(x){ return x && String(x.id) === id; }); };
@@ -160,7 +161,41 @@
     } catch(_){}
     var m = String(row.note || '').match(/^((?:WO|Q|PO|INV|J)-[A-Za-z0-9-]+)/);
     if (m) return m[1];
+    if (id && AH_GONE[id]) return 'Deleted — no number on record (' + id + ')';
     return id;
+  }
+
+  // Names found on the server for records no longer on this device (a deleted work order's other lines still carry
+  // its name): one query for the ids on the current page that have no name yet.
+  var AH_LABEL_CACHE = {}, AH_GONE = {};   // AH_GONE: deleted before the r721 log, no name recorded anywhere
+  async function ahFillLabels(rows){
+    try {
+      var need = [];
+      (rows || []).forEach(function(r){
+        var id = r && r.record_id != null ? String(r.record_id) : '';
+        if (!id || r.record_label || AH_LABEL_CACHE[id] || need.indexOf(id) >= 0) return;
+        var nm = ahRecordName(r, rows);
+        if (nm === id) need.push(id);
+      });
+      if (!need.length || typeof _sb === 'undefined' || !_sb) return 0;
+      var res = await _sb.from('probid_audit').select('record_id,record_label').in('record_id', need.slice(0, 200)).not('record_label', 'is', null).limit(1000);
+      if (res.error || !res.data) return 0;
+      var found = 0;
+      res.data.forEach(function(x){ if (x.record_label && !AH_LABEL_CACHE[x.record_id]) { AH_LABEL_CACHE[x.record_id] = x.record_label; found++; } });
+      // still unnamed: ask the record's own table (it may exist on the server but not on this device)
+      var SRC = { work_order:['work_orders','id,wo_number,customer_name',function(r){ return [r.wo_number, r.customer_name].filter(Boolean).join(' · '); }],
+                  purchase_order:['purchase_orders','id,po_number,vendor_name',function(r){ return [r.po_number, r.vendor_name].filter(Boolean).join(' · '); }],
+                  invoice:['app_invoices','id,num,customer_name',function(r){ return [r.num, r.customer_name].filter(Boolean).join(' · '); }] };
+      var byType = {};
+      (rows || []).forEach(function(r){ var id = String(r.record_id || ''), t = r.record_type === 'po' ? 'purchase_order' : r.record_type;
+        if (SRC[t] && need.indexOf(id) >= 0 && !AH_LABEL_CACHE[id]) { (byType[t] = byType[t] || []); if (byType[t].indexOf(id) < 0) byType[t].push(id); } });
+      for (var t in byType) {
+        var q = await _sb.from(SRC[t][0]).select(SRC[t][1]).in('id', byType[t].slice(0, 200));
+        (q.data || []).forEach(function(r){ var nm = SRC[t][2](r); if (nm) { AH_LABEL_CACHE[r.id] = nm; found++; } });
+        byType[t].forEach(function(id){ if (!AH_LABEL_CACHE[id]) AH_GONE[id] = 1; });
+      }
+      return found || Object.keys(AH_GONE).length;
+    } catch(_) { return 0; }
   }
 
   // Which record is open in each editor right now (a new, unsaved record has none).
@@ -264,7 +299,7 @@
   }
 
   var api = { AH_TYPES:AH_TYPES, AH_FIELD_WORDS:AH_FIELD_WORDS, ahFieldWord:ahFieldWord, ahValue:ahValue, ahDescribe:ahDescribe,
-              ahWhen:ahWhen, ahEsc:ahEsc, ahRecordName:ahRecordName, ahCurrent:ahCurrent, openRecordHistory:openRecordHistory, ahClose:ahClose,
+              ahWhen:ahWhen, ahEsc:ahEsc, ahRecordName:ahRecordName, ahFillLabels:ahFillLabels, AH_LABEL_CACHE:AH_LABEL_CACHE, ahCurrent:ahCurrent, openRecordHistory:openRecordHistory, ahClose:ahClose,
               ahSetPerson:ahSetPerson, ahRender:ahRender, ahOpenRecord:ahOpenRecord };
   if (typeof window !== 'undefined') { for (var k in api) window[k] = api[k]; }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

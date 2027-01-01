@@ -4867,6 +4867,8 @@ async function loadAuditLogFromCloud(more) {
   }
   _al.busy = false;
   renderAuditLog();
+  // r723: records that have left this device (e.g. deleted work orders) — look their names up once, then redraw
+  if (typeof ahFillLabels === 'function') { ahFillLabels(_al.rows).then(function(n){ if (n && seq === _al.seq) renderAuditLog(); }); }
 }
 
 function _alDefaults(){

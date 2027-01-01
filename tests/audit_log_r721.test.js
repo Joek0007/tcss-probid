@@ -88,6 +88,8 @@ ok('r723: another line for the same record lends its label', AH.ahRecordName({ r
 ok('r723: the record on this device', AH.ahRecordName({ record_type:'work_order', record_id:'wo-1' }, []) === 'WO-100 · Acme');
 ok('r723: the number at the start of the note', AH.ahRecordName({ record_type:'work_order', record_id:'wo-cismoke-17987', note:'WO-705655: Open → Void' }, []) === 'WO-705655');
 ok('r723: the id only as the last resort', AH.ahRecordName({ record_type:'work_order', record_id:'wo-x', note:'' }, []) === 'wo-x');
+ok('r723: names for records gone from this device are looked up on the server once per page', /ahFillLabels\(_al\.rows\)\.then/.test(C) && typeof AH.ahFillLabels === 'function');
+ok('r724: a record deleted before the log started says so instead of a bare id', /Deleted — no number on record/.test(fs.readFileSync(path.join(root,'js','audithistory.js'),'utf8')));
 ok('r723: the Audit Log screen and CSV use it', /ahRecordName\(r, rows\)/.test(C) && /ahRecordName\(r, all\)/.test(C));
 
 // the database side (only when the SQL file is in this checkout)
