@@ -88,7 +88,7 @@ async function _ldAskCustomer(l, hits){ asked++; return askAnswer; }
   ok('"⚠ Why lost?" only for a lost lead with no reason', _ldNeedsReason({ status: 'lost' }) && !_ldNeedsReason({ status: 'lost', lost_reason_id: 'x' }) && !_ldNeedsReason({ status: 'open' }));
 
   // ---- wiring (static) ----
-  ok('quote builders send lead_id omit-on-absent (both push paths)', (auth.match(/\.\.\.\(q\.leadId \? \{ lead_id: q\.leadId \} : \{\}\)/g) || []).length === 2);
+  ok('quote builders send lead_id omit-on-absent (both push paths)', (auth.match(/\.\.\.\(q\.leadId \? \{ lead_id: q\.leadId \} : \{\}\)/g) || []).length >= 1 && /_quoteMergePush\(q, qId, \{ background: true \}\)/.test(auth))   /* r719: one row builder */;
   ok('quote pull maps lead_id → leadId', /leadId: q\.lead_id \|\| ''/.test(auth));
   ok('work order pull maps lead_id → leadId', /leadId:w\.lead_id\|\|''/.test(auth));
   ok('work order builder sends lead_id omit-on-absent', /\.\.\.\(wo\.leadId \? \{ lead_id: wo\.leadId \} : \{\}\)/.test(wo));

@@ -1332,6 +1332,20 @@ function wrapQQStage3Mutations(){
 // saveQQ — Save the current Quick Quote form to DB.quotes
 // This was missing and is why Save Quote was silently broken.
 // ============================================================
+// r719: a save the server refused stays on screen as a red bar until the next good save (the toast alone was missed).
+function qqShowSaveRefused(num, why){
+  var id = 'qq-save-refused';
+  var el = document.getElementById(id);
+  if (!num) { if (el) el.remove(); return; }
+  var host = document.getElementById('qq-stage4-num');
+  host = host ? (host.closest('.card') || host.parentNode) : null;
+  if (!el) {
+    el = document.createElement('div'); el.id = id;
+    el.style.cssText = 'background:#fdecea;border:1px solid #e53935;color:#b71c1c;border-radius:8px;padding:10px 14px;margin:8px 0;font-weight:600;font-size:13px';
+    if (host && host.parentNode) host.parentNode.insertBefore(el, host); else document.body.appendChild(el);
+  }
+  el.textContent = '⚠ ' + (num || 'This quote') + ' was NOT saved — ' + (why || 'the server refused it') + '. Your changes are still on screen.';
+}
 async function saveQQ() {if (typeof _staleSaveStop==='function' && _staleSaveStop()) return;   /* r561: never "saved" on an out-of-date build */ 
   if (typeof hasPermission==='function' && !hasPermission('quote.create')) { showToast('You do not have permission to create or edit quotes','error'); return; }
   var cn = (document.getElementById('qq-cn')||{}).value || '';
@@ -1425,16 +1439,44 @@ async function saveQQ() {if (typeof _staleSaveStop==='function' && _staleSaveSto
     DB.quotes.unshift(q);
   }
 
-  var _qPushP = (typeof _pushQuoteToCloud === 'function') ? _pushQuoteToCloud(q) : null;
+  // r719: the server decides "saved". The push sends only the boxes this person changed, may ask Keep mine / Use theirs
+  // when someone else changed the same box, and reports a refusal — which is shown in red, never as "Saved".
+  var _qPushP = (typeof _pushQuoteToCloud === 'function') ? _pushQuoteToCloud(q, { interactive: true }) : null;
   saveDB();
   clearQQDraft();
+  var _stk = document.getElementById('qq-sticky-dirty'); if (_stk) _stk.textContent = 'Saving…';
+  var _pr = null;
+  try { _pr = await _qPushP; } catch(_pe){ _pr = { ok:false, error: (_pe && _pe.message) || String(_pe) }; }
+  var _offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || (_pr && _pr.error && /failed to fetch|networkerror|network request failed|load failed/i.test(String(_pr.error)));
+  if (_pr && _pr.ok === false && !_offline) {
+    if (_pr.conflict === 'cancelled') {
+      setQQDirty(true, 'Not saved — you cancelled. Your changes are still on screen.');
+      showToast('Not saved. Your changes are still on screen.', 'warning');
+    } else {
+      var _why = _pr.conflict === 'skipped' ? 'someone else changed the same box' : (typeof _pushErrPlain === 'function' ? _pushErrPlain('x: ' + (_pr.error || 'not saved')).replace(/^x \(|\)$/g, '') : (_pr.error || 'not saved'));
+      setQQDirty(true, 'NOT SAVED — ' + _why);
+      if (_stk) _stk.textContent = 'NOT SAVED';
+      qqShowSaveRefused(q.num, _why);
+      showToast('Quote ' + q.num + ' was NOT saved: ' + _why, 'error');
+    }
+    if (typeof updateQQStage3UI === 'function') updateQQStage3UI();
+    return;
+  }
+  qqShowSaveRefused(null);
   setQQDirty(false, 'Saved');
   if (_marking && typeof qrFreeze === 'function') {   // r467: hand-marked Sent → this revision is on record (after the save lands)
     (async function(){ try { await _qPushP; } catch(_){} qrFreeze(q, 'marked', ''); })();
   }
   renderQuotes && renderQuotes();
   renderDash && renderDash();
-  showToast('Quote ' + q.num + ' saved ✓', 'success');
+  if (_offline) showToast('Quote ' + q.num + ' saved on this device — it will be sent when you are back online', 'warning');
+  else showToast('Quote ' + q.num + ' saved ✓', 'success');
+  // r719: someone else's changes to other boxes were kept — say so, and show them (reload the editor from the server copy)
+  if (_pr && _pr.ok && _pr.theirs && _pr.theirs.length) {
+    var _whoT = _pr.who || 'Someone else';
+    showToast('Also kept ' + _whoT + '\'s change' + (_pr.theirs.length > 1 ? 's' : '') + ' to: ' + _pr.theirs.join(', '), 'info');
+    if (!_qqDirty && _qqCurrentId() === q.id && typeof editQuote === 'function') { try { editQuote(q.id); } catch(_re){} }
+  }
   if (typeof updateQQStage3UI === 'function') updateQQStage3UI();
   // r705: an approver who just priced someone else's quote below the floor is asked to approve it right here
   if (typeof qaAfterSave === 'function') { (async function(){ try { await _qPushP; } catch(_){} qaAfterSave(q.id); })(); }
@@ -3929,14 +3971,35 @@ function proposalIntroTpl(saved){
 // The proposal's contact block shows the QUOTE's sales rep — their name, job title, phone and email from the Team list.
 // The company-wide Settings → User Profile values are used only when the rep is not on the Team list AND is that same
 // Settings person (or the quote has no rep), so one person's details never print on another person's proposal.
+// r719: which phone prints for the rep is a company setting (Settings → Quoting → Phone on proposals), never one person's
+// cell by accident. Modes: office_else_company (default) · company · mobile · none. The company number is the quote's own
+// letterhead's (so a DCC quote shows DCC's).
+var QUOTE_PHONE_MODES = [
+  { v:'office_else_company', label:"Person's office phone (company main number if they have none)" },
+  { v:'company',             label:'Company main number only' },
+  { v:'mobile',              label:"Person's mobile phone" },
+  { v:'none',                label:'No phone' }
+];
+function _quotePhoneMode(){ var m = (DB && DB.settings && DB.settings.quotePhoneMode) || ''; return QUOTE_PHONE_MODES.some(function(x){ return x.v === m; }) ? m : 'office_else_company'; }
+function _quotePickPhone(q, mobile, office){
+  var s = (DB && DB.settings) || {};
+  var b = null; try { b = (typeof _brandFor === 'function') ? _brandFor(q) : null; } catch(_){}
+  var company = (b && b.cphone) || s.cphone || '';
+  switch (_quotePhoneMode()) {
+    case 'company': return company;
+    case 'mobile':  return mobile || '';
+    case 'none':    return '';
+    default:        return office || company;
+  }
+}
 function _quoteRepContact(q){
   var s = (DB && DB.settings) || {};
   var rep = String((q && q.rep) || '').trim();
   var m = rep ? (DB.team||[]).find(function(t){ return String(t.name||'').trim().toLowerCase() === rep.toLowerCase(); }) : null;
-  if (m) return { name: m.name || rep, title: m.title || '', phone: m.phone || '', email: m.email || '' };
+  if (m) return { name: m.name || rep, title: m.title || '', phone: _quotePickPhone(q, m.phone || '', m.officePhone || ''), email: m.email || '' };
   var isSettingsPerson = !rep || (s.uname && String(s.uname).trim().toLowerCase() === rep.toLowerCase());
-  if (isSettingsPerson) return { name: rep || s.uname || '', title: s.utitle || '', phone: s.uphone || '', email: s.uemail || '' };
-  return { name: rep, title: '', phone: '', email: '' };
+  if (isSettingsPerson) return { name: rep || s.uname || '', title: s.utitle || '', phone: _quotePickPhone(q, '', s.uphone || ''), email: s.uemail || '' };
+  return { name: rep, title: '', phone: _quotePickPhone(q, '', ''), email: '' };
 }
 // r411: who is SENDING an email right now — the signed-in person (their name + login email).
 function _meSender(){
@@ -8061,7 +8124,7 @@ async function uapDeactivate(uid, name){
 
 function newTeamMemberV2() {
   if (typeof hasPermission==='function' && !hasPermission('settings.team')) { showToast('You do not have permission to add team members','error'); return; }
-  ['m-tmname','m-tmrole','m-tmph','m-tmem','m-tmid','m-tmhire','m-tm-invited','m-tm-clockstart'].forEach(function(id){   // GPS step 4: + paid time starts at (blank = company default)
+  ['m-tmname','m-tmrole','m-tmph','m-tmoph','m-tmem','m-tmid','m-tmhire','m-tm-invited','m-tm-clockstart'].forEach(function(id){   // GPS step 4: + paid time starts at (blank = company default)
     var el=document.getElementById(id); if(el) el.value='';
   });
   var el=document.getElementById('m-tmrate');        if(el)  el.value=65;
@@ -8092,7 +8155,7 @@ function editTeamMemberV2(id) {
   if (typeof hasPermission==='function' && !hasPermission('settings.team')) { showToast('You do not have permission to edit team members','error'); return; }
   var t=DB.team.find(function(x){return x.id==id;}); if(!t) return;
   function sv(eid,v){var el=document.getElementById(eid);if(el)el.value=v||'';}
-  sv('m-tmname',t.name); sv('m-tmrole',t.title||'');   /* r411: Job Title has its own field (was t.role = access level) */ sv('m-tmph',t.phone||''); sv('m-tmem',t.email||'');
+  sv('m-tmname',t.name); sv('m-tmrole',t.title||'');   /* r411: Job Title has its own field (was t.role = access level) */ sv('m-tmph',t.phone||''); sv('m-tmoph',t.officePhone||''); sv('m-tmem',t.email||'');
   sv('m-tmrate',(t.rate!=null&&t.rate!=='')?t.rate:65); sv('m-tmid',t.id); sv('m-tmhire',t.hireDate||'');
   sv('m-tm-invited',t.invitedAt||'');
   // r423 (Addendum 4 rule 99): open on the person's REAL access level. Rows downloaded from the cloud carry only
@@ -8175,6 +8238,7 @@ function _buildTeamMemberData() {
     access:      gv('m-tmaccess') || 'field',
     systemRole:  gv('m-tmaccess') || 'field',
     phone:       gv('m-tmph'),
+    officePhone: gv('m-tmoph'),   // r719: office phone (prints on proposals per Settings → Quoting)
     email:       email,
     // r494: the rate is part of a save only for someone who may see pay (the box is hidden otherwise and holds no real value)
     ...(((typeof _canViewPay === 'function') ? _canViewPay() : true) ? { rate: parseFloat(gv('m-tmrate')) || 65 } : {}),

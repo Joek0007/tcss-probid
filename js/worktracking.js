@@ -10449,6 +10449,7 @@ function loadSettings() {
   var mSB=document.getElementById('set-ms-sandbox');  if(mSB) mSB.checked = (s.msSendSandbox !== false);   // default ON
   var mST=document.getElementById('set-ms-sandboxto');if(mST) mST.value   = s.msSandboxTo || s.notifSandboxTo || '';   // r360
   sv('s-followup-days', s.followupDays||7);
+  sv('s-quote-phone', (typeof _quotePhoneMode === 'function') ? _quotePhoneMode() : (s.quotePhoneMode || 'office_else_company'));   // r719
   sv('s-perdiem-markup', s.perDiemMarkup!==undefined ? s.perDiemMarkup : 15);
   sv('s-parts-markup', s.partsMarkupPct!==undefined ? s.partsMarkupPct : 0); // Wave 1c: WO-invoice parts markup default
   // r314: billable labor rounding
@@ -10570,6 +10571,7 @@ function _saveMainSettings() {
     laborRate:parseFloat(gv('s-lr'))||100,targetMargin:parseFloat(gv('s-mk'))||35,taxRate:parseFloat(gv('s-tx'))||0,validDays:parseInt(gv('s-vd'))||30,payTerms:gv('s-pt'), /* r95: base T&C editor (s-tc) removed — omit tc so Object.assign preserves the stored DB.settings.tc for legacy quotes */
     defaultNoMargin: !!(document.getElementById('s-nomargin')||{}).checked, // No Margin (price at cost) company default
     followupDays:parseInt(gv('s-followup-days'))||7,
+    quotePhoneMode: gv('s-quote-phone') || 'office_else_company',   // r719: Settings → Quoting → Phone on proposals
     perDiemMarkup:parseFloat(gv('s-perdiem-markup'))||0,
     partsMarkupPct:parseFloat(gv('s-parts-markup'))||0, // Wave 1c: WO-invoice parts markup default
     laborRounding:{ on: !!(document.getElementById('s-lr-on')||{}).checked, min: parseInt(gv('s-lr-min'),10)||0,

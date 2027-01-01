@@ -78,7 +78,7 @@ ok('pricing summary rows + total row', v[1].tables[0].rows.length===2 && v[1].ta
 ok('no tags or cost fields leak into the copy', !/[<>]/.test(JSON.stringify(v)) && !/\bmc\b|margin|cost/i.test(JSON.stringify(v)));
 ok('copy is rebuilt on every save and when a link is made, and sent with the token', /q\.portalView = quotePortalView\(q\);/.test(quotes) && /_pvSrc\.portalView = _pv/.test(quotes) && /_upd\.portal_view = q\.portalView/.test(quotes));
 ok('copy built from the CLIENT proposal (same as the PDF)', /_portalViewFromHTML\(buildPrintHTML\(q,'client'\)\)/.test(quotes));
-ok('portal_view round-trips through the cloud mappers (pull + both pushes)', /portalView: q\.portal_view \|\| null/.test(auth) && (auth.match(/portal_view: q\.portalView \|\| null/g)||[]).length===2);
+ok('portal_view round-trips through the cloud mappers (pull + both pushes)', /portalView: q\.portal_view \|\| null/.test(auth) && (auth.match(/portal_view: q\.portalView \|\| null/g)||[]).length>=1 && /function _quoteRowFor\(q, qId\)/.test(auth) && /_quoteMergePush\(q, qId, \{ background: true \}\)/.test(auth));   // r719: one row builder, both pushes go through _quoteMergePush
 ok('approval page renders the copy escaped, its Pricing Summary, and the job site', /function _pvRowHTML[\s\S]{0,700}escHtml\(c\)/.test(portal) && /window\._pvSummaryHTML = _pvTablesHTML\(_pvSum, true\)/.test(portal) && /setText\('q-site', data\.job_site\)/.test(portal));
 ok('without a copy (older quotes) the page keeps the old summary', /if \(_pv\) \{/.test(portal) && /See scope of work above for full project details/.test(portal));
 

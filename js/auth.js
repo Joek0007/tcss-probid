@@ -540,6 +540,7 @@ function _templateRow(t, tId){
 function _teamRow(tm, tmId){
   return { id: tmId, full_name: tm.name || '', role: tm.role || 'field', phone: tm.phone || null, email: tm.email || null,
     ...(('title' in tm) ? { title: tm.title || null } : {}),   /* r411: per-person job title; omit when absent */
+    ...(('officePhone' in tm) ? { office_phone: tm.officePhone || null } : {}),   /* r719: office phone (prints on proposals); omit when absent */
     /* r494: rate is never part of a team save — it changes only through team_set_rate (teamSaveRate) */
     /* r495: hire_date never in a team save — team_set_hire_date */ show_vacation: !!tm.showVacation, show_pto: !!tm.showPTO, is_active: tm.active !== false,
     sms_enabled: tm.smsEnabled !== false, created_by: (typeof _currentUser!=='undefined' && _currentUser) ? _currentUser.id : null };
@@ -895,6 +896,251 @@ function _applyQuoteExtras(target, row){
     }
   }
   return target;
+}
+
+// ============================================================
+// r719 (2026-12-31): QUOTE SAVES SEND ONLY WHAT CHANGED (RM in recmerge.js). One builder for the row every quote push
+// sends (was copied twice), one mapper for the server row (was inline in the pull), and _quoteMergePush, which every
+// quote push now goes through: the editor, the background sweep, approvals, revisions, CRM, duplicate.
+// Proven 12/31 on staging Q-2049: two people with the same quote open → the later whole-row save wiped the other's edit.
+// ============================================================
+var _QUOTE_STATUS_TO_DB = {
+  'draft':'Draft','Draft':'Draft','sent':'Sent','Sent':'Sent','review':'Review','Review':'Review',
+  'followup':'Review','approved':'Approved','Approved':'Approved','won':'Won','Won':'Won',
+  'declined':'Lost','lost':'Lost','Lost':'Lost','rejected':'Rejected','Rejected':'Rejected',
+  'expired':'Expired','Expired':'Expired'
+};
+var _QUOTE_STATUS_FROM_DB = {
+  'Draft':'draft','draft':'draft','Sent':'sent','sent':'sent','Review':'followup','review':'followup','Followup':'followup',
+  'Approved':'approved','approved':'approved','Won':'approved','won':'approved','Lost':'declined','lost':'declined',
+  'Declined':'declined','declined':'declined','Rejected':'declined','rejected':'declined','Expired':'declined','expired':'declined'
+};
+function _quoteRowFor(q, qId){
+  return {
+    id: qId,
+    quote_number: q.num || null,      customer_name: q.cn || null,
+    job_id: null,
+    sales_rep_name: q.rep || null,
+    ...(q.salesRepId ? { sales_rep_id: q.salesRepId } : {}),   // r411 omit-on-absent
+    status: _QUOTE_STATUS_TO_DB[q.status] || 'Draft',
+    quote_date: q.dt || getTodayISO(),
+    valid_until: q.vu || null,
+    job_name: q.jn || null,
+    contact_name: q.contactName || null,
+    contact_id: q.contactId || null,
+    contact_title: q.contactTitle || null,
+    phone: q.ph || null,
+    email: q.em || null,
+    portal_view: q.portalView || null,   // r339
+    site_id: q.siteId || null,   // r341
+    ...(q.leadId ? { lead_id: q.leadId } : {}),   // r384: omit-on-absent — an old cached copy can't unlink the lead
+    site_address: q.adStreet || null,
+    site_city: q.adCity || null,
+    site_state: q.adState || null,
+    site_zip: q.adZip || null,
+    customer_id: q.customerId || null,
+    quote_type: q.jt || null,
+    environment: q.env || null,
+    pricing_mode: (q.pricingMode === 'markup' ? 'markup' : 'margin'),
+    target_margin: q.targetMargin !== undefined ? q.targetMargin : 35,
+    labor_rate: q.laborRate || 100,
+    tax_rate: q.taxRate || 0,
+    discount: q.discount || 0,
+    total_material_cost: q.totalMaterialCost || 0,
+    total_labor_hours: q.totalLaborHours || 0,
+    labor_sell: q.laborSell || 0,
+    material_sell: q.materialSell || 0,
+    total_cost: q.totalCost || 0,
+    sell_before_tax: q.sellBeforeTax || 0,
+    tax_amount: q.taxAmt || 0,
+    total_sell: q.total || 0,
+    achieved_margin_pct: q.achievedMargin || 0,
+    below_margin_floor: !!q.belowMarginFloor,
+    margin_bypass:    !!(q.marginBypass && q.marginBypass.enabled),
+    margin_bypass_by: (q.marginBypass && q.marginBypass.by) || null,
+    margin_bypass_at: (q.marginBypass && q.marginBypass.at) || null,
+    scope_notes: q.notes || null,
+    internal_notes: (('intNotes' in q) ? q.intNotes : q.internalNotes) || null,   // r718: editor field is intNotes
+    quote_terms: q.tc || null,
+    priority: q.priority || 'Normal',
+    lump_sum_enabled: !!(q.lumpSum && q.lumpSum.enabled),
+    lump_sum_label: (q.lumpSum && q.lumpSum.label) || null,
+    approval_status: (q.approval && q.approval.status) || null,
+    approval_token: q.approvalToken || null,
+    show_labor_banner: q.showLaborBanner !== undefined ? !!q.showLaborBanner : true,
+    permit_data: q.permits ? JSON.stringify(q.permits) : null,
+    proposal_sections: q.proposalSections || null,
+    payment_terms: q.pt || 'Net 30',
+    followup_date: q.followupDate || null,
+    quote_extras: _quoteExtras(q),
+    ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
+    created_by: q.createdBy || _currentUser.id   // r410: the creator stays the creator
+  };
+}
+function _quoteItemsFor(q){
+  return (Array.isArray(q.items) ? q.items : []).map(function(item, idx){
+    return { sort_order: idx, description: item.desc || '', category: item.cat || null, qty: item.qty || 1,
+             unit: item.unit || 'ea', material_cost: item.mc || 0, labor_hours: item.lh || 0 };
+  });
+}
+// The server row → the app's quote (the pull uses this too).
+function _quoteFromCloudRow(q){
+  var _q = {
+    id: q.id, num: q.quote_number, cn: q.customer_name, customerId: q.customer_id || null, jn: q.job_name || null,
+    ph: q.phone || null, em: q.email || null,
+    portalView: q.portal_view || null,   // r339
+    ownerCo: q.owner_co || null,          // r373
+    siteId: q.site_id || '',   // r341
+    leadId: q.lead_id || '',   // r384
+    adStreet: q.site_address || null, adCity: q.site_city || null, adState: q.site_state || null, adZip: q.site_zip || null,
+    contactName: q.contact_name || null, contactId: q.contact_id || null, contactTitle: q.contact_title || null,
+    rep: q.sales_rep_name, salesRepId: q.sales_rep_id || null,   // r411
+    ia: (typeof qaFromRow === 'function') ? qaFromRow(q) : { state: q.ia_state || '' },   // r464
+    status: _QUOTE_STATUS_FROM_DB[q.status] || 'draft',
+    dt: q.quote_date, vu: q.valid_until, jt: q.quote_type, env: q.environment,
+    pricingMode: q.pricing_mode, targetMargin: q.target_margin, laborRate: q.labor_rate, taxRate: q.tax_rate, discount: q.discount,
+    totalMaterialCost: q.total_material_cost, totalLaborHours: q.total_labor_hours, laborSell: q.labor_sell, materialSell: q.material_sell,
+    totalCost: q.total_cost, sellBeforeTax: q.sell_before_tax, taxAmt: q.tax_amount, total: q.total_sell,
+    achievedMargin: q.achieved_margin_pct, belowMarginFloor: q.below_margin_floor,
+    marginBypass: q.margin_bypass ? { enabled:true, by:q.margin_bypass_by||null, at:q.margin_bypass_at||null } : { enabled:false, by:null, at:null },
+    notes: q.scope_notes,
+    createdBy: q.created_by || null,   // r410
+    internalNotes: q.internal_notes,
+    intNotes: q.internal_notes || '',   // r718
+    tc: q.quote_terms || null, priority: q.priority,
+    lumpSum: q.lump_sum_enabled ? { enabled: true, label: q.lump_sum_label, showItems: true } : null,
+    approval: q.approval_status ? { status: q.approval_status } : null,
+    approvalToken: q.approval_token || null,
+    showLaborBanner: q.show_labor_banner !== undefined ? !!q.show_labor_banner : true,
+    pt: q.payment_terms || 'Net 30',
+    followupDate: q.followup_date || null,
+    permits: q.permit_data ? (function(){ try{ return JSON.parse(q.permit_data); }catch(e){ return null; } })() : null,
+    proposalSections: (q.proposal_sections === undefined ? null : q.proposal_sections),
+    updatedAt: q.updated_at,
+    updatedByName: q.updated_by_name || null,   // r719
+    items: (q.quote_line_items || []).slice().sort(function(a,b){ return a.sort_order - b.sort_order; }).map(function(li) {
+      // r168: per-line labor rides quote_extras.lineLabor (merged in _applyQuoteExtras); these are the defaults.
+      return { _id:li.id, desc:li.description, cat:li.category, qty:li.qty, unit:li.unit, mc:li.material_cost, lh:li.labor_hours,
+               laborMult:(li.labor_mult!=null?li.labor_mult:1), laborRate:(li.labor_rate!=null?li.labor_rate:null), flatLabor:(li.flat_labor!=null?li.flat_labor:0), laborClass:'Standard' };
+    })
+  };
+  _applyQuoteExtras(_q, q);   // r33
+  return _q;
+}
+// The pricing "box": the line items and every number they produce. Decided as one, so totals always match their items.
+var _Q_PRICING_KEYS = ['items','pricing_mode','target_margin','labor_rate','tax_rate','discount','total_material_cost','total_labor_hours',
+  'labor_sell','material_sell','total_cost','sell_before_tax','tax_amount','total_sell','achieved_margin_pct','below_margin_floor',
+  'margin_bypass','margin_bypass_by','margin_bypass_at','portal_view',
+  'x.equipmentRows','x.equipmentCost','x.equipDelivery','x.perDiem','x.perDiemCost','x.svcContract','x.discountType','x.discountValue',
+  'x.lineLabor','x.vendorDiscounts','x.lineMsrp','x.laborClass','x.lineClass','x.lineComment','x.lineFixed'];
+var _Q_MERGE_SKIP = { id:1, job_id:1, created_by:1 };
+// Boxes a person can empty in the editor on purpose (the server's wipe guard lets these through only when named).
+var _Q_CLEARABLE = { job_name:1, contact_name:1, contact_title:1, phone:1, email:1, site_address:1, site_city:1, site_state:1, site_zip:1,
+  scope_notes:1, internal_notes:1, quote_terms:1, lump_sum_label:1, valid_until:1 };
+var _Q_LABELS = { quote_number:'Quote #', customer_name:'Customer', customer_id:'Customer', sales_rep_name:'Sales Rep', sales_rep_id:'Sales Rep',
+  status:'Status', quote_date:'Quote Date', valid_until:'Valid Until', job_name:'Job Name', contact_name:'Contact', contact_id:'Contact',
+  contact_title:'Contact Title', phone:'Contact Phone', email:'Contact Email', site_id:'Saved job site', lead_id:'Lead',
+  site_address:'Site Address', site_city:'Site City', site_state:'Site State', site_zip:'Site Zip', quote_type:'Job Type',
+  environment:'Environment', scope_notes:'Scope / Notes', internal_notes:'Internal Notes', quote_terms:'Terms', priority:'Priority',
+  lump_sum_enabled:'Lump sum', lump_sum_label:'Lump sum label', approval_status:'Customer approval', approval_token:'Approval link',
+  show_labor_banner:'Labor banner', permit_data:'Permits', proposal_sections:'Proposal sections', payment_terms:'Payment Terms',
+  followup_date:'Follow-Up Date', owner_co:'Company', pricing:'Line items and pricing', 'x.execSummary':'Executive summary',
+  'x.proposalClauses':'Proposal terms', 'x.selectedSystems':'Systems picked for terms', 'x.brand':'Issued under', 'x.itemStyle':'Item display',
+  'x.showLaborHours':'Show labor hours', 'x.sentDate':'Sent date', 'x.wonDate':'Won date', 'x.claimedBy':'Claimed by' };
+function _quoteFlat(q, qId){
+  var r = _quoteRowFor(q, qId), f = {};
+  Object.keys(r).forEach(function(k){
+    if (k === 'quote_extras') { var x = r.quote_extras || {}; Object.keys(x).forEach(function(xk){ f['x.' + xk] = x[xk]; }); }
+    else f[k] = r[k];
+  });
+  f.items = _quoteItemsFor(q);
+  return f;
+}
+function _qMoney(n){ n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function _qPricingSummary(flat){ var n = (flat.items || []).length; return _qMoney(flat.total_sell) + ' total, ' + n + ' line' + (n === 1 ? '' : 's'); }
+// Remember the server copy as this device's starting point for later saves.
+function _quoteSetBase(qObj, force){ try { if (qObj && qObj.id && typeof RM !== 'undefined') RM.setBase('quotes', qObj.id, _quoteFlat(qObj, qObj.id), force); } catch(e){} }
+// Put the server's copy into the local list (after a merge the server holds the combined result).
+function _quoteFoldLocal(fo){
+  if (!fo || !fo.id || typeof DB === 'undefined' || !DB) return;
+  DB.quotes = DB.quotes || [];
+  var i = DB.quotes.findIndex(function(x){ return x && String(x.id) === String(fo.id); });
+  var keep = (i >= 0 && DB.quotes[i]) ? DB.quotes[i] : {};
+  var merged = Object.assign({}, fo, { _synced: true });
+  if (keep.createdAt) merged.createdAt = keep.createdAt;
+  if (i >= 0) DB.quotes[i] = merged; else DB.quotes.unshift(merged);
+  try { if (typeof _officeMarkSynced === 'function') _officeMarkSynced('quotes', merged); } catch(e){}
+}
+// THE quote save. opts.interactive → a conflict opens the Keep mine / Use theirs window; otherwise a conflict sends nothing.
+// Returns { ok, inserted, error, conflict:'skipped'|'cancelled', theirs:[labels], who }.
+async function _quoteMergePush(q, qId, opts){
+  opts = opts || {};
+  if (!_sb || !_currentUser || !q || !qId) return { ok:false, error:'not signed in' };
+  if (typeof coStamp === 'function') coStamp('quote', q);   // r373
+  var cur = await _sb.from('quotes').select('*, quote_line_items(*)').eq('id', qId).maybeSingle();
+  if (cur.error) return { ok:false, error: cur.error.message };
+  var mine = _quoteFlat(q, qId);
+  // ICEBERG GUARD (SF-7): empty items + a priced quote = loaded without its items → never send the empty list.
+  var _qHasValue = (Number(q.total)||0) > 0 || (Number(q.totalMaterialCost)||0) > 0 || (Number(q.materialSell)||0) > 0
+                || (Number(q.laborSell)||0) > 0 || (Number(q.totalLaborHours)||0) > 0;
+  var _itemsOk = Array.isArray(q.items) && (q.items.length > 0 || (!_qHasValue && !opts.background));
+  if (!cur.data) {
+    // A new quote: the whole row goes in.
+    var ins = await _sb.from('quotes').upsert(_quoteRowFor(q, qId));
+    if (ins.error) return { ok:false, error: ins.error.message };
+    if (_itemsOk && q.items.length) {
+      var _r0 = await _sb.rpc('replace_quote_line_items', { p_quote_id: qId, p_items: mine.items });
+      if (_r0 && _r0.error) return { ok:false, error: 'line items: ' + _r0.error.message };
+    }
+    var fr0 = await _sb.from('quotes').select('*, quote_line_items(*)').eq('id', qId).maybeSingle();
+    if (fr0.data) { var fo0 = _quoteFromCloudRow(fr0.data); _quoteSetBase(fo0, true); _quoteFoldLocal(fo0); }
+    return { ok:true, inserted:true, theirs:[] };
+  }
+  var server = _quoteFlat(_quoteFromCloudRow(cur.data), qId);
+  var base = (typeof RM !== 'undefined') ? RM.getBase('quotes', qId) : null;
+  if (!_itemsOk) { delete mine.items; }
+  var d = RM.diff(base, mine, server, { groups: { pricing: _Q_PRICING_KEYS }, skip: _Q_MERGE_SKIP });
+  var who = cur.data.updated_by_name || null;
+  var choice = {};
+  if (d.conflicts.length) {
+    if (!opts.interactive) return { ok:false, conflict:'skipped', who: who };
+    var rows = d.conflicts.map(function(c){
+      return { key: c.key, label: _Q_LABELS[c.key] || c.key.replace(/^x\./,'').replace(/_/g,' '),
+               mine: c.group ? _qPricingSummary(mine) : c.mine, theirs: c.group ? _qPricingSummary(server) : c.theirs };
+    });
+    choice = await RM.ask(rows, who, (q.num || 'this quote'));
+    if (!choice) return { ok:false, conflict:'cancelled', who: who };
+  }
+  var sendKeys = d.send.slice(), theirsKeys = d.theirs.slice();
+  d.conflicts.forEach(function(c){
+    var ks = c.group ? c.keys.filter(function(k){ return !RM.eq(mine[k], server[k]); }) : [c.key];
+    if (choice[c.key] === 'mine') ks.forEach(function(k){ sendKeys.push(k); }); else theirsKeys.push(c.group ? 'pricing' : c.key);
+  });
+  var row = _quoteRowFor(q, qId), payload = {}, xs = null, sendItems = false, clears = [];
+  sendKeys.forEach(function(k){
+    if (k === 'items') { sendItems = true; return; }
+    if (k.indexOf('x.') === 0) { xs = xs || Object.assign({}, cur.data.quote_extras || {}); xs[k.slice(2)] = row.quote_extras[k.slice(2)]; return; }
+    payload[k] = row[k];
+    if (opts.interactive && _Q_CLEARABLE[k] && RM.norm(row[k]) === '') clears.push(k);
+  });
+  if (xs) payload.quote_extras = xs;
+  if (clears.length) payload.clear_fields = clears;
+  if (Object.keys(payload).length) {
+    var up = await _sb.from('quotes').update(payload).eq('id', qId).select('id');
+    if (up.error) return { ok:false, error: up.error.message };
+    if (!up.data || !up.data.length) return { ok:false, error: 'your login is not allowed to change this quote' };
+  }
+  if (sendItems) {
+    var _args = { p_quote_id: qId, p_items: mine.items };
+    if (mine.items.length === 0) _args.p_allow_clear = true;   // SF-7c: a genuine clear
+    var _ri = await _sb.rpc('replace_quote_line_items', _args);
+    if (_ri && _ri.error) return { ok:false, error: 'line items: ' + _ri.error.message };
+  }
+  var fr = await _sb.from('quotes').select('*, quote_line_items(*)').eq('id', qId).maybeSingle();
+  if (fr.data) { var fo = _quoteFromCloudRow(fr.data); _quoteSetBase(fo, true); _quoteFoldLocal(fo); }
+  var seen = {}, labels = [];
+  theirsKeys.forEach(function(k){ var g = (_Q_PRICING_KEYS.indexOf(k) >= 0) ? 'pricing' : k; var l = _Q_LABELS[g] || g.replace(/^x\./,'').replace(/_/g,' '); if (!seen[l]) { seen[l] = 1; labels.push(l); } });
+  return { ok:true, sent: sendKeys, theirs: labels, who: who };
 }
 
 // ---------------------------------------------------------------------------
@@ -2295,77 +2541,7 @@ async function _syncAllFromCloudImpl(silent) {
         var _qGraceNow = Date.now();
         function _qRecentlySaved(q){ var t = _qSaveGrace[q.id] || _qSaveGrace[String(q.id)] || (q.num && _qSaveGrace['num:'+q.num]) || 0; return t && (_qGraceNow - t) < 180000; }
         var localOnlyQuotes = (DB.quotes||[]).filter(function(q){ return q.id && !cloudQuoteIds.has(String(q.id)) && !(q.num && cloudQuoteNums.has(String(q.num))) && delQ.indexOf(String(q.id)) < 0 && (!(q._synced && qCloudComplete) || _qRecentlySaved(q)); });
-        var cloudQuotes = quotes.map(function(q) {
-          var _q = {
-            id: q.id,
-            num: q.quote_number,
-            cn: q.customer_name,
-            customerId: q.customer_id || null,
-            jn: q.job_name || null,
-            ph: q.phone || null,
-            em: q.email || null,
-            portalView: q.portal_view || null,   // r339: what the approval page shows (copied from the client proposal)
-            ownerCo: q.owner_co || null,          // r373: owning company
-            siteId: q.site_id || '',   // r341: saved job site link
-            leadId: q.lead_id || '',   // r384: the lead this quote was made from
-            adStreet: q.site_address || null,
-            adCity: q.site_city || null,
-            adState: q.site_state || null,
-            adZip: q.site_zip || null,
-            contactName: q.contact_name || null,
-            contactId: q.contact_id || null,
-            contactTitle: q.contact_title || null,
-            rep: q.sales_rep_name,
-            salesRepId: q.sales_rep_id || null,   // r411
-            ia: (typeof qaFromRow === 'function') ? qaFromRow(q) : { state: q.ia_state || '' },   // r464: internal approval (database-owned)
-            status: pullStatusMap[q.status] || 'draft',
-            dt: q.quote_date,
-            vu: q.valid_until,
-            jt: q.quote_type,
-            env: q.environment,
-            pricingMode: q.pricing_mode,
-            targetMargin: q.target_margin,
-            laborRate: q.labor_rate,
-            taxRate: q.tax_rate,
-            discount: q.discount,
-            totalMaterialCost: q.total_material_cost,
-            totalLaborHours: q.total_labor_hours,
-            laborSell: q.labor_sell,
-            materialSell: q.material_sell,
-            totalCost: q.total_cost,
-            sellBeforeTax: q.sell_before_tax,
-            taxAmt: q.tax_amount,
-            total: q.total_sell,
-            achievedMargin: q.achieved_margin_pct,
-            belowMarginFloor: q.below_margin_floor,
-            marginBypass: q.margin_bypass ? { enabled:true, by:q.margin_bypass_by||null, at:q.margin_bypass_at||null } : { enabled:false, by:null, at:null },
-            notes: q.scope_notes,
-            approvalToken: (q.approval_token || null),
-            createdBy: q.created_by || null,   // r410: keep the real creator (the push used to overwrite it with whoever saved)
-            internalNotes: q.internal_notes,
-            intNotes: q.internal_notes || '',   // r718: the quote editor reads/writes intNotes — keep both names in step
-            tc: q.quote_terms || null,
-            priority: q.priority,
-            lumpSum: q.lump_sum_enabled ? { enabled: true, label: q.lump_sum_label, showItems: true } : null,
-            approval: q.approval_status ? { status: q.approval_status } : null,
-            approvalToken: q.approval_token || null,
-            showLaborBanner: q.show_labor_banner !== undefined ? !!q.show_labor_banner : true,
-            pt: q.payment_terms || 'Net 30',
-            followupDate: q.followup_date || null,
-            permits: q.permit_data ? (function(){ try{ return JSON.parse(q.permit_data); }catch(e){ return null; } })() : null,
-            proposalSections: (q.proposal_sections === undefined ? null : q.proposal_sections),
-            updatedAt: q.updated_at,
-            items: (q.quote_line_items || []).sort(function(a,b){ return a.sort_order - b.sort_order; }).map(function(li) {
-              // r168: per-line labor (OT multiplier / custom rate / flat $). Columns exist but the
-              // replace RPC can't be updated from here (destructive-confirm timeout), so the authoritative
-              // values ride quote_extras.lineLabor and are merged in _applyQuoteExtras; these are the base/defaults.
-              return { _id:li.id, desc:li.description, cat:li.category, qty:li.qty, unit:li.unit, mc:li.material_cost, lh:li.labor_hours,
-                       laborMult:(li.labor_mult!=null?li.labor_mult:1), laborRate:(li.labor_rate!=null?li.labor_rate:null), flatLabor:(li.flat_labor!=null?li.flat_labor:0), laborClass:'Standard' /* r233: overridden from quote_extras.lineClass in _applyQuoteExtras */ };
-            })
-          };
-          _applyQuoteExtras(_q, q);   // r33: restore equipment/per-diem/svc/discount-type/exec/dates from quote_extras
-          return _q;
-        });
+        var cloudQuotes = quotes.map(_quoteFromCloudRow);   // r719: one mapper (also used by the save-merge)
         // Immediately push local-only records so they land in Supabase
         if (localOnlyQuotes.length > 0) {
           console.log('[Sync] Pushing', localOnlyQuotes.length, 'local-only quote(s) to cloud');
@@ -2374,6 +2550,12 @@ async function _syncAllFromCloudImpl(silent) {
         cloudQuotes.forEach(function(cq){ cq._synced = true; _officeMarkSynced('quotes', cq); }); // mark known-in-cloud + r32 content snapshot (cloud baseline)
         var _knownCustIds = new Set((DB.customers||[]).map(function(c){ return String(c && c.id); }));
         DB.quotes = _lwwMerge(cloudQuotes, DB.quotes, localOnlyQuotes, function(lr, cr){ return _quoteLocalPlausible(lr, cr, _knownCustIds); });  // r26 LWW + r356 foreign-content guard
+        // r719: the server copy is this device's starting point for its next save of each quote — unless this device holds
+        // newer unsaved edits of it (those must still count as changes), or it is open in the editor (keeps the copy it opened with).
+        try { if (typeof RM !== 'undefined') { var _locById = {}; (DB.quotes||[]).forEach(function(lq){ if (lq && lq.id) _locById[String(lq.id)] = lq; });
+          cloudQuotes.forEach(function(cq){ var lq = _locById[String(cq.id)];
+            var same = lq && RM.eq(_quoteFlat(lq, cq.id), _quoteFlat(cq, cq.id));
+            if (same || !RM.getBase('quotes', cq.id)) _quoteSetBase(cq, false); }); } } catch(_rmE){ console.warn('[r719] base', _rmE); }
         // r464: the approval state belongs to the database (changed only by its functions) — always take the cloud's,
         // even when the local copy won the merge for its other fields.
         try { var _iaById = {}; cloudQuotes.forEach(function(c){ if (c && c.id) _iaById[c.id] = c.ia; });
@@ -2549,6 +2731,7 @@ async function _syncAllFromCloudImpl(silent) {
             role:         m.role || 'field',
             title:        m.title || '',   // r411: per-person job title
             phone:        m.phone || '',
+            ...(('office_phone' in m) ? { officePhone: m.office_phone || '' } : {}),   // r719
             email:        m.email || '',
             ...((String(m.id) in _rates) ? { rate: _rates[String(m.id)] || 65 } : {}),   // r494: no rate key without pay rights (push omits it)
             hireDate:     (_hires[String(m.id)] || {}).hire || '',   // r495
@@ -3635,113 +3818,20 @@ async function _pushInventoryToCloud(inv) { if (_writesBlocked()) return;
   } catch (e) { console.warn('[Inventory Push]', e.message || e); }
 }
 
-async function _pushQuoteToCloud(q) { if (_writesBlocked()) return;
-  if (!_sb || !_currentUser || !q) return;
+async function _pushQuoteToCloud(q, opts) { if (_writesBlocked()) return { ok:false, error:'saving is paused on this device' };
+  if (!_sb || !_currentUser || !q) return { ok:false, error:'not signed in' };
   try {
     var qId = (typeof ensureUUID === 'function') ? ensureUUID(q) : q.id;
     // Mark this quote as just-saved so a sync in the next few minutes won't drop it from the
     // list before the cloud has it (see the grace guard in syncAllFromCloud).
     try { window._qqRecentSaves = window._qqRecentSaves || {}; var _nowSave = Date.now();
       window._qqRecentSaves[qId] = _nowSave; if (q.id) window._qqRecentSaves[q.id] = _nowSave; if (q.num) window._qqRecentSaves['num:'+q.num] = _nowSave; } catch(e){}
-    var statusMap = {
-      'draft':'Draft','Draft':'Draft','sent':'Sent','Sent':'Sent','review':'Review','Review':'Review',
-      'followup':'Review','approved':'Approved','Approved':'Approved','won':'Won','Won':'Won',
-      'declined':'Lost','lost':'Lost','Lost':'Lost','rejected':'Rejected','Rejected':'Rejected',
-      'expired':'Expired','Expired':'Expired'
-    };
-    if (typeof coStamp === 'function') coStamp('quote', q);   // r373: a brand-new quote follows its letterhead
-    var { error } = await _sb.from('quotes').upsert({
-      id: qId,
-      quote_number: q.num || null,      customer_name: q.cn || null,
-      job_id: null,
-      sales_rep_name: q.rep || null,
-      ...(q.salesRepId ? { sales_rep_id: q.salesRepId } : {}),   // r411 omit-on-absent
-      status: statusMap[q.status] || 'Draft',
-      quote_date: q.dt || getTodayISO(),
-      valid_until: q.vu || null,
-      job_name: q.jn || null,
-      contact_name: q.contactName || null,
-      contact_id: q.contactId || null,
-      contact_title: q.contactTitle || null,
-      phone: q.ph || null,
-      email: q.em || null,
-      portal_view: q.portalView || null,   // r339
-      site_id: q.siteId || null,   // r341
-      ...(q.leadId ? { lead_id: q.leadId } : {}),   // r384: omit-on-absent — an old cached copy can't unlink the lead
-      site_address: q.adStreet || null,
-      site_city: q.adCity || null,
-      site_state: q.adState || null,
-      site_zip: q.adZip || null,
-      customer_id: q.customerId || null,
-      quote_type: q.jt || null,
-      environment: q.env || null,
-      pricing_mode: (q.pricingMode === 'markup' ? 'markup' : 'margin'),
-      target_margin: q.targetMargin !== undefined ? q.targetMargin : 35,
-      labor_rate: q.laborRate || 100,
-      tax_rate: q.taxRate || 0,
-      discount: q.discount || 0,
-      total_material_cost: q.totalMaterialCost || 0,
-      total_labor_hours: q.totalLaborHours || 0,
-      labor_sell: q.laborSell || 0,
-      material_sell: q.materialSell || 0,
-      total_cost: q.totalCost || 0,
-      sell_before_tax: q.sellBeforeTax || 0,
-      tax_amount: q.taxAmt || 0,
-      total_sell: q.total || 0,
-      achieved_margin_pct: q.achievedMargin || 0,
-      below_margin_floor: !!q.belowMarginFloor,
-      margin_bypass:    !!(q.marginBypass && q.marginBypass.enabled),
-      margin_bypass_by: (q.marginBypass && q.marginBypass.by) || null,
-      margin_bypass_at: (q.marginBypass && q.marginBypass.at) || null,
-      scope_notes: q.notes || null,
-      internal_notes: (('intNotes' in q) ? q.intNotes : q.internalNotes) || null,   // r718: editor field is intNotes; internalNotes alone never reached the server
-      quote_terms: q.tc || null,
-      priority: q.priority || 'Normal',
-      lump_sum_enabled: !!(q.lumpSum && q.lumpSum.enabled),
-      lump_sum_label: (q.lumpSum && q.lumpSum.label) || null,
-      approval_status: (q.approval && q.approval.status) || null,
-      approval_token: q.approvalToken || null,
-      show_labor_banner: q.showLaborBanner !== undefined ? !!q.showLaborBanner : true,
-      permit_data: q.permits ? JSON.stringify(q.permits) : null,
-      proposal_sections: q.proposalSections || null,
-      payment_terms: q.pt || 'Net 30',
-      followup_date: q.followupDate || null,
-      quote_extras: _quoteExtras(q),
-      ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
-      created_by: q.createdBy || _currentUser.id   // r410: the creator stays the creator
-    });
-    if (error) { console.warn('[Quote Push]', error.message); return; }
-    // Line items — atomic replace (same transaction guarantee as the full push).
-    // ICEBERG GUARD (SF-7, 2026-10-12): never let an empty items[] WIPE a quote that still
-    // carries pricing. A genuine "user cleared every item" save ALSO zeroes the totals, so
-    // empty items + zero value = a real clear (allow it to propagate); empty items + non-zero
-    // value = the quote was loaded WITHOUT its line items (incomplete pull) — skip the replace
-    // so the cloud copy is preserved instead of silently zeroed (how Q-2060 lost its items).
-    // A quote that actually has items always replaces normally.
-    var _qHasValue = (Number(q.total)||0) > 0 || (Number(q.totalMaterialCost)||0) > 0
-                  || (Number(q.materialSell)||0) > 0 || (Number(q.laborSell)||0) > 0
-                  || (Number(q.totalLaborHours)||0) > 0;
-    if (Array.isArray(q.items) && (q.items.length > 0 || !_qHasValue)) {
-      var lineItems = q.items.map(function(item, idx) {
-        return {
-          sort_order: idx,
-          description: item.desc || '',
-          category: item.cat || null,
-          qty: item.qty || 1,
-          unit: item.unit || 'ea',
-          material_cost: item.mc || 0,
-          labor_hours: item.lh || 0
-        };
-      });
-      // SF-7c: pass p_allow_clear ONLY on a genuine clear (items empty — value is already 0
-      // per the guard above). Kept conditional so a normal save still calls the 2-arg form and
-      // works whether or not the SF-7c DB migration (3-arg function) has been applied yet.
-      var _rliArgs = { p_quote_id: qId, p_items: lineItems };
-      if (lineItems.length === 0) _rliArgs.p_allow_clear = true;
-      var _rli = await _sb.rpc('replace_quote_line_items', _rliArgs);
-      if (_rli && _rli.error) console.warn('[Quote Push] line items', _rli.error.message);
-    }
-  } catch (e) { console.warn('[Quote Push]', e.message || e); }
+    // r719: only the boxes this person changed are sent (_quoteMergePush). The result goes back to the caller, so a
+    // refused save is never reported as "Saved".
+    var res = await _quoteMergePush(q, qId, opts || {});
+    if (!res.ok && !res.conflict) console.warn('[Quote Push]', res.error);
+    return res;
+  } catch (e) { console.warn('[Quote Push]', e.message || e); return { ok:false, error: (e && e.message) || String(e) }; }
 }
 
 async function _pushJobToCloud(jb) { if (_writesBlocked()) return;
@@ -4422,103 +4512,13 @@ function _pushErr(label, res, table, rec, rowH) {
           'rejected': 'Rejected', 'Rejected': 'Rejected',
           'expired': 'Expired', 'Expired': 'Expired'
         };
-        coStamp('quote', q);   // r373
-        var _qUp = await _sb.from('quotes').upsert({
-          id: qId,
-          quote_number: q.num || null,          customer_name: q.cn || null,
-          job_id: null,
-          sales_rep_name: q.rep || null,
-      ...(q.salesRepId ? { sales_rep_id: q.salesRepId } : {}),   // r411 omit-on-absent
-          status: statusMap[q.status] || 'Draft',
-          quote_date: q.dt || getTodayISO(),
-          valid_until: q.vu || null,
-          job_name: q.jn || null,
-          contact_name: q.contactName || null,
-          contact_id: q.contactId || null,
-          contact_title: q.contactTitle || null,
-          phone: q.ph || null,
-          email: q.em || null,
-          portal_view: q.portalView || null,   // r339
-      site_id: q.siteId || null,   // r341
-      ...(q.leadId ? { lead_id: q.leadId } : {}),   // r384: omit-on-absent — an old cached copy can't unlink the lead
-      site_address: q.adStreet || null,
-          site_city: q.adCity || null,
-          site_state: q.adState || null,
-          site_zip: q.adZip || null,
-          customer_id: q.customerId || null,
-          quote_type: q.jt || null,
-          environment: q.env || null,
-          pricing_mode: (q.pricingMode === 'markup' ? 'markup' : 'margin'),
-          target_margin: q.targetMargin !== undefined ? q.targetMargin : 35,
-          labor_rate: q.laborRate || 100,
-          tax_rate: q.taxRate || 0,
-          discount: q.discount || 0,
-          total_material_cost: q.totalMaterialCost || 0,
-          total_labor_hours: q.totalLaborHours || 0,
-          labor_sell: q.laborSell || 0,
-          material_sell: q.materialSell || 0,
-          total_cost: q.totalCost || 0,
-          sell_before_tax: q.sellBeforeTax || 0,
-          tax_amount: q.taxAmt || 0,
-          total_sell: q.total || 0,
-          achieved_margin_pct: q.achievedMargin || 0,
-          below_margin_floor: !!q.belowMarginFloor,
-          margin_bypass:    !!(q.marginBypass && q.marginBypass.enabled),
-          margin_bypass_by: (q.marginBypass && q.marginBypass.by) || null,
-          margin_bypass_at: (q.marginBypass && q.marginBypass.at) || null,
-          scope_notes: q.notes || null,
-          internal_notes: (('intNotes' in q) ? q.intNotes : q.internalNotes) || null,   // r718: editor field is intNotes; internalNotes alone never reached the server
-          quote_terms: q.tc || null,
-          priority: q.priority || 'Normal',
-          lump_sum_enabled: !!(q.lumpSum && q.lumpSum.enabled),
-          lump_sum_label: (q.lumpSum && q.lumpSum.label) || null,
-          approval_status: (q.approval && q.approval.status) || null,
-          approval_token: q.approvalToken || null,
-          show_labor_banner: q.showLaborBanner !== undefined ? !!q.showLaborBanner : true,
-          permit_data: q.permits ? JSON.stringify(q.permits) : null,
-          proposal_sections: q.proposalSections || null,
-          payment_terms: q.pt || 'Net 30',
-          followup_date: q.followupDate || null,
-          quote_extras: _quoteExtras(q),
-          ...(q.ownerCo ? { owner_co: q.ownerCo } : {}),   // r373 omit-on-absent
-          created_by: q.createdBy || _currentUser.id   // r410: the creator stays the creator
-        });
-        _pushErr('quote '+(q.num||qId), _qUp, 'quotes', q);
-
-        // Push line items ATOMICALLY (SF-1). replace_quote_line_items deletes+reinserts
-        // in one transaction, so a failed insert rolls back and the quote keeps its pricing.
-        // ICEBERG GUARD (SF-7, 2026-10-12): this BACKGROUND SWEEP re-pushes EVERY quote in
-        // memory ~2s after any saveDB anywhere. If a quote is momentarily in memory with an
-        // empty items[] (e.g. an incomplete pull that didn't attach its line items), an
-        // empty-array replace here would WIPE that quote's cloud line items permanently.
-        // That is exactly how Q-2060's two items went to $0. So the sweep NEVER wipes:
-        // it only replaces when there is at least one item. Legitimately clearing all items
-        // from a quote still propagates — that goes through the explicit per-quote save path
-        // (_pushQuoteToCloud, called from saveQuote), where q.items is authoritative.
-        if (Array.isArray(q.items) && q.items.length > 0) {
-          var lineItems = q.items.map(function(item, idx) {
-            return {
-              sort_order: idx,
-              description: item.desc || '',
-              category: item.cat || null,
-              qty: item.qty || 1,
-              unit: item.unit || 'ea',
-              material_cost: item.mc || 0,
-              labor_hours: item.lh || 0
-            };
-          });
-          var _rli = await _sb.rpc('replace_quote_line_items', { p_quote_id: qId, p_items: lineItems });
-          if (_rli && _rli.error) {
-            // Do NOT swallow — the quote's pricing is at stake. Surface it so the sync
-            // reports a problem instead of a false "Saved". The transaction rolled back,
-            // so the previously-stored line items are intact.
-            console.warn('[Push] Quote line items error for', q.num, _rli.error.message);
-            _pushErrors.push('quote '+(q.num || qId)+' line items: '+_rli.error.message);
-          }
-        }
-        // r32: record the pushed content as in-sync ONLY if nothing errored (quote upsert AND, when
-        // attempted, the line-items replace). On any error, leave it dirty so the next sweep retries.
-        if (!(_qUp && _qUp.error) && !(typeof _rli!=='undefined' && _rli && _rli.error)) _officeMarkSynced('quotes', q);
+        // r719: the background sweep saves through the same merge as the editor — only changed boxes, and when someone
+        // else changed the same box it sends NOTHING (the quote stays unsaved here until it is opened and saved by hand).
+        // ICEBERG GUARD (SF-7) lives in _quoteMergePush: a background save never sends an empty item list.
+        var _mr = await _quoteMergePush(q, qId, { background: true });
+        if (_mr && _mr.ok) { var _qNow = (DB.quotes||[]).find(function(x){ return x && String(x.id) === String(qId); }); _officeMarkSynced('quotes', _qNow || q); }
+        else if (_mr && _mr.conflict) console.warn('[Push] Quote', q.num, 'not sent: someone else changed the same box (open it and save to choose)');
+        else _pushErr('quote '+(q.num||qId), { error: { message: (_mr && _mr.error) || 'not saved' } }, 'quotes', q);
       } catch(qErr) {
         console.warn('[Push] Quote error for', q.num, qErr);
       }

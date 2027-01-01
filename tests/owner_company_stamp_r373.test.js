@@ -75,13 +75,13 @@ const omit = (s, v) => (s.match(new RegExp('\\.\\.\\.\\(' + v + '\\.ownerCo \\? 
 ok('customers: both builders send owner_co omit-on-absent', omit(auth, 'c') >= 2);
 ok('customers: both builders send assigned_to omit-on-absent', (auth.match(/\.\.\.\(c\.assignedTo \? \{ assigned_to: c\.assignedTo \} : \{\}\)/g) || []).length >= 2);
 ok('contacts: both builders send owner_co omit-on-absent', omit(auth, 'ct') >= 2);
-ok('quotes: both builders send owner_co omit-on-absent', omit(auth, 'q') >= 2);
+ok('quotes: the shared builder sends owner_co omit-on-absent (both pushes use it — r719)', omit(auth, 'q') >= 1 && /_quoteMergePush\(q, qId, \{ background: true \}\)/.test(auth));
 ok('invoices: both builders send owner_co omit-on-absent', omit(auth, 'inv0') >= 2);
 ok('work orders: builder sends owner_co omit-on-absent', omit(wo, 'wo') === 1);
 ok('purchase orders: builder sends owner_co omit-on-absent', omit(po, 'po') === 1);
 ok('job sites: builder sends owner_co omit-on-absent', omit(sites, 's') === 1);
 ok('no builder ever sends owner_co: null', !/owner_co\s*:\s*[a-zA-Z0-9_.]+\s*\|\|\s*null/.test(auth + wo + po + sites));
-ok('every builder stamps before it builds', /coStamp\('wo', wo\)/.test(wo) && /coStamp\('po', po\)/.test(po) && /coStamp\('site', site\)/.test(sites) && (auth.match(/coStamp\('invoice', inv0\)/g)||[]).length === 2 && (auth.match(/coStamp\('quote', q\)/g)||[]).length === 2);
+ok('every builder stamps before it builds', /coStamp\('wo', wo\)/.test(wo) && /coStamp\('po', po\)/.test(po) && /coStamp\('site', site\)/.test(sites) && (auth.match(/coStamp\('invoice', inv0\)/g)||[]).length === 2 && (auth.match(/coStamp\('quote', q\)/g)||[]).length >= 1 && /_quoteMergePush\(q, qId, \{ background: true \}\)/.test(auth))   /* r719: the merge push stamps before it builds */;
 
 // Pull mappers bring the company back
 ok('mappers: customers, contacts, quotes, WOs, POs, sites map owner_co → ownerCo',

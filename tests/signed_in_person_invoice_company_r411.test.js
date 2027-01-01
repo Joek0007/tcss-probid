@@ -58,18 +58,25 @@ ok('quote lines → labor at the quote rate + material at the quote sell price',
 // ── the signed-in person ──
 ok('new quote Sales Rep = signed-in person (not the company-wide Settings name)', /rep\.value = \(typeof _currentUser!=='undefined' && _currentUser && _currentUser\.full_name\) \|\| '';/.test(reports) && !/rep\.value = DB\.settings\.uname/.test(reports));
 ok('a new quote stores the rep\'s login id; an existing quote keeps its own', /salesRepId: \(existing && existing\.salesRepId\) \|\| \(existing \? null : \(\(typeof coActorId==='function'\) \? coActorId\(\) : null\)\),/.test(reports));
-ok('rep login id is pulled and pushed (both quote pushes, omit-on-absent)', /salesRepId: q\.sales_rep_id \|\| null,/.test(auth) && (auth.match(/\.\.\.\(q\.salesRepId \? \{ sales_rep_id: q\.salesRepId \} : \{\}\)/g)||[]).length === 2);
+ok('rep login id is pulled and pushed (both quote pushes, omit-on-absent)', /salesRepId: q\.sales_rep_id \|\| null,/.test(auth) && (auth.match(/\.\.\.\(q\.salesRepId \? \{ sales_rep_id: q\.salesRepId \} : \{\}\)/g)||[]).length >= 1 && /_quoteMergePush\(q, qId, \{ background: true \}\)/.test(auth))   /* r719 */;
 ok('approval-link email + inventory checkout use the signed-in person', /var sender  = \(typeof _currentUser!=='undefined' && _currentUser && _currentUser\.full_name\) \|\| cabbr \|\| cname;/.test(quotes) && /'co-to'\)\.value = \(typeof _currentUser!=='undefined' && _currentUser && _currentUser\.full_name\) \|\| '';/.test(quotes));
 ok('no code reads the company-wide name as "the person" any more (only inside the rep fallback)', !/s\.uname|settings\.uname/.test(quotes.replace(grab(quotes, /function _quoteRepContact\(q\)\{[\s\S]*?\n\}/), '')) && !/settings\.uname/.test(reports));
 ok('proposal emails come from the signed-in person (Review & Send + send)', (quotes.match(/var _me0 = _meSender\(\);|var _meS = _meSender\(\);/g)||[]).length === 2);
 // run the real rep-contact rule
-const rcSrc = grab(quotes, /function _quoteRepContact\(q\)\{[\s\S]*?\n\}/);
+// r719: which phone prints is the company setting Settings → Quoting → Phone on proposals (default: office phone, else the
+// company main number — a person's mobile prints only when the company picks "mobile").
+const rcSrc = grab(quotes, /var QUOTE_PHONE_MODES = \[[\s\S]*?function _quoteRepContact\(q\)\{[\s\S]*?\n\}/);
 const RC = new Function('DB', rcSrc + '; return _quoteRepContact;');
-const DBt = { settings: { uname: 'Joe Kucinski', utitle: 'President', uphone: '336-1', uemail: 'joe@x.com' }, team: [{ name: 'Dawn Brown', title: 'Office Manager', phone: '336-2', email: 'dawn@x.com' }] };
+const DBt = { settings: { uname: 'Joe Kucinski', utitle: 'President', uphone: '336-1', uemail: 'joe@x.com', cphone: '336-0' }, team: [{ name: 'Dawn Brown', title: 'Office Manager', phone: '336-2', email: 'dawn@x.com' }, { name: 'Lisa L', title: 'Office', phone: '336-3', officePhone: '336-4', email: 'lisa@x.com' }] };
 const rc = RC(DBt);
-ok('proposal contact = the quote\'s rep from the Team list', JSON.stringify(rc({ rep: 'Dawn Brown' })) === JSON.stringify({ name: 'Dawn Brown', title: 'Office Manager', phone: '336-2', email: 'dawn@x.com' }));
-ok('another person\'s details never print on a rep who isn\'t on the Team list', JSON.stringify(rc({ rep: 'Eric K' })) === JSON.stringify({ name: 'Eric K', title: '', phone: '', email: '' }));
+ok('proposal contact = the quote\'s rep from the Team list (default: no office phone → company main number, never the mobile)', JSON.stringify(rc({ rep: 'Dawn Brown' })) === JSON.stringify({ name: 'Dawn Brown', title: 'Office Manager', phone: '336-0', email: 'dawn@x.com' }));
+ok('default prints the person\'s office phone when they have one', rc({ rep: 'Lisa L' }).phone === '336-4');
+ok('another person\'s details never print on a rep who isn\'t on the Team list', JSON.stringify(rc({ rep: 'Eric K' })) === JSON.stringify({ name: 'Eric K', title: '', phone: '336-0', email: '' }));
 ok('the Settings fallback is used only for that same person (older quotes)', rc({ rep: 'joe kucinski' }).title === 'President' && rc({ rep: '' }).name === 'Joe Kucinski');
+DBt.settings.quotePhoneMode = 'mobile';  ok('"mobile" setting prints the mobile', rc({ rep: 'Dawn Brown' }).phone === '336-2');
+DBt.settings.quotePhoneMode = 'company'; ok('"company" setting prints the company main number', rc({ rep: 'Lisa L' }).phone === '336-0');
+DBt.settings.quotePhoneMode = 'none';    ok('"none" setting prints no phone', rc({ rep: 'Lisa L' }).phone === '');
+DBt.settings.quotePhoneMode = 'bogus';   ok('an unknown setting falls back to the default', rc({ rep: 'Lisa L' }).phone === '336-4');
 ok('all 3 proposal builders use the rep contact', (quotes.match(/_quoteRepContact\(q\);   \/\/ r411/g)||[]).length === 3);
 
 // ── View As ──

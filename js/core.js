@@ -10,7 +10,7 @@ function calDate(v){
 // "Processed … on Mon, Dec 14" at 9:27 PM Sunday). A plain YYYY-MM-DD is already a day and passes through.
 // r494: the staff list's readable columns — every column EXCEPT the pay rate, which the database lets only pay viewers read
 // (team_rates()). A select('*') on team is refused once the rate column is closed, so team reads name their columns.
-var TEAM_COLS = 'id,full_name,role,title,phone,email,show_vacation,show_pto,is_active,sms_enabled,invited_at,deleted_at,purged_at,created_at';
+var TEAM_COLS = 'id,full_name,role,title,phone,office_phone,email,show_vacation,show_pto,is_active,sms_enabled,invited_at,deleted_at,purged_at,created_at';
 // Pay rates for people who may see pay; {} for everyone else (no rate key is then set on a member — never a 65 default,
 // so a save from that device can't overwrite the real rate).
 async function teamRatesMap(){

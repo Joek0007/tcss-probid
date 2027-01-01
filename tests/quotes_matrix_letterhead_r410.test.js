@@ -32,7 +32,7 @@ if (fs.existsSync(_sqlP) && fs.existsSync(_backP)) {
 ok('a tab without quote.create never sends quotes in the sweep (matrix, no role names)', /if \(typeof hasPermission === 'function' && !hasPermission\('quote\.create'\)\) continue;/.test(auth) && !/_currentUser\.role === 'helper_tech' \|\| _currentUser\.role === 'lead_tech'\) continue;/.test(auth));
 ok('quote pull keeps the creator', /createdBy: q\.created_by \|\| null,/.test(auth));
 ok('customer pull keeps the creator', /createdBy: c\.created_by \|\| null/.test(auth));
-ok('every quote/customer push sends the stored creator first', (auth.match(/created_by: q\.createdBy \|\| _currentUser\.id/g) || []).length === 2 && (auth.match(/created_by: c\.createdBy \|\| _currentUser\.id/g) || []).length === 2);
+ok('every quote/customer push sends the stored creator first', (auth.match(/created_by: q\.createdBy \|\| _currentUser\.id/g) || []).length >= 1 && /_quoteMergePush\(q, qId, \{ background: true \}\)/.test(auth) && (auth.match(/created_by: c\.createdBy \|\| _currentUser\.id/g) || []).length === 2);
 ok('the quote editor carries the stored creator through a save', /if \(idx >= 0 && DB\.quotes\[idx\] && DB\.quotes\[idx\]\.createdBy && !q\.createdBy\) q\.createdBy = DB\.quotes\[idx\]\.createdBy;/.test(quotes));
 
 // (B) letterhead — run the real resolver

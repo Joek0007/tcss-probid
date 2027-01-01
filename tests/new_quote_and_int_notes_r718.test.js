@@ -28,7 +28,7 @@ async function run(dirty, answer){
   ok('unsaved changes + Start new: clears after asking', x.r === true && x.log.join(',') === 'ask,clear:true,go:qq');
   ok('save keeps internalNotes in step with the field', /internalNotes: \(document\.getElementById\('qq-int'\)\|\|\{\}\)\.value \|\| ''/.test(R));
   ok('editor shows a pulled quote\'s internalNotes', /setV\('qq-int', q\.intNotes\|\|q\.internalNotes\|\|q\.int\|\|''\)/.test(R));
-  ok('both quote pushes send intNotes as internal_notes', (A.match(/internal_notes: \(\('intNotes' in q\) \? q\.intNotes : q\.internalNotes\) \|\| null/g) || []).length === 2);
+  ok('both quote pushes send intNotes as internal_notes', (A.match(/internal_notes: \(\('intNotes' in q\) \? q\.intNotes : q\.internalNotes\) \|\| null/g) || []).length >= 1 && /_quoteMergePush\(q, qId, \{ background: true \}\)/.test(A));   // r719: one shared row builder
   ok('pull fills intNotes from internal_notes', /intNotes: q\.internal_notes \|\| ''/.test(A));
   ok('tokens r718 on core / worktracking / reports / auth + build', ['core','worktracking','reports','auth'].every(f => new RegExp('js/' + f + '\\.js\\?v=r7(1[8-9]|[2-9]\\d)').test(IX)) && /APP_BUILD = 'v9 · r7(1[8-9]|[2-9]\d)'/.test(IX));
   console.log((fail ? '❌' : '✅') + ' r718: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

@@ -423,6 +423,7 @@ async function clearQQ(skipConfirm) {
   // wiping it here would break resume-on-startup. The draft is cleared on a successful
   // saveQQ() and overwritten as the user types the next quote. See changelog.
   if (typeof _resetAutoSaveStub === 'function') _resetAutoSaveStub();
+  try { if (typeof RM !== 'undefined') RM.unpin('quotes'); if (typeof qqShowSaveRefused === 'function') qqShowSaveRefused(null); } catch(_){}   // r719
   lineItems = [];
   quoteVendorDiscounts = {};   // r227: fresh quote starts with no deal-reg discounts
   equipmentRows = [];
@@ -524,6 +525,10 @@ async function clearQQ(skipConfirm) {
 function editQuote(id) {
   const q = DB.quotes.find(function(x){return x.id==id});
   if (!q) return;
+  // r719: the editor keeps the server copy this device last saw as its starting point, so a later save sends only what
+  // was changed here (a background download while it is open does not move it).
+  try { if (typeof RM !== 'undefined') { RM.pin('quotes', q.id); if (!RM.getBase('quotes', q.id) && typeof _quoteSetBase === 'function') _quoteSetBase(q, true); } } catch(_rmE){}
+  try { if (typeof qqShowSaveRefused === 'function') qqShowSaveRefused(null); } catch(_){}
   if (typeof btRecord === 'function') btRecord('quote', q.id, [q.num||'Quote', q.cn].filter(Boolean).join(' · '), q.jn||'');   // r708 Backtrack
   function setV(elId, val) { const el=document.getElementById(elId); if(el) el.value = (val!==undefined&&val!==null) ? val : ''; }
   setV('qq-cn', q.cn); setV('qq-ph', q.ph); setV('qq-em', q.em);
