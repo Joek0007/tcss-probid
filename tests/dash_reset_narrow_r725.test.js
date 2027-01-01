@@ -28,5 +28,17 @@ ok('r726: messages sit above the Customize windows (100600 > 100000)', /z-index:
 ok('r726: dashboard reset says it reset', /showToast\(_companyDefaultIsSet\(\) \? 'Dashboard reset to the company default\.'/.test(C));
 ok('r726: menu reset says it reset', /showToast\(_companyDefaultIsSet\(\) \? 'Menu reset to the company default\.'/.test(C));
 ok('r726: Save as company default from the dashboard window says "dashboard"', /onclick="saveAsCompanyDefault\('dash'\)"/.test(IX) && /from === 'dash' \? 'Saved your dashboard/.test(C));
+// r727 (Joe 12/31): the button itself changes color when pressed
+const flash = (C.match(/function _cmBtnFlash\(id, doneText\) \{[\s\S]*?\n\}/) || [''])[0];
+const el = { textContent:'↺ Reset to company default', style:{ background:'', color:'', borderColor:'' }, setAttribute(){} };
+const fc = { document:{ getElementById:(id)=> id==='cd-reset-btn' ? el : null }, setTimeout:(f)=>{ fc._t=f; return 1; }, clearTimeout(){} };
+vm.createContext(fc); vm.runInContext(flash + '; this.f = _cmBtnFlash;', fc);
+fc.f('cd-reset-btn', '✓ Reset done');
+ok('r727: pressed → green with a check', el.textContent === '✓ Reset done' && el.style.background === '#2e7d32' && el.style.color === '#fff');
+fc._t();
+ok('r727: …then back to normal', el.textContent === '↺ Reset to company default' && el.style.background === '' && el.style.color === '');
+fc.f('missing', 'x');
+ok('r727: an id not on the page does nothing', true);
+ok('r727: all four buttons flash (dashboard + menu, reset + save)', /_cmBtnFlash\('cm-reset-btn'/.test(C) && /_cmBtnFlash\('cd-reset-btn'/.test(C) && /_cmBtnFlash\(from === 'dash' \? 'cd-save-default' : 'cm-save-default'/.test(C));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

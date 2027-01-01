@@ -2809,6 +2809,19 @@ function toggleGroupCollapsed(titleEl) {
   applyUserMenuPrefs();
 }
 
+// r727 (Joe 12/31): a Customize button changes color when pressed, so you can see it was pushed and took.
+// Turns green with a ✓ for ~2 seconds, then goes back. Safe to call with an id that isn't on the page.
+function _cmBtnFlash(id, doneText) {
+  var b = document.getElementById(id); if (!b) return;
+  if (b._flashT) { clearTimeout(b._flashT); } else { b._flashOrig = { t: b.textContent, bg: b.style.background, c: b.style.color, bc: b.style.borderColor }; }
+  b.textContent = doneText; b.style.background = '#2e7d32'; b.style.color = '#fff'; b.style.borderColor = '#2e7d32';
+  b.setAttribute('aria-live', 'polite');
+  b._flashT = setTimeout(function () {
+    var o = b._flashOrig || {}; b.textContent = o.t || b.textContent; b.style.background = o.bg || ''; b.style.color = o.c || ''; b.style.borderColor = o.bc || '';
+    b._flashT = null; b._flashOrig = null;
+  }, 2000);
+}
+
 function resetMenuPrefs() {
   // Reset returns the menu to the company default (or the built-in default if the
   // owner hasn't set one). The user gets their own copy of it to tweak from.
@@ -2818,6 +2831,7 @@ function resetMenuPrefs() {
   if (typeof enforceNavPermissions === 'function') enforceNavPermissions(); else applyUserMenuPrefs();
   _refreshCustomizeMenuIfOpen();
   if (typeof showToast === 'function') showToast(_companyDefaultIsSet() ? 'Menu reset to the company default.' : 'Menu reset to the default.', 'success', 3000);   // r726
+  _cmBtnFlash('cm-reset-btn', '✓ Reset done');   // r727
 }
 
 // Owner-only: save the current menu (favorites / hidden / collapsed) as the company
@@ -2836,6 +2850,7 @@ function saveAsCompanyDefault(from) {
     if (typeof showToast === 'function') showToast('Could not save the company default.', 'error', 3000);
   }
   _refreshCustomizeMenuIfOpen();
+  _cmBtnFlash(from === 'dash' ? 'cd-save-default' : 'cm-save-default', '✓ Saved as company default');   // r727
 }
 
 function _refreshCustomizeMenuIfOpen() {
@@ -3029,6 +3044,7 @@ function resetDashPrefs() {
   applyDashPrefs();
   _refreshCustomizeDashIfOpen();
   if (typeof showToast === 'function') showToast(_companyDefaultIsSet() ? 'Dashboard reset to the company default.' : 'Dashboard reset to the default.', 'success', 3000);   // r726
+  _cmBtnFlash('cd-reset-btn', '✓ Reset done');   // r727
 }
 
 function _refreshCustomizeDashIfOpen() {
