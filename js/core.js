@@ -2817,11 +2817,12 @@ function resetMenuPrefs() {
   saveUiPrefs();
   if (typeof enforceNavPermissions === 'function') enforceNavPermissions(); else applyUserMenuPrefs();
   _refreshCustomizeMenuIfOpen();
+  if (typeof showToast === 'function') showToast(_companyDefaultIsSet() ? 'Menu reset to the company default.' : 'Menu reset to the default.', 'success', 3000);   // r726
 }
 
 // Owner-only: save the current menu (favorites / hidden / collapsed) as the company
 // default that new users inherit and anyone can Reset to.
-function saveAsCompanyDefault() {
+function saveAsCompanyDefault(from) {
   if (!(_currentUser && _currentUser.role === 'owner')) {
     if (typeof showToast === 'function') showToast('Only the owner can set the company default menu.', 'warning', 3000);
     return;
@@ -2829,7 +2830,8 @@ function saveAsCompanyDefault() {
   try {
     if (typeof DB !== 'undefined') { DB.settings = DB.settings || {}; DB.settings.menuDefault = _normUiPrefs(_effPrefs()); if (typeof _dashUsableLayout === 'function') DB.settings.menuDefault.dashLayout = _dashUsableLayout(DB.settings.menuDefault.dashLayout); }   // r725
     if (typeof saveDB === 'function') saveDB();
-    if (typeof showToast === 'function') showToast('Saved as the company default menu for everyone.', 'success', 3000);
+    // r726: say what was saved, from whichever Customize window the button is in
+    if (typeof showToast === 'function') showToast(from === 'dash' ? 'Saved your dashboard (and menu) as the company default — a reset now gives this layout.' : 'Saved your menu (and dashboard) as the company default — a reset now gives this.', 'success', 4000);
   } catch (e) {
     if (typeof showToast === 'function') showToast('Could not save the company default.', 'error', 3000);
   }
@@ -3026,6 +3028,7 @@ function resetDashPrefs() {
   if (_dashGrid) { try { buildDashGrid(); } catch (e) {} }
   applyDashPrefs();
   _refreshCustomizeDashIfOpen();
+  if (typeof showToast === 'function') showToast(_companyDefaultIsSet() ? 'Dashboard reset to the company default.' : 'Dashboard reset to the default.', 'success', 3000);   // r726
 }
 
 function _refreshCustomizeDashIfOpen() {

@@ -22,5 +22,11 @@ ok('the grid build uses only a usable layout', /_dashUsableLayout\(eff\.dashLayo
 ok('reset uses only a usable company layout', /_uiPrefs\.dashLayout = _dashUsableLayout\(cd\.dashLayout\)\.slice\(\)/.test(C));
 ok('the one-column view never saves a layout', /_dashGrid\.getColumn\(\) !== 12\) return;/.test(C));
 ok('"Save as company default" never stores a narrow snapshot', /DB\.settings\.menuDefault\.dashLayout = _dashUsableLayout\(DB\.settings\.menuDefault\.dashLayout\)/.test(C));
+// r726 (Joe 12/31: "when you click either of these 2 buttons you can't tell it"): messages were hidden behind the window
+const A = fs.readFileSync(path.join(__dirname, '..', 'js', 'auth.js'), 'utf8'), IX = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+ok('r726: messages sit above the Customize windows (100600 > 100000)', /z-index:100600;box-shadow/.test(A) && !/toast\.style\.zIndex = '99999'/.test(A) && /id="modal-customize-dash"[^>]*z-index:100000/.test(IX));
+ok('r726: dashboard reset says it reset', /showToast\(_companyDefaultIsSet\(\) \? 'Dashboard reset to the company default\.'/.test(C));
+ok('r726: menu reset says it reset', /showToast\(_companyDefaultIsSet\(\) \? 'Menu reset to the company default\.'/.test(C));
+ok('r726: Save as company default from the dashboard window says "dashboard"', /onclick="saveAsCompanyDefault\('dash'\)"/.test(IX) && /from === 'dash' \? 'Saved your dashboard/.test(C));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

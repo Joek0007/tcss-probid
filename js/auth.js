@@ -5173,7 +5173,7 @@ function showToast(msg, type, duration) {
   if (!toast) {
     toast = document.createElement('div');
     toast.id = 'tcss-toast';
-    toast.style.cssText = 'position:fixed;bottom:24px;right:24px;padding:12px 20px;border-radius:10px;color:#fff;font-size:13px;font-weight:600;z-index:99999;box-shadow:0 4px 16px rgba(0,0,0,.2);transition:opacity .3s;pointer-events:none';
+    toast.style.cssText = 'position:fixed;bottom:24px;right:24px;padding:12px 20px;border-radius:10px;color:#fff;font-size:13px;font-weight:600;z-index:100600;box-shadow:0 4px 16px rgba(0,0,0,.2);transition:opacity .3s;pointer-events:none';   // r726: above the Customize windows (100000)
     document.body.appendChild(toast);
   }
   toast.textContent = msg;
@@ -5181,8 +5181,8 @@ function showToast(msg, type, duration) {
   // r551: the "Update required" bar sits in the same corner — show the message above it, never behind it
   try {
     var _ub = document.getElementById('app-update-bar');
-    if (_ub) { var _r = _ub.getBoundingClientRect(); toast.style.bottom = Math.max(24, Math.round(window.innerHeight - _r.top + 12)) + 'px'; toast.style.zIndex = '100001'; }
-    else { toast.style.bottom = '24px'; toast.style.zIndex = '99999'; }
+    if (_ub) { var _r = _ub.getBoundingClientRect(); toast.style.bottom = Math.max(24, Math.round(window.innerHeight - _r.top + 12)) + 'px'; toast.style.zIndex = '100600'; }
+    else { toast.style.bottom = '24px'; toast.style.zIndex = '100600'; }   // r726: a message shown while a Customize window is open was hidden behind it
   } catch(e){}
   toast.style.opacity = '1';
   clearTimeout(window._toastTimer);
