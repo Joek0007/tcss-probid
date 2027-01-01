@@ -2813,11 +2813,27 @@ function toggleGroupCollapsed(titleEl) {
 // Turns green with a ✓ for ~2 seconds, then goes back. Safe to call with an id that isn't on the page.
 function _cmBtnFlash(id, doneText) {
   var b = document.getElementById(id); if (!b) return;
-  if (b._flashT) { clearTimeout(b._flashT); } else { b._flashOrig = { t: b.textContent, bg: b.style.background, c: b.style.color, bc: b.style.borderColor }; }
+  if (b._flashT) { clearTimeout(b._flashT); } else {
+    // r728: lock the size first so the shorter "✓ …" text can't shrink or grow the button (Joe 12/31). The size comes
+    // from the computed CSS width/height, not the on-screen box: with Text size above 100% the page is zoomed, and
+    // copying the zoomed box back into CSS made the button bigger. The footer is a flex row, so flex and min/max are
+    // pinned too.
+    var st = b.style, cs = getComputedStyle(b), W = cs.width, H = cs.height;
+    b._flashOrig = { t: b.textContent, bg: st.background, c: st.color, bc: st.borderColor, w: st.width, h: st.height, bs: st.boxSizing,
+                     fx: st.flex, mnw: st.minWidth, mxw: st.maxWidth, mnh: st.minHeight, mxh: st.maxHeight };
+    if (W && W !== 'auto' && parseFloat(W) > 0) {
+      if (cs.boxSizing !== 'border-box') { W = b.offsetWidth + 'px'; H = b.offsetHeight + 'px'; }
+      st.boxSizing = 'border-box'; st.flex = '0 0 ' + W; st.width = W; st.minWidth = W; st.maxWidth = W;
+      st.height = H; st.minHeight = H; st.maxHeight = H;
+    }
+  }
   b.textContent = doneText; b.style.background = '#2e7d32'; b.style.color = '#fff'; b.style.borderColor = '#2e7d32';
   b.setAttribute('aria-live', 'polite');
   b._flashT = setTimeout(function () {
-    var o = b._flashOrig || {}; b.textContent = o.t || b.textContent; b.style.background = o.bg || ''; b.style.color = o.c || ''; b.style.borderColor = o.bc || '';
+    var o = b._flashOrig || {}, st = b.style;
+    b.textContent = o.t || b.textContent; st.background = o.bg || ''; st.color = o.c || ''; st.borderColor = o.bc || '';
+    st.width = o.w || ''; st.height = o.h || ''; st.boxSizing = o.bs || ''; st.flex = o.fx || '';
+    st.minWidth = o.mnw || ''; st.maxWidth = o.mxw || ''; st.minHeight = o.mnh || ''; st.maxHeight = o.mxh || '';
     b._flashT = null; b._flashOrig = null;
   }, 2000);
 }
