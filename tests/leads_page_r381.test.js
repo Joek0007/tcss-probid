@@ -134,7 +134,8 @@ eval(leads.replace(/^var (_ldc?\w*|_LD\w+|_LDC\w+) =/gm, 'global.$1 ='));
   ok('a delete the database kept off (no permission) is reported and the lead stays', /Not (deleted|trashed)/.test(toasts[0].m) && _ld.leads.some(l => l.id === 'L2'));
   reply = () => ({ data: [{ id: 'L2', deleted_at: '2026-12-05T00:00:00Z' }] }); audits = [];
   await ldDelete('L2');
-  ok('a real delete removes it locally and writes an audit row with a note', !_ld.leads.some(l => l.id === 'L2') && audits[0].e === 'lead_deleted' && /deleted|trashed/.test(audits[0].d.note));
+  // r721: the database records the trash (fn_audit_row_change, deleted_at set → "Deleted"); the app no longer writes its own line.
+  ok('a real delete removes it locally (the database records the trash — no app audit line)', !_ld.leads.some(l => l.id === 'L2') && !audits.some(a => a.e === 'lead_deleted'));
   ok('delete is a soft delete (update of deleted_at), never a hard delete', /from\('leads'\)\.update\(\{ deleted_at:/.test(leads) && !/from\('leads'\)\.delete\(/.test(leads));
 
   // activity: only manual types offered; blank refused

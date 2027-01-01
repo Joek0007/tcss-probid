@@ -2159,6 +2159,7 @@ input::placeholder, textarea::placeholder { text-transform: none; }
   <div class="page-header"><h2>⚡ Quick Quote</h2>
     <div style="display:flex;gap:8px">
       <button class="btn btn-outline btn-sm" data-action="clearQQ">🗑 Clear</button>
+      <button class="btn btn-outline btn-sm" data-hist="quote" onclick="openRecordHistory('quote')" title="Every change: who, when, before and after">🕘 History</button>
       <button class="btn btn-outline btn-sm" data-action="previewQQ">👁 Preview</button>
       <button class="btn btn-outline btn-sm" data-action="emailQuoteQQ">📧 Email</button>
       <button class="btn btn-outline btn-sm" data-action="saveAsTemplate" title="Save current line items as a reusable template">📐 Save as Template</button>
@@ -3232,6 +3233,7 @@ body.dark-mode .qq-renew-opt.on span{color:#bbdefb}
         <div id="inv-source-chain" style="font-size:11px;color:#90a4ae;margin-top:2px"></div>
       </div>
       <div style="display:flex;gap:8px">
+        <button class="btn btn-outline btn-sm" data-hist="invoice" onclick="openRecordHistory('invoice')" title="Every change: who, when, before and after">🕘 History</button>
         <button class="btn btn-outline btn-sm" onclick="previewInvoice()">👁 Preview</button>
         <button class="btn btn-outline btn-sm" onclick="emailInvoiceDirect()" style="color:#1565c0;border-color:#1565c0;font-weight:700">📧 Email Invoice</button>
         <button class="btn btn-outline btn-sm inv-btn-print" onclick="saveAndPrintInvoice()" title="Saves the invoice, opens it to print, and marks it sent">🖨 Print &amp; mark sent</button>
@@ -5268,26 +5270,39 @@ body.dark-mode .qq-renew-opt.on span{color:#bbdefb}
 <div class="page" id="page-auditlog">
   <div class="page-header">
     <h2>📋 Audit Log</h2>
-    <div style="display:flex;gap:8px;align-items:center">
-      <select id="al-filter-type" onchange="renderAuditLog()" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-        <option value="">All Events</option>
-        <option value="work_order">Work Orders</option>
-        <option value="time_entry">Time Entries</option>
-        <option value="settings">Settings / Permissions</option>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select id="al-filter-type" onchange="alFilterChanged()" aria-label="Record type" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+        <option value="">All records</option>
         <option value="quote">Quotes</option>
+        <option value="work_order">Work orders</option>
+        <option value="purchase_order">Purchase orders</option>
+        <option value="invoice">Invoices</option>
         <option value="customer">Customers</option>
         <option value="contact">Contacts</option>
-        <option value="job">Jobs</option>
-        <option value="invoice">Invoices</option>
-        <option value="purchase_order">Purchase Orders</option>
-        <option value="inventory">Inventory</option>
+        <option value="lead">Leads</option>
+        <option value="wt_project">Work Tracking jobs</option>
+        <option value="catalog">Price catalog</option>
+        <option value="team">Team</option>
+        <option value="profile">Logins and permissions</option>
+        <option value="setting">Settings</option>
+        <option value="time_entry">Time entries</option>
       </select>
-      <select id="al-filter-actor" onchange="renderAuditLog()" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-        <option value="">All People</option>
+      <select id="al-filter-action" onchange="alFilterChanged()" aria-label="Action" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+        <option value="">All actions</option>
+        <option value="created">Created</option>
+        <option value="changed">Changed</option>
+        <option value="deleted">Deleted</option>
+        <option value="restored">Restored</option>
+        <option value="other">Other events</option>
       </select>
-      <input type="date" id="al-filter-from" onchange="renderAuditLog()" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
-      <input type="date" id="al-filter-to" onchange="renderAuditLog()" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+      <select id="al-filter-actor" onchange="alFilterChanged()" aria-label="Person" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+        <option value="">All people</option>
+      </select>
+      <input type="date" id="al-filter-from" onchange="alFilterChanged()" aria-label="From" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+      <input type="date" id="al-filter-to" onchange="alFilterChanged()" aria-label="To" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px">
+      <input id="al-filter-q" placeholder="Record # or name…" onkeydown="if(event.key==='Enter')alFilterChanged()" onchange="alFilterChanged()" aria-label="Search" style="padding:7px 10px;border:1px solid #e0e7ef;border-radius:6px;font-size:12px;width:170px">
       <button class="btn btn-outline btn-sm" onclick="loadAuditLogFromCloud()">↻ Refresh</button>
+      <button class="btn btn-outline btn-sm" id="al-csv" onclick="alDownloadCSV()">📥 Download CSV</button>
     </div>
   </div>
   <div id="audit-log-content"></div>
@@ -6866,6 +6881,7 @@ body.dark-mode .qq-renew-opt.on span{color:#bbdefb}
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-success btn-sm" onclick="receiveFromPOModal()" title="Open the receiving screen for this PO to record what arrived.">📥 Receive Items</button>
+        <button class="btn btn-outline btn-sm" data-hist="purchase_order" onclick="openRecordHistory('purchase_order')" title="Every change: who, when, before and after">🕘 History</button>
         <button class="btn btn-outline btn-sm" onclick="printPO()">🖨 Print</button>
         <button class="btn btn-outline btn-sm" onclick="emailPO()">✉️ Email</button>
         <button data-save-main class="btn btn-primary btn-sm" onclick="savePO()">💾 Save</button>
@@ -7341,6 +7357,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
       <div style="display:flex;gap:8px">
         <button class="btn btn-outline btn-sm" id="wo-btn-techlead" onclick="tlkFromWO()" style="display:none;color:#f57f17;border-color:#fbc02d;font-weight:700" title="Saw more work this customer needs? Send it to the office as a lead">💡 Spotted more work</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-invoice-top" onclick="createWOInvoice()" style="color:#1565c0;border-color:#1565c0;font-weight:700">🧾 Create Invoice</button>
+        <button class="btn btn-outline btn-sm" data-hist="work_order" onclick="openRecordHistory('work_order')" title="Every change: who, when, before and after">🕘 History</button>
         <button class="btn btn-outline btn-sm" id="wo-btn-print-top" onclick="printWorkOrder(_woCurrentId)" style="display:none">🖨 Print</button>
         <button data-save-main class="btn btn-primary btn-sm" onclick="saveWorkOrder()">💾 Save</button>
         <button class="close-btn" onclick="woTryClose()">×</button>
@@ -8001,6 +8018,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
   <div style="background:#fff;max-width:900px;margin:20px auto;border-radius:16px;min-height:calc(100vh - 40px);overflow:hidden" id="customer-profile-box">
     <!-- Profile header -->
     <div style="background:linear-gradient(135deg,#1565c0,#1976d2);color:#fff;padding:24px;position:relative">
+      <button data-hist="customer" onclick="openRecordHistory('customer')" title="Every change: who, when, before and after" style="position:absolute;top:16px;right:110px;background:rgba(255,255,255,.2);border:none;color:#fff;border-radius:8px;padding:6px 12px;font-size:14px;cursor:pointer">🕘 History</button>
       <button onclick="closeCustomerProfile()" style="position:absolute;top:16px;right:16px;background:rgba(255,255,255,.2);border:none;color:#fff;border-radius:8px;padding:6px 12px;font-size:14px;cursor:pointer">✕ Close</button>
       <div style="display:flex;align-items:flex-start;gap:16px">
         <div style="width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;flex-shrink:0" id="cp-avatar">TC</div>
@@ -8198,7 +8216,7 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 
 <div class="modal-overlay" id="modal-contact" data-no-backdrop-close="1">
   <div class="modal-box" style="max-width:620px">
-    <div class="modal-head"><h3 id="modal-ct-title">New Contact</h3><button class="close-btn" data-action="closeModal" data-modal="modal-contact">×</button></div>
+    <div class="modal-head"><h3 id="modal-ct-title">New Contact</h3><div style="display:flex;gap:8px;align-items:center"><button class="btn btn-outline btn-sm" id="ct-hist-btn" data-hist="contact" onclick="openRecordHistory('contact')" title="Every change: who, when, before and after">🕘 History</button><button class="close-btn" data-action="closeModal" data-modal="modal-contact">×</button></div></div>
     <div class="modal-body">
       <div class="form-row cols2">
         <div><label>Name *</label><input id="m-ctname" placeholder="Full name"></div>
@@ -8417,18 +8435,19 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r719"></script>
+<script src="js/core.js?v=r721"></script>
 <script src="js/recmerge.js?v=r720"></script>   <!-- r719: saves send only what changed -->
 <script src="js/quotes.js?v=r720"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r706"></script>
 <script src="js/backtrack.js?v=r715"></script>
+<script src="js/audithistory.js?v=r721"></script>
 <script src="js/attention.js?v=r608"></script>
 <script src="js/quoterevisions.js?v=r540"></script>
 <script src="js/sites.js?v=r646"></script>
 <script src="js/windows.js?v=r592"></script>
 <script src="js/unsaved.js?v=r687"></script>
-<script src="js/leads.js?v=r715"></script>
+<script src="js/leads.js?v=r721"></script>
 <script src="js/techleads.js?v=r655"></script>
 <script src="js/settingsave.js?v=r719"></script>
 <script src="js/savekey.js?v=r405"></script>
@@ -8445,16 +8464,16 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/vehicles.js?v=r679"></script>
 <script src="js/dispatch.js?v=r697"></script>
 <script src="js/permissions.js?v=r620"></script>
-<script src="js/worktracking.js?v=r719"></script>
+<script src="js/worktracking.js?v=r721"></script>
 <script src="js/wtbuilder.js?v=r702"></script>
 <script src="js/wtreport.js?v=r703"></script>   <!-- r664: Work Tracking progress report (Look A / B) -->
 <script src="js/wtplans.js?v=r703"></script>   <!-- r703: floor plans -->
 <script src="js/payroll.js?v=r621"></script>
 <script src="js/calendar.js?v=r679"></script>
-<script src="js/workorders.js?v=r708"></script>
+<script src="js/workorders.js?v=r721"></script>
 <script src="js/wo-selftest.js?v=20260919jh"></script>
 <script src="js/wo-veh-selftest.js?v=20260919jk"></script>
-<script src="js/purchaseorders.js?v=r708"></script>
+<script src="js/purchaseorders.js?v=r721"></script>
 <script src="js/rfq.js?v=r619"></script>
 <script src="js/inventory_locations_db.js?v=r675"></script>
 <script src="js/inventory.js?v=r561"></script>
@@ -8463,14 +8482,14 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <script src="js/perdiem.js?v=r501"></script>
 <script src="js/notifrules.js?v=r674"></script>
 <script src="js/notiflog.js?v=20261109r114dlog"></script>
-<script src="js/recyclebin.js?v=r382"></script>
+<script src="js/recyclebin.js?v=r721"></script>
 <script src="js/contracts.js?v=r579"></script>
   <script src="js/recurring.js?v=r658"></script>
   <script src="js/equipment.js?v=r561"></script>
   <script src="js/voip.js?v=r297"></script>
   <script src="js/seed_managed.js?v=20260919ix"></script>
   <script src="js/applock.js?v=r437"></script>
-  <script src="js/auth.js?v=r720"></script>
+  <script src="js/auth.js?v=r721"></script>
   <script src="js/accessreport.js?v=r620"></script>
   <script src="js/jobprofit.js?v=r683"></script>
   <script>
@@ -9551,7 +9570,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r720';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r721';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;
