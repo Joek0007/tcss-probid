@@ -167,7 +167,7 @@ async function setup(){
   ok('opening a quote pins its base; clearing the editor unpins', /RM\.pin\('quotes', q\.id\)/.test(reports) && /RM\.unpin\('quotes'\)/.test(reports));
   ok('the editor save waits for the server and shows a refusal in red (NOT SAVED), never "Saved"', /_pushQuoteToCloud\(q, \{ interactive: true \}\)/.test(quotes) && /setQQDirty\(true, 'NOT SAVED — ' \+ _why\)/.test(quotes) && /qqShowSaveRefused\(q\.num, _why\)/.test(quotes));
   ok('offline is not called a refusal (saved on this device, sent later)', /saved on this device — it will be sent when you are back online/.test(quotes));
-  ok('recmerge.js loads before the quote code', html.indexOf('js/recmerge.js?v=r719') > 0 && html.indexOf('js/recmerge.js?v=r719') < html.indexOf('js/quotes.js?v='));
+  ok('recmerge.js loads before the quote code', html.indexOf('js/recmerge.js?v=') > 0 && html.indexOf('js/recmerge.js?v=') < html.indexOf('js/quotes.js?v='));
 
   // ---------- RM.norm: same value, different spelling ----------
   const c0 = makeCtx(makeServer(), null);
@@ -179,6 +179,10 @@ async function setup(){
   ok('Team has an office phone box; the old box is labelled mobile (text alerts)', /id="m-tmoph"/.test(html) && /Mobile phone <span[^>]*>\(text alerts\)/.test(html) && /officePhone: gv\('m-tmoph'\)/.test(quotes));
   ok('office phone round-trips (pulled, pushed omit-on-absent, in the team columns)', /office_phone: tm\.officePhone \|\| null/.test(auth) && /officePhone: m\.office_phone \|\| ''/.test(auth) && /TEAM_COLS = '[^']*office_phone/.test(R('js/core.js')));
 
+  // ---------- r720 follow-ups found in the r719 live check ----------
+  ok('r720: the Team editor\'s own save sends the office phone (it was only in the background sweep)', /office_phone: data\.officePhone \|\| null/.test(quotes));
+  ok('r720: the server copy keeps the Created Date (local day from created_at), and a merge keeps the local one', /createdDate: q\.created_at \?/.test(auth) && /if \(keep\.createdDate\) merged\.createdDate = keep\.createdDate;/.test(auth));
+  ok('r720: the conflict window\'s choices sit left-aligned next to their text', (rmSrc.match(/style="width:auto;flex:0 0 auto;margin-top:3px"/g) || []).length === 2);
   console.log('  ' + pass + ' passed, ' + fail + ' failed');
   if (fail) process.exit(1);
 })().catch(e => { console.error(e); process.exit(1); });

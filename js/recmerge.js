@@ -91,8 +91,8 @@ var RM = (function(){
       var body = rows.map(function(r, i){
         return '<div class="rm-row" style="border:1px solid rgba(148,163,184,.45);border-radius:8px;padding:10px 12px;margin-bottom:10px">' +
           '<div style="font-weight:700;margin-bottom:6px">' + _esc(r.label) + '</div>' +
-          '<label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:4px;cursor:pointer"><input type="radio" name="rm-c-' + i + '" value="mine" checked> <span><b>Keep mine:</b> ' + _esc(_show(r.mine)) + '</span></label>' +
-          '<label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="radio" name="rm-c-' + i + '" value="theirs"> <span><b>Use ' + name + '\'s:</b> ' + _esc(_show(r.theirs)) + '</span></label>' +
+          '<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;text-align:left;margin-bottom:4px;cursor:pointer"><input type="radio" style="width:auto;flex:0 0 auto;margin-top:3px" name="rm-c-' + i + '" value="mine" checked> <span><b>Keep mine:</b> ' + _esc(_show(r.mine)) + '</span></label>' +
+          '<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;text-align:left;cursor:pointer"><input type="radio" style="width:auto;flex:0 0 auto;margin-top:3px" name="rm-c-' + i + '" value="theirs"> <span><b>Use ' + name + '\'s:</b> ' + _esc(_show(r.theirs)) + '</span></label>' +
           '</div>';
       }).join('');
       var html =

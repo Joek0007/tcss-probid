@@ -8381,6 +8381,7 @@ function _upsertTeamMember(data) {
       full_name:    data.name,
       role:         data.access||'field',
       phone:        data.phone||null,
+      ...(('officePhone' in data) ? { office_phone: data.officePhone || null } : {}),   // r720: office phone (r719 missed this save path)
       email:        data.email||null,
       show_vacation:!!data.showVacation,
       show_pto:     !!data.showPTO,

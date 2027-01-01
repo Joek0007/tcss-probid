@@ -1018,6 +1018,8 @@ function _quoteFromCloudRow(q){
     proposalSections: (q.proposal_sections === undefined ? null : q.proposal_sections),
     updatedAt: q.updated_at,
     updatedByName: q.updated_by_name || null,   // r719
+    createdAt: q.created_at || null,   // r720: the Created Date survives a download (local calendar day, not UTC)
+    createdDate: q.created_at ? (function(){ var d = new Date(q.created_at); return isNaN(d) ? null : d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); })() : null,
     items: (q.quote_line_items || []).slice().sort(function(a,b){ return a.sort_order - b.sort_order; }).map(function(li) {
       // r168: per-line labor rides quote_extras.lineLabor (merged in _applyQuoteExtras); these are the defaults.
       return { _id:li.id, desc:li.description, cat:li.category, qty:li.qty, unit:li.unit, mc:li.material_cost, lh:li.labor_hours,
@@ -1068,6 +1070,7 @@ function _quoteFoldLocal(fo){
   var keep = (i >= 0 && DB.quotes[i]) ? DB.quotes[i] : {};
   var merged = Object.assign({}, fo, { _synced: true });
   if (keep.createdAt) merged.createdAt = keep.createdAt;
+  if (keep.createdDate) merged.createdDate = keep.createdDate;   // r720
   if (i >= 0) DB.quotes[i] = merged; else DB.quotes.unshift(merged);
   try { if (typeof _officeMarkSynced === 'function') _officeMarkSynced('quotes', merged); } catch(e){}
 }
