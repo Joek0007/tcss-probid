@@ -1,0 +1,26 @@
+// r725 — Joe 12/31: dashboard "Reset to company default" no longer worked. The saved company default held a layout
+// captured in the narrow one-column view (every card x 0, width 1–3 of 12), so a reset squeezed every card into a thin
+// strip down the left. Such a layout is now ignored (two-column default), and the one-column view never saves a layout.
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+let pass = 0, fail = 0; const ok = (n, c) => { if (c) { pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n); } };
+console.log('── r725 dashboard reset ignores a phone-width layout ──');
+const C = fs.readFileSync(path.join(__dirname, '..', 'js', 'core.js'), 'utf8');
+const fnA = (C.match(/function _dashLayoutIsNarrowSnapshot\(lay\) \{[\s\S]*?\n\}/) || [''])[0];
+const fnB = (C.match(/function _dashUsableLayout\(lay\) \{[^\n]*\}/) || [''])[0];
+const ctx = {}; vm.createContext(ctx); vm.runInContext(fnA + '\n' + fnB + '; this.n = _dashLayoutIsNarrowSnapshot; this.u = _dashUsableLayout;', ctx);
+// the real prod company default, 12/31
+const prod = [{h:32,w:1,x:0,y:0,id:'card-tools'},{h:58,w:3,x:0,y:32,id:'card-quote-pipeline'},{h:68,w:1,x:0,y:90,id:'card-open-work-orders'},{h:32,w:1,x:0,y:158,id:'card-project-progress'},{h:42,w:1,x:0,y:190,id:'card-team-journal'},{h:55,w:1,x:0,y:232,id:'card-field-activity'}];
+ok('the real prod company default (12/31) is recognised as a narrow snapshot', ctx.n(prod) === true);
+ok('…and is not used (two-column default instead)', ctx.u(prod).length === 0);
+const good = [{id:'card-tools',x:0,y:0,w:6},{id:'card-quote-pipeline',x:6,y:0,w:6}];
+ok('a normal two-column layout is kept', ctx.n(good) === false && ctx.u(good).length === 2);
+const wide = [{id:'a',x:0,y:0,w:12},{id:'b',x:0,y:1,w:12}];
+ok('a full-width stacked layout (chosen on a desktop) is kept', ctx.n(wide) === false);
+ok('one card or none is never called a snapshot', ctx.n([{id:'a',x:0,w:1}]) === false && ctx.n([]) === false && ctx.n(null) === false);
+ok('the grid build uses only a usable layout', /_dashUsableLayout\(eff\.dashLayout\)\.forEach/.test(C));
+ok('reset uses only a usable company layout', /_uiPrefs\.dashLayout = _dashUsableLayout\(cd\.dashLayout\)\.slice\(\)/.test(C));
+ok('the one-column view never saves a layout', /_dashGrid\.getColumn\(\) !== 12\) return;/.test(C));
+ok('"Save as company default" never stores a narrow snapshot', /DB\.settings\.menuDefault\.dashLayout = _dashUsableLayout\(DB\.settings\.menuDefault\.dashLayout\)/.test(C));
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

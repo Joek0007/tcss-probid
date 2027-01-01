@@ -363,3 +363,4 @@ echo "── r717 renew an expired quote ──"; node tests/renew_expired_r717.
 echo "── r718 new quote blank + internal notes ──"; node tests/new_quote_and_int_notes_r718.test.js || exit 1
 echo "── r719 quote save merge + phone on proposals ──"; node tests/quote_merge_r719.test.js || exit 1
 echo "── r721 audit log ──"; node tests/audit_log_r721.test.js || exit 1
+echo "── r725 dashboard reset narrow layout ──"; node tests/dash_reset_narrow_r725.test.js || exit 1

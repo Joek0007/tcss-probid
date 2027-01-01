@@ -2827,7 +2827,7 @@ function saveAsCompanyDefault() {
     return;
   }
   try {
-    if (typeof DB !== 'undefined') { DB.settings = DB.settings || {}; DB.settings.menuDefault = _normUiPrefs(_effPrefs()); }
+    if (typeof DB !== 'undefined') { DB.settings = DB.settings || {}; DB.settings.menuDefault = _normUiPrefs(_effPrefs()); if (typeof _dashUsableLayout === 'function') DB.settings.menuDefault.dashLayout = _dashUsableLayout(DB.settings.menuDefault.dashLayout); }   // r725
     if (typeof saveDB === 'function') saveDB();
     if (typeof showToast === 'function') showToast('Saved as the company default menu for everyone.', 'success', 3000);
   } catch (e) {
@@ -3020,7 +3020,7 @@ function resetDashPrefs() {
   _ensurePersonal();
   var cd = _companyMenuDefault();
   _uiPrefs.dashHidden = (cd.dashHidden || []).slice(); // company default (or empty)
-  _uiPrefs.dashLayout = (cd.dashLayout || []).slice();
+  _uiPrefs.dashLayout = _dashUsableLayout(cd.dashLayout).slice();   // r725: a phone snapshot resets to the two-column default
   _uiPrefs.statOrder  = (cd.statOrder  || []).slice();
   saveUiPrefs();
   if (_dashGrid) { try { buildDashGrid(); } catch (e) {} }
@@ -3141,6 +3141,17 @@ function _dashFillLeft(positions) {
   return positions.map(function (p, i) { return Object.assign({}, p, { x: (i % 2) * 6, y: Math.floor(i / 2), w: Math.min(p.w || 6, 6) }); });
 }
 
+// r725 (Joe 12/31: "Reset to company default no longer works"): the saved company default — and so every reset — held
+// a layout captured while the dashboard was in its narrow, one-column view (phone width, under 720px): every card at
+// x 0 with a width of 1–3 of 12. On a desktop that squeezed all the cards into a thin strip down the left side.
+// A layout like that is a phone snapshot, not a desktop layout: ignore it and use the two-column default.
+function _dashLayoutIsNarrowSnapshot(lay) {
+  var cards = (lay || []).filter(function (l) { return l && l.id; });
+  if (cards.length < 2) return false;
+  return cards.every(function (l) { return (l.x || 0) === 0; }) && cards.every(function (l) { return (l.w || 0) <= 3; });
+}
+function _dashUsableLayout(lay) { return _dashLayoutIsNarrowSnapshot(lay) ? [] : (lay || []); }
+
 // (Re)build the dashboard grid from the current hidden set + saved layout.
 function buildDashGrid() {
   if (typeof GridStack === 'undefined') return false;
@@ -3156,7 +3167,7 @@ function buildDashGrid() {
 
   var eff = _effPrefs();
   var hidden = eff.dashHidden || [];
-  var layById = {}; (eff.dashLayout || []).forEach(function (l) { if (l && l.id) layById[l.id] = l; });
+  var layById = {}; _dashUsableLayout(eff.dashLayout).forEach(function (l) { if (l && l.id) layById[l.id] = l; });   // r725
   var defaults = _dashDefaultLayout();
 
   var alerts = document.createElement('div'); alerts.id = 'dash-alerts';
@@ -3247,6 +3258,8 @@ function initDashGrid() {
 function _saveDashLayout() {
   if (!_dashGrid) return;
   if (_dashApplyingLayout) return; // programmatic build/snug pass — not a user change
+  // r725: the narrow one-column view (phone) must never overwrite the desktop layout
+  try { if (typeof _dashGrid.getColumn === 'function' && _dashGrid.getColumn() !== 12) return; } catch (_c) {}
   try {
     var nodes = (_dashGrid.engine && _dashGrid.engine.nodes) || [];
     var lay = nodes.map(function (n) {
