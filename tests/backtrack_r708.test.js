@@ -39,6 +39,8 @@ const B = read('backtrack.js');
 ok('server write reads the row back (no error + no row = not saved)', /\.upsert\([\s\S]*?\.select\('id'\)[\s\S]*?r\.data\.length/.test(B));
 ok('no write during View As (read-only)', /__PB_VIEW_AS/.test(B));
 ok('a failed load never replaces the list', /if \(!r \|\| r\.error \|\| !Array\.isArray\(r\.data\)\) return;/.test(B));
+// r730 (Joe 1/1): the icon is two solid footprints, right foot ahead, both leaning right, each a sole + big toe + 4 toes
+ok('r730: footprint icon = one foot drawing used twice (left mirrored, right ahead)', /var _BT_FOOT = '<path d="M4\.2 14\.2/.test(B) && (B.match(/<ellipse/g)||[]).length === 1 && (B.match(/<circle cx=/g)||[]).length === 4 && /translate\(24 9\) scale\(-1 1\) rotate\(-12 11 20\)/.test(B) && /translate\(25 0\.5\) rotate\(12 11 20\)/.test(B));
 ok('hover says "Backtrack — your last 15"; icon only', /b\.title = 'Backtrack — your last ' \+ BT_MAX \+ ' records'/.test(B) && /FEET_SVG/.test(B) && !/>Backtrack<\/button>/.test(B) && /^\s*b\.setAttribute\('aria-label'/m.test(B));
 ok('labels are escaped before drawing', /_esc\(e\.label/.test(B) && /_esc\(e\.sub\)/.test(B));
 const M8p = path.join(__dirname, '..', 'migrations', 'r708_user_recent_backtrack.sql');

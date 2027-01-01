@@ -178,11 +178,13 @@
   }
 
   // ---- the button and its list ----
-  // r709 (Joe 12/30 on the live r708: "the feet are going the wrong direction… it looks more like bowling pins"):
-  // real footprints with toes, toes toward the top of the screen, LEFT foot ahead (higher). Mockup choice "2".
+  // r709 (Joe 12/30): real footprints, toes toward the top. r730 (Joe 1/1, showed a stock picture he liked): solid soles that
+  // narrow to the heel with an arch on the inside, a big toe and four toes getting smaller, both feet leaning to the right,
+  // the RIGHT foot ahead (higher). Our own drawing in that style — the stock picture itself is not used.
+  var _BT_FOOT = '<path d="M4.2 14.2C4.2 9.3 7.8 7 12 7S19.3 9.7 18.8 14.8C18.4 19.8 16.7 23.4 16.1 27.8C15.5 32.8 14.6 39.3 11 39.3S7.2 35.6 7.5 31.4C7.8 27.6 6.6 24.4 5.5 21.5C4.6 19.1 4.2 16.6 4.2 14.2Z"/><ellipse cx="6.5" cy="3.7" rx="2.6" ry="3.3"/><circle cx="10.7" cy="2.5" r="1.55"/><circle cx="13.8" cy="3.1" r="1.38"/><circle cx="16.5" cy="4.7" r="1.22"/><circle cx="18.6" cy="7" r="1.06"/>';
   var FEET_SVG = '<svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true" focusable="false" fill="currentColor">'
-    + '<g transform="translate(48,0) scale(-1,1)"><g><path d="M9 26c0-5 2.5-8 6-8s5.5 3.5 5 8.5c-.4 4-1 7-1.5 9.5-.5 3-1.8 4.5-3.8 4.5s-3.6-1.6-4-4.5C10 33 9 30 9 26z"/><circle cx="10.4" cy="15.6" r="1.6"/><circle cx="13.6" cy="14.4" r="1.6"/><circle cx="16.9" cy="14.8" r="1.4"/><circle cx="19.6" cy="16.4" r="1.2"/></g>'
-    + '<g transform="translate(48,-10) scale(-1,1)"><path d="M9 26c0-5 2.5-8 6-8s5.5 3.5 5 8.5c-.4 4-1 7-1.5 9.5-.5 3-1.8 4.5-3.8 4.5s-3.6-1.6-4-4.5C10 33 9 30 9 26z"/><circle cx="10.4" cy="15.6" r="1.6"/><circle cx="13.6" cy="14.4" r="1.6"/><circle cx="16.9" cy="14.8" r="1.4"/><circle cx="19.6" cy="16.4" r="1.2"/></g></g></svg>';
+    + '<g transform="translate(24 9) scale(-1 1) rotate(-12 11 20) scale(0.96)">' + _BT_FOOT + '</g>'
+    + '<g transform="translate(25 0.5) rotate(12 11 20) scale(0.96)">' + _BT_FOOT + '</g></svg>';
 
   function _esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 
