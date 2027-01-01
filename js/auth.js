@@ -1076,6 +1076,31 @@ function _quoteFoldLocal(fo){
 }
 // THE quote save. opts.interactive → a conflict opens the Keep mine / Use theirs window; otherwise a conflict sends nothing.
 // Returns { ok, inserted, error, conflict:'skipped'|'cancelled', theirs:[labels], who }.
+// r729 (Q-2101, 12/23 7:21 AM): a save wrote Chris's line ($55 material, 16 hrs) with EVERY total at $0 — $1,796.07 became
+// $0.00. Which screen or background path did it can't be told now (no change log then; the server's request logs had
+// expired), so the guard sits on the one path every quote save takes: line items that carry money or hours are never
+// sent with all-zero totals. An editor save says NOT SAVED; a background save sends everything except the prices; both
+// leave a line in the log saying which path tried it, so the next time names its source.
+function _qItemsHaveValue(items){
+  return (items || []).some(function(it){
+    if (!it) return false;
+    var qty = parseFloat(it.qty); if (isNaN(qty)) qty = 1; if (!(qty > 0)) return false;
+    return (parseFloat(it.mc) || 0) > 0 || (parseFloat(it.lh) || 0) > 0 || (parseFloat(it.fixedSell) || 0) > 0
+        || !!(it.labor && (parseFloat(it.labor.flat) || 0) > 0) || (parseFloat(it.flatLabor) || 0) > 0;
+  });
+}
+function _qTotalsAllZero(q){
+  return !((Number(q.total) || 0) > 0) && !((Number(q.sellBeforeTax) || 0) > 0) && !((Number(q.totalMaterialCost) || 0) > 0)
+      && !((Number(q.laborSell) || 0) > 0) && !((Number(q.materialSell) || 0) > 0) && !((Number(q.totalLaborHours) || 0) > 0);
+}
+function _qZeroTotalsTrap(q, qId, opts){
+  if (!q || !_qItemsHaveValue(q.items) || !_qTotalsAllZero(q)) return false;
+  var path = (opts && opts.interactive) ? 'editor save' : ((opts && opts.background) ? 'background save' : 'other save');
+  var where = ''; try { where = String((new Error()).stack || '').split('\n').slice(2, 6).map(function(l){ return l.trim(); }).join(' | ').slice(0, 400); } catch(_) {}
+  try { if (typeof auditLog === 'function') auditLog('quote_zero_totals_blocked', 'quote', qId, { note: (q.num || 'quote') + ': lines have amounts but every total was $0 — prices not sent (' + path + ') ' + where }); } catch(_) {}
+  return true;
+}
+
 async function _quoteMergePush(q, qId, opts){
   opts = opts || {};
   if (!_sb || !_currentUser || !q || !qId) return { ok:false, error:'not signed in' };
@@ -1087,6 +1112,10 @@ async function _quoteMergePush(q, qId, opts){
   var _qHasValue = (Number(q.total)||0) > 0 || (Number(q.totalMaterialCost)||0) > 0 || (Number(q.materialSell)||0) > 0
                 || (Number(q.laborSell)||0) > 0 || (Number(q.totalLaborHours)||0) > 0;
   var _itemsOk = Array.isArray(q.items) && (q.items.length > 0 || (!_qHasValue && !opts.background));
+  var _zeroTrap = _qZeroTotalsTrap(q, qId, opts);   // r729
+  if (_zeroTrap && (opts.interactive || !cur.data)) {
+    return { ok:false, error:'prices did not calculate (the lines have amounts but every total is $0) — nothing was saved. Close the quote, open it again and save.' };
+  }
   if (!cur.data) {
     // A new quote: the whole row goes in.
     var ins = await _sb.from('quotes').upsert(_quoteRowFor(q, qId));
@@ -1102,6 +1131,7 @@ async function _quoteMergePush(q, qId, opts){
   var server = _quoteFlat(_quoteFromCloudRow(cur.data), qId);
   var base = (typeof RM !== 'undefined') ? RM.getBase('quotes', qId) : null;
   if (!_itemsOk) { delete mine.items; }
+  if (_zeroTrap) { mine = Object.assign({}, mine); if (base) base = Object.assign({}, base); _Q_PRICING_KEYS.forEach(function(k){ delete mine[k]; if (base) delete base[k]; }); }   // r729: a background save keeps the server's prices
   var d = RM.diff(base, mine, server, { groups: { pricing: _Q_PRICING_KEYS }, skip: _Q_MERGE_SKIP });
   var who = cur.data.updated_by_name || null;
   var choice = {};
@@ -1125,6 +1155,7 @@ async function _quoteMergePush(q, qId, opts){
     if (k.indexOf('x.') === 0) { xs = xs || Object.assign({}, cur.data.quote_extras || {}); xs[k.slice(2)] = row.quote_extras[k.slice(2)]; return; }
     payload[k] = row[k];
     if (opts.interactive && _Q_CLEARABLE[k] && RM.norm(row[k]) === '') clears.push(k);
+    if (opts.interactive && k === 'total_sell' && !(Number(row[k]) > 0)) clears.push('total_sell');   // r729: a $0 total the person saved on screen is deliberate
   });
   if (xs) payload.quote_extras = xs;
   if (clears.length) payload.clear_fields = clears;

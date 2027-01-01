@@ -364,3 +364,4 @@ echo "── r718 new quote blank + internal notes ──"; node tests/new_quote
 echo "── r719 quote save merge + phone on proposals ──"; node tests/quote_merge_r719.test.js || exit 1
 echo "── r721 audit log ──"; node tests/audit_log_r721.test.js || exit 1
 echo "── r725 dashboard reset narrow layout ──"; node tests/dash_reset_narrow_r725.test.js || exit 1
+echo "── r729 quote zero totals ──"; node tests/quote_zero_totals_r729.test.js || exit 1

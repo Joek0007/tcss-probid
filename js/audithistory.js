@@ -110,7 +110,8 @@
     quote_approval_returned:'Approval sent back', quote_revision_frozen:'Revision saved', quote_deleted:'Deleted',
     customer_reassigned:'Reassigned', customer_site_saved:'Job site saved', lead_customer_made:'Made a customer',
     lead_reassigned:'Reassigned', invoice_company_changed:'Company changed', ms_invoice_sent:'Invoice sent',
-    ms_invoice_generated:'Invoice generated', ms_invoice_paid:'Marked paid', perm_guard_kept:'Change refused (no permission)'
+    ms_invoice_generated:'Invoice generated', ms_invoice_paid:'Marked paid', perm_guard_kept:'Change refused (no permission)',
+    quote_zero_totals_blocked:'Save stopped — lines had amounts but totals were $0', quote_zero_totals_kept:'Totals kept — a save tried to set them to $0'
   };
   function ahEventWord(ev){
     if (AH_EVENT_WORDS[ev]) return AH_EVENT_WORDS[ev];
