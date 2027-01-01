@@ -32,7 +32,7 @@ ok('older record-type names are read with the new ones', AH.AH_TYPES.purchase_or
 ['work_order','purchase_order','invoice','quote','customer','contact'].forEach(t => ok('History button on the ' + t + ' editor', new RegExp('data-hist="' + t + '" onclick="openRecordHistory\\(\'' + t + '\'\\)').test(IX)));
 ok('History button in the lead window (only for a saved lead)', /\(l \? '<button type="button" id="ld-hist-btn"[\s\S]{0,300}openRecordHistory\(\\'lead\\'/.test(L));
 ok('History button on a Work Tracking job', /id="wt-hist-btn" onclick="openRecordHistory\(\\'wt_project\\'\)/.test(WT));
-ok('audithistory.js loads after backtrack.js', IX.indexOf('js/audithistory.js?v=r721') > IX.indexOf('js/backtrack.js'));
+ok('audithistory.js loads after backtrack.js', /js\/audithistory\.js\?v=r\d+/.test(IX) && IX.indexOf('js/audithistory.js') > IX.indexOf('js/backtrack.js'));
 
 // which record is open
 const doc = (vals) => ({ getElementById: (id) => (id in vals) ? { value: vals[id] } : null });
@@ -80,6 +80,15 @@ ok('PO save records the note before rewriting the lines', P.indexOf("auditLog('p
 ok('r722: WO save keeps the date opened already on the work order', /var dateOpened = \(!isNew && typeof _existingWO !== 'undefined' && _existingWO && _existingWO\.dateOpened\) \? _existingWO\.dateOpened : null;/.test(W) && /if \(!dateOpened && labor\.length\)/.test(W));
 ok('r722: a 0% tax rate is saved as 0, not blank', /tax_rate:\s+\(wo\.taxRate!=null && wo\.taxRate!=='' && !isNaN\(Number\(wo\.taxRate\)\)\) \? Number\(wo\.taxRate\) : null/.test(W));
 ok('r722: Audit Log filters sit on one row (not full width)', /#page-auditlog \.page-header select,#page-auditlog \.page-header input\{width:auto!important/.test(IX));
+
+// r723: old lines with no record name show the WO number, not the internal id
+global.DB = { workOrders:[{ id:'wo-1', woNumber:'WO-100', customerName:'Acme' }] };
+ok('r723: the line\'s own label wins', AH.ahRecordName({ record_label:'Q-1 · X', record_id:'q' }) === 'Q-1 · X');
+ok('r723: another line for the same record lends its label', AH.ahRecordName({ record_type:'work_order', record_id:'wo-9' }, [{ record_id:'wo-9', record_label:'WO-9 · Z' }]) === 'WO-9 · Z');
+ok('r723: the record on this device', AH.ahRecordName({ record_type:'work_order', record_id:'wo-1' }, []) === 'WO-100 · Acme');
+ok('r723: the number at the start of the note', AH.ahRecordName({ record_type:'work_order', record_id:'wo-cismoke-17987', note:'WO-705655: Open → Void' }, []) === 'WO-705655');
+ok('r723: the id only as the last resort', AH.ahRecordName({ record_type:'work_order', record_id:'wo-x', note:'' }, []) === 'wo-x');
+ok('r723: the Audit Log screen and CSV use it', /ahRecordName\(r, rows\)/.test(C) && /ahRecordName\(r, all\)/.test(C));
 
 // the database side (only when the SQL file is in this checkout)
 const sqlPath = path.join(root, '..', 'sql', 'r721_audit_log.sql');

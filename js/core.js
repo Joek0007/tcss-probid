@@ -4897,12 +4897,13 @@ function renderAuditLog() {
     var d = (typeof ahDescribe === 'function') ? ahDescribe(r) : { what:r.event, before:r.old_value, after:r.new_value };
     var tw = (typeof AH_TYPES !== 'undefined' && AH_TYPES[r.record_type]) ? AH_TYPES[r.record_type].word : String(r.record_type || '').replace(/_/g, ' ');
     var canOpen = typeof AH_TYPES !== 'undefined' && AH_TYPES[r.record_type] && r.record_id;
-    var rec = escHtml(r.record_label || r.record_id || '');
+    var recName = (typeof ahRecordName === 'function') ? ahRecordName(r, rows) : (r.record_label || r.record_id || '');   // r723
+    var rec = escHtml(recName);
     html += '<tr style="border-top:1px solid #eceff1;vertical-align:top">' +
       '<td style="padding:9px 14px;white-space:nowrap;color:#546e7a">' + escHtml(typeof ahWhen === 'function' ? ahWhen(r.created_at) : r.created_at) + '</td>' +
       '<td style="padding:9px 14px"><b>' + escHtml(r.actor_name || 'Unknown') + '</b>' + (r.view_as_mode && r.real_actor ? '<div style="font-size:11px;color:#90a4ae">really ' + escHtml(r.real_actor) + '</div>' : '') + '</td>' +
       '<td style="padding:9px 14px"><div style="font-size:11px;color:#90a4ae">' + escHtml(tw) + '</div>' +
-        (canOpen ? '<a href="#" onclick="openRecordHistory(\'' + escHtml(r.record_type) + '\',\'' + escHtml(String(r.record_id).replace(/'/g, '')) + '\',\'' + escHtml(String(r.record_label || '').replace(/'/g, '')) + '\');return false" style="color:#1565c0;font-weight:700">' + (rec || '(record)') + '</a>' : rec) + '</td>' +
+        (canOpen ? '<a href="#" onclick="openRecordHistory(\'' + escHtml(r.record_type) + '\',\'' + escHtml(String(r.record_id).replace(/'/g, '')) + '\',\'' + escHtml(String(recName || '').replace(/'/g, '')) + '\');return false" style="color:#1565c0;font-weight:700">' + (rec || '(record)') + '</a>' : rec) + '</td>' +
       '<td style="padding:9px 14px;max-width:460px;word-break:break-word"><b>' + escHtml(d.what) + '</b>' +
         ((d.before || d.after) ? '<div style="font-size:12px;color:#546e7a;margin-top:2px">' + escHtml(d.before || '') + (d.before && d.after ? ' → ' : '') + escHtml(d.after || '') + '</div>' : '') + '</td>' +
     '</tr>';
@@ -4931,7 +4932,7 @@ async function alDownloadCSV(){
   var lines = [['Date and time','Who','Role','Record type','Record','Record id','What changed','Before','After','Note'].join(',')];
   all.forEach(function(r){
     var d = (typeof ahDescribe === 'function') ? ahDescribe(r) : { what:r.event, before:r.old_value, after:r.new_value };
-    lines.push([new Date(r.created_at).toLocaleString(), r.actor_name, r.actor_role, r.record_type, r.record_label, r.record_id, d.what, d.before, d.after, r.note].map(esc).join(','));
+    lines.push([new Date(r.created_at).toLocaleString(), r.actor_name, r.actor_role, r.record_type, (typeof ahRecordName === 'function') ? ahRecordName(r, all) : r.record_label, r.record_id, d.what, d.before, d.after, r.note].map(esc).join(','));
   });
   var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type:'text/csv;charset=utf-8' });
   var a = document.createElement('a'); a.href = URL.createObjectURL(blob);

@@ -139,6 +139,30 @@
     return d.toLocaleString([], { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' });
   }
 
+  // r723: a readable name for a line's record. Lines written before r721 (and the database's own status lines) carry
+  // no record_label, so the screen showed the raw id ("wo-cismoke-…"). Try, in order: the line's label, another line
+  // for the same record that has one, the record on this device, the number at the start of the note, then the id.
+  function ahRecordName(row, rows){
+    if (!row) return '';
+    if (row.record_label) return row.record_label;
+    var id = row.record_id == null ? '' : String(row.record_id);
+    if (rows && id) { var sib = rows.find(function(x){ return x && x.record_label && String(x.record_id) === id; }); if (sib) return sib.record_label; }
+    try {
+      var D = (typeof DB !== 'undefined') ? DB : {};
+      var t = row.record_type, f = function(list){ return (list || []).find(function(x){ return x && String(x.id) === id; }); };
+      var join = function(a, b){ return [a, b].filter(Boolean).join(' · '); };
+      if (t === 'work_order') { var w = f(D.workOrders); if (w) return join(w.woNumber, w.customerName); }
+      if (t === 'quote') { var q = f(D.quotes); if (q) return join(q.num, q.cn); }
+      if (t === 'purchase_order' || t === 'po') { var p = f(D.purchaseOrders); if (p) return join(p.poNumber, p.vendorName); }
+      if (t === 'invoice') { var i = f(D.invoices); if (i) return join(i.num, i.clientName || i.billName); }
+      if (t === 'customer' || t === 'customers') { var c = f(D.customers); if (c) return c.name || ''; }
+      if (t === 'contact') { var ct = f(D.contacts); if (ct) return join(ct.name, ct.company); }
+    } catch(_){}
+    var m = String(row.note || '').match(/^((?:WO|Q|PO|INV|J)-[A-Za-z0-9-]+)/);
+    if (m) return m[1];
+    return id;
+  }
+
   // Which record is open in each editor right now (a new, unsaved record has none).
   function ahCurrent(type){
     var gv = function(id){ var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
@@ -184,7 +208,7 @@
       _ah.rows = all;
     } catch(e) { _ah.error = (e && e.message) || String(e); }
     _ah.loading = false;
-    if (!_ah.label) { var lab = (_ah.rows.find(function(r){ return r.record_label; }) || {}).record_label; if (lab) _ah.label = lab; }
+    if (!_ah.label && _ah.rows.length) { var lab = ahRecordName(_ah.rows[0], _ah.rows); if (lab && lab !== _ah.id) _ah.label = lab; }
     ahRender();
   }
 
@@ -240,7 +264,7 @@
   }
 
   var api = { AH_TYPES:AH_TYPES, AH_FIELD_WORDS:AH_FIELD_WORDS, ahFieldWord:ahFieldWord, ahValue:ahValue, ahDescribe:ahDescribe,
-              ahWhen:ahWhen, ahEsc:ahEsc, ahCurrent:ahCurrent, openRecordHistory:openRecordHistory, ahClose:ahClose,
+              ahWhen:ahWhen, ahEsc:ahEsc, ahRecordName:ahRecordName, ahCurrent:ahCurrent, openRecordHistory:openRecordHistory, ahClose:ahClose,
               ahSetPerson:ahSetPerson, ahRender:ahRender, ahOpenRecord:ahOpenRecord };
   if (typeof window !== 'undefined') { for (var k in api) window[k] = api[k]; }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
