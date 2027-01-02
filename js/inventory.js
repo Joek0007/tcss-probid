@@ -877,7 +877,7 @@ async function confirmReceiving() {
       (_recvLines && _backLines ? ' · ' : '') +
       (_backLines ? ('put back '+_backLines+' line(s) / qty '+_backQty) : '') +
       ' → ' + po.status + ' (by ' + _who + ')';
-    auditLog(_reversed ? 'po_receiving_correct' : 'po_receiving', 'po', po.id, {note:_note});
+    auditLog(_reversed ? 'po_receiving_correct' : 'po_receiving', 'purchase_order', po.id, {note:_note});   // r733: current record name (was 'po', which non-audit roles could not see)
   }
 
   closeModal('modal-receiving');

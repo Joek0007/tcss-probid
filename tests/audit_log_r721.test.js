@@ -97,6 +97,8 @@ ok('r731: dark mode makes History names/what-changed light and the Audit Log hea
 
 ok('r732: dark-mode Audit Log header cells and When column readable', /\.al-table thead th\{color:#b0bec5!important;background:#263238!important\}/.test(IX) && /\.al-table td\{color:#b0bec5!important\}/.test(IX) && /\.al-table \.al-change\{color:#cfd8dc/.test(IX) && /class="al-change"/.test(C));
 
+ok('r733: receiving writes purchase_order, not the old po name', /'po_receiving', 'purchase_order', po\.id/.test(fs.readFileSync(path.join(root,'js','inventory.js'),'utf8')));
+
 // the database side (only when the SQL file is in this checkout)
 const sqlPath = path.join(root, '..', 'sql', 'r721_audit_log.sql');
 if (fs.existsSync(sqlPath)) {
