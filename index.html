@@ -5267,6 +5267,18 @@ body.dark-mode .qq-renew-opt.on span{color:#bbdefb}
 
 <!-- SETTINGS -->
 <!-- AUDIT LOG PAGE -->
+<style>/* r731: History window + Audit Log readable in dark mode (names and "what changed" were dark-on-dark) */
+body.dark-mode #modal-ah .ah-row{border-bottom-color:#37474f!important}
+body.dark-mode #modal-ah .ah-who,body.dark-mode #modal-ah .ah-what{color:#eceff1!important}
+body.dark-mode #modal-ah .ah-head,body.dark-mode #modal-ah .ah-change{color:#b0bec5!important}
+body.dark-mode #modal-ah .ah-head b{color:#eceff1!important}
+body.dark-mode .al-table thead tr.al-head{background:#263238!important}
+body.dark-mode .al-table thead th{color:#b0bec5!important}
+body.dark-mode .al-table tbody tr{border-top-color:#37474f!important}
+body.dark-mode .al-table td b{color:#eceff1!important}
+body.dark-mode .al-table td{color:#b0bec5}
+body.dark-mode .al-table td a{color:#64b5f6!important}
+</style>
 <style>#page-auditlog .page-header select,#page-auditlog .page-header input{width:auto!important;flex:0 0 auto;min-width:0}</style>
 <div class="page" id="page-auditlog">
   <div class="page-header">
@@ -8436,13 +8448,13 @@ body.dark-mode .page table:has(> thead) > tbody > tr:hover > td:first-child{box-
 <!-- CACHE-BUSTING: the ?v=... on every script forces browsers to fetch fresh JS after a deploy.
      ON EACH RELEASE, bump this version (find-replace ?v=20260919ix with the new value) so the whole
      team gets the new code automatically — no hard refresh needed. Format: YYYYMMDD + letter. -->
-<script src="js/core.js?v=r728"></script>
+<script src="js/core.js?v=r731"></script>
 <script src="js/recmerge.js?v=r720"></script>   <!-- r719: saves send only what changed -->
 <script src="js/quotes.js?v=r720"></script>
 <script src="js/phonefit.js?v=r478"></script>
 <script src="js/quoteapproval.js?v=r706"></script>
 <script src="js/backtrack.js?v=r730"></script>
-<script src="js/audithistory.js?v=r729"></script>
+<script src="js/audithistory.js?v=r731"></script>
 <script src="js/attention.js?v=r608"></script>
 <script src="js/quoterevisions.js?v=r540"></script>
 <script src="js/sites.js?v=r646"></script>
@@ -9571,7 +9583,7 @@ window.getQData = function() {
      Rule: increment the r# each time code ships (r1, r2, r3 …). -->
 <script>
 (function(){
-  window.APP_BUILD = 'v9 · r730';          // <-- the number to bump every deploy
+  window.APP_BUILD = 'v9 · r731';          // <-- the number to bump every deploy
   window.APP_BUILD_DATE = '2026-12-27';  // <-- date of this build (human context)
   function stamp(){
     var full = window.APP_BUILD;

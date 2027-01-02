@@ -262,7 +262,7 @@
     var shown = _ah.person ? rows.filter(function(r){ return (r.actor_name || 'Unknown') === _ah.person; }) : rows;
     var bt = AH_TYPES[_ah.type].bt;
     var head = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">' +
-      '<div style="font-size:13px;color:#455a64;line-height:1.6">' +
+      '<div class="ah-head" style="font-size:13px;color:#455a64;line-height:1.6">' +
         (created ? 'Created by <b>' + ahEsc(created.actor_name || 'Unknown') + '</b> on ' + ahEsc(ahWhen(created.created_at)) : '<span style="color:#90a4ae">Created before the change log started</span>') +
         (last ? '<br>Last changed by <b>' + ahEsc(last.actor_name || 'Unknown') + '</b> on ' + ahEsc(ahWhen(last.created_at)) : '') +
       '</div>' +
@@ -278,7 +278,7 @@
     var list = '<div class="ah-list">' + shown.map(function(r){
       var d = ahDescribe(r);
       var change = (d.before || d.after)
-        ? '<div style="margin-top:3px;font-size:13px;color:#37474f;word-break:break-word">' +
+        ? '<div class="ah-change" style="margin-top:3px;font-size:13px;color:#37474f;word-break:break-word">' +
             (d.before ? '<span style="background:#ffebee;color:#b71c1c;border-radius:4px;padding:1px 6px">' + ahEsc(d.before) + '</span>' : '') +
             (d.before && d.after ? ' <span style="color:#90a4ae">→</span> ' : '') +
             (d.after ? '<span style="background:#e8f5e9;color:#1b5e20;border-radius:4px;padding:1px 6px">' + ahEsc(d.after) + '</span>' : '') +
@@ -286,9 +286,9 @@
         : '';
       return '<div class="ah-row" style="padding:9px 4px;border-bottom:1px solid #eceff1">' +
         '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:#78909c">' +
-          '<span><b style="color:#263238">' + ahEsc(r.actor_name || 'Unknown') + '</b>' + (r.view_as_mode && r.real_actor ? ' (viewing as — really ' + ahEsc(r.real_actor) + ')' : '') + '</span>' +
+          '<span><b class="ah-who" style="color:#263238">' + ahEsc(r.actor_name || 'Unknown') + '</b>' + (r.view_as_mode && r.real_actor ? ' (viewing as — really ' + ahEsc(r.real_actor) + ')' : '') + '</span>' +
           '<span>' + ahEsc(ahWhen(r.created_at)) + '</span></div>' +
-        '<div style="font-size:14px;font-weight:700;color:#263238;margin-top:2px">' + ahEsc(d.what) + '</div>' + change + '</div>';
+        '<div class="ah-what" style="font-size:14px;font-weight:700;color:#263238;margin-top:2px">' + ahEsc(d.what) + '</div>' + change + '</div>';
     }).join('') + '</div>';
     body.innerHTML = head + list + (_ah.rows.length >= 5000 ? '<div style="padding:10px;color:#90a4ae;font-size:12px">Showing the newest 5,000 changes.</div>' : '');
   }

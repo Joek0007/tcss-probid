@@ -92,6 +92,9 @@ ok('r723: names for records gone from this device are looked up on the server on
 ok('r724: a record deleted before the log started says so instead of a bare id', /Deleted — no number on record/.test(fs.readFileSync(path.join(root,'js','audithistory.js'),'utf8')));
 ok('r723: the Audit Log screen and CSV use it', /ahRecordName\(r, rows\)/.test(C) && /ahRecordName\(r, all\)/.test(C));
 
+// r731: readable in dark mode
+ok('r731: dark mode makes History names/what-changed light and the Audit Log header dark', /body\.dark-mode #modal-ah \.ah-who,body\.dark-mode #modal-ah \.ah-what\{color:#eceff1/.test(IX) && /body\.dark-mode \.al-table thead tr\.al-head\{background:#263238/.test(IX) && /class="ah-who"/.test(fs.readFileSync(path.join(root,'js','audithistory.js'),'utf8')) && /class="al-head"/.test(C));
+
 // the database side (only when the SQL file is in this checkout)
 const sqlPath = path.join(root, '..', 'sql', 'r721_audit_log.sql');
 if (fs.existsSync(sqlPath)) {

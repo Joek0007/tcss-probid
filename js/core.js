@@ -4942,7 +4942,7 @@ function renderAuditLog() {
   if (!rows.length) { el.innerHTML = '<div class="card" style="text-align:center;padding:40px;color:#90a4ae">No audit entries for the selected filters.</div>'; return; }
   var th = function(t){ return '<th style="padding:10px 14px;text-align:left;font-size:11px;font-weight:700;color:#546e7a;text-transform:uppercase">' + t + '</th>'; };
   var html = '<div class="card" style="padding:0;overflow:auto"><table class="al-table" style="width:100%;border-collapse:collapse;font-size:13px">' +
-    '<thead><tr style="background:#f0f4f8">' + th('When') + th('Who') + th('Record') + th('What changed') + '</tr></thead><tbody>';
+    '<thead><tr class="al-head" style="background:#f0f4f8">' + th('When') + th('Who') + th('Record') + th('What changed') + '</tr></thead><tbody>';
   rows.forEach(function(r){
     var d = (typeof ahDescribe === 'function') ? ahDescribe(r) : { what:r.event, before:r.old_value, after:r.new_value };
     var tw = (typeof AH_TYPES !== 'undefined' && AH_TYPES[r.record_type]) ? AH_TYPES[r.record_type].word : String(r.record_type || '').replace(/_/g, ' ');
