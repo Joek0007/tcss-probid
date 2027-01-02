@@ -367,3 +367,4 @@ echo "── r725 dashboard reset narrow layout ──"; node tests/dash_reset_n
 echo "── r729 quote zero totals ──"; node tests/quote_zero_totals_r729.test.js || exit 1
 echo "── r734 WO date opened ──"; node tests/wo_date_opened_r734.test.js || exit 1
 echo "── r735 link integrity build 1 ──"; node tests/link_integrity_b1_r735.test.js || exit 1
+echo "── r737 link guards ──"; node tests/link_guards_r737.test.js || exit 1
