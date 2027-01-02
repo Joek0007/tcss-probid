@@ -105,7 +105,7 @@
   }
 
   var AH_EVENT_WORDS = {
-    po_lines_changed:'PO lines changed', po_receiving:'Items received', 'recorded payment':'Payment recorded',
+    po_lines_changed:'PO lines changed', po_receiving:'Items received', po_receiving_correct:'Receipt corrected', 'recorded payment':'Payment recorded',
     quote_approval_requested:'Approval requested', quote_approval_approved:'Approved', quote_approval_reset:'Approval reset',
     quote_approval_returned:'Approval sent back', quote_revision_frozen:'Revision saved', quote_deleted:'Deleted',
     customer_reassigned:'Reassigned', customer_site_saved:'Job site saved', lead_customer_made:'Made a customer',

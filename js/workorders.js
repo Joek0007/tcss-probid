@@ -1836,6 +1836,9 @@ async function saveWorkOrder() {if (typeof _staleSaveStop==='function' && _stale
   // (seen in the r721 audit log on staging WO-292192: "Date opened 2026-12-31 → (blank)" from an unrelated edit).
   var dateOpened = (!isNew && typeof _existingWO !== 'undefined' && _existingWO && _existingWO.dateOpened) ? _existingWO.dateOpened : null;
   if (!dateOpened && labor.length) dateOpened = labor[0].clockIn ? labor[0].clockIn.substring(0,10) : today;
+  // r734: moving the WO to the "work started" status by hand opens it today (Dawn set WO-904545 NEW → In Progress
+  // 12/21 and it never got a Date opened). The database also fills it the first time time is logged.
+  if (!dateOpened && typeof _woWorkStartedId === 'function' && status && status === _woWorkStartedId()) dateOpened = today;
 
   var data = {
     id:           id,
