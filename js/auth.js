@@ -4330,6 +4330,18 @@ async function _pushBlobsToCloud() { if (_writesBlocked()) return (typeof _pushO
   window.__blobPushedAt = Date.now();
 }
 
+// r738: top level (was inside pushAllToCloud, so the quote / customer screens could not reach it and showed raw database text)
+function _pushErrPlain(t){
+  t = String(t == null ? '' : t);
+  var i = t.indexOf(': '), who = i > 0 ? t.slice(0, i) : t, why = i > 0 ? t.slice(i + 2) : '';
+  var _lm = /link_missing: its (.+?) is not saved yet/.exec(why);   // r737: the database refuses a record that points at a missing one
+  if (_lm) why = 'its ' + _lm[1] + ' isn\'t in the cloud yet or was deleted; it retries on its own once that is saved';
+  else if (/customers_account_number_uidx/.test(why)) why = 'its account # is already used by another customer';
+  else if (/customer_id_fkey/.test(why)) why = 'its customer is not saved yet';
+  else if (/duplicate key/i.test(why)) why = 'a record with the same number already exists';
+  else if (/row-level security|permission denied|42501/i.test(why)) why = 'not allowed for your login';
+  return who + (why ? ' (' + why + ')' : '');
+}
 async function pushAllToCloud() {
   if (_writesBlocked()) return (typeof _pushOwnCollections==='function') ? _pushOwnCollections() : undefined;   // r35 version gate; r551: own clock requests still go
   if (!_sb || !_currentUser) return;
@@ -4354,17 +4366,6 @@ async function pushAllToCloud() {
   // in the final status instead of always claiming success.
   var _pushErrors = [];
   // r518: a failed cloud save in plain words — the record's name plus the reason (database wording → what to do).
-function _pushErrPlain(t){
-  t = String(t == null ? '' : t);
-  var i = t.indexOf(': '), who = i > 0 ? t.slice(0, i) : t, why = i > 0 ? t.slice(i + 2) : '';
-  var _lm = /link_missing: its (.+?) is not saved yet/.exec(why);   // r737: the database refuses a record that points at a missing one
-  if (_lm) why = 'its ' + _lm[1] + ' isn\'t in the cloud yet or was deleted; it retries on its own once that is saved';
-  else if (/customers_account_number_uidx/.test(why)) why = 'its account # is already used by another customer';
-  else if (/customer_id_fkey/.test(why)) why = 'its customer is not saved yet';
-  else if (/duplicate key/i.test(why)) why = 'a record with the same number already exists';
-  else if (/row-level security|permission denied|42501/i.test(why)) why = 'not allowed for your login';
-  return who + (why ? ' (' + why + ')' : '');
-}
 function _pushErr(label, res, table, rec, rowH) {
     if (table && rec) _noteRefusal(table, rec, res && res.error, rowH);   // r433: remember a refused row (cleared when a save succeeds)
     if (res && res.error) _pushErrors.push(label + ': ' + (res.error.message || res.error)); return res;

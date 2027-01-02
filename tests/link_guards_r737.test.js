@@ -15,5 +15,11 @@ ok('works for any parent word (work order)', /its work order isn't in the cloud 
 ok('no database codes or column names reach the person', !/wo_parts|link_missing|= x/.test(b));
 ok('taken account # wording unchanged', /already used by another customer/.test(_pushErrPlain('C: dup customers_account_number_uidx')));
 ok('the sync summary uses the plain words', /_pushErrors\.slice\(0,3\)\.map\(_pushErrPlain\)/.test(A));
+// r738: it must be TOP LEVEL — quotes.js checks typeof _pushErrPlain === 'function' from outside auth.js
+const before = A.slice(0, i);
+const lastTop = Math.max(before.lastIndexOf('\nasync function '), before.lastIndexOf('\nfunction '));
+const opens = (before.slice(lastTop).match(/\{/g)||[]).length, closes = (before.slice(lastTop).match(/\}/g)||[]).length;
+ok('r738: _pushErrPlain is a top-level function (reachable from quotes.js)', /\nfunction _pushErrPlain\(/.test(A) && opens === closes);
+ok('r738: it is defined before pushAllToCloud, not inside it', A.indexOf('function _pushErrPlain(') < A.indexOf('async function pushAllToCloud('));
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
