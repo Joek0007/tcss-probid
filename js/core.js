@@ -4955,7 +4955,7 @@ function renderAuditLog() {
       '<td style="padding:9px 14px"><div style="font-size:11px;color:#90a4ae">' + escHtml(tw) + '</div>' +
         (canOpen ? '<a href="#" onclick="openRecordHistory(\'' + escHtml(r.record_type) + '\',\'' + escHtml(String(r.record_id).replace(/'/g, '')) + '\',\'' + escHtml(String(recName || '').replace(/'/g, '')) + '\');return false" style="color:#1565c0;font-weight:700">' + (rec || '(record)') + '</a>' : rec) + '</td>' +
       '<td style="padding:9px 14px;max-width:460px;word-break:break-word"><b>' + escHtml(d.what) + '</b>' +
-        ((d.before || d.after) ? '<div style="font-size:12px;color:#546e7a;margin-top:2px">' + escHtml(d.before || '') + (d.before && d.after ? ' → ' : '') + escHtml(d.after || '') + '</div>' : '') + '</td>' +
+        ((d.before || d.after) ? '<div class="al-change" style="font-size:12px;color:#546e7a;margin-top:2px">' + escHtml(d.before || '') + (d.before && d.after ? ' → ' : '') + escHtml(d.after || '') + '</div>' : '') + '</td>' +
     '</tr>';
   });
   html += '</tbody></table><div style="padding:10px 14px;font-size:12px;color:#90a4ae;border-top:1px solid #f0f4f8;display:flex;justify-content:space-between;align-items:center;gap:10px">' +
