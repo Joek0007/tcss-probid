@@ -1418,7 +1418,12 @@ async function saveQQ() {if (typeof _staleSaveStop==='function' && _staleSaveSto
       var _qCo = q.ownerCo || ((typeof coFromBrand === 'function') ? coFromBrand(q.brand) : null);
       if (_qCo) cust.ownerCo = _qCo;
     }
-    if (cust && typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(cust);
+    if (cust && typeof _pushCustomerToCloud === 'function') {
+      // r735: a customer made from this quote must be in the cloud before the quote (quotes.customer_id is a real link);
+      // waiting here means the quote save reports "its customer is not saved yet" instead of racing ahead.
+      if (cust._synced !== true && typeof cust._sh !== 'string') await _pushCustomerToCloud(cust);
+      else _pushCustomerToCloud(cust);
+    }
   }
 
   // r339: the customer approval page shows a copy of the client proposal's items + pricing summary (built here so
@@ -7013,7 +7018,7 @@ function _buildCustomerData(id) {
     updatedAt:    new Date().toISOString()   // r26: stamp every edit for last-writer-wins sync
   });
 }
-function _savePrimaryContact(customerId, customerName) {
+function _savePrimaryContact(customerId, customerName, noPush) {   // r735: noPush = the customer isn't in the cloud yet
   var name = ((document.getElementById('m-pc-name')||{}).value||'').trim();
   if (!name) return; // blank = skip
   var gv = function(id){ return ((document.getElementById(id)||{}).value||'').trim(); };
@@ -7040,7 +7045,7 @@ function _savePrimaryContact(customerId, customerName) {
   };
   if (!DB.contacts) DB.contacts = [];
   DB.contacts.push(contact);
-  if (typeof _pushContactToCloud === 'function') _pushContactToCloud(contact);
+  if (!noPush && typeof _pushContactToCloud === 'function') _pushContactToCloud(contact);   // r735: sent only after its customer (the sync sends it later otherwise)
   if ((document.getElementById('m-pc-isdefault')||{}).checked) {
     var custRec = (DB.customers||[]).find(function(c){ return c.id===customerId; });
     if (custRec) custRec.defaultContactId = contact.id;
@@ -7068,16 +7073,20 @@ async function saveCustomer() {if (typeof _staleSaveStop==='function' && _staleS
   const data = _buildCustomerData(id);
   if (!id && !data.accountNumber) { try { data.accountNumber = await _allocCustomerNumber(); } catch(e){} }
   if (id) { const idx=DB.customers.findIndex(function(c){return c.id==id}); if(idx>=0) DB.customers[idx]=data; else DB.customers.push(data); }
-  else { DB.customers.push(data); _savePrimaryContact(data.id, data.name); }
+  else { DB.customers.push(data); }
+  // r735: wait for the cloud — a customer is "saved" only when the database has it; its primary contact goes after it
+  var _cRes = (typeof _pushCustomerToCloud === 'function') ? await _pushCustomerToCloud(data) : { ok:true };
+  var _cOk = !!(_cRes && _cRes.ok);
+  if (!id) _savePrimaryContact(data.id, data.name, !_cOk);
   if (id && _custPrevAsg !== undefined && data.assignedTo && data.assignedTo !== _custPrevAsg && typeof auditLog === 'function') {   // r376: audit a hand-over
     try { auditLog('customer_reassigned','customer',id,{ old:{ id:_custPrevAsg, name:coPersonName(_custPrevAsg)||null }, new:{ id:data.assignedTo, name:coPersonName(data.assignedTo)||null }, note:'Customer "'+data.name+'" reassigned from '+(coPersonName(_custPrevAsg)||'nobody')+' to '+(coPersonName(data.assignedTo)||data.assignedTo) }); } catch(e){}   // r377: old/new/note are the fields auditLog keeps
   }
-  if (typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(data);
   saveDB(); closeModal('modal-customer'); renderCustomers();
   // r222: if this customer's profile is open behind the modal, refresh it so the edit (e.g. a changed
   // primary contact) shows right away instead of only after a hard refresh.
   if (typeof _refreshOpenCustomerProfile === 'function') _refreshOpenCustomerProfile(id);
-  showToast('"'+name+'" saved','success');
+  if (_cOk) showToast('"'+name+'" saved','success');
+  else showToast('"'+name+'" is NOT SAVED to the cloud yet' + (typeof _pushErrPlain === 'function' && _cRes && _cRes.error ? ' — ' + _pushErrPlain('x: ' + (_cRes.error.message || _cRes.error)).replace(/^x \(|\)$/g, '') : '') + '. It is kept on this device and will keep retrying. It can\'t be used on a quote or work order until it saves.', 'error', 12000);   // r735
   // If this edit was launched from a quote's customer dropdown, push the new values back
   // onto that open quote so its customer fields stay in step.
   if (_editCustReturnToQuote && _editCustReturnToQuote === id) {
@@ -7085,7 +7094,7 @@ async function saveCustomer() {if (typeof _staleSaveStop==='function' && _staleS
   }
   _editCustReturnToQuote = null;
   // r644: a NEW customer made from the quote's "Create new customer" is picked on that quote
-  if (!id && window._newCustReturnToQuote && typeof selectCustomer === 'function') {
+  if (!id && _cOk && window._newCustReturnToQuote && typeof selectCustomer === 'function') {   // r735: never pick an unsaved customer
     try { selectCustomer(data.id); } catch (e) {}
   }
   window._newCustReturnToQuote = false;
@@ -7115,8 +7124,10 @@ async function saveCustomerAndAnother() {if (typeof _staleSaveStop==='function' 
   const data = _buildCustomerData(id);
   if (!id && !data.accountNumber) { try { data.accountNumber = await _allocCustomerNumber(); } catch(e){} }
   if (id) { const idx=DB.customers.findIndex(function(c){return c.id==id}); if(idx>=0) DB.customers[idx]=data; else DB.customers.push(data); }
-  else { DB.customers.push(data); _savePrimaryContact(data.id, data.name); }
-  if (typeof _pushCustomerToCloud === 'function') _pushCustomerToCloud(data);
+  else { DB.customers.push(data); }
+  var _cRes2 = (typeof _pushCustomerToCloud === 'function') ? await _pushCustomerToCloud(data) : { ok:true };   // r735: wait for the cloud
+  if (!id) _savePrimaryContact(data.id, data.name, !(_cRes2 && _cRes2.ok));
+  if (!(_cRes2 && _cRes2.ok)) showToast('"'+name+'" is NOT SAVED to the cloud yet — kept on this device and retrying. It can\'t be used on a quote or work order until it saves.', 'error', 12000);
   window._newCustReturnToQuote = false;   // r644: "Save + Add Another" doesn't pick anything on a quote
   saveDB(); renderCustomers();
   _renderContactSection('new', '', '');

@@ -3533,8 +3533,29 @@ function _installWriteGate(sb){
   return sb;
 }
 
-async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
-  if (!_sb || !_currentUser || !c) return;
+// r735: a new customer whose account # is already used by another customer was refused FOREVER (unique index
+// customers_account_number_uidx) — Lisa's 3 customers, 12/16 → 1/2, while her work orders saved pointing at them.
+// Now: take a fresh number from the server counter and try once more, and tell the person.
+function _custAcctTaken(err){
+  if (!err) return false;
+  return /customers_account_number_uidx/.test(String(err.message || err) + ' ' + String(err.details || ''));
+}
+async function _custRenumber(c){
+  try {
+    var mx = 0;
+    (DB.customers || []).forEach(function(x){ var n = parseInt(x && x.accountNumber, 10); if (!isNaN(n) && n > mx) mx = n; });
+    var old = c.accountNumber;
+    var r = (typeof allocNumber === 'function') ? await allocNumber('customer', mx) : null;
+    if (!r || String(r) === String(old)) return false;
+    c.accountNumber = String(r);
+    try { if (typeof saveDB === 'function') saveDB(); } catch(_s){}
+    if (typeof showToast === 'function') showToast('Account #' + old + ' was already used by another customer — "' + (c.name || 'the new customer') + '" is now #' + r + '.', 'warning', 9000);
+    return true;
+  } catch(e){ return false; }
+}
+// r735: returns { ok:true } once the cloud has the customer, else { ok:false, error } (callers that care now wait for it).
+async function _pushCustomerToCloud(c, _r735retried) { if (_writesBlocked()) return { ok:false, error:'this tab does not save' };
+  if (!_sb || !_currentUser || !c) return { ok:false, error:'not signed in' };
   try {
     var cId = (typeof ensureUUID === 'function') ? ensureUUID(c) : c.id;
     if (typeof coStamp === 'function') coStamp('customer', c);   // r373: company + assigned person on a brand-new customer
@@ -3570,9 +3591,11 @@ async function _pushCustomerToCloud(c) { if (_writesBlocked()) return;
       ...(c.assignedTo ? { assigned_to: c.assignedTo } : {}),
       created_by: c.createdBy || _currentUser.id   // r410: the creator stays the creator
     });
-    if (error) console.warn('[Customer Push]', error.message);
-    else _markConfirmed('customers', c, _cSentH);   // r372: cloud confirmed THIS version (survives a reload)
-  } catch (e) { console.warn('[Customer Push]', e.message || e); }
+    if (error && !_r735retried && _custAcctTaken(error) && await _custRenumber(c)) return _pushCustomerToCloud(c, true);   // r735
+    if (error) { console.warn('[Customer Push]', error.message); return { ok:false, error:error }; }
+    _markConfirmed('customers', c, _cSentH);   // r372: cloud confirmed THIS version (survives a reload)
+    return { ok:true };
+  } catch (e) { console.warn('[Customer Push]', e.message || e); return { ok:false, error:e }; }
 }
 
 async function _pushContactToCloud(ct) { if (_writesBlocked()) return;
@@ -4652,8 +4675,13 @@ function _pushErr(label, res, table, rec, rowH) {
           ...(c.assignedTo ? { assigned_to: c.assignedTo } : {}),
           created_by: c.createdBy || _currentUser.id   // r410: the creator stays the creator
         });
+        var _cRetried = false;
+        if (_cUp && _cUp.error && _custAcctTaken(_cUp.error) && await _custRenumber(c)) {   // r735: account # taken → new number, once
+          var _cRr = await _pushCustomerToCloud(c, true); _cRetried = true;
+          _cUp = (_cRr && _cRr.ok) ? { error:null } : { error:(_cRr && _cRr.error) || _cUp.error };
+        }
         _pushErr('customer '+(c.name||cId), _cUp, 'customers', c);
-        if (!(_cUp && _cUp.error)) _markConfirmed('customers', c, _cSentH2);   // r32 + r372 persisted baseline
+        if (!_cRetried && !(_cUp && _cUp.error)) _markConfirmed('customers', c, _cSentH2);   // r32 + r372 persisted baseline
       } catch(cErr) {
         console.warn('[Push] Customer error for', c.name, cErr);
       }

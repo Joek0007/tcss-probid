@@ -2115,6 +2115,13 @@ function onWOCustomerInput(val) {
 }
 
 function selectWOCustomer(id, name) {
+  // r735: a work order may only point at a customer the cloud has (Lisa's WO-904537/8/9 pointed at customers that never saved)
+  var _r735c = (DB.customers || []).find(function(x){ return x && x.id === id; });
+  if (_r735c && _r735c._synced !== true && typeof _r735c._sh !== 'string') {
+    var _dd = document.getElementById('wo-customer-dropdown'); if (_dd) _dd.style.display = 'none';
+    if (typeof showToast === 'function') showToast('"' + (name || _r735c.name || 'This customer') + '" isn\'t saved to the cloud yet, so a work order can\'t use it. Open the customer and save it again, or wait for it to finish saving.', 'error', 10000);
+    return;
+  }
   _woDirty = true; // picking from the dropdown counts as an edit (programmatic value set fires no input event)
   var nameEl=document.getElementById('wo-customer-name'); if(nameEl) nameEl.value=name;
   var idEl=document.getElementById('wo-customer-id');     if(idEl)   idEl.value=id;

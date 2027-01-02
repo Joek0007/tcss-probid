@@ -10032,6 +10032,11 @@ function onCustomerInput(val) {
 function selectCustomer(id) {
   var cust = DB.customers.find(function(c){ return c.id===id; });
   if (!cust) return;
+  // r735: a quote may only point at a customer the cloud has (quotes.customer_id is a real link in the database)
+  if (cust._synced !== true && typeof cust._sh !== 'string') {
+    if (typeof showToast === 'function') showToast('"' + (cust.name || 'This customer') + '" isn\'t saved to the cloud yet, so a quote can\'t use it. Open the customer and save it again, or wait for it to finish saving.', 'error', 10000);
+    return;
+  }
   var cnEl=document.getElementById('qq-cn');       if(cnEl) cnEl.value=cust.name||'';
   var cidEl=document.getElementById('qq-customer-id'); if(cidEl) cidEl.value=cust.id||'';
   var phEl=document.getElementById('qq-ph');       if(phEl&&cust.phone&&!phEl.value) phEl.value=cust.phone;

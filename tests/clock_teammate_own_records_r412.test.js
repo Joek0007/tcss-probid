@@ -67,7 +67,7 @@ ok('own download = my name, last 60 days, plus my still-open entries', /\.from\(
   // ── 5. r411 follow-ups ──
   ok('no draft is written for a saved quote (not dirty) and a pending draft save is cancelled on clear', /function saveQQDraft\(\)\{[\s\S]{0,400}if \(typeof _qqDirty !== 'undefined' && !_qqDirty\) return;/.test(quotes) && /function clearQQDraft\(\)\{\s*clearTimeout\(_qqDraftTimer\);/.test(quotes));
   ok('a new quote with a blank Sales Rep is saved with the signed-in person', /rep: \(document\.getElementById\('qq-rep'\)\|\|\{\}\)\.value \|\| \(existing \? '' : \(\(typeof _currentUser!=='undefined' && _currentUser && _currentUser\.full_name\) \|\| ''\)\),/.test(reports));
-  const sc = wt.slice(wt.indexOf('function selectCustomer(id) {'), wt.indexOf('function selectCustomer(id) {') + 2500);
+  const sc = wt.slice(wt.indexOf('function selectCustomer(id) {'), wt.indexOf('function selectCustomer(id) {') + 3200);
   ok('picking a customer on a NEW quote applies the customer\'s company letterhead (saved quotes untouched)', /if \(!_num && !_qid && cust\.ownerCo && _bs && _bs\.value !== cust\.ownerCo/.test(sc) && /_applyBrandPickerGate\(cust\.ownerCo\);/.test(sc));
   ok('Team list Title column shows the job title, not the access level', /escHtml\(t\.title\|\|''\)\+'<\/td>'\+   \/\* r412/.test(quotes));
 

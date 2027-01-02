@@ -93,7 +93,7 @@ ok('old quick-add panel gone', !/qq-new-customer-panel/.test(H) && !/id="ncust-a
 ok('Create new customer opens the Customers page window', /function createCustomerFromQuote\(name\) \{[\s\S]{0,400}newCustomer\(\);/.test(W));
 ok('…with the quote\'s company preselected', /coFromBrand\(\(typeof _qqBrand === 'function'\) \? _qqBrand\(\) : null\)/.test(W));
 ok('name passed by data attribute (apostrophe safe)', /data-name="'\+escHtml\(val\)\+'" onmousedown="createCustomerFromQuoteEl\(this\)"/.test(W));
-ok('saving the new customer picks it on the quote', /if \(!id && window\._newCustReturnToQuote && typeof selectCustomer === 'function'\)/.test(Q));
+ok('saving the new customer picks it on the quote', /if \(!id && _cOk && window\._newCustReturnToQuote && typeof selectCustomer === 'function'\)/.test(Q));
 ok('opening New Customer elsewhere clears the quote link', /window\._newCustReturnToQuote = false;   \/\/ r644: only createCustomerFromQuote/.test(Q));
 ok('clearQQ still has cancelNewCustomerFromQuote', /function cancelNewCustomerFromQuote\(\) \{\}/.test(W) && /cancelNewCustomerFromQuote\(\);/.test(RP));
 

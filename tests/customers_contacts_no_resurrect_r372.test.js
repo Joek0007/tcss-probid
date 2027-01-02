@@ -42,7 +42,7 @@ ok('r355 tables unchanged: unconfirmed invoice kept', _keepCloudMissing('invoice
 ok('customer pull uses the keep-rule (old "!(c._synced && cCloudComplete)" gone)', /\(!cCloudComplete \|\| _keepCloudMissing\('customers', c\)\)/.test(src) && !/!\(c\._synced && cCloudComplete\)/.test(src));
 ok('contact pull uses the keep-rule', /\(!ctCloudComplete \|\| _keepCloudMissing\('contacts', c\)\)/.test(src) && !/!\(c\._synced && ctCloudComplete\)/.test(src));
 ok('pulled customers + contacts get the persisted baseline', /cloudCusts\.forEach\(function\(cc\)\{ _markConfirmed\('customers', cc\); \}\)/.test(src) && /cloudConts\.forEach\(function\(cc\)\{ _markConfirmed\('contacts', cc\); \}\)/.test(src));
-ok('single customer save marks confirmed only on success, with the hash taken before sending', /var _cSentH = _officeHashFor\('customers', c\);/.test(src) && /else _markConfirmed\('customers', c, _cSentH\);/.test(src));
+ok('single customer save marks confirmed only on success, with the hash taken before sending', /var _cSentH = _officeHashFor\('customers', c\);/.test(src) && /if \(error\) \{ console\.warn\('\[Customer Push\]', error\.message\); return \{ ok:false, error:error \}; \}\s*_markConfirmed\('customers', c, _cSentH\);/.test(src));
 ok('single contact save marks confirmed on success (both upsert shapes)', (src.match(/_markConfirmed\('contacts', ct, _ctSentH\)/g) || []).length === 2);
 ok('bulk customer + contact saves mark confirmed on success', /_markConfirmed\('customers', c, _cSentH2\)/.test(src) && (src.match(/_markConfirmed\('contacts', ct, _ctSentH2\)/g) || []).length === 2);
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
