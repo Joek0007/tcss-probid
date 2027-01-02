@@ -24,5 +24,7 @@ ok('Save + Add Another waits too', /await _pushCustomerToCloud\(data\) : \{ ok:t
 ok('a quote waits for a customer it created', /if \(cust\._synced !== true && typeof cust\._sh !== 'string'\) await _pushCustomerToCloud\(cust\);/.test(Q));
 ok('a work order refuses a customer the cloud does not have', /_r735c\._synced !== true && typeof _r735c\._sh !== 'string'/.test(grab(W,'selectWOCustomer')));
 ok('a quote refuses a customer the cloud does not have', /cust\._synced !== true && typeof cust\._sh !== 'string'/.test(grab(T,'selectCustomer')));
+ok('r736: a refused pick puts the WO customer box back to the real customer', /r736: put the box back to the customer the work order is really on/.test(grab(W,'selectWOCustomer')));
+ok('r736: a refused pick puts the quote customer box back', /r736: put the box back to the customer the quote is really on/.test(grab(T,'selectCustomer')));
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

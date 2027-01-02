@@ -44,7 +44,7 @@ ok('cleared job site fills again on the next pick', _qqSiteFill(B) && els['qq-ad
 
 // ---- every overwrite path goes through the rule ----
 ok('selectContact uses the fill rule (no direct overwrite of qq-ad)', /function selectContact[\s\S]{0,2500}_qqSiteFill\(\{ street: contact\.street/.test(wt) && !/if\(adEl\) adEl\.value = contact\.street/.test(wt));
-ok('selectCustomer uses the fill rule', /function selectCustomer[\s\S]{0,1200}_qqSiteFill\(/.test(wt));
+ok('selectCustomer uses the fill rule', /function selectCustomer[\s\S]{0,2400}_qqSiteFill\(/.test(wt));
 ok('refreshQuoteCustomerFields no longer writes qq-ad directly', !/sv\('qq-ad', c\.street/.test(quotes) && /function refreshQuoteCustomerFields[\s\S]{0,900}_qqSiteFill\(_qqCustAddrParts\(c\)\)/.test(quotes));
 ok('no hard-coded default state on the contact pick', !/cust\.state\|\|'NC'/.test(quotes));
 ok('editQuote marks a loaded job site as typed', /setV\('qq-zip',[^\n]*\n[^\n]*\n\s*if \(typeof _qqSiteMarkLoaded==='function'\) _qqSiteMarkLoaded\(\);/.test(reports));

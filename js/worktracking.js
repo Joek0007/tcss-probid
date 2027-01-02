@@ -10034,6 +10034,10 @@ function selectCustomer(id) {
   if (!cust) return;
   // r735: a quote may only point at a customer the cloud has (quotes.customer_id is a real link in the database)
   if (cust._synced !== true && typeof cust._sh !== 'string') {
+    // r736: put the box back to the customer the quote is really on
+    (function(){ var _idEl = document.getElementById('qq-customer-id'), _nmEl = document.getElementById('qq-cn');
+      var _cur = (_idEl && _idEl.value) ? (DB.customers || []).find(function(x){ return x && x.id === _idEl.value; }) : null;
+      if (_nmEl) _nmEl.value = _cur ? (_cur.name || '') : ''; })();
     if (typeof showToast === 'function') showToast('"' + (cust.name || 'This customer') + '" isn\'t saved to the cloud yet, so a quote can\'t use it. Open the customer and save it again, or wait for it to finish saving.', 'error', 10000);
     return;
   }

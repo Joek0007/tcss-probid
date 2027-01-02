@@ -2119,6 +2119,10 @@ function selectWOCustomer(id, name) {
   var _r735c = (DB.customers || []).find(function(x){ return x && x.id === id; });
   if (_r735c && _r735c._synced !== true && typeof _r735c._sh !== 'string') {
     var _dd = document.getElementById('wo-customer-dropdown'); if (_dd) _dd.style.display = 'none';
+    // r736: put the box back to the customer the work order is really on, so the typed name never sits next to another customer's id
+    (function(){ var _idEl = document.getElementById('wo-customer-id'), _nmEl = document.getElementById('wo-customer-name');
+      var _cur = (_idEl && _idEl.value) ? (DB.customers || []).find(function(x){ return x && x.id === _idEl.value; }) : null;
+      if (_nmEl) _nmEl.value = _cur ? (_cur.name || '') : ''; })();
     if (typeof showToast === 'function') showToast('"' + (name || _r735c.name || 'This customer') + '" isn\'t saved to the cloud yet, so a work order can\'t use it. Open the customer and save it again, or wait for it to finish saving.', 'error', 10000);
     return;
   }
